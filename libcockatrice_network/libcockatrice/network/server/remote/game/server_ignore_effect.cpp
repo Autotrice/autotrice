@@ -42,8 +42,8 @@ Response::ResponseCode Server_Player::payToIgnoreEffect(const Command_ActivateAb
     if (cmd.player_id() >= 0 && cmd.player_id() != playerId) {
         controller = qobject_cast<Server_Player *>(game->getPlayer(cmd.player_id()));
     }
-    Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
-    Server_Card *card = table ? table->getCard(cmd.card_id()) : nullptr;
+    // CR 702.26b: a phased-out permanent's static does not exist, so its effect cannot be paid to ignore.
+    Server_Card *card = controller ? serverrules::tableCard(game, controller->getPlayerId(), cmd.card_id()) : nullptr;
     if (!card) {
         return Response::RespNameNotFound;
     }
