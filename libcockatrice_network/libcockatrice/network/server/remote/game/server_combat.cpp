@@ -54,9 +54,9 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/block_count_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/combat_line_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/link_builder.h>
-#include <libcockatrice/rules/link_specs/combat_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/scoped_value.h>
@@ -139,20 +139,21 @@ QList<RemovedKeyword> removedKeywordsOf(Server_Game *game,
     ContinuousWalk walk(game, library, card);
     walk.forEach(
         [&](const ContinuousStatic &line) {
-            if (!rules::CombatLinkSpec(*line.ability).hasRemoveKeyword()) {
+            if (!rules::CombatLineSpec::cached(*line.ability)->hasRemoveKeyword) {
                 return;
             }
-            const rules::KeywordRemoval removal = line.face ? rules::cachedKeywordRemoval(*line.face, *line.ability)
-                                                            : rules::KeywordRemoval::parse(*line.ability);
-            if (!removal.supported()) {
+            const std::shared_ptr<const rules::KeywordRemoval> removal =
+                line.face ? rules::cachedKeywordRemoval(*line.face, *line.ability)
+                          : std::make_shared<const rules::KeywordRemoval>(rules::KeywordRemoval::parse(*line.ability));
+            if (!removal->supported()) {
                 return; // a line the server can't read is manual: coverage names it
             }
-            const rules::Match match = walk.affects(line, removal.affected);
+            const rules::Match match = walk.affects(line, removal->affected);
             if (match == rules::Match::Unknown || (line.uncertain && match != rules::Match::No)) {
                 unknown = true;
-                mayRemove.append(removal.keywords);
+                mayRemove.append(removal->keywords);
             } else if (match == rules::Match::Yes) {
-                removals.append({removal.keywords, line.timestamp});
+                removals.append({removal->keywords, line.timestamp});
             }
         },
         QStringLiteral("RemoveKeyword"));
@@ -258,13 +259,23 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
     const AbilityLoss loss = (game && game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE)
                                  ? abilityLossOf(game, library, card)
                                  : AbilityLoss{};
-    if (loss.kind == AbilityLossKind::Unknown) {
-        isUnknown = true;
-        isUnscopedUnknown = true;
-    }
     // CR 708.2a: a face-down permanent has no abilities of its own, so none of the printed face shows through; it
     // can still gain keywords from outside (CR 613), which the walks below read as for any permanent.
     const bool faceDown = card->getFaceDown();
+    if (loss.kind == AbilityLossKind::Unknown) {
+        isUnknown = true;
+        // Record the card's own readable keywords as in doubt; only set unscopedUnknown if no face can be read.
+        // Use printedFaceOf (not chooseFace) so copies read the copied card and manual tokens stay unknown.
+        if (faceDown) {
+            inDoubt.append(faceDownBaseKeywords(card));
+        } else if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
+            inDoubt.append(swapped->keywords);
+        } else if (const rules::CardFace *face = serverrules::printedFaceOf(library, card)) {
+            inDoubt.append(face->keywords);
+        } else {
+            isUnscopedUnknown = true;
+        }
+    }
     QStringList faceDownBase;
     if (faceDown && loss.kind == AbilityLossKind::None) {
         faceDownBase = faceDownBaseKeywords(card);
@@ -806,7 +817,7 @@ bool attackDoesntTap(Server_Game *game, const rules::CardScriptLibrary &library,
             return;
         }
         const rules::ValidSelector affected =
-            rules::ValidSelector::parse(rules::CombatLinkSpec(*line.ability).validCard());
+            rules::ValidSelector::parse(rules::CombatLineSpec::cached(*line.ability)->validCardRaw);
         if (walk.affects(line, affected) != rules::Match::Yes) {
             return;
         }

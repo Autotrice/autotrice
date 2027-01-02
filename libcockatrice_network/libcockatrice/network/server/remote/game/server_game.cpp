@@ -7971,7 +7971,7 @@ bool Server_Game::passTurn(bool force)
                     if (lookup) {
                         for (const rules::CardFace &face : lookup.script->faces) { // either half of a double-faced card
                             for (const rules::ScriptAbility &line : face.triggers) {
-                                addSpec(rules::cachedTriggerSpec(face, line));
+                                addSpec(*rules::cachedTriggerSpec(face, line));
                             }
                         }
                     }

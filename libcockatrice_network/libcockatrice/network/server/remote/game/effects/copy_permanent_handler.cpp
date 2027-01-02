@@ -32,6 +32,7 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "../server_trigger_event.h"
 #include "exiled_with.h"
 #include "notice_only_effect.h"
 #include "resolve_arms.h"
@@ -44,7 +45,7 @@
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/cost.h>
-#include <libcockatrice/rules/link_specs/copy_permanent_link_spec.h>
+#include <libcockatrice/rules/effects/copy_permanent_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
@@ -2396,10 +2397,9 @@ public:
         if (reason.isEmpty()) {
             reason = tieSourceCopies(ctx, out, before);
         }
-        const bool rememberTokens =
-            rules::CopyPermanentLinkSpec(link).rememberTokens().trimmed() == QLatin1String("True");
-        const bool imprintTokens =
-            rules::CopyPermanentLinkSpec(link).imprintTokens().trimmed() == QLatin1String("True");
+        const auto linkSpec = rules::CopyPermanentSpec::cached(link);
+        const bool rememberTokens = linkSpec->rememberTokens;
+        const bool imprintTokens = linkSpec->imprintTokens;
         if (!reason.isEmpty() || (!rememberTokens && !imprintTokens) || !ctx.remembered || !ctx.nextTokenGroup) {
             return reason;
         }
@@ -2540,13 +2540,13 @@ public:
                     return line.kind + QStringLiteral("$ ") + line.api + text;
                 };
                 for (const rules::ScriptAbility &trigger : host->triggers) {
-                    if (rules::CopyPermanentLinkSpec(trigger).execute().trimmed() == spec.grantedSelfSvar) {
+                    if (rules::CopyPermanentSpec::cached(trigger)->execute == spec.grantedSelfSvar) {
                         triggers.append(QStringLiteral("T:") + textOf(trigger));
                     }
                 }
                 // The line is the sub-ability of one of the host's activated abilities (Dimir Doppelganger).
                 for (const rules::ScriptAbility &ability : host->abilities) {
-                    if (rules::CopyPermanentLinkSpec(ability).subAbility().trimmed() == spec.grantedSelfSvar) {
+                    if (rules::CopyPermanentSpec::cached(ability)->subAbility == spec.grantedSelfSvar) {
                         triggers.append(textOf(ability));
                     }
                 }

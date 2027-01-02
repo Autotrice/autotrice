@@ -27,6 +27,7 @@
 #include "server_prompt.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "server_trigger_event.h"
 
 #include <QRegularExpression>
 #include <QScopeGuard>

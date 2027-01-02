@@ -37,6 +37,7 @@
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "server_trigger_event.h"
 
 #include <QHash>
 #include <QSet>
@@ -559,9 +560,9 @@ QString manaChangingStatic(Server_Game *game, const rules::CardScriptLibrary &li
         // to a line that names Land (a creature under an unreadable equipment grant still taps for its own mana).
         if (rules::ManaLinkSpec(s).hasAddAbility() &&
             rules::ManaLinkSpec(s).affected().contains(QLatin1String("Land"))) {
-            const rules::AbilityGrant grant = rules::cachedAbilityGrant(*line.face, s);
-            if (grant.present) {
-                judge(line, grant.affected, grant.condition, grant.supported() && grant.runs);
+            const std::shared_ptr<const rules::AbilityGrant> grant = rules::cachedAbilityGrant(*line.face, s);
+            if (grant->present) {
+                judge(line, grant->affected, grant->condition, grant->supported() && grant->runs);
             }
         }
         if (rules::TypeGrant::isOn(s) || rules::ManaLinkSpec(s).hasSetType()) {
@@ -1930,8 +1931,8 @@ NonManaCost nonManaCostOf(const rules::CardFace &face, const rules::ManaAbility 
     if (!ok || index < 0 || index >= face.abilities.size()) {
         return out;
     }
-    const rules::Cost cost = rules::cachedAbilityCost(face, face.abilities[index]);
-    for (const rules::CostPart &part : cost.parts) {
+    const std::shared_ptr<const rules::Cost> cost = rules::cachedAbilityCost(face, face.abilities[index]);
+    for (const rules::CostPart &part : cost->parts) {
         if (part.kind == QLatin1String("AddCounter") || part.kind == QLatin1String("SubCounter")) {
             // Only a LOYALTY part is a loyalty ability; a charge/storage counter cost is not (loyaltyDelta is null).
             if (const std::optional<int> delta = part.loyaltyDelta()) {

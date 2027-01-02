@@ -299,7 +299,7 @@ TEST_F(RulesIntegrationTest, ParsedSpecsAreBuiltOnceAndMatchTheParser)
     EXPECT_EQ(first.triggers[0].unsupported, fresh.unsupported);
     EXPECT_EQ(first.replacements[0].kind, rules::ReplacementSpec::parse(face, face.replacements[0]).kind);
     EXPECT_EQ(rules::cachedReplacementSpec(face, face.replacements[0]).kind, first.replacements[0].kind);
-    EXPECT_TRUE(rules::cachedTriggerSpec(face, face.triggers[0]).matches(rules::TriggerSpec::Event::Entered));
+    EXPECT_TRUE(rules::cachedTriggerSpec(face, face.triggers[0])->matches(rules::TriggerSpec::Event::Entered));
 
     // A copy carries no cache, so editing it cannot serve the original's specs.
     rules::CardFace copy = face;
@@ -308,7 +308,7 @@ TEST_F(RulesIntegrationTest, ParsedSpecsAreBuiltOnceAndMatchTheParser)
     EXPECT_EQ(rules::parsedSpecs(face)->triggers.size(), 1);
     // A line that is not on the face is parsed directly.
     const rules::ScriptAbility stray = face.triggers[0];
-    EXPECT_EQ(rules::cachedTriggerSpec(face, stray).event, fresh.event);
+    EXPECT_EQ(rules::cachedTriggerSpec(face, stray)->event, fresh.event);
 }
 
 /// Active face, enters-tapped replacement, offered triggers and the support verdict in one game.

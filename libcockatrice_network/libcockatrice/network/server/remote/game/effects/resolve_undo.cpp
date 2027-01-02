@@ -1,4 +1,5 @@
 #include "../effect_support_offer_lifecycle.h"
+#include "../server_trigger_event.h"
 #include "resolve_internal.h"
 
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
@@ -692,7 +693,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                casterStack->getCard(record.spellCardId)->isOfferedTrigger()) {
         // The group's token stayed on the stack; the member this resolve took goes back in front of the others.
         Server_Card *group = casterStack->getCard(record.spellCardId);
-        group->restoreOfferedMember(record.groupMember);
+        if (record.groupMember) {
+            group->restoreOfferedMember(*record.groupMember);
+        }
         effectsupport::refreshOfferGroupText(stackOwner, group, ges);
         spellBack = group;
     } else if (record.spellGroupAdvanced || record.spellWasToken) {

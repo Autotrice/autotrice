@@ -1290,9 +1290,9 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     const bool promptWasOpen = undoentries::promptMakesRecord(g);
     std::optional<undoentries::Scope> undoScope;
     // Chat changes nothing on the board; an entry for its post-command recompute would make Undo take back the
-    // chat instead of the last action.
-    if (!isUndo && type != GameCommand::UNDO_MANA && type != GameCommand::TAP_FOR_MANA &&
-        type != GameCommand::GAME_SAY && type != GameCommand::KEEP_HAND) {
+    // chat instead of the last action. TAP_FOR_MANA opens a scope so SBAs and a paused resolve's rebase see it as
+    // this player's command, without pushing a snapshot entry (finish passes keep = false below).
+    if (!isUndo && type != GameCommand::UNDO_MANA && type != GameCommand::GAME_SAY && type != GameCommand::KEEP_HAND) {
         bool labelHidden = false;
         undoentries::CardIdentity card;
         const QString label = undoentries::labelForCommand(g, getPlayerId(), command, &labelHidden, &card);
@@ -1492,7 +1492,8 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         // draw by hand that asks about miracle), so that is an entry of its own if it moved anything.
         const bool questionOpen = undoentries::promptMakesRecord(g);
         const bool asked = questionOpen && (!promptWasOpen || type == GameCommand::PROMPT_RESPONSE);
-        undoScope->finish(!refusedPass && !justPaused && !(questionOpen && undoentries::promptPaused(g)) &&
+        undoScope->finish(type != GameCommand::TAP_FOR_MANA && !refusedPass && !justPaused &&
+                              !(questionOpen && undoentries::promptPaused(g)) &&
                               (getManaActionsRecorded() == manaBefore || undoentries::keepsEntry(g)),
                           asked);
         // finish() may have pushed this command's entry after the flush above: publish it now, not with the next

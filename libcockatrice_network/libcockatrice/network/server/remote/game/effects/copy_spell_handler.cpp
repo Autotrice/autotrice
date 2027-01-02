@@ -29,6 +29,7 @@
 #include "../server_keyword_statics.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "../server_trigger_event.h"
 #include "resolve_internal.h"
 
 #include <QSet>
@@ -39,8 +40,8 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effects/copy_spell_spec.h>
 #include <libcockatrice/rules/gap_report.h>
-#include <libcockatrice/rules/link_specs/copy_spell_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/refusal_reason.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -382,12 +383,13 @@ QString forEachTargets(const rules::CopySpec &spec,
         rules::ScriptAbility step = ability;
         QSet<QString> seen;
         while (true) {
-            if (rules::CopySpellLinkSpec(step).hasValidTgts()) {
+            const auto stepSpec = rules::CopySpellSpec::cached(step);
+            if (stepSpec->hasValidTgts) {
                 targetingStore = step;
                 targeting = &targetingStore;
                 break;
             }
-            const QString next = rules::CopySpellLinkSpec(step).subAbility().trimmed();
+            const QString next = stepSpec->subAbility;
             if (next.isEmpty() || seen.contains(next) || !face->svars.contains(next)) {
                 break;
             }
@@ -401,8 +403,8 @@ QString forEachTargets(const rules::CopySpec &spec,
     if (!targeting) {
         return QStringLiteral("can't tell what %1 could target; copy by hand").arg(nameOf(spell));
     }
-    const rules::TargetSpec restriction = rules::TargetSpec::parseWithSVars(
-        rules::CopySpellLinkSpec(*targeting).validTgts().trimmed(), &face->svars, true);
+    const rules::TargetSpec restriction =
+        rules::TargetSpec::parseWithSVars(rules::CopySpellSpec::cached(*targeting)->validTgts, &face->svars, true);
     if (!restriction.isSupported() || !restriction.hasCards || restriction.cards.usesX()) {
         return QStringLiteral("can't tell what %1 could target; copy by hand").arg(nameOf(spell));
     }
