@@ -197,21 +197,22 @@ EtbDevour EtbDevour::parseFace(const CardFace &face)
     }
     for (const ScriptAbility &line : face.replacements) {
         const ReplacementSpec spec = ReplacementSpec::parse(face, line);
-        if (spec.enterPrompt.kind != ReplacementSpec::EnterPrompt::Kind::Devour &&
-            spec.enterPrompt.kind != ReplacementSpec::EnterPrompt::Kind::Reveal) {
+        const ReplacementSpec::EnterPrompt &prompt = spec.enterPrompt();
+        if (prompt.kind != ReplacementSpec::EnterPrompt::Kind::Devour &&
+            prompt.kind != ReplacementSpec::EnterPrompt::Kind::Reveal) {
             continue;
         }
-        if (!spec.enterPrompt.reasons.isEmpty()) {
-            result.unsupported.append(spec.enterPrompt.reasons);
+        if (!prompt.reasons.isEmpty()) {
+            result.unsupported.append(prompt.reasons);
             continue;
         }
         if (result.isValid()) {
             result.unsupported.append(QStringLiteral("etbdevour:several"));
             continue;
         }
-        result.perCreature = spec.enterPrompt.perSacrifice;
-        result.selector = spec.enterPrompt.sacrificeSelector;
-        result.reveal = spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Reveal;
+        result.perCreature = prompt.perSacrifice;
+        result.selector = prompt.sacrificeSelector;
+        result.reveal = prompt.kind == ReplacementSpec::EnterPrompt::Kind::Reveal;
     }
     return result;
 }

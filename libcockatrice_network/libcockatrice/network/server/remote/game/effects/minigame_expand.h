@@ -183,8 +183,8 @@ inline bool boardRedirectsMovesToLibrary(Server_Game *game, const rules::CardScr
             if (spec.kind == rules::ReplacementSpec::Inert || !(spec.events & rules::ReplacementSpec::MoveEvent)) {
                 continue;
             }
-            if ((spec.redirect.present && spec.redirect.newDestination == libraryWord) ||
-                (spec.moveBody.present && spec.moveBody.newDestination == libraryWord)) {
+            if ((spec.redirect().present && spec.redirect().newDestination == libraryWord) ||
+                (spec.moveBody().present && spec.moveBody().newDestination == libraryWord)) {
                 return true;
             }
         }
@@ -541,9 +541,19 @@ public:
         return {};
     }
 
+    /// Clears any in-progress pile split for @p remembered so a pause or refusal never leaves raw card pointers keyed
+    /// by a stack-local RememberedCards address (#4650).
+    static void clearPlanState(const RememberedCards *remembered)
+    {
+        if (remembered) {
+            planStates().remove(remembered);
+        }
+    }
+
 private:
     QString planSplit(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
+        planStates().remove(ctx.remembered);
         const rules::MinigameLinkSpec linkSpec{link};
         PileState state;
         state.before = ctx.remembered->cards;

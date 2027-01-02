@@ -235,10 +235,24 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
+            key == QLatin1String("CheckDefinedPlayer") || key == QLatin1String("OptionalDecider") ||
             known.contains(key)) {
             continue;
         }
         spec.unsupported.append(prefix + key);
+    }
+    if (trigger.has(QStringLiteral("CheckDefinedPlayer"))) {
+        TriggerSpec::DesignationCondition designation = TriggerSpec::DesignationCondition::None;
+        if (!eventparams::designationCondition(trigger.param(QStringLiteral("CheckDefinedPlayer")), designation,
+                                               nullptr, trigger.api)) {
+            spec.unsupported.append(prefix + QStringLiteral("CheckDefinedPlayer"));
+        }
+    }
+    if (trigger.has(QStringLiteral("OptionalDecider"))) {
+        TriggerSpec::TriggerPlayer decider = TriggerSpec::TriggerPlayer::Watcher;
+        if (!eventparams::resolveOptionalDecider(trigger, trigger.api, decider)) {
+            spec.unsupported.append(prefix + QStringLiteral("OptionalDecider"));
+        }
     }
 
     if (trigger.has(QStringLiteral("TargetRelativeToSource"))) {

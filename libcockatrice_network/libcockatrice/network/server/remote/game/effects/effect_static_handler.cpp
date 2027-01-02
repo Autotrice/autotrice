@@ -549,10 +549,10 @@ public:
     /// `TgtZone$ Graveyard`: the card the effect remembers is chosen in a graveyard.
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
-        if (rules::EffectStaticLinkSpec(link).tgtZone().trimmed() == QLatin1String("Graveyard")) {
-            return {QString::fromLatin1(ZoneNames::GRAVE)};
-        }
-        return targetZones();
+        // Only the graveyard: every other word keeps the handler's own zones.
+        const QString zone =
+            rules::forgeZoneToServerZoneIn(rules::EffectStaticLinkSpec(link).tgtZone().trimmed(), {"Graveyard"});
+        return zone.isEmpty() ? targetZones() : QStringList{zone};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
@@ -582,7 +582,7 @@ public:
             scratch.svars = *svars;
             const rules::ReplacementSpec line = rules::ReplacementSpec::parse(
                 scratch, rules::effectReplacementLine(svars->value(spec.replacements.first()), *svars).line);
-            if (line.prevention.present && line.prevention.chosenSource) {
+            if (line.prevention().present && line.prevention().chosenSource) {
                 if (!ctx.remembered || !ctx.remembered->chosenProduced || ctx.remembered->chosen.size() != 1 ||
                     !ctx.remembered->chosen.first()->getZone() || !ctx.caster) {
                     gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"),
@@ -593,13 +593,13 @@ public:
                 Server_Card *const chosenCard = ctx.remembered->chosen.first();
                 // "A red source of your choice": the colour / type words narrow the choice, so they are judged now,
                 // against the source just chosen (CR 609.7). A source that doesn't fit gets no shield.
-                if (line.prevention.narrowsSource) {
+                if (line.prevention().narrowsSource) {
                     const Server_Player *owner =
                         qobject_cast<const Server_Player *>(chosenCard->getZone()->getPlayer());
                     const rules::CardFacts facts =
                         serverrules::factsOf(*ctx.library, chosenCard, owner == ctx.caster,
                                              chosenCard == ctx.sourcePermanent, false, ctx.sourcePermanent);
-                    const rules::Match m = line.prevention.source.matches(facts);
+                    const rules::Match m = line.prevention().source.matches(facts);
                     if (m == rules::Match::Unknown) {
                         gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"),
                                                effecthandlers::nameOf(ctx.spell), {}, link.api,
@@ -616,9 +616,9 @@ public:
                 Server_Player *victimController = nullptr;
                 // A shield on the link's own target (an amount shield, or `RememberObjects$ Targeted`).
                 const bool onTarget =
-                    line.prevention.shieldAmount > 0 ||
+                    line.prevention().shieldAmount > 0 ||
                     rules::EffectStaticLinkSpec(link).rememberObjects().trimmed() == QLatin1String("Targeted");
-                if (line.prevention.hasTargetCard && !line.prevention.targetYou && !onTarget) {
+                if (line.prevention().hasTargetCard && !line.prevention().targetYou && !onTarget) {
                     QList<EffectTarget> named =
                         rules::EffectStaticLinkSpec(link).hasValidTgts() ? ctx.targets : ctx.parentTargets;
                     // An imprint the effect's own context names (Kithkin Armor: `AttachedBy Sacrificed`, the creature
@@ -666,9 +666,9 @@ public:
                 }
                 const QString by = ctx.sourceLabel();
                 out.effects.append(std::make_shared<ChosenSourceShieldEffect>(
-                    ctx.game, ctx.caster, chosenCard, by, line.prevention.nextOnly, victim, victimController,
-                    line.prevention.gainsLife, line.prevention.anyTarget && line.prevention.shieldAmount == 0,
-                    line.prevention.shieldAmount, line.prevention.reflectsToSourceController));
+                    ctx.game, ctx.caster, chosenCard, by, line.prevention().nextOnly, victim, victimController,
+                    line.prevention().gainsLife, line.prevention().anyTarget && line.prevention().shieldAmount == 0,
+                    line.prevention().shieldAmount, line.prevention().reflectsToSourceController));
                 return {};
             }
         }

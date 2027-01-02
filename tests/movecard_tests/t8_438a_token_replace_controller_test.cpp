@@ -200,7 +200,7 @@ TEST(T8438aTokenReplaceControllerParse, ReplaceControllerIsATokenLineAndStrictAb
     const ReplacementSpec spec = parse("Event$ CreateToken | ActiveZones$ Command | ValidToken$ Card.OppCtrl | "
                                        "ReplaceWith$ R | Layer$ Control");
     EXPECT_EQ(spec.kind, ReplacementSpec::TokenAmountLine);
-    EXPECT_TRUE(spec.tokenAmount.controllerYou);
+    EXPECT_TRUE(spec.tokenAmount().controllerYou);
     // Another new controller is not understood.
     face.svars.insert("R", "DB$ ReplaceToken | Type$ ReplaceController | NewController$ Opponent");
     EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Command | ValidToken$ Card.OppCtrl | ReplaceWith$ R | "

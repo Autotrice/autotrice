@@ -989,7 +989,8 @@ void parseChangesController(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::ChangesController;
     eventparams::checkParams(
         trigger, spec, QStringLiteral("ChangesController"),
-        {"ValidCard", "ValidOriginalController", "Execute", "TriggerZones", "OptionalDecider", "TriggerController"});
+        {"ValidCard", "ValidOriginalController", "Execute", "TriggerZones", "OptionalDecider", "TriggerController"},
+        /*skipOptionalDecider=*/true, /*skipTriggerController=*/true);
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.validCard =

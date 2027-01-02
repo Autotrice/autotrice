@@ -316,10 +316,10 @@ TEST(T8_647Damage, ReplaceDamageSelfExileTailRetiresEffectLineButIsNotPermanentS
     ASSERT_FALSE(face.replacements.isEmpty());
     const ReplacementSpec spec = ReplacementSpec::parse(face, face.replacements[0]);
     EXPECT_TRUE(spec.kind == ReplacementSpec::DamageAmountLine);
-    EXPECT_TRUE(spec.damageAmount.filter.retiresEffect);
-    EXPECT_TRUE(spec.damageAmount.mode == ReplacementSpec::DamageAmount::HalfDown);
-    EXPECT_TRUE(spec.damageAmount.filter.supported());
-    EXPECT_FALSE(spec.damageAmount.filter.permanentSupported());
+    EXPECT_TRUE(spec.damageAmount().filter.retiresEffect);
+    EXPECT_TRUE(spec.damageAmount().mode == ReplacementSpec::DamageAmount::HalfDown);
+    EXPECT_TRUE(spec.damageAmount().filter.supported());
+    EXPECT_FALSE(spec.damageAmount().filter.permanentSupported());
 }
 
 // A ReplaceDamage SubAbility that is not the self-exile tail is still refused.

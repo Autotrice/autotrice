@@ -38,6 +38,7 @@
 #include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/effects/attach_effect_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -1627,10 +1628,10 @@ public:
     /// battlefield.
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
-        if (rules::AttachEffectSpec::cached(link)->tgtZone == QLatin1String("Graveyard")) {
-            return {ZoneNames::GRAVE};
-        }
-        return targetZones();
+        // Only the graveyard: every other word keeps the handler's own zones.
+        const QString zone =
+            rules::forgeZoneToServerZoneIn(rules::AttachEffectSpec::cached(link)->tgtZone, {"Graveyard"});
+        return zone.isEmpty() ? targetZones() : QStringList{zone};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override

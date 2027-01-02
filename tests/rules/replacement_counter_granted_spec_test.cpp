@@ -40,8 +40,8 @@ TEST(ReplacementCounterGrantedSpecTest, SelectorsAreKept)
     const ReplacementSpec spec = parseReplacement(
         "Event$ Counter | ValidSA$ Spell.Creature+YouCtrl,Spell.Elf | Layer$ CantHappen | ActiveZones$ Battlefield",
         face);
-    EXPECT_EQ(spec.counterGrant.spells.size(), 2);
-    EXPECT_FALSE(spec.counterGrant.hasValidCard);
+    EXPECT_EQ(spec.counterGrant().spells.size(), 2);
+    EXPECT_FALSE(spec.counterGrant().hasValidCard);
 }
 
 TEST(ReplacementCounterGrantedSpecTest, ValidCauseOnTheCounteringSpellIsKept)
@@ -50,9 +50,9 @@ TEST(ReplacementCounterGrantedSpecTest, ValidCauseOnTheCounteringSpellIsKept)
     const ReplacementSpec spec = parseReplacement(
         "Event$ Counter | ValidSA$ Spell.YouCtrl | ValidCause$ Spell.Blue,Spell.Black | Layer$ CantHappen", face);
     EXPECT_EQ(spec.kind, ReplacementSpec::GrantedCantBeCountered);
-    EXPECT_TRUE(spec.counterGrant.hasValidCause);
-    EXPECT_TRUE(spec.counterGrant.cause.isSupported());
-    EXPECT_FALSE(spec.counterGrant.condition.conditional);
+    EXPECT_TRUE(spec.counterGrant().hasValidCause);
+    EXPECT_TRUE(spec.counterGrant().cause.isSupported());
+    EXPECT_FALSE(spec.counterGrant().condition.conditional);
     EXPECT_FALSE(checkSupport(face).vetoedByReplacement);
 }
 
@@ -65,9 +65,9 @@ TEST(ReplacementCounterGrantedSpecTest, SelfConditionIsReadAndJudgedLater)
                          "SVarCompare$ GE5 | Secondary$ True",
                          face);
     EXPECT_EQ(spec.kind, ReplacementSpec::SelfCantBeCountered);
-    EXPECT_TRUE(spec.counterGrant.condition.conditional);
-    EXPECT_TRUE(spec.counterGrant.condition.isSupported());
-    EXPECT_EQ(spec.counterGrant.condition.svarName, QStringLiteral("X"));
+    EXPECT_TRUE(spec.counterGrant().condition.conditional);
+    EXPECT_TRUE(spec.counterGrant().condition.isSupported());
+    EXPECT_EQ(spec.counterGrant().condition.svarName, QStringLiteral("X"));
     EXPECT_FALSE(checkSupport(face).vetoedByReplacement);
 }
 
@@ -79,8 +79,8 @@ TEST(ReplacementCounterGrantedSpecTest, SelfPresenceConditionIsRead)
                          "Instant.YouOwn,Sorcery.YouOwn | PresentZone$ Graveyard | PresentCompare$ GE2",
                          face);
     EXPECT_EQ(spec.kind, ReplacementSpec::SelfCantBeCountered);
-    EXPECT_TRUE(spec.counterGrant.condition.hasPresence);
-    EXPECT_TRUE(spec.counterGrant.condition.isSupported());
+    EXPECT_TRUE(spec.counterGrant().condition.hasPresence);
+    EXPECT_TRUE(spec.counterGrant().condition.isSupported());
 }
 
 TEST(ReplacementCounterGrantedSpecTest, SecondaryAndNoActiveZonesAreRead)
@@ -89,7 +89,7 @@ TEST(ReplacementCounterGrantedSpecTest, SecondaryAndNoActiveZonesAreRead)
     const ReplacementSpec spec = parseReplacement(
         "Event$ Counter | ValidSA$ Spell.hasKeywordFlash+wasCastByYou | Layer$ CantHappen | Secondary$ True", face);
     EXPECT_EQ(spec.kind, ReplacementSpec::GrantedCantBeCountered);
-    EXPECT_FALSE(spec.counterGrant.hasValidCard);
+    EXPECT_FALSE(spec.counterGrant().hasValidCard);
     EXPECT_FALSE(checkSupport(face).vetoedByReplacement);
 }
 
@@ -100,8 +100,8 @@ TEST(ReplacementCounterGrantedSpecTest, EffectHostedRememberedFormIsRead)
     const ReplacementSpec spec =
         parseReplacement("Event$ Counter | ValidCard$ Card.IsRemembered | ValidSA$ Spell | Layer$ CantHappen", face);
     EXPECT_EQ(spec.kind, ReplacementSpec::GrantedCantBeCountered);
-    EXPECT_TRUE(spec.counterGrant.hasValidCard);
-    EXPECT_TRUE(spec.counterGrant.validCard.isSupported());
+    EXPECT_TRUE(spec.counterGrant().hasValidCard);
+    EXPECT_TRUE(spec.counterGrant().validCard.isSupported());
 }
 
 TEST(ReplacementCounterGrantedSpecTest, SelfFormWithActiveZonesIsRead)

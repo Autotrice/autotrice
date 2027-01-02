@@ -38,7 +38,7 @@ TEST(DamageReplaceEffectSpecTest, PlayerRedirectIsSupported)
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageRedirectLine);
     EXPECT_TRUE(spec.isApplied());
     EXPECT_TRUE(spec.events & ReplacementSpec::DamageEvent);
-    EXPECT_TRUE(spec.damageRedirect.filter.targetYou);
+    EXPECT_TRUE(spec.damageRedirect().filter.targetYou);
 }
 
 TEST(DamageReplaceEffectSpecTest, OtherPermanentsFormIsSupported)
@@ -48,8 +48,8 @@ TEST(DamageReplaceEffectSpecTest, OtherPermanentsFormIsSupported)
                        "| DamageTarget$ Self | ReplaceWith$ DmgSelf"),
         kSelfBody);
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageRedirectLine);
-    EXPECT_TRUE(spec.damageRedirect.filter.targetYou);
-    EXPECT_TRUE(spec.damageRedirect.filter.hasTargetCard);
+    EXPECT_TRUE(spec.damageRedirect().filter.targetYou);
+    EXPECT_TRUE(spec.damageRedirect().filter.hasTargetCard);
 }
 
 TEST(DamageReplaceEffectSpecTest, SourceFilterIsKept)
@@ -59,7 +59,7 @@ TEST(DamageReplaceEffectSpecTest, SourceFilterIsKept)
                        "ReplaceWith$ DmgSelf | DamageTarget$ Self"),
         kSelfBody);
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageRedirectLine);
-    EXPECT_FALSE(spec.damageRedirect.filter.anySource);
+    EXPECT_FALSE(spec.damageRedirect().filter.anySource);
 }
 
 TEST(DamageReplaceEffectSpecTest, UnsupportedShapesStayUnsupported)
@@ -125,8 +125,8 @@ TEST(DamageReplaceEffectSpecTest, GateOnAPermanentRedirectIsKeptForTheServer)
                               "ReplaceWith$ DmgSelf | DamageTarget$ Self | IsPresent$ Card.Self+untapped"),
                kSelfBody);
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageRedirectLine);
-    EXPECT_TRUE(spec.damageRedirect.filter.condition.conditional);
-    EXPECT_TRUE(spec.damageRedirect.filter.condition.isSupported());
+    EXPECT_TRUE(spec.damageRedirect().filter.condition.conditional);
+    EXPECT_TRUE(spec.damageRedirect().filter.condition.isSupported());
 }
 
 // An Effect's once-only `DamageDone` line whose ReplaceEffect body sends the damage to a player, then the
@@ -155,10 +155,10 @@ TEST(DamageReplaceEffectSpecTest, EffectRedirectToSourceControllerIsSupported)
     EXPECT_TRUE(line.retiresEffect);
     const CardFace face;
     const ReplacementSpec spec = ReplacementSpec::parse(face, line.line);
-    EXPECT_TRUE(spec.prevention.supported()) << spec.prevention.reasons.join(",").toStdString();
-    EXPECT_EQ(spec.prevention.redirectTo, QStringLiteral("ReplacedSourceController"));
-    EXPECT_TRUE(spec.prevention.retiresEffect);
-    EXPECT_FALSE(spec.prevention.permanentSupported());
+    EXPECT_TRUE(spec.prevention().supported()) << spec.prevention().reasons.join(",").toStdString();
+    EXPECT_EQ(spec.prevention().redirectTo, QStringLiteral("ReplacedSourceController"));
+    EXPECT_TRUE(spec.prevention().retiresEffect);
+    EXPECT_FALSE(spec.prevention().permanentSupported());
     const EffectStaticSpec effect = effectOf(kRedirectSvars);
     EXPECT_TRUE(effect.supported()) << effect.reasons.join(",").toStdString();
 }
@@ -172,8 +172,8 @@ TEST(DamageReplaceEffectSpecTest, EffectRedirectToYouIsSupported)
     const EffectReplacementLine line = effectReplacementLine(svars.value("Redirect"), svars);
     const CardFace face;
     const ReplacementSpec spec = ReplacementSpec::parse(face, line.line);
-    EXPECT_TRUE(spec.prevention.supported()) << spec.prevention.reasons.join(",").toStdString();
-    EXPECT_EQ(spec.prevention.redirectTo, QStringLiteral("You"));
+    EXPECT_TRUE(spec.prevention().supported()) << spec.prevention().reasons.join(",").toStdString();
+    EXPECT_EQ(spec.prevention().redirectTo, QStringLiteral("You"));
 }
 
 TEST(DamageReplaceEffectSpecTest, EffectRedirectStaysManualWithoutTheTailOrWithOtherTargets)
@@ -203,8 +203,8 @@ TEST(DamageReplaceEffectSpecTest, RedirectToNeverReadsAsAPermanentLine)
         specOf(QStringLiteral("R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | Prevent$ True | "
                               "RetiresEffect$ True | RedirectTo$ You"),
                QString());
-    EXPECT_FALSE(spec.prevention.permanentSupported());
+    EXPECT_FALSE(spec.prevention().permanentSupported());
     const ReplacementSpec noRetire =
         specOf(QStringLiteral("R:Event$ DamageDone | ValidTarget$ You | Prevent$ True | RedirectTo$ You"), QString());
-    EXPECT_FALSE(noRetire.prevention.supported());
+    EXPECT_FALSE(noRetire.prevention().supported());
 }

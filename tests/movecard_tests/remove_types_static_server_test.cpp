@@ -281,10 +281,10 @@ protected:
         return serverrules::anyTypeChangingStatic({players[0], players[1]}, server.library);
     }
 
-    QSet<const Server_Card *> recompute()
+    QSet<quintptr> recompute()
     {
         GameEventStorage ges;
-        QSet<const Server_Card *> uncertain;
+        QSet<quintptr> uncertain;
         recomputePtStatics(game, server.library, ges, &uncertain);
         return uncertain;
     }
@@ -319,7 +319,7 @@ TEST_F(RemoveTypesStaticTest, AGodLeavesTheOtherCreaturesTheirAnthem)
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     put(players[0], "Test Anthem", ZoneNames::TABLE);
     EXPECT_FALSE(anyTypeChange());
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), QString("3/3"));
     EXPECT_NE(god->getPT(), QString("6/8")); // no creature at devotion 1, so no anthem
     put(players[0], "Test Shrine", ZoneNames::TABLE);
@@ -539,7 +539,7 @@ TEST_F(RemoveTypesStaticTest, PlaneswalkerIsANinjaCreatureOnItsControllersTurn)
     Server_Card *walker = put(players[0], "Test Walker", ZoneNames::TABLE);
     game->turn().setActivePlayer(players[0]->getPlayerId());
     EXPECT_EQ(typesOf(walker), (QStringList{"Legendary", "Creature", "Ninja"})); // Kaito is no creature type
-    EXPECT_FALSE(recompute().contains(walker));
+    EXPECT_FALSE(recompute().contains(walker->getSerial()));
     EXPECT_EQ(walker->getPT(), QString("3/4"));
     EXPECT_EQ(kw(walker).keywords, (QStringList{"Hexproof"}));
     game->turn().setActivePlayer(players[1]->getPlayerId());

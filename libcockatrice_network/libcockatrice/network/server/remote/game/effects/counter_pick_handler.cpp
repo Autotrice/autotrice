@@ -29,6 +29,7 @@
 #include <libcockatrice/rules/effects/counter_pick_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -447,12 +448,12 @@ public:
             return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
         }
         // `ChoiceZone$ Exile` picks among the exiled cards (a fixed kind and a fixed number).
-        const QString &choiceZone = linkSpec->choiceZone;
-        const bool inExile = choiceZone == QLatin1String("Exile");
-        if (choiceZone != QLatin1String("Battlefield") && !inExile) {
+        // Only the two zones whose cards this handler can take counters from.
+        const QString poolZone = rules::forgeZoneToServerZoneIn(linkSpec->choiceZone, {"Battlefield", "Exile"});
+        if (poolZone.isEmpty()) {
             return QStringLiteral("counters are only picked on the battlefield or in exile; do it by hand");
         }
-        const QString poolZone = inExile ? QString(ZoneNames::EXILE) : QString(ZoneNames::TABLE);
+        const bool inExile = poolZone == QLatin1String(ZoneNames::EXILE);
         const QString &type = linkSpec->counterType;
         const QString kind = Server_Card::normalizeCounterType(type);
         if (kind.isEmpty() || type == QLatin1String("All") || type == QLatin1String("EachNotOn")) {

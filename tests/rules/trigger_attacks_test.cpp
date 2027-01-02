@@ -120,8 +120,8 @@ TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
               (QStringList{"trigger-param:Attacks.CheckSVar", "trigger-param:Attacks.SVarCompare"}));
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | Alone$ False | Execute$ X"),
               QStringList{"trigger-param:Attacks.Alone"});
-    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | OptionalDecider$ TriggeredAttackingPlayer | Execute$ X"),
-              QStringList{"trigger-param:Attacks.OptionalDecider"});
+    EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self | OptionalDecider$ TriggeredAttackingPlayer | Execute$ X")
+                    .isEmpty());
     // A watcher may sit in exile too (TriggerZones$ Exile), or in the hand; the ante zone stays manual.
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Exile | Execute$ X").isEmpty());
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Hand | Execute$ X").isEmpty());

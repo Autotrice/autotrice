@@ -451,6 +451,18 @@ private:
     QString gateApi;
 };
 
+/// True when a keyword read returned @p unknown with either @p unscopedUnknown or a damage-changing keyword
+/// (Lifelink, Deathtouch, Infect, Wither) in @p uncertain.
+bool keywordStateInDoubt(bool unknown, bool unscopedUnknown, const QStringList &uncertain);
+
+/// True when a damage source's keyword state cannot be trusted for damage planning: either keywordsKnown is false, or
+/// keywordsIncomplete is true and @p liveSource is null, off the battlefield, or combatKeywordsOf reports an unscoped
+/// unknown or an uncertain damage-changing keyword (Lifelink, Deathtouch, Infect, Wither).
+bool damageKeywordsInDoubt(const rules::CardScriptLibrary &library,
+                           const Server_Card *liveSource,
+                           bool keywordsKnown,
+                           bool keywordsIncomplete);
+
 } // namespace damageplanner
 
 #endif

@@ -21,7 +21,10 @@ namespace
 /// The caster's own effect with an `Amount$` that is a number or an amount worked out at resolve time (or none).
 /// `Defined$ Remembered` manifests the cards an earlier link remembered; other `Defined$` forms, `Choices$` and
 /// repeats (`Times$`) stay manual.
-QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+QStringList checkAmountOnly(const ScriptAbility &ability,
+                            bool playerChosen,
+                            const QMap<QString, QString> *svars,
+                            bool parentTargetController = false)
 {
     // Shuffle$ is judged below (it is only a no-op on a remembered pile).
     static const QSet<QString> base = {"Amount",    "DefinedPlayer", "RememberManifested", "ValidTgts", "TargetMin",
@@ -139,7 +142,7 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
         const bool ofExiledWithSource = who == QLatin1String("Player.HasCardsInExile_Card.ExiledWithSource_GE1") &&
                                         !ability.has(QStringLiteral("ValidTgts"));
         const bool namedPlayers = who == QLatin1String("You") || who == QLatin1String("Player") ||
-                                  spec.isOpponentsOnly() || who == QLatin1String("Targeted");
+                                  spec.isOpponentsOnly() || who == QLatin1String("Targeted") || parentTargetController;
         if (ability.api == QLatin1String("Incubate") || !(namedPlayers || ofRemembered || ofExiledWithSource)) {
             reasons.append(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
         }
@@ -200,14 +203,15 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
 namespace
 {
 /// Manifest for an earlier target's controller.
-void manifestInContext(const CheckContext &context, CheckResult &out)
+void checkManifestInContext(const CheckContext &context, CheckResult &out)
 {
     const ScriptAbility &ability = context.ability;
-    if ((ability.api == QLatin1String("Manifest") || ability.api == QLatin1String("ManifestDread")) &&
+    // Manifest for an earlier target's controller.
+    const bool parentTargetController =
+        context.scope && (ability.api == QLatin1String("Manifest") || ability.api == QLatin1String("ManifestDread")) &&
         context.hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
-        ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController")) {
-        out.settle(RefusalReason::param(ability.api, QStringLiteral("DefinedPlayer")));
-    }
+        ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController");
+    out.refuse(checkAmountOnly(ability, context.playerChosen, context.svars, parentTargetController));
 }
 } // namespace
 
@@ -216,7 +220,7 @@ void registerManifestChecks(EffectRegistry &registry)
     for (const QString &api : {QStringLiteral("Manifest"), QStringLiteral("ManifestDread"), QStringLiteral("Incubate"),
                                QStringLiteral("Cloak")}) {
         EffectCheck check;
-        check.check = inContext(listCheck(checkAmountOnly), manifestInContext);
+        check.check = checkManifestInContext;
         check.changesBoard = true;
         registry.add(api, check);
     }

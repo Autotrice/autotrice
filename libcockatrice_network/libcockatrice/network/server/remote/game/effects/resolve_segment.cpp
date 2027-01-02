@@ -12,6 +12,7 @@
 #include "resolve_internal.h"
 #include "step_effects.h"
 
+#include <QScopeGuard>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_specs/fight_link_spec.h>
@@ -2242,10 +2243,11 @@ struct SegmentPlanner
         }
         if (!rememberAll.isEmpty()) {
             const QString zoneWord = rules::ResolveSegmentLinkSpec(link).rememberZone().trimmed();
-            const bool battlefield = zoneWord.isEmpty() || zoneWord == QLatin1String("Battlefield");
+            // No RememberZone$ is the battlefield. Not the stack or command zone: remembering from them stays manual.
             const QString zoneName =
-                battlefield ? QString::fromLatin1(ZoneNames::TABLE)
-                            : rules::forgeZoneToServerZoneIn(zoneWord, {"Graveyard", "Exile", "Hand", "Library"});
+                rules::forgeZoneToServerZoneIn(zoneWord.isEmpty() ? QStringLiteral("Battlefield") : zoneWord,
+                                               {"Battlefield", "Graveyard", "Exile", "Hand", "Library"});
+            const bool battlefield = zoneName == QLatin1String(ZoneNames::TABLE);
             rules::DefinedSpec spec;
             spec.form = QStringLiteral("RememberAll$ ") + rememberAll;
             spec.kind = battlefield ? rules::DefinedSpec::ValidCards : rules::DefinedSpec::ValidZone;
@@ -4738,6 +4740,7 @@ QString runResolveSegment(SegmentContext &seg,
         }
     } xPaidGuard{card, card ? card->getXPaid() : -1, planCommitted};
     RememberedCards remembered = seg.remembered; // planning-time / segment-local; serialized by ID across pauses
+    const auto clearPileState = qScopeGuard([&remembered] { minigames::TwoPilesHandler::clearPlanState(&remembered); });
     SegmentPlanner planner(seg, prompts, ges, remembered);
 
     if (const std::optional<QString> refusal = planner.planAllLinks()) {

@@ -708,8 +708,20 @@ TEST_F(EffectStaticTest, ForgettingAMovedCardKeepsTheEffectAndUndoTakesItBack)
     game->recomputeStatics(ges3);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_TRUE(game->getEffectStatics()[0].remembered.isEmpty());
-    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    // The bear was moved to the graveyard after Test Gift resolved, so reconcile refuses the undo without changing
+    // state (docs/undo-authority.md rule 3).
+    Command_UndoResolve undoCmd;
+    ResponseContainer undoRc(0);
+    GameEventStorage undoGes;
+    EXPECT_EQ(players[0]->cmdUndoResolve(undoCmd, undoRc, undoGes), Response::RespContextError);
+    QString undoReason;
+    for (const auto *item : undoGes.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
+            undoReason = QString::fromStdString(item->getGameEvent().GetExtension(Event_GameLogNotice::ext).reason());
+        }
+    }
+    EXPECT_TRUE(undoReason.contains(QStringLiteral("moved"))) << undoReason.toStdString();
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
 }
 
 TEST_F(EffectStaticTest, ReplacementAndMultiStaticSupportCheck)

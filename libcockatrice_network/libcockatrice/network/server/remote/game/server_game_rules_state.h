@@ -258,6 +258,30 @@ struct Server_Game::RulesState
     int nextPhaseSkipId = 1;
 
     int takeExtraPhaseRedirect(Server_Game &game, int fromPhase, int intendedPhase, ExtraPhaseRedirect &redirect);
+
+    /// Copies the match-scoped members from @p previous into this fresh RulesState, so resetRulesForNewGame() resets
+    /// every other field (including any added later) by construction (#4649).
+    void preserveMatchScoped(RulesState &previous)
+    {
+        gapRecorderPtr = std::move(previous.gapRecorderPtr);
+        gapFlushDeadline = previous.gapFlushDeadline;
+        nextResolveRecordId = previous.nextResolveRecordId;
+        nextPromptId = previous.nextPromptId;
+        nextSpliceOfferId = previous.nextSpliceOfferId;
+        lastCombatSerial = previous.lastCombatSerial;
+        commandSerial = previous.commandSerial;
+        turnHistoryEpoch = previous.turnHistoryEpoch;
+        nextMomentId = previous.nextMomentId;
+        nextEffectId = previous.nextEffectId;
+        nextTimestamp = previous.nextTimestamp;
+        nextChoiceSequence = previous.nextChoiceSequence;
+        nextControlEffectId = previous.nextControlEffectId;
+        nextTurnControlSerial = previous.nextTurnControlSerial;
+        nextExtraPhaseId = previous.nextExtraPhaseId;
+        nextPhaseSkipId = previous.nextPhaseSkipId;
+        phaseStops = std::move(previous.phaseStops);
+        turnHooks = std::move(previous.turnHooks);
+    }
 };
 
 #endif

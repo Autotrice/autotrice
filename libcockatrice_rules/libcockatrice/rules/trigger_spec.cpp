@@ -48,12 +48,16 @@ const QStringList &gateKeys()
 /// FlippedCoinOnce as FlippedCoin).
 void removeUnsupported(TriggerSpec &spec, const QStringList &keys)
 {
+    constexpr qsizetype kPrefixLen = sizeof("trigger-param:") - 1;
     for (const QString &key : keys) {
         const QString suffix = QLatin1Char('.') + key;
         const QStringList listed = spec.unsupported;
         for (const QString &reason : listed) {
             if (reason.startsWith(QLatin1String("trigger-param:")) && reason.endsWith(suffix)) {
-                settle(spec.unsupported, RefusalReason::fromLegacy(reason));
+                const qsizetype modeLen = reason.size() - kPrefixLen - suffix.size();
+                if (modeLen > 0) {
+                    settle(spec.unsupported, RefusalReason::triggerParam(reason.mid(kPrefixLen, modeLen), key));
+                }
             }
         }
     }
@@ -224,8 +228,7 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     QStringList present;
     // The reason a mode gave for one parameter, dropped once something reads it.
     const auto dropReason = [&spec](const QString &key) {
-        settle(spec.unsupported,
-               RefusalReason::fromLegacy(QStringLiteral("trigger-param:") + spec.mode + QLatin1Char('.') + key));
+        settle(spec.unsupported, RefusalReason::triggerParam(spec.mode, key));
     };
     // A source that waits in the command zone or in exile asks `IsPresent$ Card.Self` (or StrictlySelf) /
     // `PresentZone$`. The board the gate measures has neither zone, so the server compares the source's zone.

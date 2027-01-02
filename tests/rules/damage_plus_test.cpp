@@ -31,9 +31,9 @@ TEST(DamagePlus, RaiseToTheHoldersPower)
 {
     const ReplacementSpec spec = parse(kRaise, "X", "Count$CardPower");
     ASSERT_EQ(spec.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::RaiseToPower);
-    EXPECT_TRUE(spec.damageAmount.filter.nonCombatOnly);
-    EXPECT_TRUE(spec.damageAmount.filter.targetOpponent);
+    EXPECT_EQ(spec.damageAmount().mode, ReplacementSpec::DamageAmount::RaiseToPower);
+    EXPECT_TRUE(spec.damageAmount().filter.nonCombatOnly);
+    EXPECT_TRUE(spec.damageAmount().filter.targetOpponent);
 }
 
 TEST(DamagePlus, OtherBoundsStayUnsupported)
@@ -46,8 +46,8 @@ TEST(DamagePlus, AddsALiteralAmount)
 {
     const ReplacementSpec direct = parse(kPlus, "ReplaceCount$DamageAmount/Plus.1");
     ASSERT_EQ(direct.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(direct.damageAmount.mode, ReplacementSpec::DamageAmount::Plus);
-    EXPECT_EQ(direct.damageAmount.amount, 1);
-    EXPECT_EQ(parse(kPlus, "X", "ReplaceCount$DamageAmount/Plus.2").damageAmount.amount, 2);
+    EXPECT_EQ(direct.damageAmount().mode, ReplacementSpec::DamageAmount::Plus);
+    EXPECT_EQ(direct.damageAmount().amount, 1);
+    EXPECT_EQ(parse(kPlus, "X", "ReplaceCount$DamageAmount/Plus.2").damageAmount().amount, 2);
     EXPECT_EQ(parse(kPlus, "X", "ReplaceCount$DamageAmount/Plus.Y").kind, ReplacementSpec::Unsupported);
 }

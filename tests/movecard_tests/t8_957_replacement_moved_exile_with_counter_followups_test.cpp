@@ -199,8 +199,8 @@ TEST_F(T8957Test, ScriptIsAccepted)
     lib.addScript("hitter", kScripts[1][1]);
     const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[1][1]));
     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(script.faces[0], script.faces[0].replacements[0]);
-    EXPECT_TRUE(spec.moveBody.present);
-    EXPECT_TRUE(spec.moveBody.reasons.isEmpty()) << spec.moveBody.reasons.join(",").toStdString();
+    EXPECT_TRUE(spec.moveBody().present);
+    EXPECT_TRUE(spec.moveBody().reasons.isEmpty()) << spec.moveBody().reasons.join(",").toStdString();
 }
 
 TEST_F(T8957Test, OpponentCreatureIsExiledWithHitCounter)

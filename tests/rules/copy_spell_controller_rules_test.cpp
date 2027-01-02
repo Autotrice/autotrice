@@ -78,3 +78,14 @@ TEST(CopySpellController, SharedPlayerWordsAreReadAndUnknownFormsStayManual)
     EXPECT_TRUE(mentions(odd, "CopySpellAbility.RememberNewCard"))
         << odd.abilities.value(0).reasons.join(",").toStdString();
 }
+
+TEST(CopySpellController, TargetedPlayerControllerKeepsPlayerValidTgtsSupported)
+{
+    for (const char *line : {"SP$ CopySpellAbility | ValidTgts$ Player | Controller$ TargetedPlayer",
+                             "SP$ CopySpellAbility | ValidTgts$ Opponent | Controller$ Targeted"}) {
+        const FaceSupport s = judge(QLatin1String(line));
+        ASSERT_EQ(s.abilities.size(), 1) << line;
+        EXPECT_TRUE(s.abilities.value(0).reasons.isEmpty())
+            << line << " -> " << s.abilities.value(0).reasons.join(",").toStdString();
+    }
+}

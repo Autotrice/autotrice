@@ -68,7 +68,8 @@ void effecthandlers::planTransformLines(const EffectPlanContext &ctx,
                 controller, card, text.isEmpty() ? why : QStringLiteral("%1: %2").arg(why, text)));
         };
         const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(toFace, line);
-        if (!(spec.events & rules::ReplacementSpec::TransformEvent) || !spec.runChain || !spec.bodySupported(toFace)) {
+        if (!(spec.events & rules::ReplacementSpec::TransformEvent) || !spec.runChain() ||
+            !spec.bodySupported(toFace)) {
             leaveToPlayers(text.isEmpty()
                                ? QStringLiteral("what happens as it transforms into %1 is not automated; do it by hand")
                                      .arg(toFace.name)
