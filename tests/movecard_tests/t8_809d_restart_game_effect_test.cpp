@@ -7,6 +7,7 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
@@ -392,21 +393,36 @@ TEST_F(RestartGameEffectTest, UndoBeforeTheRestartKeepsTheOldGameAndItsStack)
 
 TEST_F(RestartGameEffectTest, UndoOfTheEffectDropsAPendingRestart)
 {
-    const auto handler = EffectHandlerRegistry::instance().find(QStringLiteral("RestartGame"));
-    ASSERT_NE(handler, nullptr);
+    const auto before = gamestate::GameStateSnapshot::capture(game);
     RestartRequest request;
     request.activatorId = players[0]->getPlayerId();
+    request.keep.append(RestartKeep{players[1]->getPlayerId(), CardRef{QStringLiteral("Test Bear"), QString()}});
     game->requestRestart(request);
     ASSERT_TRUE(game->hasPendingRestart());
+    const auto after = gamestate::GameStateSnapshot::capture(game);
+    EXPECT_FALSE(before.sameAs(after));
 
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = QStringLiteral("RestartGame");
-    EXPECT_TRUE(handler->checkUndo(game, step).isEmpty());
-    GameEventStorage ges;
-    handler->undo(game, step, ges);
+    const auto delta = gamestate::GameStateDelta::diff(before, after);
+    ASSERT_FALSE(delta.isEmpty());
+    QString reason;
+    ASSERT_TRUE(delta.apply(game, &reason)) << reason.toStdString();
 
     EXPECT_FALSE(game->hasPendingRestart());
+    GameEventStorage ges;
     EXPECT_FALSE(game->runPendingRestart(ges));
-    EXPECT_FALSE(handler->checkUndo(game, step).isEmpty()) << "nothing pending: the game already restarted";
+    EXPECT_TRUE(before.sameAs(gamestate::GameStateSnapshot::capture(game)));
+
+    // Reconcile drops a still-pending restart (rules-only, so visible `changed` stays false) and is a no-op once clear.
+    game->requestRestart(request);
+    ASSERT_TRUE(game->hasPendingRestart());
+    bool changed = true;
+    ASSERT_TRUE(delta.reconcile(game, &reason, &after, &changed)) << reason.toStdString();
+    EXPECT_FALSE(changed);
+    EXPECT_FALSE(game->hasPendingRestart());
+    EXPECT_FALSE(game->runPendingRestart(ges));
+
+    changed = true;
+    ASSERT_TRUE(delta.reconcile(game, &reason, &before, &changed)) << reason.toStdString();
+    EXPECT_FALSE(changed);
+    EXPECT_FALSE(game->hasPendingRestart());
 }

@@ -173,6 +173,8 @@ struct StaticCondition
     /// PresentZone$ (counters included, through the SVar's `$CardCounters.TYPE`). A part that can't be known
     /// is left empty.
     [[nodiscard]] StaticConditionCounts measure(const BoardView &board, const QMap<QString, QString> &svars) const;
+    /// Same as above over a read-only @ref BoardOverlay (fast-paths directly to the base view when no overrides exist).
+    [[nodiscard]] StaticConditionCounts measure(const BoardOverlay &board, const QMap<QString, QString> &svars) const;
 
     /// Yes or No from the supplied counts; Unknown when unsupported or a needed count is missing.
     [[nodiscard]] Match evaluate(const StaticConditionCounts &counts) const;

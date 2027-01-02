@@ -9,6 +9,7 @@
 #include "../effect_support_offer_lifecycle.h"
 #include "../effect_support_repeat.h"
 #include "../effect_support_replacement_gates.h"
+#include "../server_rules_support.h"
 #include "../server_stack_service.h"
 #include "../server_trigger_event.h"
 #include "resolve_internal.h"
@@ -460,12 +461,16 @@ void noteCreatedTokensInRecord(Server_Game *game,
             continue;
         }
         auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(created.playerId, nullptr));
-        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+        // A token created in this segment still entered even if a later link phased it out.
+        const QList<Server_Card *> cards = serverrules::tableCardsOf(owner);
         for (int tokenId : created.createdTokenIds) {
-            if (Server_Card *token = table ? table->getCard(tokenId) : nullptr) {
-                if (!alreadyEntered.contains(token)) {
-                    alreadyEntered.insert(token);
-                    game->noteEntered(token);
+            for (Server_Card *token : cards) {
+                if (token->getId() == tokenId) {
+                    if (!alreadyEntered.contains(token)) {
+                        alreadyEntered.insert(token);
+                        game->noteEntered(token);
+                    }
+                    break;
                 }
             }
         }

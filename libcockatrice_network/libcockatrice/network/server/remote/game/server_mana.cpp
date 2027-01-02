@@ -59,6 +59,7 @@
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
+#include <libcockatrice/rules/board_overlay.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cast_number.h>
 #include <libcockatrice/rules/cost_words.h>
@@ -102,11 +103,11 @@ void applyUpgrades(Server_Game *game,
             continue;
         }
         const QList<Server_Player *> players = serverrules::livePlayers(game);
-        rules::BoardView board = serverrules::buildBoard(players, library, controller, card,
-                                                         serverrules::anyTypeChangingStatic(players, library));
+        rules::BoardOverlay board(serverrules::buildBoardShared(players, library, controller, card,
+                                                                serverrules::anyTypeChangingStatic(players, library)));
         const rules::CardFacts own = serverrules::factsOf(library, card, true, true);
         if (!card->getFaceDown() && own.countersKnown) {
-            board.sourceCounters = own.counters; // the gate may count the source's own counters
+            board.setSourceCounters(own.counters); // the gate may count the source's own counters
         }
         const rules::Match match = ability.upgradeWhen.evaluate(ability.upgradeWhen.measure(board, face.svars));
         if (match == rules::Match::Unknown) {
@@ -1051,14 +1052,14 @@ std::optional<int> amountOf(const rules::ManaAbility &ability,
         return ability.amount;
     }
     const QList<Server_Player *> players = serverrules::livePlayers(game);
-    rules::BoardView board =
-        serverrules::buildBoard(players, library, player, card, serverrules::anyTypeChangingStatic(players, library));
+    rules::BoardOverlay board(serverrules::buildBoardShared(players, library, player, card,
+                                                            serverrules::anyTypeChangingStatic(players, library)));
     if ((ability.tapAmountIsX || ability.sacAmountIsX) && tapPicks >= 0) {
-        board.xPaid = tapPicks;
+        board.setXPaid(tapPicks);
     }
     if (ability.sacToExile && exiledPick) {
         // `Exile<1/Valid>` (Food Chain): `Exiled$CardManaCost` is the card the cost exiled, as it was when paid.
-        board.paidExiled = QList<rules::CardFacts>{serverrules::factsOf(library, exiledPick, true)};
+        board.setPaidExiled(QList<rules::CardFacts>{serverrules::factsOf(library, exiledPick, true)});
     }
     return ability.count.evaluate(board);
 }
@@ -5957,71 +5958,75 @@ bool isBookkeepingPlayerCounter(const Server_Player *player, const Server_Counte
 /// own source (`Count$CardPower`, `Count$CardCounters.OIL`) and how many players there are. With @p pricing (a
 /// `Relative$ True` read), the spell being priced is taken out of the turn's cast history: the history already holds
 /// it, but "for each other spell" means the ones cast before it.
-rules::BoardView costBoard(Server_Game *game,
-                           const rules::CardScriptLibrary &library,
-                           const Server_Player *controller,
-                           const Server_Card *source,
-                           const Server_Card *pricing = nullptr)
+rules::BoardOverlay costBoard(Server_Game *game,
+                              const rules::CardScriptLibrary &library,
+                              const Server_Player *controller,
+                              const Server_Card *source,
+                              const Server_Card *pricing = nullptr)
 {
     const QList<Server_Player *> players = serverrules::livePlayers(game);
-    rules::BoardView board = serverrules::buildBoard(players, library, controller, source,
-                                                     serverrules::anyTypeChangingStatic(players, library));
+    const std::shared_ptr<const rules::BoardView> base = serverrules::buildBoardShared(
+        players, library, controller, source, serverrules::anyTypeChangingStatic(players, library));
+    rules::BoardOverlay board(base);
     // A player's counters also hold the game's bookkeeping (see isBookkeepingPlayerCounter): a count of
     // counters among players reads the rules counters only. playerStats has one entry per live player, in order.
-    for (int i = 0; i < board.playerStats.size() && i < players.size(); ++i) {
+    QList<rules::PlayerStats> stats = base->playerStats;
+    for (int i = 0; i < stats.size() && i < players.size(); ++i) {
         QMap<QString, int> counters;
         for (const Server_Counter *counter : players.at(i)->getCounters()) {
             if (!isBookkeepingPlayerCounter(players.at(i), counter)) {
                 counters[rules::playerCounterKey(counter->getName())] += counter->getCount();
             }
         }
-        board.playerStats[i].counters = counters;
+        stats[i].counters = std::move(counters);
     }
+    board.setPlayerStats(std::move(stats));
     if (source && !source->getFaceDown()) {
         const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
         if (own.powerKnown) {
-            board.sourcePower = own.power;
-            board.sourceToughness = own.toughness;
+            board.setSourcePower(own.power);
+            board.setSourceToughness(own.toughness);
         }
         if (own.countersKnown) {
-            board.sourceCounters = own.counters;
+            board.setSourceCounters(own.counters);
         }
     }
-    board.playerCount = static_cast<int>(players.size());
-    board.opponentCount = static_cast<int>(players.size()) - 1;
-    // buildBoard may already have listed the opponents (automated games); list each once.
-    board.opponentIds.clear();
+    board.setPlayerCount(static_cast<int>(players.size()));
+    board.setOpponentCount(static_cast<int>(players.size()) - 1);
+    // buildBoardShared may already have listed the opponents (automated games); list each once.
+    QList<int> opponentIds;
     for (const Server_Player *other : players) {
         if (other != controller) {
-            board.opponentIds.append(other->getPlayerId());
+            opponentIds.append(other->getPlayerId());
         }
     }
-    if (pricing && board.turnHistory && !CastPreviewOverlay::castFromZoneOf(pricing).isEmpty()) {
+    board.setOpponentIds(std::move(opponentIds));
+    if (pricing && base->turnHistory && !CastPreviewOverlay::castFromZoneOf(pricing).isEmpty()) {
         // The spell being priced is already a cast in the history; a relative count reads the casts before it.
-        auto history = std::make_shared<rules::TurnHistory>(*board.turnHistory);
+        auto history = std::make_shared<rules::TurnHistory>(*base->turnHistory);
         for (int i = history->casts.size() - 1; i >= 0; --i) {
             if (history->casts.at(i).casterId == controller->getPlayerId()) {
                 history->casts.removeAt(i);
                 break;
             }
         }
-        board.turnHistory = history;
+        board.setTurnHistory(std::move(history));
     }
     // `Count$YourLifeTotal` / `Count$YourStartingLife` (and the CheckSVar$ that compares them).
     if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
-        board.yourLife = life->getCount();
+        board.setYourLife(life->getCount());
     }
-    board.startingLife = game->getStartingLifeTotal();
+    board.setStartingLife(game->getStartingLifeTotal());
     // The facts only a running game knows, from the controller's side, as the effect board reads them
     // (effect_support.cpp): `Count$StartingPlayer`, `Count$YourTurns`, `Count$InOwnMainPhase` and `Count$Night`
     const int starting = game->getStartingPlayer();
     if (starting >= 0) {
-        board.startingPlayer = starting == controller->getPlayerId();
+        board.setStartingPlayer(starting == controller->getPlayerId());
     }
-    board.yourTurns = game->turn().getTurnsTaken(controller->getPlayerId());
-    board.inOwnMainPhase = game->turn().getActivePlayer() == controller->getPlayerId() &&
-                           TurnService::isMainPhase(game->turn().getActivePhase());
-    board.isNight = game->getDayTime() == Server_Game::DayTime::Night;
+    board.setYourTurns(game->turn().getTurnsTaken(controller->getPlayerId()));
+    board.setInOwnMainPhase(game->turn().getActivePlayer() == controller->getPlayerId() &&
+                            TurnService::isMainPhase(game->turn().getActivePhase()));
+    board.setIsNight(game->getDayTime() == Server_Game::DayTime::Night);
     // A hand is hidden from everyone but its owner: the caster's own cards are listed so a typed condition such as
     // `IsPresent$ Land.YouOwn | PresentZone$ Hand` can be matched (the selector itself keeps to your own hand).
     if (const Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND, nullptr)) {
@@ -6035,7 +6040,7 @@ rules::BoardView costBoard(Server_Game *game,
             facts.youOwn = true;
             handFacts.append(facts);
         }
-        board.yourHand = handFacts;
+        board.setYourHand(std::move(handFacts));
     }
     return board;
 }
@@ -6359,7 +6364,7 @@ void considerCostStatic(CostChanges &out,
         // IsPresent$ / PresentZone$ / PresentCompare$ (Trinisphere: this permanent untapped), measured from the
         // static's own side of the table.
         if (mod.condition.conditional) {
-            const rules::BoardView board = costBoard(game, library, controller, source, nullptr);
+            const rules::BoardOverlay board = costBoard(game, library, controller, source, nullptr);
             const rules::Match holds = mod.condition.evaluate(mod.condition.measure(board, sourceFace.svars));
             if (holds == rules::Match::No) {
                 return;
@@ -6550,12 +6555,12 @@ void considerCostStatic(CostChanges &out,
         case rules::Match::Yes:
             break;
     }
-    std::optional<rules::BoardView> board;
+    std::optional<rules::BoardOverlay> board;
     const Server_Player *boardOwner = mod.relative ? caster : controller;
-    auto boardNow = [&]() -> const rules::BoardView & {
+    auto boardNow = [&]() -> const rules::BoardOverlay & {
         if (!board) {
             board = costBoard(game, library, boardOwner, source, mod.relative ? spell : nullptr);
-            board->chosenNumber = chosenNumber; // an effect's `SetChosenNumber$`, read as `Count$ChosenNumber`
+            board->setChosenNumber(chosenNumber); // an effect's `SetChosenNumber$`, read as `Count$ChosenNumber`
         }
         return *board;
     };
@@ -6744,7 +6749,7 @@ void considerCostStatic(CostChanges &out,
     }
     if (mod.tally != rules::CostModifier::Tally::None) {
         const std::optional<int> value =
-            costTally(mod, game, library, boardNow(), mod.relative ? caster : controller, source, spell);
+            costTally(mod, game, library, *boardNow().base(), mod.relative ? caster : controller, source, spell);
         if (!value) {
             veto();
             return;
@@ -7732,11 +7737,12 @@ bool altOptionHolds(Server_Game *game,
         }
     } else if (alt.condition.conditional) {
         const QList<Server_Player *> players = serverrules::livePlayers(game);
-        rules::BoardView board = serverrules::buildBoard(players, library, const_cast<Server_Player *>(player), spell,
-                                                         serverrules::anyTypeChangingStatic(players, library));
+        rules::BoardOverlay board(serverrules::buildBoardShared(players, library, const_cast<Server_Player *>(player),
+                                                                spell,
+                                                                serverrules::anyTypeChangingStatic(players, library)));
         if (spell->getZone() && spell->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
-            board.spellsCastThisGame && *board.spellsCastThisGame > 0) {
-            --*board.spellsCastThisGame;
+            board.spellsCastThisGame() && *board.spellsCastThisGame() > 0) {
+            board.setSpellsCastThisGame(*board.spellsCastThisGame() - 1);
         }
         holds = alt.condition.evaluate(alt.condition.measure(board, spellFace.svars));
     }
@@ -9412,13 +9418,13 @@ std::optional<CostPayResult> selectAlternativeCost(TotalCostContext &ctx,
             }
         } else if (alt.condition.conditional) {
             const QList<Server_Player *> players = serverrules::livePlayers(game);
-            rules::BoardView board = serverrules::buildBoard(players, *library, player, spell,
-                                                             serverrules::anyTypeChangingStatic(players, *library));
+            rules::BoardOverlay board(serverrules::buildBoardShared(
+                players, *library, player, spell, serverrules::anyTypeChangingStatic(players, *library)));
             // `Count$YouCastThisGame` asks about the spells cast before this one; its cast was recorded when it
             // went to the stack. A preview from another zone has not been recorded yet: nothing to take off.
             if (spell->getZone() && spell->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
-                board.spellsCastThisGame && *board.spellsCastThisGame > 0) {
-                --*board.spellsCastThisGame;
+                board.spellsCastThisGame() && *board.spellsCastThisGame() > 0) {
+                board.setSpellsCastThisGame(*board.spellsCastThisGame() - 1);
             }
             holds = alt.condition.evaluate(alt.condition.measure(board, spellFace->svars));
         }

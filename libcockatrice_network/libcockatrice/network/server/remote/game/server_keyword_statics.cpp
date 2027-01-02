@@ -1625,8 +1625,7 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
     for (Server_Player *player : serverrules::livePlayers(game)) {
         const ManaTapper tapper(game, player, library);
         const int playerId = player->getPlayerId();
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        for (Server_Card *card : serverrules::tableCardsOf(player)) {
             const QString eotBuffs = shieldForAll || buffed.contains({playerId, card->getId()})
                                          ? game->buffs().eotSummaryOf(playerId, card->getId())
                                          : QString();

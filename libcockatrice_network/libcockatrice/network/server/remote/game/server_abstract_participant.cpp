@@ -1517,9 +1517,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         int gyCount = 0;
         int exileCount = 0;
         for (const Server_Player *pl : serverrules::livePlayers(g)) {
-            if (const auto *z = pl->getZones().value(ZoneNames::TABLE, nullptr)) {
-                permCount += static_cast<int>(z->getCards().size());
-            }
+            permCount += static_cast<int>(serverrules::tableCardsOf(pl).size());
             if (const auto *z = pl->getZones().value(ZoneNames::GRAVE, nullptr)) {
                 gyCount += static_cast<int>(z->getCards().size());
             }

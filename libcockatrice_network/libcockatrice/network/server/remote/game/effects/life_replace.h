@@ -18,6 +18,7 @@
 #include "replacement_order.h"
 
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/rules/board_overlay.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/link_specs/life_replace_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
@@ -43,10 +44,10 @@ inline rules::Match lifeReplacementCondition(const rules::StaticCondition &condi
     if (!game) {
         return rules::Match::Unknown;
     }
-    rules::BoardView board = serverrules::buildBoard(players, library, controller, source,
-                                                     serverrules::anyTypeChangingStatic(players, library));
+    rules::BoardOverlay board(serverrules::buildBoardShared(players, library, controller, source,
+                                                            serverrules::anyTypeChangingStatic(players, library)));
     if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
-        board.yourLife = life->getCount();
+        board.setYourLife(life->getCount());
     }
     return condition.evaluate(condition.measure(board, face.svars));
 }

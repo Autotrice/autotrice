@@ -74,6 +74,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_card_mana.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/board_overlay.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -2316,12 +2317,12 @@ TEST_F(RulesRecomputePerfTest, StolenPermanentOwnerParity)
         if (cacheEnabled) {
             scope.emplace(game, server.library);
         }
-        const rules::BoardView board = serverrules::buildBoard({players[0], players[1], players[2], players[3]},
-                                                               server.library, players[0], nullptr, false);
+        const auto board = serverrules::buildBoardShared({players[0], players[1], players[2], players[3]},
+                                                         server.library, players[0], nullptr, false);
         const rules::ValidSelector selector =
             rules::ValidSelector::parse(QStringLiteral("Permanent.YouDontOwn+YouCtrl"));
         int yes = 0;
-        for (const rules::CardFacts &facts : board.battlefield) {
+        for (const rules::CardFacts &facts : board->battlefield) {
             yes += selector.matches(facts) == rules::Match::Yes ? 1 : 0;
         }
         return yes;
@@ -3894,6 +3895,76 @@ TEST_F(RulesRecomputePerfTest, SharedWalkAnswersAreDroppedWhenTheBoardChanges)
     EXPECT_FALSE(types(land).contains("Swamp"));
     ASSERT_NO_FATAL_FAILURE(toGraveyard(0, banner));
     EXPECT_FALSE(types(flyer).contains("Ooze"));
+}
+
+TEST_F(RulesRecomputePerfTest, BoardOverlayParityAndBasePurity)
+{
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+
+    ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Bear")), nullptr);
+    ASSERT_NE(putQuiet(players[1], QStringLiteral("Test Bear")), nullptr);
+    Server_Card *graveBear = putQuiet(players[1], QStringLiteral("Test Bear"));
+    ASSERT_NE(graveBear, nullptr);
+    {
+        CardToMove move;
+        move.set_card_id(graveBear->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move},
+                                       zone(players[1], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+
+    const rules::CountExpr defCount = rules::CountExpr::parse(QStringLiteral("Count$Valid Creature.DefenderCtrl"), {});
+    const rules::CountExpr graveCount =
+        rules::CountExpr::parse(QStringLiteral("Count$ValidGraveyard Creature.ChosenCtrl"), {});
+    const rules::CountExpr lifeCount = rules::CountExpr::parse(QStringLiteral("Count$YourLifeTotal"), {});
+    ASSERT_TRUE(defCount.isSupported() && graveCount.isSupported() && lifeCount.isSupported());
+
+    struct Sample
+    {
+        std::optional<int> defender;
+        std::optional<int> grave;
+        std::optional<int> life;
+    };
+    const auto measure = [&](bool cacheEnabled) {
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        std::optional<serverrules::BoardEvalScope> scope;
+        if (cacheEnabled) {
+            scope.emplace(game, server.library);
+        }
+        const QList<Server_Player *> live = {players[0], players[1], players[2], players[3]};
+        const auto base = serverrules::buildBoardShared(live, server.library, players[0], nullptr, false);
+        const auto baseLife = base->yourLife;
+        const rules::CardFacts *const baseBfPtr = base->battlefield.constData();
+        const rules::CardFacts *const baseGyPtr = base->oppGraveyards.constData();
+
+        rules::BoardOverlay overlay(base);
+        overlay.setDefenderPlayerId(players[1]->getPlayerId())
+            .setChosenPlayer(players[1]->getPlayerId(), false, true)
+            .setYourLife(11);
+        const rules::BoardView materialized = overlay.materialize();
+        EXPECT_EQ(materialized.battlefield.constData(), baseBfPtr);
+        EXPECT_EQ(materialized.oppGraveyards.constData(), baseGyPtr);
+        EXPECT_EQ(base->yourLife, baseLife);
+        EXPECT_EQ(base->defenderPlayerId, std::nullopt);
+        EXPECT_FALSE(base->chosenPlayerMarksGraveyards);
+        return Sample{defCount.evaluate(overlay), graveCount.evaluate(overlay), lifeCount.evaluate(overlay)};
+    };
+
+    const Sample cached = measure(true);
+    const Sample uncached = measure(false);
+    EXPECT_EQ(cached.defender, 1);
+    EXPECT_EQ(cached.grave, 1);
+    EXPECT_EQ(cached.life, 11);
+    EXPECT_EQ(cached.defender, uncached.defender);
+    EXPECT_EQ(cached.grave, uncached.grave);
+    EXPECT_EQ(cached.life, uncached.life);
 }
 
 // The sharing itself. An answer that looked at neither bit is found with either set; one that looked is found

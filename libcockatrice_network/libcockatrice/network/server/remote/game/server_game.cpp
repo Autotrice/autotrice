@@ -168,6 +168,7 @@ bool changeController(Server_Game *game,
 #include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/begin_phase_skip.h>
+#include <libcockatrice/rules/board_overlay.h>
 #include <libcockatrice/rules/cant_target.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -5807,11 +5808,10 @@ void Server_Game::holdUntapRestricted()
                         if (!spec.condition.measurable(face->svars)) {
                             continue;
                         }
-                        rules::BoardView board =
-                            serverrules::buildBoard(players, *library, holderPlayer, holder,
-                                                    serverrules::anyTypeChangingStatic(players, *library));
-                        board.yourTurn = activePlayer == holderPlayer->getPlayerId();
-                        if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
+                        const std::shared_ptr<const rules::BoardView> board =
+                            serverrules::buildBoardSharedForGame(this, players, *library, holderPlayer, holder,
+                                                                 serverrules::anyTypeChangingStatic(players, *library));
+                        if (spec.condition.evaluate(spec.condition.measure(*board, face->svars)) != rules::Match::Yes) {
                             continue;
                         }
                     }
@@ -7717,27 +7717,27 @@ int Server_Game::handSizeLimit(Server_Player *player)
             std::optional<bool> typesMutable;
             // A dynamic amount (`SetMaxHandSize$ X`) is counted with the static's own card as the source: its
             // counters and the rest of its facts. An amount that can't be known now is not applied (never guessed).
-            const auto boardOf = [&](const Server_Player *controller, const Server_Card *card) {
+            const auto boardOf = [&](Server_Player *controller, const Server_Card *card) {
                 if (!typesMutable) {
                     typesMutable = serverrules::anyTypeChangingStatic(players, *library);
                 }
-                rules::BoardView board = serverrules::buildBoard(players, *library, controller, card, *typesMutable);
+                rules::BoardOverlay board(
+                    serverrules::buildBoardSharedForGame(this, players, *library, controller, card, *typesMutable));
                 if (card) {
                     const rules::CardFacts own = serverrules::factsOf(*library, card, true, true);
                     if (own.countersKnown) {
-                        board.sourceCounters = own.counters;
+                        board.setSourceCounters(own.counters);
                     }
                 }
-                board.yourTurn = controller && turn().getActivePlayer() == controller->getPlayerId();
                 return board;
             };
-            const auto amountOf = [&](const rules::HandSizeStatic &hs, const Server_Player *controller,
+            const auto amountOf = [&](const rules::HandSizeStatic &hs, Server_Player *controller,
                                       const Server_Card *card) -> std::optional<int> {
                 return hs.amount ? hs.amount->evaluate(boardOf(controller, card)) : std::optional<int>(hs.value);
             };
             // A gate (`Condition$ Delirium`) is measured for the static's controller; one that can't be told is off.
             const auto gateHolds = [&](const rules::HandSizeStatic &hs, const rules::CardFace &face,
-                                       const Server_Player *controller, const Server_Card *card) {
+                                       Server_Player *controller, const Server_Card *card) {
                 return !hs.condition.conditional ||
                        hs.condition.evaluate(hs.condition.measure(boardOf(controller, card), face.svars)) ==
                            rules::Match::Yes;

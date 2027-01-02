@@ -35,6 +35,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -202,6 +203,15 @@ protected:
             shown[event.player_id()].insert(info.id(), info);
         } else if (event.HasExtension(Event_DeleteArrow::ext)) {
             shown[event.player_id()].remove(event.GetExtension(Event_DeleteArrow::ext).arrow_id());
+        } else if (event.HasExtension(Event_GameStateChanged::ext)) {
+            // A rewind resync sends the whole state instead of per-arrow events.
+            shown.clear();
+            for (const ServerInfo_Player &player : event.GetExtension(Event_GameStateChanged::ext).player_list()) {
+                const int pid = player.properties().player_id();
+                for (const ServerInfo_Arrow &info : player.arrow_list()) {
+                    shown[pid].insert(info.id(), info);
+                }
+            }
         }
     }
 

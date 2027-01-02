@@ -97,7 +97,7 @@ public:
                 moveLibraryCard(player, player, ges, id, table, 0, true, tapped, &now);
                 where = QStringLiteral("t");
                 if (now >= 0 && cloaked) {
-                    if (Server_Card *card = table->getCard(now)) {
+                    if (Server_Card *card = serverrules::tableCard(player->getGame(), player->getPlayerId(), now)) {
                         card->setFaceDownBy(FaceDownBy::Cloak);
                     }
                 }
@@ -790,6 +790,17 @@ public:
         return {};
     }
 
+    static Server_Card *findPhysicalCard(Server_Player *player, int cardId)
+    {
+        // Undo restores the physical card even if it phased out.
+        for (Server_Card *card : serverrules::tableCardsOf(player)) {
+            if (card->getId() == cardId) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
         if (step.data.contains(QStringLiteral("fromId"))) {
@@ -798,8 +809,7 @@ public:
             Server_Player *holder = findLivePlayer(game, step.data.value(QStringLiteral("holder")).toInt());
             Server_CardZone *to =
                 owner ? owner->getZones().value(step.data.value(QStringLiteral("origin")).toString()) : nullptr;
-            Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *card = table ? table->getCard(step.cardId) : nullptr;
+            Server_Card *card = findPhysicalCard(holder, step.cardId);
             if (!owner || !to) {
                 return QStringLiteral("the player whose card was manifested is no longer in the game");
             }
@@ -814,8 +824,13 @@ public:
         }
         for (const QString &entry : step.data.value(QStringLiteral("placed")).toStringList()) {
             const bool onTable = entry.startsWith(QLatin1Char('t'));
-            Server_CardZone *zone = p->getZones().value(onTable ? ZoneNames::TABLE : ZoneNames::GRAVE);
-            Server_Card *card = zone ? zone->getCard(entry.mid(1).toInt()) : nullptr;
+            const int cardId = entry.mid(1).toInt();
+            Server_Card *card = nullptr;
+            if (onTable) {
+                card = findPhysicalCard(p, cardId);
+            } else if (Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE)) {
+                card = grave->getCard(cardId);
+            }
             if (!card || (onTable && !card->getFaceDown())) {
                 return onTable ? QStringLiteral("a manifested permanent has left the battlefield or was turned face up")
                                : QStringLiteral("a card put into the graveyard by manifest dread has left it");
@@ -868,11 +883,11 @@ public:
         Server_Player *holder = findLivePlayer(game, step.data.value(QStringLiteral("holder")).toInt());
         Server_CardZone *to =
             owner ? owner->getZones().value(step.data.value(QStringLiteral("origin")).toString()) : nullptr;
-        Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
-        Server_Card *card = table ? table->getCard(step.cardId) : nullptr;
+        Server_Card *card = findPhysicalCard(holder, step.cardId);
         if (!card || !to) {
             return;
         }
+        Server_CardZone *table = card->getZone();
         if (holder != owner) {
             // The card entered under another player's control: go back to its owner's battlefield first (only the
             // battlefield can change controllers), then to the zone it came from.

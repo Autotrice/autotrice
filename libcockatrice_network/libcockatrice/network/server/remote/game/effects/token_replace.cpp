@@ -15,6 +15,7 @@
 
 #include <QMap>
 #include <QSet>
+#include <libcockatrice/rules/board_overlay.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/link_specs/token_replace_link_spec.h>
@@ -429,16 +430,17 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
             return false;
         }
         const QList<Server_Player *> live = serverrules::livePlayers(game);
-        rules::BoardView board =
-            serverrules::buildBoard(live, library, p, holder, serverrules::anyTypeChangingStatic(live, library));
-        board.yourTurn = game->turn().getActivePlayer() == p->getPlayerId();
-        board.turnHistory = serverrules::turnHistoryFor(game);
-        board.viewerId = p->getPlayerId();
+        rules::BoardOverlay board(serverrules::buildBoardSharedForGame(
+            game, live, library, p, holder, serverrules::anyTypeChangingStatic(live, library)));
+        board.setTurnHistory(serverrules::turnHistoryFor(game));
+        board.setViewerId(p->getPlayerId());
+        QList<int> opponentIds;
         for (const Server_Player *other : live) {
             if (other != p) {
-                board.opponentIds.append(other->getPlayerId());
+                opponentIds.append(other->getPlayerId());
             }
         }
+        board.setOpponentIds(std::move(opponentIds));
         const std::optional<int> made =
             rules::CountExpr::parse(QStringLiteral("Count$ThisTurnEntered_Battlefield_Card.tokenCreated+YouOwn"),
                                     face.svars)

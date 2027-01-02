@@ -477,50 +477,13 @@ const QMap<QString, int> &allowedFileSiteCounts()
     static const QMap<QString, int> allowed = {
         // The gate implementation itself (and low-level helpers that predate this scan).
         {QStringLiteral("server_rules_support.cpp"), 8},
-        // Phasing itself: needs the phased-out cards to phase them in and to undo a phase step.
-        {QStringLiteral("server_phasing.cpp"), 2},
         // Undo, protocol and manual play: the physical card is restored or shown to clients.
         {QStringLiteral("server_player.cpp"), 4},
-        {QStringLiteral("server_abstract_participant.cpp"), 1},
-        {QStringLiteral("server_buff_store.cpp"), 4},
         {QStringLiteral("server_game.cpp"), 29},
-        {QStringLiteral("server_turn_service.cpp"), 4},
-        {QStringLiteral("server_shortcut.cpp"), 1},
-        // Layer 2 control and face-down state read permanents that may be phased out.
-        {QStringLiteral("server_control_statics.cpp"), 1},
-        {QStringLiteral("server_mutators.cpp"), 2},
-        {QStringLiteral("server_eval_cache.cpp"), 1},
-        // Player leaving the game and game-ending cleanup.
-        {QStringLiteral("server_sba.cpp"), 8},
         // Legacy raw table reads in files not migrated yet.
-        {QStringLiteral("effects/alter_attribute_handler.cpp"), 5},
-        {QStringLiteral("effects/balance_handler.cpp"), 1},
-        {QStringLiteral("effects/copy_permanent_handler.cpp"), 3},
-        {QStringLiteral("effects/counter_defined_handler.cpp"), 5},
-        {QStringLiteral("effects/destroy_handler.cpp"), 1},
-        {QStringLiteral("effects/each_damage_handler.cpp"), 2},
-        {QStringLiteral("effects/manifest_handler.cpp"), 4},
-        {QStringLiteral("effects/permanent_handler.cpp"), 4},
-        {QStringLiteral("effects/proliferate_handler.cpp"), 3},
-        {QStringLiteral("effects/remove_from_combat_handler.cpp"), 4},
         {QStringLiteral("effects/set_state_handler.cpp"), 13},
-        {QStringLiteral("effects/tap_untap_all_handler.cpp"), 3},
-        {QStringLiteral("effects/tap_untap_handler.cpp"), 6},
-        {QStringLiteral("effects/time_travel_handler.cpp"), 1},
         {QStringLiteral("effects/zone_handler.cpp"), 10},
-        {QStringLiteral("server_abilities.cpp"), 3},
-        {QStringLiteral("server_cant_actions.cpp"), 1},
-        {QStringLiteral("server_card_effects.cpp"), 1},
-        {QStringLiteral("effects/link_expand.cpp"), 1},
-        {QStringLiteral("effects/resolve_segment.cpp"), 1},
-        {QStringLiteral("effects/resolve_targets.cpp"), 3},
-        {QStringLiteral("server_combat.cpp"), 22},
-        {QStringLiteral("server_enter_copy.cpp"), 10},
-        {QStringLiteral("server_enter_event.cpp"), 11},
-        {QStringLiteral("server_etb_counters.cpp"), 3},
-        {QStringLiteral("server_keyword_statics.cpp"), 1},
         {QStringLiteral("server_mana.cpp"), 31},
-        {QStringLiteral("server_trigger_offers.cpp"), 3},
     };
     return allowed;
 }

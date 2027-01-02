@@ -49,10 +49,8 @@ QMap<int, PlayerSnap> snapshot(const Server_Game *game)
             const Server_CardZone *z = base->getZones().value(zone, nullptr);
             snap.sizes[QString::fromLatin1(zone)] = z ? int(z->getCards().size()) : 0;
         }
-        if (const Server_CardZone *table = base->getZones().value(ZoneNames::TABLE, nullptr)) {
-            for (const Server_Card *card : table->getCards()) {
-                ++snap.permanents[effecthandlers::nameOf(card)];
-            }
+        for (const Server_Card *card : serverrules::tableCardsOf(qobject_cast<const Server_Player *>(base))) {
+            ++snap.permanents[effecthandlers::nameOf(card)];
         }
         out.insert(base->getPlayerId(), snap);
     }

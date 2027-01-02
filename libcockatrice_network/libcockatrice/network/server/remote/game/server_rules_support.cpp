@@ -36,6 +36,7 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
+#include <libcockatrice/rules/board_overlay.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
@@ -1931,16 +1932,18 @@ bool resolveStaticColors(const rules::ColorStatic &color, const Server_Card *sou
     return resolveColorSpec(color.all, color.chosen, color.colors, source, out);
 }
 
-void fillGateBoardStats(rules::BoardView &board, const QList<Server_Player *> &players, const Server_Player *controller)
+void fillGateBoardStats(rules::BoardOverlay &board,
+                        const QList<Server_Player *> &players,
+                        const Server_Player *controller)
 {
     if (controller) {
         if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
-            board.yourLife = life->getCount();
+            board.setYourLife(life->getCount());
         }
     }
-    board.playerCount = static_cast<int>(players.size());
-    board.opponentCount =
-        static_cast<int>(players.size()) - (players.contains(const_cast<Server_Player *>(controller)) ? 1 : 0);
+    board.setPlayerCount(static_cast<int>(players.size()));
+    board.setOpponentCount(static_cast<int>(players.size()) -
+                           (players.contains(const_cast<Server_Player *>(controller)) ? 1 : 0));
 }
 
 /// Layer 5. Applies CR 613.3a characteristic-defining `SetColor$` abilities first, then non-CDA
@@ -1974,7 +1977,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
 
     // Layer 5a (CR 613.3a): card's own characteristic-defining SetColor$ abilities apply before other layer 5 effects.
     if (const rules::CardFace *ownFace = printedFaceOf(library, card)) {
-        std::optional<rules::BoardView> ownBoard;
+        std::optional<rules::BoardOverlay> ownBoard;
         bool hasCda = false;
         bool cdaConflict = false;
         QStringList firstCda;
@@ -1989,8 +1992,8 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
             }
             if (color->condition.conditional) {
                 if (!ownBoard) {
-                    ownBoard = buildBoard(players, library, qobject_cast<Server_Player *>(zone->getPlayer()), card,
-                                          isTypesMutable());
+                    ownBoard.emplace(buildBoardShared(
+                        players, library, qobject_cast<Server_Player *>(zone->getPlayer()), card, isTypesMutable()));
                     fillGateBoardStats(*ownBoard, players, qobject_cast<Server_Player *>(zone->getPlayer()));
                 }
                 const rules::Match gate =
@@ -2047,7 +2050,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
 
     auto evalLine = [&](const Server_Player *owner, const Server_Card *source, const rules::CardFace *face,
                         const rules::ScriptAbility &ability, const EffectStaticSource *effect, quint64 timestamp,
-                        std::optional<rules::BoardView> &board) {
+                        std::optional<rules::BoardOverlay> &board) {
         if (ability.api != QLatin1String("Continuous")) {
             return;
         }
@@ -2090,7 +2093,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
         const rules::StaticCondition &cond = isSet ? setColor->condition : addColor->condition;
         if (cond.conditional) {
             if (!board) {
-                board = buildBoard(players, library, owner, source, isTypesMutable());
+                board.emplace(buildBoardShared(players, library, owner, source, isTypesMutable()));
                 fillGateBoardStats(*board, players, owner);
             }
             const rules::Match gate = cond.evaluate(cond.measure(*board, face->svars));
@@ -2112,7 +2115,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
 
     if (cache) {
         for (const BoardEvalCache::StaticCardRef &ref : cache->colorStaticCards) {
-            std::optional<rules::BoardView> board;
+            std::optional<rules::BoardOverlay> board;
             for (const rules::ScriptAbility &ability : liveStaticsOf(ref.card, *ref.printedFace)) {
                 evalLine(ref.player, ref.card, ref.printedFace, ability, nullptr, ref.card->getTimestamp(), board);
             }
@@ -2129,7 +2132,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
                 if (!face) {
                     continue;
                 }
-                std::optional<rules::BoardView> board;
+                std::optional<rules::BoardOverlay> board;
                 for (const rules::ScriptAbility &ability : liveStaticsOf(source, *face)) {
                     evalLine(player, source, face, ability, nullptr, source->getTimestamp(), board);
                 }
@@ -2137,7 +2140,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
         }
     }
     for (const EffectStaticSource &effect : effectStaticSources(game, library)) {
-        std::optional<rules::BoardView> board;
+        std::optional<rules::BoardOverlay> board;
         evalLine(effect.controller, effect.card, effect.face, effect.ability, &effect, effect.timestamp, board);
     }
     if (onTable || zone->getName() == ZoneNames::STACK) {
@@ -6594,15 +6597,6 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     return boardPtr;
 }
 
-rules::BoardView buildBoard(const QList<Server_Player *> &players,
-                            const rules::CardScriptLibrary &library,
-                            const Server_Player *controller,
-                            const Server_Card *source,
-                            bool typesMutable)
-{
-    return *buildBoardShared(players, library, controller, source, typesMutable);
-}
-
 namespace
 {
 /// The permanents @p who controls of @p type, counted with the types they have now (defined below).
@@ -6816,15 +6810,16 @@ rules::Match gateConditionHolds(Server_Game *game,
         controller = eventPlayer;
     }
     const QList<Server_Player *> players = livePlayers(game);
-    rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
+    rules::BoardOverlay board(
+        buildBoardShared(players, library, controller, source, anyTypeChangingStatic(players, library)));
     if (left) {
         rules::CardFacts facts = left->facts;
         facts.isSource = true;
         facts.youControl = true;
         facts.controllerId = left->controllerId;
         facts.sourceControllerId = left->controllerId; // `ControlledByCardController`: the card is the source
-        board.sourceKey = left->key;
-        board.sourceCard = facts;
+        board.setSourceKey(left->key);
+        board.setSourceCard(facts);
     }
     // `TriggeredCard$CastTotalManaSpent` in a gate: the triggering spell records what was paid for it, the same live
     // read the effects do (effect_support). Without it the gate is Unknown and the trigger runs on.
@@ -6834,23 +6829,15 @@ rules::Match gateConditionHolds(Server_Game *game,
         for (const int spent : triggeredCard->getManaSpent()) {
             total += spent;
         }
-        board.triggeredSpellManaSpent = total;
+        board.setTriggeredSpellManaSpent(total);
     }
     // The attacked players of the declaration, for `PlayerCountDefinedTriggeredAttackedTargetAndYou$`. Only an
     // attack declaration context knows them; elsewhere the set stays unknown (the condition runs on as Unknown).
     if (context && context->attackedPlayersKnown) {
-        board.attackedPlayerIds = context->attackedPlayerIds;
+        board.setAttackedPlayerIds(context->attackedPlayerIds);
     }
     if (context && context->attackerControllerId >= 0) {
-        board.triggeredAttackerControllerId = context->attackerControllerId;
-        // An `IsPresent$` gate matches the board facts themselves (a `Count$Valid` gate stamps its own copies).
-        // "Attacks you" at a declaration is the player, not their planeswalkers or battles (CR 508.5).
-        for (qsizetype i = 0; i < board.battlefield.size() && i < board.battlefieldControllers.size(); ++i) {
-            rules::CardFacts &facts = board.battlefield[i];
-            facts.attackingYouIsDirect = true;
-            facts.triggeredAttackerKnown = true;
-            facts.controlledByTriggeredAttacker = board.battlefieldControllers[i] == context->attackerControllerId;
-        }
+        board.setTriggeredAttackerControllerId(context->attackerControllerId);
     }
     // A gate count that looks inside the controller's own library (`Count$ValidLibrary ...`) gets the same listing the
     // effect amounts get: only the count leaves this function, and the library is the controller's own.
@@ -6870,15 +6857,16 @@ rules::Match gateConditionHolds(Server_Game *game,
                 libraryFacts.append(facts);
             }
         }
-        board.yourLibrary = libraryFacts;
+        board.setYourLibrary(std::move(libraryFacts));
     }
     if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
-        board.yourLife = life->getCount();
+        board.setYourLife(life->getCount());
     }
     // PresentDefined$ Remembered: the cards the source remembers, as the board's facts. A card's ThisTurnCast
     // property is answered from the turn history when the game keeps it.
     const std::optional<QList<Server_Card *>> storedCards =
         source ? storedMemoryCards(library, source, controller->getGame()) : std::nullopt;
+    const std::shared_ptr<const rules::TurnHistory> history = board.turnHistory();
     if (storedCards) {
         QList<rules::CardFacts> remembered;
         for (const Server_Card *card : *storedCards) {
@@ -6889,9 +6877,9 @@ rules::Match gateConditionHolds(Server_Game *game,
             rules::CardFacts facts =
                 factsOf(library, card, cardController && cardController->getPlayerId() == controller->getPlayerId(),
                         card == source);
-            if (board.turnHistory && !board.turnHistory->castsTruncated) {
+            if (history && !history->castsTruncated) {
                 facts.castThisTurnKnown = true;
-                for (const rules::TurnCast &cast : board.turnHistory->casts) {
+                for (const rules::TurnCast &cast : history->casts) {
                     if (cast.card == card->getSerial()) {
                         facts.castThisTurn = true;
                         break;
@@ -6900,12 +6888,12 @@ rules::Match gateConditionHolds(Server_Game *game,
             }
             remembered.append(facts);
         }
-        board.remembered = remembered;
+        board.setRemembered(std::move(remembered));
         // The stored memory keeps its players with its cards; `Count$RememberedSize` counts the whole set.
-        board.rememberedPlayerCount = static_cast<int>(source->getRememberedPlayers().size());
+        board.setRememberedPlayerCount(static_cast<int>(source->getRememberedPlayers().size()));
     }
     if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-        board.sourceKey = qMakePair(source->getSerial(), source->getZoneChanges());
+        board.setSourceKey(qMakePair(source->getSerial(), source->getZoneChanges()));
     }
     // The X the server charged when the source was cast (`Count$xPaid`, Ravenous): kept while it is on the battlefield,
     // and read from a spell on the stack by its own `if you do` cast trigger.
@@ -6913,57 +6901,58 @@ rules::Match gateConditionHolds(Server_Game *game,
         (source->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ||
          source->getZone()->getName() == QLatin1String(ZoneNames::STACK)) &&
         source->getXPaid() >= 0) {
-        board.xPaid = source->getXPaid();
+        board.setXPaid(source->getXPaid());
     }
     if (source) {
-        board.sourceIdentity = source->getSerial(); // `CastSaSource` in cast-history counts
+        board.setSourceIdentity(source->getSerial()); // `CastSaSource` in cast-history counts
     }
     if (source) {
         const rules::CardFacts own = factsOf(library, source, true, true);
         if (own.powerKnown) {
-            board.sourcePower = own.power;
-            board.sourceToughness = own.toughness;
+            board.setSourcePower(own.power);
+            board.setSourceToughness(own.toughness);
         }
         if (own.countersKnown) {
-            board.sourceCounters = own.counters;
+            board.setSourceCounters(own.counters);
         }
-        board.sourceStoredRolls = source->getStoredDice();
+        board.setSourceStoredRolls(source->getStoredDice());
     }
     // The card the event was about (the creature that entered), for `Condition$ Evolve`: it compares this card with
     // the source. A caller that doesn't have it leaves the condition Unknown, never false.
     if (triggeredCard) {
         const Server_AbstractPlayer *cardController =
             triggeredCard->getZone() ? triggeredCard->getZone()->getPlayer() : nullptr;
-        board.triggeredCard = factsOf(library, triggeredCard,
-                                      cardController && cardController->getPlayerId() == controller->getPlayerId(),
-                                      triggeredCard == source);
-        if (board.triggeredCard) {
-            addPaidXToManaValue(library, triggeredCard, *board.triggeredCard);
-        } // a spell cast with X (CR 202.3e)
+        rules::CardFacts facts = factsOf(library, triggeredCard,
+                                         cardController && cardController->getPlayerId() == controller->getPlayerId(),
+                                         triggeredCard == source);
+        addPaidXToManaValue(library, triggeredCard, facts); // a spell cast with X (CR 202.3e)
+        board.setTriggeredCard(std::move(facts));
     }
     // The mana spent to cast the source (`CastSA>Count$Adamant_N`): known only when CostPayer recorded it. A card
     // moved onto the battlefield with nothing recorded may be an uncast put-in or a cast made by hand, and the server
     // cannot tell the two apart, so the mana stays unknown (and the trigger is still offered).
     if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
         !source->getManaSpent().isEmpty()) {
-        board.manaSpent = source->getManaSpent();
+        board.setManaSpent(source->getManaSpent());
     }
     // TriggeredPlayer$ in a Phase gate is the player whose phase began: the turn player.
     for (const Server_Player *turnPlayer : players) {
         if (turnPlayer->getPlayerId() != game->turn().getActivePlayer()) {
             continue;
         }
-        board.triggeredPlayerId = turnPlayer->getPlayerId();
+        std::optional<int> handSize;
         if (const Server_CardZone *hand = turnPlayer->getZones().value(ZoneNames::HAND)) {
-            board.triggeredPlayerHand = static_cast<int>(hand->getCards().size());
+            handSize = static_cast<int>(hand->getCards().size());
         }
+        std::optional<int> lifeTotal;
         if (const Server_Counter *life = turnPlayer->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
-            board.triggeredPlayerLife = life->getCount();
+            lifeTotal = life->getCount();
         }
+        board.setTriggeredPlayer(turnPlayer->getPlayerId(), handSize, lifeTotal);
     }
-    board.playerCount = static_cast<int>(players.size());
-    board.opponentCount =
-        static_cast<int>(players.size()) - (players.contains(const_cast<Server_Player *>(controller)) ? 1 : 0);
+    board.setPlayerCount(static_cast<int>(players.size()));
+    board.setOpponentCount(static_cast<int>(players.size()) -
+                           (players.contains(const_cast<Server_Player *>(controller)) ? 1 : 0));
     return condition.evaluate(condition.measure(board, face.svars));
 }
 

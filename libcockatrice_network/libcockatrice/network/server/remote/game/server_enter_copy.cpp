@@ -42,6 +42,7 @@
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/board_overlay.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
@@ -131,8 +132,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
     // Living Lore: the graveyard card picked to be exiled as the permanent enters.
     if (spec.exileChoice) {
         const auto candidates = enterExileCandidates(*library, spec, controller);
-        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-        if (!candidates || !table || table->getCard(card->getId()) != card) {
+        if (!candidates || !serverrules::onBattlefield(card) || card->getZone()->getPlayer() != controller) {
             game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
             return Response::RespContextError;
         }
@@ -157,8 +157,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         if (keys.isEmpty() || (keys.first() != first && keys.first() != second)) {
             return Response::RespContextError;
         }
-        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-        if (!table || table->getCard(card->getId()) != card) {
+        if (!serverrules::onBattlefield(card) || card->getZone()->getPlayer() != controller) {
             game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
             return Response::RespContextError;
         }
@@ -178,8 +177,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         if (!spec.modeSvars.contains(keys.first())) {
             return Response::RespContextError;
         }
-        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-        if (!table || table->getCard(card->getId()) != card) {
+        if (!serverrules::onBattlefield(card) || card->getZone()->getPlayer() != controller) {
             game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
             return Response::RespContextError;
         }
@@ -208,8 +206,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
                 return Response::RespContextError;
             }
         }
-        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-        if (!table || table->getCard(card->getId()) != card) {
+        if (!serverrules::onBattlefield(card) || card->getZone()->getPlayer() != controller) {
             game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
             return Response::RespContextError;
         }
@@ -273,8 +270,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
             return Response::RespContextError;
         }
         if (grantsCounter || grantsHaste || grantsNothing) {
-            Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-            if (!table || table->getCard(card->getId()) != card) {
+            if (!serverrules::onBattlefield(card) || card->getZone()->getPlayer() != controller) {
                 game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
                 return Response::RespContextError;
             }
@@ -1122,7 +1118,7 @@ void exileAsEntered(Server_Game *game,
         ->execute(ges, steps);
 }
 
-rules::BoardView
+rules::BoardOverlay
 entryBoard(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *controller, Server_Card *card);
 
 std::optional<int> evaluateEtbCopyGate(Server_Game *game,
@@ -1137,20 +1133,21 @@ std::optional<int> evaluateEtbCopyGate(Server_Game *game,
 }
 
 /// The board an as-it-enters amount reads, from @p controller's side.
-rules::BoardView
+rules::BoardOverlay
 entryBoard(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *controller, Server_Card *card)
 {
     const QList<Server_Player *> all = serverrules::livePlayers(game);
-    rules::BoardView board = serverrules::buildBoard(all, library, controller, card, true);
-    board.yourTurn = game->turn().getActivePlayer() == controller->getPlayerId();
-    board.commanderCasts = serverrules::commanderCastCount(controller);
-    board.turnHistory = serverrules::turnHistoryFor(game);
-    board.viewerId = controller->getPlayerId();
+    rules::BoardOverlay board(serverrules::buildBoardSharedForGame(game, all, library, controller, card, true));
+    board.setCommanderCasts(serverrules::commanderCastCount(controller));
+    board.setTurnHistory(serverrules::turnHistoryFor(game));
+    board.setViewerId(controller->getPlayerId());
+    QList<int> opponentIds;
     for (const Server_Player *other : all) {
         if (other != controller) {
-            board.opponentIds.append(other->getPlayerId());
+            opponentIds.append(other->getPlayerId());
         }
     }
+    board.setOpponentIds(std::move(opponentIds));
     return board;
 }
 
@@ -1892,8 +1889,7 @@ static void applySneakEnter(Server_Game *game, GameEventStorage &ges)
     const QMap<QPair<int, int>, QPair<int, int>> pending = combatState.getNinjutsuDefenders();
     for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
         auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(it.key().first, nullptr));
-        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
-        Server_Card *card = table ? table->getCard(it.key().second) : nullptr;
+        Server_Card *card = owner ? serverrules::tableCard(game, it.key().first, it.key().second) : nullptr;
         if (!card) {
             continue; // still on the stack (or gone): not a permanent that entered
         }

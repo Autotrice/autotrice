@@ -233,10 +233,9 @@ QString firstRefusal(Server_Game *game,
             return false;
         }
         if (spec.condition.conditional) {
-            rules::BoardView board =
-                buildBoard(players, library, controller, card, anyTypeChangingStatic(players, library));
-            board.yourTurn = game->turn().getActivePlayer() == controller->getPlayerId();
-            if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
+            const std::shared_ptr<const rules::BoardView> board = buildBoardSharedForGame(
+                game, players, library, controller, card, anyTypeChangingStatic(players, library));
+            if (spec.condition.evaluate(spec.condition.measure(*board, face->svars)) != rules::Match::Yes) {
                 return false;
             }
         }
@@ -314,10 +313,9 @@ playerKeywordHolder(Server_Game *game,
             if (!spec.condition.measurable(face->svars)) {
                 return false;
             }
-            rules::BoardView board =
-                buildBoard(players, library, controller, card, anyTypeChangingStatic(players, library));
-            board.yourTurn = game->turn().getActivePlayer() == controller->getPlayerId();
-            if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
+            const std::shared_ptr<const rules::BoardView> board = buildBoardSharedForGame(
+                game, players, library, controller, card, anyTypeChangingStatic(players, library));
+            if (spec.condition.evaluate(spec.condition.measure(*board, face->svars)) != rules::Match::Yes) {
                 return false;
             }
         }

@@ -131,11 +131,12 @@ public:
         QMap<std::pair<int, int>, std::pair<int, int>> playerTotals;     // (player, counter) -> (delta, after)
         for (const Round &round : rounds) {
             for (const CardPick &pick : round.cards) {
-                Server_CardZone *table = pick.controller->getZones().value(ZoneNames::TABLE);
-                Server_Card *card = table ? table->getCard(pick.cardId) : nullptr;
+                Server_Card *card =
+                    serverrules::tableCard(pick.controller->getGame(), pick.controller->getPlayerId(), pick.cardId);
                 if (!card) {
-                    continue; // it left since the question was asked: skip, never refuse
+                    continue; // it left or phased out since the question was asked: skip, never refuse
                 }
+                Server_CardZone *table = card->getZone();
                 const QMap<int, int> counters = card->getCounters();
                 for (auto it = counters.cbegin(); it != counters.cend(); ++it) {
                     if (it.value() <= 0) {
@@ -375,8 +376,7 @@ public:
             ctx.remembered->produced = true;
             for (const ProliferateEffect::Round &round : rounds) {
                 for (const ProliferateEffect::CardPick &pick : round.cards) {
-                    Server_CardZone *table = pick.controller->getZones().value(ZoneNames::TABLE);
-                    Server_Card *card = table ? table->getCard(pick.cardId) : nullptr;
+                    Server_Card *card = serverrules::tableCard(ctx.game, pick.controller->getPlayerId(), pick.cardId);
                     if (card && !ctx.remembered->cards.contains(card) && getsCounter(card, pick.controller, ctx)) {
                         ctx.remembered->cards.append(card);
                     }
@@ -403,13 +403,23 @@ public:
         return false;
     }
 
+    static Server_Card *findPhysicalCard(Server_Player *player, int cardId)
+    {
+        // Undo restores the physical card even if it phased out.
+        for (Server_Card *card : serverrules::tableCardsOf(player)) {
+            if (card->getId() == cardId) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
         const QVariantList cards = step.data.value(QStringLiteral("cards")).toList();
         for (int i = 0; i + 4 < cards.size(); i += 5) {
             Server_Player *p = findLivePlayer(game, cards[i].toInt());
-            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-            const Server_Card *card = table ? table->getCard(cards[i + 1].toInt()) : nullptr;
+            const Server_Card *card = findPhysicalCard(p, cards[i + 1].toInt());
             if (!card) {
                 return QStringLiteral("a permanent that was given a counter is no longer on the battlefield");
             }

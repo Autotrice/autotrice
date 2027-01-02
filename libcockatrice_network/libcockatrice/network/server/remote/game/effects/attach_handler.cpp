@@ -690,10 +690,9 @@ QString cantAttachRefusal(Server_Game *game,
             if (spec.condition.conditional) {
                 rules::Match met = rules::Match::Unknown;
                 if (spec.condition.reasons.isEmpty()) {
-                    rules::BoardView board = serverrules::buildBoard(
-                        players, library, controller, card, serverrules::anyTypeChangingStatic(players, library));
-                    board.yourTurn = game->turn().getActivePlayer() == controller->getPlayerId();
-                    met = spec.condition.evaluate(spec.condition.measure(board, face->svars));
+                    const std::shared_ptr<const rules::BoardView> board = serverrules::buildBoardSharedForGame(
+                        game, players, library, controller, card, serverrules::anyTypeChangingStatic(players, library));
+                    met = spec.condition.evaluate(spec.condition.measure(*board, face->svars));
                 }
                 parts.append(met);
             }

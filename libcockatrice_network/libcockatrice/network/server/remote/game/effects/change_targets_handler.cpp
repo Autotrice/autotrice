@@ -264,11 +264,9 @@ public:
         ResolveUndoStep step =
             effecthandlers::handlerStep(kFamily, spell->getZone()->getPlayer()->getPlayerId(), spell->getId());
         step.data.insert("owner", owner->getPlayerId());
-        step.data.insert("oldArrow", arrowId);
         step.data.insert("made", madeId);
         step.data.insert("from", from.toMap());
         step.data.insert("to", to.toMap());
-        step.data.insert("color", QByteArray::fromStdString(arrowColor.SerializeAsString()));
         undoSteps.append(step);
     }
 
@@ -648,19 +646,6 @@ public:
             return QStringLiteral("the old target of %1 is gone").arg(nameOf(spell));
         }
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        Server_Player *controller = findLivePlayer(game, step.playerId);
-        Server_Card *spell = controller->getZones().value(ZoneNames::STACK)->getCard(step.cardId);
-        Server_Player *owner = findLivePlayer(game, step.data.value("owner").toInt());
-        color arrowColor;
-        arrowColor.ParseFromString(step.data.value("color").toByteArray().toStdString());
-        eraseArrow(owner, step.data.value("made").toInt(), ges);
-        // Under its old id: the undo of an earlier step (a ControlSpell that handed it over) looks for it by id.
-        drawArrow(game, owner, spell, targetOf(game, TargetRef::fromMap(step.data.value("from").toMap())), arrowColor,
-                  ges, step.data.value("oldArrow", -1).toInt());
     }
 };
 
