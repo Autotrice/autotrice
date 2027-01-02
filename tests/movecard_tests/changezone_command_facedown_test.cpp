@@ -1,5 +1,5 @@
 /** @file changezone_command_facedown_test.cpp
- *  @brief Q2c: Effect self-exile from the command zone and ExileFaceDown moves.
+ *  @brief Effect self-exile from the command zone and ExileFaceDown moves.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

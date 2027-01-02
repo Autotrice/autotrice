@@ -429,7 +429,7 @@ TEST_F(MultiplyCounterTest, DefinedValidMultipliesOnlyControlledExistingCreature
         int offered = 0;
         for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
             if (card->isOfferedTrigger()) {
-                offered += card->getOfferCount(); // G1a: identical offers share a token
+                offered += card->getOfferCount(); // Identical offers share a token
             }
         }
         return offered;

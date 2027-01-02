@@ -1,4 +1,4 @@
-// #4657: the one record of how a spell was cast.
+// The one record of how a spell was cast.
 #include "game/server_cast_choice.h"
 
 #include <QSet>

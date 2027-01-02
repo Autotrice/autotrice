@@ -1,5 +1,5 @@
 /** @file t8_291_amount_and_count_reader_smaller_keys_part_p1_test.cpp
- *  @brief T8-291 amount and count reader, smaller keys (part 1): a Pump's `CanBlockAmount$ N` ("can block an
+ *  @brief A Pump's `CanBlockAmount$ N` ("can block an
  *         additional creature this turn") is read as a fixed count of extra blockers. Made-up cards.
  *  @ingroup Tests
  */

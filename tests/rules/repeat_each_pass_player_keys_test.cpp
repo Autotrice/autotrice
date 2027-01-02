@@ -1,5 +1,5 @@
 /** @file repeat_each_pass_player_keys_test.cpp
- *  @brief #4410: the shared pass-player key table keeps the support check, the rewrite and instantiate() in step:
+ *  @brief The shared pass-player key table keeps the support check, the rewrite and instantiate() in step:
  *         every key support accepts as a pass-player read is rewritten per pass by instantiate().
  *  @ingroup Tests
  */

@@ -1,4 +1,4 @@
-// T5A-DEFINED-KEY-ON-APIS-A: whether an API reads `Defined$` / `DefinedCards$` is decided by the shared
+// Whether an API reads `Defined$` / `DefinedCards$` is decided by the shared
 // Defined machinery, not by the key being missing from a per-shape allow set. This file covers the APIs whose
 // allow set lacked the key at all while the resolver reads the value: Nothing (a no-op), ChangeZone (a
 // Defined$ that restates the link's own target), AddOrRemoveCounter and Assimilate (a card-valued Defined$),
@@ -120,7 +120,7 @@ TEST(DefinedKeyOnApisA, EndTurnReadsTheActivePlayer)
 
 TEST(DefinedKeyOnApisA, DefinedNamingOnePlayerIsRead)
 {
-    // #2924 and #2977: these APIs act for the one player Defined$ names.
+    // These APIs act for the one player Defined$ names.
     for (const char *link : {"SVar:DBNext:DB$ Amass | Type$ Goblin | Num$ 2 | Defined$ TargetedController",
                              "SVar:DBNext:DB$ Incubate | Defined$ TargetedController | Amount$ 2"}) {
         const QStringList reasons = reasonsFor(
@@ -136,8 +136,8 @@ TEST(DefinedKeyOnApisA, DefinedNamingOnePlayerIsRead)
 
 TEST(DefinedKeyOnApisA, HandlerLimitedDefinedFormsStayManual)
 {
-    // Forms that stay refused: a word that names several players, or `Targeted` on a PumpAll with no target (read since
-    // #2977 when an earlier link has one).
+    // Forms that stay refused: a word that names several players, or `Targeted` on a PumpAll with no target (read
+    // when an earlier link has one).
     const auto refused = [](const QStringList &reasons, const QString &want) { return reasons.contains(want); };
     EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ TapAll | ValidCards$ Creature | Defined$ Player")),
                         QStringLiteral("param:TapAll.Defined")));

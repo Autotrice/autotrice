@@ -214,7 +214,7 @@ TEST_F(LoopReplanTest, EachPassAsksAfterItsCardIsExiledAndARefusedMayEndsTheLoop
     EXPECT_EQ(inZone(p, ZoneNames::EXILE, "Test Land B"), 0) << "no third pass";
 }
 
-/// t8-988 pin: Primal Surge's marker keeps its planned stop across resumed segments. Three permanents taken, then a
+/// Primal Surge's marker keeps its planned stop across resumed segments. Three permanents taken, then a
 /// non-permanent ends the loop without a question.
 TEST_F(LoopReplanTest, ThreeTakenPassesThenANonPermanentEnds)
 {

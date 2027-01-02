@@ -1,5 +1,5 @@
 /** @file t8_646_new_mechanics_and_one_off_effects_test.cpp
- *  @brief t8-646: Draft offers three spellbook cards and conjures the one picked into the hand. Uses
+ *  @brief Draft offers three spellbook cards and conjures the one picked into the hand. Uses
  * made-up scripts only.
  *  @ingroup Tests
  */

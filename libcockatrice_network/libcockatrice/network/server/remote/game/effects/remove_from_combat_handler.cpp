@@ -116,7 +116,7 @@ private:
     DefenderRef to;
 };
 
-/// MADE-CARD-ATTACKING: once the MakeCard before it has run, the card it made enters combat attacking @p to
+/// Once the MakeCard before it has run, the card it made enters combat attacking @p to
 /// (CR 508.4: never declared, so no attack trigger). The combat as it was is the undo step's snapshot.
 class EnterMadeEffect : public PlannedEffect
 {
@@ -191,7 +191,7 @@ public:
         return {QStringLiteral("RemoveFromCombat"), QStringLiteral("ChangeCombatants")};
     }
 
-    // t8-518: planChange acts on every entry of EffectPlanContext::targets, and plan already loops over its
+    // planChange acts on every entry of EffectPlanContext::targets, and plan already loops over its
     // subjects, so several arrows are read instead of refused.
     bool multipleTargets() const override
     {
@@ -234,7 +234,7 @@ public:
         return {};
     }
 
-    /// MADE-CARD-ATTACKING: `ChangeCombatants | Defined$ Remembered | Attacking$ True` right after the MakeCard that
+    /// `ChangeCombatants | Defined$ Remembered | Attacking$ True` right after the MakeCard that
     /// remembered its card (the rules side only reads that chain). The caster picks the player or planeswalker it
     /// attacks (no question when there is one choice); the card enters combat once the MakeCard has made it.
     QString planMade(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
@@ -314,7 +314,7 @@ public:
         if (linkSpec.defined().trimmed() == QLatin1String("Remembered") && !linkSpec.hasValidTgts()) {
             return planMade(link, ctx, out);
         }
-        // t8-518: each arrowed attacking creature gets its own question, one after the other. The targets are
+        // Each arrowed attacking creature gets its own question, one after the other. The targets are
         // independent, so a target that can't be reselected (not attacking, no other defender) is skipped, and a
         // declined question only skips that creature.
         QList<EffectTarget> subjects;

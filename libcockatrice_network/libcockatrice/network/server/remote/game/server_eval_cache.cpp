@@ -18,6 +18,7 @@
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules
@@ -262,7 +263,7 @@ void ensureStaticIndex(BoardEvalCache &cache)
             cache.anyAbilityChange = true;
         }
     }
-    // CS6: the effects bound to one spell on the stack are not in effectStaticSources, but a walk of that spell has
+    // The effects bound to one spell on the stack are not in effectStaticSources, but a walk of that spell has
     // them.
     for (const EffectStaticSource &effect : scopedEffectStaticSources(cache.game, *cache.library)) {
         if (effect.face && rules::staticMayCarry(*effect.face, effect.ability, QStringLiteral("RemoveKeyword"))) {
@@ -374,12 +375,10 @@ void ensureStaticIndex(BoardEvalCache &cache)
         }
     }
 
-    const std::pair<const char *, QString> offBoard[] = {{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
-                                                         {ZoneNames::EXILE, QStringLiteral("Exile")},
-                                                         {ZoneNames::COMMAND, QStringLiteral("Command")},
-                                                         {ZoneNames::STACK, QStringLiteral("Stack")}};
+    const char *const offBoard[] = {ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::COMMAND, ZoneNames::STACK};
     for (Server_Player *player : players) {
-        for (const auto &[zoneName, zoneWord] : offBoard) {
+        for (const char *zoneName : offBoard) {
+            const QString zoneWord = rules::forgeWordOf(QString::fromLatin1(zoneName));
             const Server_CardZone *zone = player->getZones().value(zoneName, nullptr);
             if (!zone) {
                 continue;

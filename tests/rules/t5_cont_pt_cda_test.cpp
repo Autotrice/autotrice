@@ -1,4 +1,4 @@
-// t5b-cont-pt-cda: Continuous lines that set power/toughness beside other layers, characteristic-defining
+// Continuous lines that set power/toughness beside other layers, characteristic-defining
 // forms, and two CDA lines on one card. A CDA functions in every zone (CR 604.3), so its keyword/type grant is
 // read off the battlefield too; a gated CDA line sets nothing while its gate fails, so two mutually exclusive
 // lines are not a duplicate. Scripts are made-up cards.
@@ -59,7 +59,7 @@ TEST(T5ContPtCdaTest, CdaKeywordGrantIsReadInEveryZone)
 }
 
 // The CDA flag is only a marker: a keyword the server cannot grant is still named as the blocker.
-// Firebending:N is a shown keyword since #2097, so an unknown keyword stands in for the unread one.
+// Firebending:N is a shown keyword, so an unknown keyword stands in for the unread one.
 TEST(T5ContPtCdaTest, CdaKeywordTheServerCannotGrantStillNamesIt)
 {
     const QStringList reasons =

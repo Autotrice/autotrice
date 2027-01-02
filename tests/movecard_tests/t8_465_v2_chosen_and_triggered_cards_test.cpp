@@ -1,5 +1,5 @@
 /** @file t8_465_v2_chosen_and_triggered_cards_test.cpp
- *  @brief t8-465 v2: cards named by later steps. Loads the real Forge scripts of Dawnbreak Reclaimer (a ChoosePlayer
+ *  @brief Cards named by later steps. Loads the real Forge scripts of Dawnbreak Reclaimer (a ChoosePlayer
  *         whose `Choices$ ChosenCardController` is the owner of the card an earlier ChooseCard chose) and Lucius the
  *         Eternal (an Effect that remembers the triggering card, the object it became in exile).
  *  @ingroup Tests

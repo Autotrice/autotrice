@@ -1,5 +1,5 @@
 /** @file t8_470_graveyard_cards_that_gain_escape_or_unearth_test.cpp
- *  @brief t8-470: A Pump granting Escape or Unearth to a targeted graveyard card is recorded where the server reads
+ *  @brief A Pump granting Escape or Unearth to a targeted graveyard card is recorded where the server reads
  *         granted graveyard keywords, so the card is then priced with Escape, cast from the graveyard (exiling the
  *         other cards) or unearthed, and the resolve undoes as one unit. Made-up scripts only.
  *  @ingroup Tests
@@ -392,7 +392,7 @@ TEST(T8470GraveyardCardsThatGainEscapeOrUnearthSupport, OnlyTheConnectedGraveyar
     const QString base = "SP$ Pump | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | PumpZone$ Graveyard | KW$ ";
     EXPECT_TRUE(pump(base + "Escape:CardManaCost ExileFromGrave<2/Card.Other/other>").isEmpty());
     EXPECT_TRUE(pump(base + "Unearth:R").isEmpty());
-    // Encore and Embalm are offered as the graveyard abilities they stand for (t8-553b).
+    // Encore and Embalm are offered as the graveyard abilities they stand for.
     EXPECT_TRUE(pump(base + "Encore:2 R").isEmpty());
     EXPECT_TRUE(pump(base + "Embalm:2 W").isEmpty());
     EXPECT_FALSE(pump(base + "Eternalize:2 W").isEmpty());

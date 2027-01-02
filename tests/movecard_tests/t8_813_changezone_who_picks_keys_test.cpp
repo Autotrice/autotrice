@@ -1,5 +1,5 @@
 /** @file t8_813_changezone_who_picks_keys_test.cpp
- *  @brief T8-813: ChangeZone keys that name who decides (`Chooser$`, `DefinedPlayer$`). A caster who looks at a
+ *  @brief ChangeZone keys that name who decides (`Chooser$`, `DefinedPlayer$`). A caster who looks at a
  *         target player's hand and exiles a card from it (Thought Prison, Elite Spellbinder): the server resolve
  *         with undo. Made-up scripts.
  *  @ingroup Tests

@@ -1,5 +1,5 @@
 /** @file t8_988_repeat_late_pass_real_chain_set_test.cpp
- *  @brief t8-988: Tainted Pact's Repeat stop reads the set its pass really left: the imprinted card in hand, the
+ *  @brief Tainted Pact's Repeat stop reads the set its pass really left: the imprinted card in hand, the
  *         exiled cards Bookkeeping remembered, and the library one card shorter per Dig. The real card script.
  *  @ingroup Tests
  */
@@ -229,7 +229,7 @@ protected:
 
 #define PENDING_TEXT() (game->getPendingResolve() ? game->getPendingResolve()->spec.text : QString())
 
-/// t8-1039b: the real script resolves: each pass exiles the top card and asks; "no" goes on to the next card.
+/// The real script resolves: each pass exiles the top card and asks; "no" goes on to the next card.
 TEST_F(TaintedPactFixture, DeclinedNewNamesGoOnUntilTheCardIsTaken)
 {
     startGame();

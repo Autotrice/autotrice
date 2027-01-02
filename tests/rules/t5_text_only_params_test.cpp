@@ -1,4 +1,4 @@
-// t5a-text-only-params: Forge's prompt and title parameters (ChoiceTitle, AnnounceTitle, PrimaryPrompt,
+// Forge's prompt and title parameters (ChoiceTitle, AnnounceTitle, PrimaryPrompt,
 // ShowCurrentCard, ...) name what a chooser, target prompt or reveal shows. The server speaks its own prompts,
 // so the values change no rule and must not keep an effect manual. Scripts are made-up cards.
 

@@ -1,4 +1,4 @@
-// t8-258 amount and count reader, count forms (part 2): Count$AbilityYouCtrl, Count$BloodthirstAmount,
+// Count$AbilityYouCtrl, Count$BloodthirstAmount,
 // Count$CardBasePower and ChosenCard$TotalValue <Keyword>.
 
 #include <gtest/gtest.h>

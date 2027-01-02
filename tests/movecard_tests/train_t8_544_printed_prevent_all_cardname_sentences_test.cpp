@@ -1,5 +1,5 @@
 /** @file train_t8_544_printed_prevent_all_cardname_sentences_test.cpp
- *  @brief T8-544: a printed `K:Prevent all [combat] damage that would be dealt to / by / to and dealt by CARDNAME.`
+ *  @brief A printed `K:Prevent all [combat] damage that would be dealt to / by / to and dealt by CARDNAME.`
  *         is read like a granted one: the shield holds for non-combat damage (to), only in combat (combat), and for
  *         both directions (to and dealt by). A Debuff's loss still wins. Made-up cards.
  *  @ingroup Tests

@@ -1,5 +1,5 @@
 /** @file t8_194_blocking_a_named_creature_attacking_or_blockin_test.cpp
- *  @brief t8-194: combat-relation selectors against a named creature, and the alone tests
+ *  @brief Combat-relation selectors against a named creature, and the alone tests
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

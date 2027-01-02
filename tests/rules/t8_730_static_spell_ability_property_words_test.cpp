@@ -1,4 +1,4 @@
-// t8-730: spell/ability property words on cost and activation statics. Made-up scripts; lines are `S:` values.
+// spell/ability property words on cost and activation statics. Made-up scripts; lines are `S:` values.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

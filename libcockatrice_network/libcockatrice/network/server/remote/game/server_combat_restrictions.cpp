@@ -38,7 +38,7 @@
 using effecthandlers::nameOf;
 using serverrules::tableCard;
 
-/// IGNORE-LANDWALK: whether a face-up permanent's `Mode$ IgnoreLandWalk` lets creatures with @p keyword
+/// Whether a face-up permanent's `Mode$ IgnoreLandWalk` lets creatures with @p keyword
 /// (`Landwalk:X` or `Xwalk`) be blocked as though they didn't have it. `ValidKeyword$ Landwalk:X` names one landwalk,
 /// `Landwalk` every landwalk, and no ValidKeyword at all every landwalk too (Staff of the Ages). A `ValidBlocker$`
 /// line (Street Savvy) only helps the blocking creature it names: it applies when @p blocker is given and matches,
@@ -240,7 +240,7 @@ bool blocksAsThoughReach(Server_Game *game,
     return combatBlocksAsThoughReach(game, library, attacker, playerOf(attacker), blocker, playerOf(blocker));
 }
 
-/// COMBAT-REQS: why @p blocker may not block @p attacker as far as evasion goes (empty when it may): flying (needs
+/// Why @p blocker may not block @p attacker as far as evasion goes (empty when it may): flying (needs
 /// flying or reach), shadow (both or neither), protection from the blocker, and landwalk when the blocker's controller
 /// has the land type. Shadow and landwalk are only judged when the keywords of both are fully known and no
 /// `CanBlockIfShadow` static is around. Menace is judged by the caller (it needs a second blocker). Fear, intimidate,
@@ -312,12 +312,12 @@ QString evasionReason(Server_Game *game,
     }
     const Server_Player *defender =
         blocker->getZone() ? qobject_cast<const Server_Player *>(blocker->getZone()->getPlayer()) : nullptr;
-    // ILLEGAL-BLOCKS refuses only a certainly illegal block. A type-changing static the server doesn't model (Blood
+    // Only a certainly illegal block is refused. A type-changing static the server doesn't model (Blood
     // Moon) can take land types away from the attacker's lands (Landwalk:YourBasic) and from the defender's, so the
     // printed types prove no landwalk then; grantedKeywordsFor() leaves Landwalk:YourBasic raw for the same reason.
     if (defender && !serverrules::anyTypeChangingStatic(serverrules::livePlayers(defender->getGame()), library)) {
         for (const QString &keyword : attackerKeywords) {
-            // LANDWALK-FORMS: `Landwalk:<ValidLand>` (basic type, snow, nonbasic, legendary, several types) or `Xwalk`;
+            // `Landwalk:<ValidLand>` (basic type, snow, nonbasic, legendary, several types) or `Xwalk`;
             // `Landwalk:ChosenType` and `Landwalk:YourBasic` are resolved from the board first.
             QStringList types;
             if (const QString typeText = rules::landwalkSelectorText(keyword); !typeText.isEmpty()) {
@@ -408,7 +408,7 @@ bool menaceHasPartner(Server_Game *game,
     return false;
 }
 
-/// PUMP-MUST-BE-BLOCKED: whether @p blocker is able to block @p attacker: untapped, face up, a creature that isn't
+/// Whether @p blocker is able to block @p attacker: untapped, face up, a creature that isn't
 /// barred by a Pump's can't-block or suspected, isn't certainly barred (blockVerdict), and has a menace partner when
 /// one is needed.
 bool ableToBlock(Server_Game *game,
@@ -438,9 +438,9 @@ struct Context
     const rules::CardScriptLibrary &library;
     QList<CombatIssue> issues;
     int total = 0;
-    /// CANT-BLOCK-BY: the value of X / Y for the restriction being judged (its source's power, `Count$CardPower`).
+    /// The value of X / Y for the restriction being judged (its source's power, `Count$CardPower`).
     std::optional<int> xValue;
-    /// ILLEGAL-BLOCKS: judging one block (blockVerdict) instead of listing issues. certainNo is set when a restriction
+    /// Judging one block (blockVerdict) instead of listing issues. certainNo is set when a restriction
     /// that the server could fully read bars the block of judgeCard (of judgePlayer); unsure when one it couldn't read
     /// might.
     bool judge = false;
@@ -453,12 +453,12 @@ struct Context
     /// Attackers (player id, card id) that a readable CantAttack or attack cost bars in this pass: a creature is never
     /// required to attack when it can't, nor when it would have to pay a cost to (CR 508.1d).
     QSet<QPair<int, int>> attackBarred;
-    /// ATTACK-REQ (#4306): read only the attack requirements (MustAttack / PlayerMustAttack / goad / buffs).
+    /// Read only the attack requirements (MustAttack / PlayerMustAttack / goad / buffs).
     bool requirementsOnly = false;
-    /// ATTACK-REQ: the current declaration is already confirmed, so creatures that became able later are not new
+    /// The current declaration is already confirmed, so creatures that became able later are not new
     /// requirements for this combat.
     bool attackersConfirmed = false;
-    /// ATTACK-REQ: the requirements already unmet when the attackers were confirmed; these stay reported.
+    /// The requirements already unmet when the attackers were confirmed; these stay reported.
     QSet<QPair<int, int>> unmetAtConfirm;
     QString noReason;
 
@@ -480,7 +480,7 @@ struct Context
     }
 };
 
-/// GOAD-STATIC: the (creature id, goading player id) pairs for @p activePlayer's creatures: goad buffs, then each
+/// The (creature id, goading player id) pairs for @p activePlayer's creatures: goad buffs, then each
 /// live `Goad$ True` static whose gate and affected set are Yes (the goader is the static's controller now). A line
 /// that can't be read for certain goads nothing.
 QList<QPair<int, int>> goadedCreatures(Context &ctx, int activePlayer)
@@ -1052,7 +1052,7 @@ static bool attackBarredEverywhere(Server_Game *game,
     return any;
 }
 
-/// ATTACK-REQ (#4306): whether @p card, controlled by @p playerId (the active player), is able to attack (CR 508.1d).
+/// Whether @p card, controlled by @p playerId (the active player), is able to attack (CR 508.1d).
 /// Unknown when its types or keywords could not be read or an attack restriction could not be judged. @p onlyDefender
 /// limits it to attacking that player (and their permanents); @p noBattles leaves battles out of the targets.
 static rules::Match ableToAttack(Server_Game *game,
@@ -1177,8 +1177,8 @@ struct Holder
     const Server_Card *source;
     QList<rules::ScriptAbility> statics;
     bool fromEffect;
-    const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: what `IsRemembered` reads
-    /// AG2: the face whose SVars the lines name. A granted line holds its grantor's, not the receiver's.
+    const serverrules::EffectStaticSource *effect = nullptr; ///< What `IsRemembered` reads
+    /// the face whose SVars the lines name. A granted line holds its grantor's, not the receiver's.
     const rules::CardFace *face = nullptr;
 };
 
@@ -1189,7 +1189,7 @@ QList<Holder> combatHolders(Server_Game *game,
                             QList<serverrules::EffectStaticSource> &effectSources)
 {
     QList<Holder> holders;
-    // AG2: combat statics granted to a permanent (Continuous `AddStaticAbility$`, an Animate's `staticAbilities$`).
+    // Combat statics granted to a permanent (Continuous `AddStaticAbility$`, an Animate's `staticAbilities$`).
     const StaticGrants grantedStatics(game, library, false, true);
     for (Server_Player *controller : livePlayers) {
         for (const Server_Card *source : serverrules::permanentsOf(controller)) {
@@ -1223,7 +1223,7 @@ QList<Holder> combatHolders(Server_Game *game,
     return holders;
 }
 
-/// ATTACK-REQ (#4306): whether any live static could be a Goad / MustAttack / PlayerMustAttack / AttackRequirement
+/// Whether any live static could be a Goad / MustAttack / PlayerMustAttack / AttackRequirement
 /// line. A cheap pre-scan so the large-board phase and turn commands don't build the full combat holder list when
 /// nothing can require an attack. Granted statics (AddStaticAbility, Animate buffs) and effects are checked
 /// conservatively.
@@ -1336,7 +1336,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
         return false;
     };
 
-    // Keywords granted by statics the server couldn't fully evaluate (KW-S2b's `unknown`): the creature's
+    // Keywords granted by statics the server couldn't fully evaluate (`unknown`): the creature's
     // combat abilities may be incomplete, so say so once per creature.
     QSet<QPair<int, int>> reportedUnknown;
     const auto checkUnknown = [&](int playerId, int cardId) {
@@ -1363,11 +1363,11 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
         }
     }
 
-    // The statics of every face-up permanent, then those of each Effect that lasts until end of turn (FX-S1).
+    // The statics of every face-up permanent, then those of each Effect that lasts until end of turn.
     std::optional<bool> typesMutable;
     QList<serverrules::EffectStaticSource> effectSources;
     const QList<Holder> holders = combatHolders(game, library, livePlayers, effectSources);
-    // ATTACK-REQ (#4306): whether an attack is one a requirement asked for. An attack limit (Silent Arbiter) or
+    // Whether an attack is one a requirement asked for. An attack limit (Silent Arbiter) or
     // "only attack alone" is not met by an optional attacker when a required creature stayed home: CR 508.1d asks for
     // as many requirements as possible, so only other required attackers count against those limits here.
     QHash<int, QList<int>> goadersByCard;
@@ -1522,7 +1522,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     if (ctx.requirementsOnly) {
                         continue;
                     }
-                    // ATTACK-RESTRICT: attackers past the Nth (declaration order) that this static counts are excess.
+                    // Attackers past the Nth (declaration order) that this static counts are excess.
                     const rules::AttackRestrict cap = rules::AttackRestrict::parse(ability);
                     if (!cap.isSupported()) {
                         continue;
@@ -1568,7 +1568,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     continue;
                 }
                 if (ability.api == QLatin1String("AttackRequirement")) {
-                    // ATTACK-REQUIREMENT: "if a <ValidCard> creature attacks, each <ValidAttacker> creature attacks
+                    // "if a <ValidCard> creature attacks, each <ValidAttacker> creature attacks
                     // if able" (Ekundu Cyclops, Magnetic Web, Viashino Bey). Advisory like MustAttack: the declared
                     // attacks are checked and the missing creature is reported.
                     const rules::AttackRequirement requirement = rules::AttackRequirement::parse(ability);
@@ -1778,7 +1778,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                 if (!extraGatesHold(ctx, restriction, controller)) {
                     continue;
                 }
-                // COMBAT-REQS-2: "as long as defending player controls ..." is judged per attack, not once.
+                // "as long as defending player controls ..." is judged per attack, not once.
                 const bool perAttackGate = restriction.kind == rules::CombatRestriction::CantBeBlocked &&
                                            restriction.condition.hasPresence &&
                                            restriction.condition.presentSelector.usesDefender();
@@ -2000,7 +2000,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                             }
                             break;
                         case R::OnlyAttackAlone:
-                            // HIDDEN-KW: "can only attack alone": another declared attacker bars this one.
+                            // "can only attack alone": another declared attacker bars this one.
                             if (attackerMatches && attackerCount > 1) {
                                 ctx.attackBarred.insert({attack.attackerPlayerId, attack.attackerCardId});
                                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,
@@ -2009,7 +2009,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                             }
                             break;
                         case R::NeedsCompanions:
-                            // HIDDEN-KW: "can't attack alone" / "unless at least two other creatures attack" / "unless
+                            // "can't attack alone" / "unless at least two other creatures attack" / "unless
                             // a creature with greater power also attacks": the others declared in the same declaration.
                             if (restriction.needsAttackCompanions && attackerMatches &&
                                 !companionsMet(attacker, attack.attackerPlayerId, declaredAttackers)) {
@@ -2184,7 +2184,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
 
                 if (restriction.kind == R::MustBlock && !ctx.judge &&
                     (blockersDeclared || game->turn().getActivePhase() == combat::DECLARE_BLOCKERS_PHASE)) {
-                    // COMBAT-REQS: "blocks each combat if able". A matching untapped creature of a player being
+                    // "blocks each combat if able". A matching untapped creature of a player being
                     // attacked that blocks nothing, while it could block one of the attackers, is reported.
                     QSet<QPair<int, int>> blocking;
                     for (const CombatAttack &attack : attacks) {
@@ -2288,7 +2288,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
         }
     }
 
-    // RING-TEMPTS: the Ring's level 1 evasion, read from the Ring emblem in the command zone (not a battlefield
+    // The Ring's level 1 evasion, read from the Ring emblem in the command zone (not a battlefield
     // permanent): a Ring-bearer can't be blocked by creatures with greater power.
     for (const CombatAttack &attack : ctx.requirementsOnly ? QList<CombatAttack>() : attacks) {
         const Server_Card *attacker = tableCard(game, attack.attackerPlayerId, attack.attackerCardId);
@@ -2327,9 +2327,9 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
         return ctx.issues;
     }
 
-    // API-SMALL-1: Goad (CR 701.15). A goaded creature attacks each combat if able and attacks a player other than the
+    // Goad (CR 701.15). A goaded creature attacks each combat if able and attacks a player other than the
     // goader if able. Advisory like the statics above. One list of (creature, goader) pairs comes from the goad buffs
-    // (lapse when the goader's next turn begins) and from the live `Goad$ True` statics (GOAD-STATIC); the checks below
+    // (lapse when the goader's next turn begins) and from the live `Goad$ True` statics; the checks below
     // read only that list.
     for (auto it = goadersByCard.cbegin(); it != goadersByCard.cend(); ++it) {
         const Server_Card *goaded = tableCard(game, activePlayer, it.key());
@@ -2438,7 +2438,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
         return ctx.issues;
     }
 
-    // API-SMALL-4: Detain (CR 701.35). A detained permanent can't attack or block until the detainer's next turn.
+    // Detain (CR 701.35). A detained permanent can't attack or block until the detainer's next turn.
     // Advisory like the statics above; the detain is an EndOfTurnBuff::detainedBy that lapses when that turn begins.
     for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.detainedBy < 0) {
@@ -2460,7 +2460,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
         }
     }
 
-    // PUMP-CANT-ATTACK: `HIDDEN CARDNAME can't attack or block.` gives the creature the `can't attack` keyword; an
+    // `HIDDEN CARDNAME can't attack or block.` gives the creature the `can't attack` keyword; an
     // attack by it is advisory, like Detain.
     for (const CombatAttack &attack : attacks) {
         const Server_Card *attacker = tableCard(game, attack.attackerPlayerId, attack.attackerCardId);
@@ -2470,7 +2470,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
         }
     }
 
-    // COMBAT-REQS: MustBlock ("target creature blocks this creature this turn if able"). Advisory like goad: once
+    // MustBlock ("target creature blocks this creature this turn if able"). Advisory like goad: once
     // blocks are being declared, an untapped creature with an EndOfTurnBuff::mustBlockAttacker* that doesn't block
     // that attacker, while the attacker attacks the creature's controller and could be blocked by it (flying needs
     // flying or reach), is reported. Other evasion and blocking costs are left to the players.
@@ -2510,7 +2510,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
         }
     }
 
-    // PUMP-MUST-BE-BLOCKED: an attacker a Pump (or a static: Lure) gave `must be blocked if able` or `all creatures
+    // An attacker a Pump (or a static: Lure) gave `must be blocked if able` or `all creatures
     // able to block it do so` (EndOfTurnBuff keywords). Advisory like the requirements above. One able blocker
     // satisfies the first; the second flags each able creature that isn't blocking it. A creature blocking another
     // attacker that has either requirement is excused.
@@ -2722,6 +2722,7 @@ QHash<const Server_Card *, AttackRequirementMarker> attackRequirementMarkers(Ser
         const QString name = playerName(game, goaderId);
         if (!marker.goadedBy.contains(name)) {
             marker.goadedBy.append(name);
+            marker.goadedByIds.append(goaderId);
         }
         marker.mustAttack = true;
     };
@@ -2946,7 +2947,7 @@ bool staticAppliesTo(Server_Game *game,
             if (!printed) {
                 continue;
             }
-            // AG2: the printed lines, then those granted to this permanent (with their grantor's SVars).
+            // The printed lines, then those granted to this permanent (with their grantor's SVars).
             struct Line
             {
                 const rules::ScriptAbility *ability;

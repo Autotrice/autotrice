@@ -1,5 +1,5 @@
 /** @file commander_pairing_notice_test.cpp
- *  @brief Tests for the COMMANDER_PAIRING notice (CMD-S1b): designating a second commander reports whether the two
+ *  @brief Tests for the COMMANDER_PAIRING notice: designating a second commander reports whether the two
  *         may pair. Advisory: the designation stands either way, and games with automation off say nothing.
  *         Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

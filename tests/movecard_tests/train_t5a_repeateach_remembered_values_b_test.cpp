@@ -1,5 +1,5 @@
 /** @file train_t5a_repeateach_remembered_values_b_test.cpp
- *  @brief t5a-repeateach-remembered-values-b: An inner RepeatEach link reads the iteration card through Remembered on
+ *  @brief An inner RepeatEach link reads the iteration card through Remembered on
  * AttachedTo/Object/EffectOwner. Uses made-up scripts only.
  *  @ingroup Tests
  */

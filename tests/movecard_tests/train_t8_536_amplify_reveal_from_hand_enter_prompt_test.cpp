@@ -1,5 +1,5 @@
 /** @file train_t8_536_amplify_reveal_from_hand_enter_prompt_test.cpp
- *  @brief t8-536: Amplify expands into a Reveal enter prompt: reveal creature-type-sharing cards from hand,
+ *  @brief Amplify expands into a Reveal enter prompt: reveal creature-type-sharing cards from hand,
  *         a +1/+1 counter each, one undo. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -388,7 +388,7 @@ TEST_F(AmplifyTest, RevealingBothBeastsGivesTwoCountersAndOneUndoTakesThemBack)
     EXPECT_FALSE(game->hasResolveHistory()); // one record, one undo
 }
 
-/// #3117: how many cards in the hand share a type is hidden: only the player who reveals them is told.
+/// How many cards in the hand share a type is hidden: only the player who reveals them is told.
 TEST_F(AmplifyTest, TheOtherPlayerIsNotToldHowManyCardsCouldBeRevealed)
 {
     toHand(players[0], "Test Beast");

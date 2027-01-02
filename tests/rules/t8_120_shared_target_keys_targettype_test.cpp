@@ -1,4 +1,4 @@
-// t8-120 (Shared target keys: targettype): the shared TargetType$ reader (target_spec.h) and the stack-object
+// The shared TargetType$ reader (target_spec.h) and the stack-object
 // families that use it, Counter, ChangeTargets and CopySpellAbility. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

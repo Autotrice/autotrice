@@ -1,4 +1,4 @@
-// t5a-remember-other-producers-b: the remaining Remember*/Forget*/Imprint* keys on other APIs. Each producer is read
+// The remaining Remember*/Forget*/Imprint* keys on other APIs. Each producer is read
 // by the next link of the same resolve (Count$RememberedNumber, Defined$ Remembered, Remembered$Amount).
 // Scripts are made-up cards.
 

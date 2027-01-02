@@ -189,7 +189,7 @@ TEST_F(EndturnTest, EndStepTriggersFireWhenTheTurnIsPassedNormally)
     Server_Player *caster = players[before];
     put(caster, "Test Watcher");
     game->turn().setActivePhase(9);
-    game->passTurn(); // G3: the pass halts in the end step, where the trigger went on the stack
+    game->passTurn(); // The pass halts in the end step, where the trigger went on the stack
     EXPECT_EQ(game->turn().getActivePlayer(), before);
     EXPECT_EQ(zone(caster, ZoneNames::STACK)->getCards().size(), 1); // the control: the trigger is offered
     game->passTurn();

@@ -1,5 +1,5 @@
 /** @file t5_repl_count_events_test.cpp
- *  @brief T5b-REPL-COUNT-EVENTS: amount-modifier replacement lines applied by the server: opponents' tokens
+ *  @brief Amount-modifier replacement lines applied by the server: opponents' tokens
  *         (ValidPlayer$ Opponent), a prevented life gain, a life-total gate, and a LifeReduced IsPresent gate.
  *         Uses made-up scripts only.
  *  @ingroup Tests
@@ -78,7 +78,7 @@ const char *kScripts[][2] = {
                     "R:Event$ LifeReduced | ValidPlayer$ Opponent | PlayerTurn$ True | ReplaceWith$ LoseTwice | "
                     "ActiveZones$ Battlefield | Description$ x\n"
                     "SVar:LoseTwice:DB$ ReplaceEffect | VarName$ Amount | VarValue$ ReplaceCount$Amount/Twice\n"},
-    // A made-up doubler gated on its controller having a creature (#1976: the gate is now read).
+    // A made-up doubler gated on its controller having a creature (the gate is now read).
     {"gatedLetter", "Name:Test Gated Letter\nManaCost:2 B\nTypes:Enchantment\n"
                     "R:Event$ LifeReduced | ValidPlayer$ Opponent | PlayerTurn$ True | IsPresent$ Creature.YouCtrl | "
                     "ReplaceWith$ "
@@ -91,11 +91,11 @@ const char *kScripts[][2] = {
     {"archon", "Name:Test Archon\nManaCost:3 W\nTypes:Creature Angel\nPT:3/3\n"
                "R:Event$ LifeReduced | ValidPlayer$ You | IsDamage$ True | Monarch$ True | Layer$ CantHappen | "
                "ActiveZones$ Battlefield | Description$ x\n"},
-    // The same prevention, gated on its controller having a creature (#1976: the prevent branch reads the gate).
+    // The same prevention, gated on its controller having a creature (the prevent branch reads the gate).
     {"gatedGuard", "Name:Test Gated Guard\nManaCost:1 W\nTypes:Enchantment\n"
                    "R:Event$ LifeReduced | ValidPlayer$ You | IsDamage$ True | Monarch$ True | IsPresent$ "
                    "Creature.YouCtrl | Layer$ CantHappen | ActiveZones$ Battlefield | Description$ x\n"},
-    // A mana ability paid with life (#1976: Bloodletter doubles the payment, and undo gives back what it cost).
+    // A mana ability paid with life (Bloodletter doubles the payment, and undo gives back what it cost).
     {"lifeWell", "Name:Test Life Well\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ PayLife<2> | Produced$ B\n"},
     {"lifeSpell", "Name:Test Life Spell\nManaCost:no cost\nTypes:Instant\n"
                   "A:SP$ Draw | Cost$ PayLife<2> | NumCards$ 1\n"},
@@ -303,7 +303,7 @@ TEST_F(T5ReplCountEventsTest, OpponentLossDoublesOnlyOnTheHoldersTurn)
 
 TEST_F(T5ReplCountEventsTest, ADoubledLifePaymentIsUndoneInFull)
 {
-    // #1976: an opponent pays 2 life on the Bloodletter holder's turn and loses 4; undo gives back all 4.
+    // An opponent pays 2 life on the Bloodletter holder's turn and loses 4; undo gives back all 4.
     startGame();
     table(players[0], "Test Bloodletter");
     table(players[1], "Test Life Well");
@@ -340,7 +340,7 @@ TEST_F(T5ReplCountEventsTest, ADoubledLifePaymentIsUndoneInFull)
 
 TEST_F(T5ReplCountEventsTest, ADoubledLifeCostOnASpellIsUndoneInFull)
 {
-    // #1976: the pay step's life cost doubles on the Bloodletter holder's turn; undo gives back what it cost.
+    // The pay step's life cost doubles on the Bloodletter holder's turn; undo gives back what it cost.
     startGame();
     table(players[0], "Test Bloodletter");
     game->turn().setActivePlayer(players[0]->getPlayerId());
@@ -380,7 +380,7 @@ TEST_F(T5ReplCountEventsTest, MonarchPreventsDamageLoss)
 
 TEST_F(T5ReplCountEventsTest, AGatedPreventAppliesOnlyWhileItsGateHolds)
 {
-    // #1976: the prevent branch reads the line's gate, as the floor does.
+    // The prevent branch reads the line's gate, as the floor does.
     startGame();
     table(players[1], "Test Gated Guard");
     GameEventStorage setup;
@@ -436,7 +436,7 @@ TEST_F(T5ReplCountEventsTest, ArchonLeavesLossThatIsNotDamage)
 
 TEST_F(T5ReplCountEventsTest, AGatedDoublerAppliesOnlyWhileItsGateHolds)
 {
-    // #1976: the prevent and doubling branches read the line's gate, as the floor does.
+    // The prevent and doubling branches read the line's gate, as the floor does.
     startGame();
     table(players[0], "Test Gated Letter");
     game->turn().setActivePlayer(players[0]->getPlayerId());

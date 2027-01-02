@@ -1,4 +1,4 @@
-// t8-716: durations part 1. `Duration$ UntilHostLeavesPlayOrEndOfCombat` (Master of Cruelties) and `ExileOnLost$ True`
+// Durations part 1. `Duration$ UntilHostLeavesPlayOrEndOfCombat` (Master of Cruelties) and `ExileOnLost$ True`
 // (Surge of Salvation) on an Effect. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -67,7 +67,7 @@ TEST(TrainT8_716Durations, ThisTurnAndNextTurnIsRead)
 
 TEST(TrainT8_716Durations, UnbuiltDurationsStayManual)
 {
-    // UntilTargetedUntaps is read since #3900, but only for an Effect that remembers cards; this one remembers none.
+    // UntilTargetedUntaps is read, but only for an Effect that remembers cards; this one remembers none.
     for (const char *d : {"UntilTheEndOfYourNextUpkeep", "UntilTargetedUntaps"}) {
         const EffectStaticSpec spec = parseEffect(
             QStringLiteral("DB$ Effect | StaticAbilities$ S | Duration$ ") + QLatin1String(d), kNoCombatDamage);

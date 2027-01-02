@@ -14,18 +14,18 @@
 // EachVote$ True (council's dilemma, secret council) runs a choice once for each vote cast for it, with that vote's
 // voter as the remembered player (Forge's VoteEffect): the passes go in Choices$ order, each choice's votes in voting
 // order, and the caller plans each pass the way it plans a RepeatEach iteration over that one player.
-// CONTROL-VOTE: an active `ControlVote$ True` effect makes its controller answer every voter's prompt
+// An active `ControlVote$ True` effect makes its controller answer every voter's prompt
 // (voteResponderId). VoteMessage$ replaces the prompt's text, and VoteSubAbility$ is spliced in after the vote's
 // branches.
 //
-// CARD-VOTE: with `VoteCard$` the vote is over cards instead of Choices$ SVars: each voter picks one card from the
+// With `VoteCard$` the vote is over cards instead of Choices$ SVars: each voter picks one card from the
 // ValidSelector pool, judged as the effect's controller sees it ("you" is the controller, CR 701.38), the cards with
 // the most votes are remembered for VoteSubAbility$ (all of a tie), and a voter with no card to vote for casts no
 // vote. The caller gathers the pool and writes the memory (cardVote's poolOf / remember).
-// VOTE-REVEAL: once every vote is in, the table is told who voted for what (spliceVoteReveal), in both open and
+// Once every vote is in, the table is told who voted for what (spliceVoteReveal), in both open and
 // secret votes; nothing is shown before that in a secret vote.
 //
-// ASSIGN-GROUP: AssignGroup puts every player in one of two groups instead of voting. The caster (only the caster)
+// AssignGroup puts every player in one of two groups instead of voting. The caster (only the caster)
 // answers one PICK_MODE prompt per player ("<player>: friend or foe"), then each Choices$ SVar runs once per player
 // assigned to it, in turn order, with that player remembered (the same pass a vote's EachVote plans). No votes are
 // counted and nothing is stored: planning again reads the same answers.
@@ -79,7 +79,7 @@ inline QList<Server_Player *> votersFrom(Server_Player *caster, const QList<Serv
     return voters;
 }
 
-/// CONTROL-VOTE: who answers @p voter's vote prompt. Normally the voter; while an active Effect carries a
+/// Who answers @p voter's vote prompt. Normally the voter; while an active Effect carries a
 /// `ControlVote$ True` static ("you choose how each player votes", Illusion of Choice) it is that effect's controller
 /// (the "you" of its `Affected$ You`). The voter still votes: only the answer comes from someone else.
 inline int voteResponderId(const Server_Player *caster, const Server_Player *voter)
@@ -181,7 +181,7 @@ inline rules::ScriptAbility withVotes(rules::ScriptAbility link, int count)
     return link;
 }
 
-/// VOTE-REVEAL: tells the table who voted for what once every vote is in, before the vote's branches run. Each
+/// Tells the table who voted for what once every vote is in, before the vote's branches run. Each
 /// entry is "<voter>: <choice>" (as shown in an open vote's prompt), in voting order; it is base64-encoded so a
 /// card or player name with a comma or an equals sign survives the marker param. A vote nobody cast a vote in
 /// plans none.
@@ -198,7 +198,7 @@ inline void spliceVoteReveal(const QStringList &cast,
     spliceLink(rules::LinkBuilder::db("VoteDone").param("VoteReveal", encoded.join(',')).build());
 }
 
-/// VOTE-DONE: the marker link a finished vote plans after its branches: it notes who voted for what (@p voters and
+/// The marker link a finished vote plans after its branches: it notes who voted for what (@p voters and
 /// @p keys are parallel, in voting order) for Mode$ Vote triggers. A vote nobody cast a vote in plans none.
 inline void spliceVoteDone(const QList<int> &voters,
                            const QStringList &keys,
@@ -287,7 +287,7 @@ bool splice(const rules::ScriptAbility &link,
         return false;
     }
     if (link.api == QLatin1String("Vote") && linkSpec.hasVoteCard()) {
-        return false; // CARD-VOTE: cardVote() runs a vote over cards
+        return false; // cardVote() runs a vote over cards
     }
     QStringList keys;
     QList<PromptOption> options;
@@ -308,7 +308,7 @@ bool splice(const rules::ScriptAbility &link,
         return true;
     }
     if (link.api == QLatin1String("AssignGroup")) {
-        // ASSIGN-GROUP: the caster sorts every player into one group; each choice then runs once per player of its
+        // The caster sorts every player into one group; each choice then runs once per player of its
         // group, with that player as the remembered one (the pass an EachVote$ vote plans).
         QList<QList<Server_Player *>> members(options.size());
         for (Server_Player *player : std::as_const(voters)) {
@@ -370,10 +370,10 @@ bool splice(const rules::ScriptAbility &link,
     QList<int> votes(options.size(), 0);
     QList<QList<Server_Player *>> votersOf(options.size()); // each choice's voters, in voting order
     QStringList cast;      // "<player>: <choice>", in voting order, shown to the later voters (open voting)
-    QList<int> castVoters; // who voted, and for which Choices$ key, in voting order (VOTE-DONE)
+    QList<int> castVoters; // who voted, and for which Choices$ key, in voting order
     QStringList castKeys;
     for (Server_Player *voter : voters) {
-        // ADDITIONAL-VOTE: a voter with extra votes casts them all in a row, during their own turn to vote.
+        // A voter with extra votes casts them all in a row, during their own turn to vote.
         int castCount = 1;
         if (!voteCastCount(caster, voter, ask, castCount)) {
             return true;
@@ -457,7 +457,7 @@ bool splice(const rules::ScriptAbility &link,
     return true;
 }
 
-/// CARD-VOTE: a `VoteCard$` vote. @p poolOf names, for one voter, the cards that voter may vote for (the selector is
+/// A `VoteCard$` vote. @p poolOf names, for one voter, the cards that voter may vote for (the selector is
 /// judged as the effect's controller sees it, "you" being the controller, CR 701.38) and fills a refusal when a card
 /// can't be judged; each voter picks one through @p ask. The cards with the most votes are handed to @p remember (with
 /// `RememberVotedObjects$ True`, every card that got a vote, plus each one's count), then
@@ -488,7 +488,7 @@ bool cardVote(const rules::ScriptAbility &link,
     QList<Server_Card *> voted; // the cards that got a vote, in the order they were first voted for
     QHash<Server_Card *, int> votes;
     QStringList cast;      // "<player>: <card>", in voting order, shown to the later voters (open voting)
-    QList<int> castVoters; // who voted, and for which card (zone owner and id), in voting order (VOTE-DONE)
+    QList<int> castVoters; // who voted, and for which card (zone owner and id), in voting order
     QStringList castKeys;
     for (Server_Player *voter : std::as_const(voters)) {
         {
@@ -579,7 +579,7 @@ bool cardVote(const rules::ScriptAbility &link,
         }
     }
     if (linkSpec.rememberVotedObjects().trimmed() == QLatin1String("True")) {
-        // VOTE-COUNTS: every card that got a vote, in the order first voted for, with its count.
+        // Every card that got a vote, in the order first voted for, with its count.
         QHash<const Server_Card *, int> counts;
         for (Server_Card *each : std::as_const(voted)) {
             counts.insert(each, votes.value(each));
@@ -598,7 +598,7 @@ bool cardVote(const rules::ScriptAbility &link,
     return true;
 }
 
-/// VOTE-PLAYER: a `VotePlayer$` vote. Each voter picks one player from @p players (`Player`: any player, `Other`:
+/// A `VotePlayer$` vote. Each voter picks one player from @p players (`Player`: any player, `Other`:
 /// any player but the voter) through @p ask, in voting order. The vote's result record, how many votes each player got
 /// (player id -> count), goes to @p remember, which a RepeatEach over players with `AmountFromVotes$` reads as
 /// `Votes`; then the vote's `VoteSubAbility$` is spliced in. A voter with nobody to vote for casts no vote. Returns
@@ -627,7 +627,7 @@ bool playerVote(const rules::ScriptAbility &link,
     const QString message = linkSpec.voteMessage().trimmed();
     QHash<int, int> votes;
     QStringList cast;      // "<voter>: <player>", in voting order, shown to the later voters (open voting)
-    QList<int> castVoters; // who voted, and for which player id, in voting order (VOTE-DONE)
+    QList<int> castVoters; // who voted, and for which player id, in voting order
     QStringList castKeys;
     for (Server_Player *voter : std::as_const(voters)) {
         bool anyone = false;

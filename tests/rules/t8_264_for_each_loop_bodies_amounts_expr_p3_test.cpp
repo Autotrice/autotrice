@@ -1,4 +1,4 @@
-// T8-264 (part 3): per-iteration amounts read through an SVar, the branch side of a pass body, and the
+// Per-iteration amounts read through an SVar, the branch side of a pass body, and the
 // ChooseNumber bound. A pass over players reads the pass player's hand and graveyard counts and the remembered
 // cards its own links leave behind. Scripts are made-up card shapes, not card names.
 
@@ -69,7 +69,7 @@ TEST(T8_264ForEachAmounts, AHandCountOfThePassPlayerThatCapsItsOwnPickIsPlannedW
 {
     // Worlds Within Worlds (also Tempting Wurm): any number of matching cards from that hand. The count is exactly
     // the link's own candidate pool, so it only caps the pick: the chooser sees their own hand and the link is
-    // planned with no cap (T8-599). A filtered hand count that is not the pick's own stays manual.
+    // planned with no cap. A filtered hand count that is not the pick's own stays manual.
     const QMap<QString, QString> svars{
         {"DBA", "DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Land | "
                 "DefinedPlayer$ Player.IsRemembered | ChangeNum$ X"},

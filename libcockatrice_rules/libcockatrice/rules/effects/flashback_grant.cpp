@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
-// FLASHBACK-GRANT: Pump and PumpAll that give cards in a graveyard Flashback until end of turn (`PumpZone$ Graveyard |
+// Pump and PumpAll that give cards in a graveyard Flashback until end of turn (`PumpZone$ Graveyard |
 // KW$ Flashback`): the support side. The resolve side is FlashbackGrantHandler in
 // game/effects/effect_static_handler.cpp: the cards become castable from their graveyard, like the play permissions of
 // an Effect, and the spell is exiled.
@@ -41,7 +41,7 @@ QStringList checkFlashbackPump(const ScriptAbility &ability, bool playerChosen, 
             out.append(QStringLiteral("param:PumpAll.ValidCards"));
         }
     } else if (!ability.has(QStringLiteral("ValidTgts"))) {
-        // A1: no ValidTgts$: the card comes from `Defined$`, read as the server's definedresolver does: Self, Targeted
+        // No ValidTgts$: the card comes from `Defined$`, read as the server's definedresolver does: Self, Targeted
         // (an earlier link's card), Remembered or TriggeredCard. Any other form stays manual.
         if (!ability.has(QStringLiteral("Defined"))) {
             out.append(QStringLiteral("targets:none"));
@@ -66,7 +66,7 @@ void registerFlashbackGrantChecks(EffectRegistry &registry)
     EffectCheck check;
     check.coversLink = isFlashbackPump;
     check.check = listCheck(checkFlashbackPump);
-    // #2283: checkFlashbackPump judges Defined$ against the card forms the handler reads; a player stays manual.
+    // checkFlashbackPump judges Defined$ against the card forms the handler reads; a player stays manual.
     check.readsDefined = [](const ScriptAbility &, const QString &) { return false; };
     // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
     check.linkParams = QSet<QString>{
@@ -74,7 +74,7 @@ void registerFlashbackGrantChecks(EffectRegistry &registry)
         "AtEOT", "PumpZone", "ReplaceDyingDefined", "LeaveBattlefield", "RememberPumped", "ThisDefinedAndTgts",
         // CounterNum$ is a vestigial Forge AI hint here (Pump puts no counters; a PutCounter sub-link does): ignored.
         "CounterNum",
-        // COMBAT-REQS: "can block any number of creatures this turn" (blockCapacity reads the buff).
+        // "can block any number of creatures this turn" (blockCapacity reads the buff).
         "CanBlockAny", "CanBlockAmount"};
     registry.add(QStringLiteral("Pump"), check);
     check.linkParams = QSet<QString>{"ValidCards", "ValidTgts", "NumAtt",   "NumDef",   "KW",

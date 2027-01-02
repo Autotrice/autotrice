@@ -1,5 +1,5 @@
 /** @file loss_notices_test.cpp
- *  @brief EMPTY-LIBRARY: a draw that asks for more cards than the library holds is announced once (CR 704.5b, 121.4);
+ *  @brief A draw that asks for more cards than the library holds is announced once (CR 704.5b, 121.4);
  *         life and poison loss notices stay single for SetLife, ExchangeLife and Poison. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -388,6 +388,15 @@ TEST_F(LossNoticesTest, TheDrawCommandAnnouncesAndUndoDrawDoesNotRepeat)
     Command_UndoDraw undo;
     run([&](GameEventStorage &ges) { players[0]->cmdUndoDraw(undo, container, ges); });
     EXPECT_EQ(emptyNotices(), 1);
+    // Once nothing is left to undo, a request says so.
+    bool saidSo = false;
+    for (int i = 0; i < 200 && !saidSo; ++i) {
+        run([&](GameEventStorage &ges) {
+            players[0]->cmdUndoDraw(undo, container, ges);
+            saidSo = announced(ges, Event_GameLogNotice::UNDO_DRAW_FAILED);
+        });
+    }
+    EXPECT_TRUE(saidSo);
 }
 
 TEST_F(LossNoticesTest, AMulliganIsQuiet)
@@ -451,7 +460,7 @@ TEST_F(LossNoticesTest, TenPoisonAnnouncesOnce)
     EXPECT_EQ(uis[0]->count(Event_GameLogNotice::POISON_LETHAL), 1);
 }
 
-// #2282: the 10-poison loss (CR 704.5c) holds in every format, not only under Commander rules.
+// The 10-poison loss (CR 704.5c) holds in every format, not only under Commander rules.
 TEST_F(LossNoticesTest, TenPoisonAnnouncesOnceOutsideCommander)
 {
     startGame(false);

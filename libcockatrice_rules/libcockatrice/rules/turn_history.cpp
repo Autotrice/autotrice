@@ -342,7 +342,7 @@ std::optional<int> TurnHistory::countCasts(const SpellFilter &filter,
                                            const QStringList &distinctTypes,
                                            bool greatestManaValue) const
 {
-    // Q1b: `CastSaSource` compares a cast entry with the resolving source. The source's mana cost is read from its
+    // `CastSaSource` compares a cast entry with the resolving source. The source's mana cost is read from its
     // own cast entry (a resolving spell was cast this turn), so the `$CardManaCost` form needs no board.
     QString sourceManaCost;
     bool sourceManaCostKnown = false;
@@ -439,7 +439,7 @@ std::optional<int> TurnHistory::countActivations(const ValidSelector &selector, 
         CardFacts facts = activation.facts;
         facts.youControl = activation.playerId == viewerId;
         facts.zoneName = activation.fromZone;
-        // The ability's own words (Loyalty, Cycling, ...) are read like ability words by the selector. #2846: they say
+        // The ability's own words (Loyalty, Cycling, ...) are read like ability words by the selector. They say
         // what was activated, so the card's own words of that sort go (a card that only has cycling was not cycled by
         // its other abilities); its other keywords stay.
         facts.keywords.removeIf(isActivationKind);

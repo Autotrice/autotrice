@@ -1,4 +1,4 @@
-// t8-169: `RepeatEach | RepeatTargeted$ ...` and the target keys (ValidTgts / TgtPrompt / TargetMin / TargetMax) on a
+// `RepeatEach | RepeatTargeted$ ...` and the target keys (ValidTgts / TgtPrompt / TargetMin / TargetMax) on a
 // RepeatEach link. The link picks its target cards, then the body runs once per target, exactly like a TargetOnly link
 // followed by `RepeatEach | DefinedCards$ Targeted`. Loops over targeted players stay manual.
 
@@ -83,7 +83,7 @@ TEST(RepeatTargeted, SmokeSpiritsAidTargetKeysOnTheLoop)
 TEST(RepeatTargeted, TargetedPlayerLoopsStayManual)
 {
     // Will of the Abzan: TargetedPlayer iterates players and stays refused. (Kaboom! and Soulfire Eruption, whose
-    // targets are players, planeswalkers and creatures in one list, are read as one pass per chosen target: t8-1033.)
+    // targets are players, planeswalkers and creatures in one list, are read as one pass per chosen target.)
     EXPECT_TRUE(reasonsOf("SP$ RepeatEach | ValidTgts$ Player,Planeswalker | TargetMin$ 0 | TargetMax$ 2 | "
                           "RepeatTargeted$ Targeted | RepeatSubAbility$ DBPump",
                           kPump)

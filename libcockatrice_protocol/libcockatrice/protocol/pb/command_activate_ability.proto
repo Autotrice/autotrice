@@ -30,16 +30,16 @@ message Command_ActivateAbility {
     optional bool unearth = 6 [default = false];
     // The X to pay when `pay_cost` is set and the ability's cost has X (see Command_PayCost.x).
     optional sint32 x = 7;
-    // CONT-ADDABILITY: an ability a static grants the card is addressed by its key (`G:<controllerId>:<grantorCardId>:<SVar>`),
+    // An ability a static grants the card is addressed by its key (`G:<controllerId>:<grantorCardId>:<SVar>`),
     // which wins over `ability_index`. Refused when no static gives the card that ability any more.
     optional string ability_key = 8;
-    // PREPARED-3 (CR 723.3c): cast a copy of the prepare spell of the prepared permanent `card_id` (zone "table"). The
+    // CR 723.3c: cast a copy of the prepare spell of the prepared permanent `card_id` (zone "table"). The
     // permanent loses `prepared` as the spell is cast; `pay_cost` pays the prepare spell's cost with its X and cost
     // changes. Refused (nothing changes) when the permanent is not prepared, has no prepare spell, is face down, the
     // sender does not control it, a "can't cast" static forbids it, or the cost cannot be paid. `ability_index` is
     // ignored.
     optional bool cast_prepared = 9 [default = false];
-    // PUMP-ACTIVATOR: the controller of the permanent (zone "table") when it is not the sender, for an ability that
+    // The controller of the permanent (zone "table") when it is not the sender, for an ability that
     // says `Activator$ Player` ("any player may activate"). -1 (the default) is the sender. The server refuses another
     // player's permanent for any other ability.
     optional sint32 player_id = 10 [default = -1];
@@ -47,7 +47,7 @@ message Command_ActivateAbility {
     // `player_id`) until end of turn. Any player may; the payment is made in full or nothing changes. It uses no
     // stack and is undone with Command_UndoMana until the sender has used it. The other fields are ignored.
     optional bool ignore_effect = 11 [default = false];
-    // ROOM-UNLOCK (CR 709.5, 116.2): unlock the named door (a face name of the Room) of the Room `card_id` (zone
+    // CR 709.5, 116.2: unlock the named door (a face name of the Room) of the Room `card_id` (zone
     // "table", the sender's). With `pay_cost` it is the special action: the door's mana cost is paid from the pool, at
     // sorcery timing (the sender's main phase, empty stack), and Command_UndoMana refunds it and locks the door again.
     // Without `pay_cost` the door is unlocked for free. Refused (nothing paid, nothing changed) for a permanent that

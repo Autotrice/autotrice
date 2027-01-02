@@ -1,5 +1,5 @@
 /** @file t8_025_selector_terms_x_binding_combat_groups_shares_test.cpp
- *  @brief T8-025: the shared selector reader behind X binding, the combat-group handlers and the shares-with
+ *  @brief The shared selector reader behind X binding, the combat-group handlers and the shares-with
  *         reference sets. The combat-state properties stay behind the caller's combat flag, the group handlers
  *         that fill the combat relations read them, and one reference set feeds every shares-with test.
  *         Made-up scripts only.
@@ -62,7 +62,7 @@ const char *kCombatProps[] = {"blockingSource",
                               "attackedYouThisTurn"};
 } // namespace
 
-// COMBAT-REFS: a combat-state property is refused unless the caller reads the combat state, and accepted when it
+// A combat-state property is refused unless the caller reads the combat state, and accepted when it
 // does. This is the shared allowlist the Valid group, ValidTgts and the static readers all go through.
 TEST(T8_025SelectorTerms, CombatPropsNeedTheCombatContext)
 {
@@ -100,7 +100,7 @@ TEST(T8_025SelectorTerms, CombatPropsAnswerFromFilledFacts)
     EXPECT_EQ(ValidSelector::parse("Creature.isBlockedByRemembered", {.allowCombatRefs = true}).matches(f), Match::Yes);
 }
 
-// COMBAT-REFS: `attacking <player spec>` reads the attack's defender. TriggeredAttackedTarget parses as the
+// `attacking <player spec>` reads the attack's defender. TriggeredAttackedTarget parses as the
 // trigger's defending player, so it answers like TriggeredDefendingPlayer.
 TEST(T8_025SelectorTerms, AttackingPlayerFormsReadTheFacts)
 {
@@ -127,7 +127,7 @@ TEST(T8_025SelectorTerms, AttackingPlayerFormsReadTheFacts)
               Match::Unknown);
 }
 
-// COMBAT-GROUPS: the group handlers that call fillCombatRelations for every permanent they scan may read the
+// The group handlers that call fillCombatRelations for every permanent they scan may read the
 // combat-state properties; the allowlist names every one of them.
 TEST(T8_025SelectorTerms, GroupHandlersReadCombatState)
 {
@@ -169,7 +169,7 @@ TEST(T8_025SelectorTerms, GroupKeysBindXFromSVars)
                     .contains(QStringLiteral("valid:powerLTX")));
 }
 
-// SHARES-REFS: one reference set feeds every shares-with test; the name test also reads the zone sets, and a
+// One reference set feeds every shares-with test; the name test also reads the zone sets, and a
 // reference the facts do not carry is refused rather than accepted as Unknown forever.
 TEST(T8_025SelectorTerms, SharesRefsAreOneSharedSet)
 {
@@ -180,7 +180,7 @@ TEST(T8_025SelectorTerms, SharesRefsAreOneSharedSet)
              {"Creature.sharesNameWith ", "Creature.sharesCreatureTypeWith ", "Creature.sharesCardTypeWith ",
               "Creature.sharesColorWith ", "Creature.sharesLandTypeWith ", "Creature.sharesCMCWith "}) {
             const QString text = QString::fromLatin1(form) + QLatin1String(ref);
-            // #2288: the colour test reads only the references the facts carry colours for (`Sacrificed` since #3822).
+            // The colour test reads only the references the facts carry colours for (`Sacrificed` among them).
             const bool colorOfASet =
                 QLatin1String(form) == QLatin1String("Creature.sharesColorWith ") &&
                 QSet<QString>{"TriggeredAttacker", "TriggeredAttackerLKICopy", "TriggeredCards", "Remembered", "Exiled",

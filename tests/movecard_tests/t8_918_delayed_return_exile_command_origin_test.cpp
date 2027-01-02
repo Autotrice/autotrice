@@ -1,5 +1,5 @@
 /** @file t8_918_delayed_return_exile_command_origin_test.cpp
- *  @brief t8-918: a delayed trigger returns the exiled self with `Origin$ Exile,Command` (Norin the Wary, Obzedat,
+ *  @brief A delayed trigger returns the exiled self with `Origin$ Exile,Command` (Norin the Wary, Obzedat,
  *         Ghost Council). Made-up scripts in the Forge shape; the real scripts are read when FORGE_CARDSFOLDER is set.
  *  @ingroup Tests
  */

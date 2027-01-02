@@ -1,4 +1,4 @@
-// t8-795: player keyword grants. Only keywords the server runs are accepted. Scripts are made-up cards.
+// Player keyword grants. Only keywords the server runs are accepted. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

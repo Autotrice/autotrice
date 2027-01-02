@@ -1,4 +1,4 @@
-// t5a-sel-attachment-refs: `AttachedTo <selector or Defined>`, `EnchantedBy`/`EquippedBy` <selector>,
+// `AttachedTo <selector or Defined>`, `EnchantedBy`/`EquippedBy` <selector>,
 // `CanEnchantSource` and kin read the nested selector against the host / attachment facts.
 
 #include <gtest/gtest.h>

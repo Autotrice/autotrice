@@ -1,4 +1,4 @@
-// T8-221 (part 3 of 7): condition gates that read what an earlier link or an earlier resolve remembered, plus the
+// Condition gates that read what an earlier link or an earlier resolve remembered, plus the
 // `condition:after-<api>` refusals carried over from part 1 (destroy, damage, dig, counter).
 //
 // The gate is measured when the link is planned. A `ConditionCheckSVar$` that reads `Remembered` is readable when the
@@ -149,7 +149,7 @@ TEST(T8_221ConditionGates, AGateReadsThePlannedSetsPropertiesWhenTheGuardIsRerea
     EXPECT_TRUE(reasonsFor(card("Essence Flux")).isEmpty()) << reasonsFor(card("Essence Flux")).join(' ').toStdString();
 }
 
-// t8-444: the Counter link after the damage is guardable now, so the gate on the target is measured when it runs.
+// The Counter link after the damage is guardable now, so the gate on the target is measured when it runs.
 TEST(T8_221ConditionGates, GateOnTheTargetAfterDamageIsGuarded)
 {
     EXPECT_FALSE(afterReason(reasonsFor(card("Burn the Impure"))))

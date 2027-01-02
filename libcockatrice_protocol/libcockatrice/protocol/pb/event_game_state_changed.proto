@@ -16,6 +16,91 @@ message HandSizeHold {
     optional sint32 limit = 3;
 }
 
+// web#856: the typed state that notices leave open, and the parts of an effect_statics line.
+message LethalAlert {
+    enum Reason {
+        LIFE = 1;
+        POISON = 2;
+        COMMANDER_DAMAGE = 3;
+        EMPTY_LIBRARY = 4;
+    }
+    optional sint32 player_id = 1 [default = -1];
+    optional Reason reason = 2 [default = LIFE];
+}
+
+message GameEndEffectInfo {
+    optional sint32 player_id = 1 [default = -1];
+    optional string card_name = 2;
+    // false: "loses"
+    optional bool wins = 3;
+}
+
+message PartialResolveReminder {
+    optional string card_name = 1;
+    optional sint32 player_id = 2 [default = -1];
+    optional string warning = 3;
+}
+
+message OpenResolveRefusal {
+    optional sint32 card_id = 1 [default = -1];
+    optional string card_name = 2;
+    optional string reason = 3;
+    optional sint32 player_id = 4 [default = -1]; // whose spell: card ids are only unique per player
+}
+
+message CommanderReturnOffer {
+    optional sint32 card_id = 1 [default = -1];
+    optional string zone_name = 2;
+    optional sint32 position = 3 [default = -1];
+    optional string card_name = 4;
+}
+
+message SagaSacrificeOffer {
+    optional sint32 card_id = 1 [default = -1];
+    optional string card_name = 2;
+    optional sint32 chapters = 3;
+}
+
+message EffectStaticInfo {
+    enum Kind {
+        STATIC = 1;
+        EXILE_LINK = 2;
+        REPLACEMENT = 3;
+        TRIGGER = 4;
+        DELAYED_TRIGGER = 5;
+        EMBLEM = 6;
+        COMBAT_FOG = 7;
+        GOAD = 8;
+        END_STEP_DUTY = 9;
+    }
+    enum DutyWhat {
+        DUTY_DESTROY = 1;
+        DUTY_EXILE = 2;
+        DUTY_SACRIFICE = 3;
+        DUTY_REMOVE_COUNTERS = 4;
+        DUTY_RETURN_TO_HAND = 5;
+    }
+    enum DutyWhen {
+        WHEN_NEXT_END_STEP = 1;
+        WHEN_END_OF_COMBAT = 2;
+        WHEN_YOUR_END_STEP = 3;
+        WHEN_YOUR_UPKEEP = 4;
+        WHEN_CLEANUP = 5;
+    }
+    optional Kind kind = 1 [default = STATIC];
+    optional sint32 source_player_id = 2 [default = -1];
+    optional sint32 source_card_id = 3 [default = -1];
+    optional string source_card_name = 4;
+    optional sint32 subject_player_id = 5 [default = -1];
+    optional sint32 subject_card_id = 6 [default = -1];
+    optional string subject_card_name = 7;
+    // Card-script words only (Description$ or link spec), CARDNAME replaced; may be empty.
+    optional string card_text = 8;
+    optional DutyWhat duty_what = 9;
+    optional DutyWhen duty_when = 10;
+    optional string duty_source = 11;
+}
+
 message Event_GameStateChanged {
     extend GameEvent {
         optional Event_GameStateChanged ext = 1005;
@@ -64,15 +149,17 @@ message Event_GameStateChanged {
     // Automated card effects: the until-end-of-turn static abilities in force ("Card name: what it does"), one per
     // resolved Effect; empty when there are none. Cleared when the turn ends.
     repeated string effect_statics = 31;
+    // web#856: the parts of each effect_statics line, one entry per line and in the same order.
+    repeated EffectStaticInfo effect_static_details = 37;
 
-    // EXTRA-TURNS: the players of the extra turns still to come, the next one first; empty when there are none.
+    // The players of the extra turns still to come, the next one first; empty when there are none.
     repeated sint32 extra_turn_players = 33;
-    // EXTRA-TURNS: one entry per turn a player will skip (a player skipping two turns appears twice).
+    // One entry per turn a player will skip (a player skipping two turns appears twice).
     repeated sint32 skip_turn_players = 34;
-    // EXTRA-PHASES: additional phases queued for the current turn (one startPhase per remaining copy); empty when none.
+    // Additional phases queued for the current turn (one startPhase per remaining copy); empty when none.
     repeated sint32 extra_phases = 35;
 
-    // TURN-NUMBER: how many turns the game has had, counting the current one (1 on the first turn); 0 before it.
+    // How many turns the game has had, counting the current one (1 on the first turn); 0 before it.
     optional uint32 turn_number = 36;
 
     // The undoable resolves (oldest first, at most 50), for a client joining mid-game; later changes arrive as
@@ -83,7 +170,21 @@ message Event_GameStateChanged {
     // statuses). Absent when the game is not a Commander Party.
     optional ServerInfo_CommanderParty commander_party = 40;
 
-    // HAND-SIZE-HOLD: set while the active player's cleanup is held for a hand over their limit (they discard down or send
+    // Set while the active player's cleanup is held for a hand over their limit (they discard down or send
     // Command_KeepHandSize); absent otherwise. Lets a reconnecting client show the prompt again.
     optional HandSizeHold hand_size_hold = 42;
+
+    // web#856: true when the event is the whole picture (every field it fills is current and an absent repeated field
+    // is empty). Absent or false: only the fields that are set changed.
+    optional bool is_full_state = 43;
+
+    // web#856: the state that notices (Event_GameLogNotice) left open, on full states only.
+    repeated LethalAlert lethal_alerts = 44;
+    repeated GameEndEffectInfo game_end_effects = 45;
+    optional PartialResolveReminder partial_reminder = 46;
+    // Redacted per recipient, like the notice.
+    repeated OpenResolveRefusal resolve_refusals = 47;
+    // The recipient's own cards only.
+    repeated CommanderReturnOffer commander_returns = 48;
+    repeated SagaSacrificeOffer saga_sacrifices = 49;
 }

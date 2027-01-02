@@ -1,4 +1,4 @@
-// t8-837: mana abilities whose SubAbility$ rider is read. Scripts are made-up cards.
+// Mana abilities whose SubAbility$ rider is read. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

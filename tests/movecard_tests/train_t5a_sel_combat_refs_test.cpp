@@ -1,5 +1,5 @@
 /** @file train_t5a_sel_combat_refs_test.cpp
- *  @brief t5a-sel-combat-refs: the combat-reference selector forms (`attacking <player spec>`, `IsGoaded`,
+ *  @brief The combat-reference selector forms (`attacking <player spec>`, `IsGoaded`,
  *         `enlisted`, `attackingAlone`, `blockingAlone`, ...) are accepted only where the call site sets
  *         allowCombatRefs, and the server fills the attack's defender and the alone facts they read.
  *         Made-up cards only.
@@ -170,7 +170,7 @@ protected:
 
 } // namespace
 
-// COMBAT-REFS: every combat-reference form is refused by default and accepted where the call site opts in, so an
+// Every combat-reference form is refused by default and accepted where the call site opts in, so an
 // ability reading them anywhere else stays manual.
 TEST(CombatRefsParse, GatedByTheCallSite)
 {
@@ -204,7 +204,7 @@ TEST(CombatRefsParse, GatedByTheCallSite)
 }
 
 // A player form the facts cannot name is refused even with the opt-in: it would answer Unknown forever.
-// #2147 made EnchantedPlayer nameable (the source's enchanted player), so RememberedController stands in for it.
+// EnchantedPlayer is nameable (the source's enchanted player), so RememberedController stands in for it.
 TEST(CombatRefsParse, UnnameablePlayerFormStaysUnsupported)
 {
     EXPECT_TRUE(combatSelector("Creature.attacking EnchantedPlayer").isSupported());

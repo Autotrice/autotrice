@@ -117,7 +117,7 @@ struct SegmentContext
     bool nonDrawStepPlanned = false;
     int nextTokenGroup = 0;
     bool spellSelfExile = false;
-    bool retireOfferedEffect = false; ///< P3b: the static chain of an Effect trigger exiles the Effect itself
+    bool retireOfferedEffect = false; ///< The static chain of an Effect trigger exiles the Effect itself
     rules::ZoneMoveSpec exileCounters;
     RememberedCards remembered;
     /// SPLICE: the SVars of the cards spliced onto the spell, under their final (per-card) names.
@@ -136,37 +136,48 @@ struct SegmentContext
     int answersUsed = 0;
     int bargainedBefore = -1;    ///< card's bargained state before resolve asked it (restored on undo)
     int teamworkBefore = -1;     ///< the same for its teamwork state
-    int optionalCostBefore = -1; ///< #4646: its optional-cost answer before resolve asked it (restored on undo)
-    int xPaidBefore = -1;        ///< #4646: its X before an unless cost's "Choose X" set it (restored on undo)
+    int optionalCostBefore = -1; ///< Its optional-cost answer before resolve asked it (restored on undo)
+    int xPaidBefore = -1;        ///< Its X before an unless cost's "Choose X" set it (restored on undo)
     /// true once runResolveSegment captures spellSnapshot with the before values above: from then on the answers stay
     bool bargainedCommitted = false;
-    /// #4646: what planning noted for the table (trigger events such as FacesDilemma, GiveGift and
+    /// What planning noted for the table (trigger events such as FacesDilemma, GiveGift and
     /// PayCumulativeUpkeep, and the chat line of a random Charm pick). Planning can still pause at a prompt or refuse,
     /// and is then planned again, so these run only once the segment commits (flushDeferredNotes), in the order noted.
-    QList<std::function<void(GameEventStorage &)>> deferredNotes;
+    struct DeferredNote
+    {
+        std::function<void(GameEventStorage &)> run;
+        /// True for cast-time choice notes (FacesDilemma and random Charm mode announcements, CR 601.2b) that still
+        /// happened if the spell or ability later fizzles or is countered by Ward. False for resolution-only notes
+        /// (GiveGift, PayCumulativeUpkeep, post-reveal GenericChoice) that are dropped when fizzled.
+        bool keepOnFizzle = false;
+    };
+    QList<DeferredNote> deferredNotes;
     std::shared_ptr<resolvepause::PausedResolve> paused;
     ResolveRecord *existingRecord = nullptr;
-    /// t8-796a: what the expansion left of the unless questions (payer id -> mana pool after the payments planned so
+    /// What the expansion left of the unless questions (payer id -> mana pool after the payments planned so
     /// far, and the question count), so an unless the plan reaches late carries on from them.
     QMap<int, rules::ManaPool> unlessPoolLeft;
-    QMap<int, int> unlessGraveTaken; ///< t8-818c: payer id -> graveyard cards the planned unless payments exile
+    QMap<int, int> unlessGraveTaken; ///< Payer id -> graveyard cards the planned unless payments exile
     int unlessQuestions = 0;
-    /// t8-818a: the roll / offer / random-charm counters the expansion ended on, so a later Repeat pass expanded at
+    /// The roll / offer / random-charm counters the expansion ended on, so a later Repeat pass expanded at
     /// its marker reads fresh rolls (the card keeps each roll under its index) instead of the first pass's.
     int rollsPlanned = 0;
     int offersPlanned = 0;
     int randomCharmsPlanned = 0;
-    /// review-G6-L3: the supportedLinks the plan expands late when it reaches them (late_link.h), by index.
+    /// The supportedLinks the plan expands late when it reaches them (late_link.h), by index.
     QList<LateLink> lateLinks;
 };
 
-/// #4646: runs and clears @p notes (what a plan noted for the table), now that the plan commits.
-inline void flushDeferredNotes(QList<std::function<void(GameEventStorage &)>> &notes, GameEventStorage &ges)
+/// Runs and clears @p notes (what a plan noted for the table), now that the plan commits.
+/// When @p fizzled is true, only notes marked keepOnFizzle run; resolution-only notes are dropped.
+inline void flushDeferredNotes(QList<SegmentContext::DeferredNote> &notes, GameEventStorage &ges, bool fizzled = false)
 {
-    const QList<std::function<void(GameEventStorage &)>> pending = std::move(notes);
+    const QList<SegmentContext::DeferredNote> pending = std::move(notes);
     notes.clear();
-    for (const auto &note : pending) {
-        note(ges);
+    for (const SegmentContext::DeferredNote &note : pending) {
+        if (!fizzled || note.keepOnFizzle) {
+            note.run(ges);
+        }
     }
 }
 

@@ -1,4 +1,4 @@
-// T8-653: `NewController$ Opponent` on a single-card GainControl. Scripts are made-up cards.
+// `NewController$ Opponent` on a single-card GainControl. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

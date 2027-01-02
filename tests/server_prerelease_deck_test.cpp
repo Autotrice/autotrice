@@ -1,5 +1,5 @@
 /** @file server_prerelease_deck_test.cpp
- *  @brief A prerelease deck must be built from the player's event pool (cockatrice-commander#722).
+ *  @brief A prerelease deck must be built from the player's event pool.
  *  @ingroup Tests
  */
 

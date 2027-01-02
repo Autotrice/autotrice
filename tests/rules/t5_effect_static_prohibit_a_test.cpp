@@ -1,5 +1,5 @@
 /** @file t5_effect_static_prohibit_a_test.cpp
- *  @brief T5b Effect-hosted "can't" statics: CantRegenerate, CantBeActivated, NumLoyaltyAct are read (and CantCrew
+ *  @brief Effect-hosted "can't" statics: CantRegenerate, CantBeActivated, NumLoyaltyAct are read (and CantCrew
  *         stays manual). Made-up SVars.
  *  @ingroup Tests
  */
@@ -93,7 +93,7 @@ TEST(T5EffectStaticProhibitA, CombinedCombatAndActivationLineDropsTheActivationP
         parseOne(QStringLiteral("Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Card.IsRemembered"),
                  QStringLiteral("RememberObjects$ Targeted"));
     EXPECT_TRUE(both.supported()) << joined(both).toStdString();
-    // CantCrew is read by serverrules::canCrew (#2483), which visits an Effect's lines too.
+    // CantCrew is read by serverrules::canCrew, which visits an Effect's lines too.
     const EffectStaticSpec crew =
         parseOne(QStringLiteral("Mode$ CantAttack,CantBlock,CantCrew | ValidCard$ Card.IsRemembered"),
                  QStringLiteral("RememberObjects$ Targeted"));

@@ -79,16 +79,13 @@ public:
         // CR 701.44: the revealed card is public, so unlike a private library look (Scry/Dig), card_id/card_name
         // name the actual card revealed (not the exploring creature) once we know it; every recipient gets the
         // same notice (enqueueGameEvent's default sends to both the private player and everyone else).
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
-        notice.set_card_name(kFamily.toStdString());
-        notice.set_card_id(-1);
-        notice.set_zone_name(ZoneNames::DECK);
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::LIBRARY_LOOKED, kFamily, {},
+                                                                std::nullopt, -1, ZoneNames::DECK);
         if (!deck || !hand || !grave) {
             return;
         }
         Server_Card *top = deck->getCards().isEmpty() ? nullptr : deck->getCards().first();
-        // P5d: the revealed card's facts for Mode$ Explores (ValidExplored$), taken before it leaves the library.
+        // The revealed card's facts for Mode$ Explores (ValidExplored$), taken before it leaves the library.
         rules::CardFacts exploredFacts;
         bool exploredKnown = false;
         if (top && topCardId >= 0 && top->getId() == topCardId) {
@@ -98,7 +95,7 @@ public:
             }
         }
         if ((topCardId < 0) != (top == nullptr) || (top && top->getId() != topCardId)) {
-            rules::reportGap(QStringLiteral("manual:library-changed"), QStringLiteral("Explore")); // GAP-LOG-2
+            rules::reportGap(QStringLiteral("manual:library-changed"), QStringLiteral("Explore"));
             notice.set_value(0);
             notice.set_reason(
                 QStringLiteral("explore was skipped because the top of %1's library changed; do it by hand")
@@ -140,8 +137,8 @@ public:
         const bool onTable = subject && table && table->getCard(subject->getId()) == subject;
         if (destination != Hand && counters > 0 && onTable) {
             // addCounters applies the counter replacements (CR 614.1) to the one counter.
-            if (effecthandlers::addCounters(ges, controller, table, subject, kPlusCounter, counters, &undoSteps,
-                                            controller, false) > 0) {
+            if (effecthandlers::addCounters(ges, controller, table, subject, kPlusCounter, counters,
+                                            {controller, cause.ability}, &undoSteps, false) > 0) {
                 what += QStringLiteral(", +1/+1 counter");
             }
         }
@@ -165,7 +162,7 @@ public:
         notice.set_value(top ? 1 : 0);
         notice.set_reason(what.toStdString());
         ges.enqueueGameEvent(notice, controller->getPlayerId());
-        // P5d: Mode$ Explores triggers see the exploring creature (the subject) and the revealed card
+        // Mode$ Explores triggers see the exploring creature (the subject) and the revealed card
         // (ValidExplored$), noted once the explore is done.
         if (subject) {
             TriggerEvent event;
@@ -205,6 +202,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         if (!ctx.library) {
             return QStringLiteral("Explore needs the card scripts; resolve it by hand");
         }
@@ -212,7 +210,7 @@ public:
             rules::ExploreLinkSpec(link).hasDefined() ? rules::ExploreLinkSpec(link).defined() : QStringLiteral("Self");
         QList<EffectTarget> named;
         if (rules::ExploreLinkSpec(link).hasValidTgts()) {
-            // W23: "target creature you control explores". A target that has gone leaves nothing to explore.
+            // "target creature you control explores". A target that has gone leaves nothing to explore.
             if (!ctx.targeted) {
                 return {};
             }

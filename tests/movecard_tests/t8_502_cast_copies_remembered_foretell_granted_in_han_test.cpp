@@ -1,5 +1,5 @@
 /** @file t8_502_cast_copies_remembered_foretell_granted_in_han_test.cpp
- *  @brief t8-502: a Play that copies and casts a card remembers the copy it cast, and a Foretell a static grants to
+ *  @brief A Play that copies and casts a card remembers the copy it cast, and a Foretell a static grants to
  *         cards in hand is read when one is foretold and priced later, after the grant is gone. Scripts are made-up
  *         cards.
  *  @ingroup Tests

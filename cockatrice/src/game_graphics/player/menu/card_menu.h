@@ -38,9 +38,9 @@ public:
     QMenu *mCardCounters;
 
     QAction *aPlay, *aPlayFacedown;
-    QAction *aCastFacedown, *aTurnFaceUpPaid; ///< KW-MORPH
+    QAction *aCastFacedown, *aTurnFaceUpPaid;
     QAction *aPlot, *aForetell, *aPutCompanionIntoHand;
-    QAction *aUnlockDoorPaid;                 ///< ROOM-UNLOCK
+    QAction *aUnlockDoorPaid;
     QAction *aRevealToAll;
     QAction *aHide;
     QAction *aClone;

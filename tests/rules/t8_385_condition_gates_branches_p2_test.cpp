@@ -1,4 +1,4 @@
-// t8-385 Condition gates: branches (part 2). A LosesGame Branch arm offers a concede prompt while planning, so it is
+// Condition gates: branches (part 2). A LosesGame Branch arm offers a concede prompt while planning, so it is
 // not prompt-free and the arm stays manual (Strixhaven Stadium keeps branch:after-putcounter). Lorehold Excavation
 // (a Branch on a milled land) is clean. Nine-Fingers Keene stays manual too.
 

@@ -174,7 +174,7 @@ TEST_F(SpellcastOrderduplicatesTest, EachCopyOffersOnTheFirstSpellOnly)
 
     ASSERT_EQ(cast(players[0], "Test Bolt"), Response::RespOk);
     const QList<Server_Card *> first = offers(players[0]);
-    // G1a: the two copies' identical triggers share one token that stands for both.
+    // The two copies' identical triggers share one token that stands for both.
     ASSERT_EQ(first.size(), 1);
     EXPECT_EQ(first[0]->getOfferCount(), 2) << "both copies trigger on the first spell";
     EXPECT_EQ(first[0]->getName(), "Test Bombardment");

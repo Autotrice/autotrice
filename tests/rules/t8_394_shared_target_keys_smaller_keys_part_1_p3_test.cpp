@@ -1,4 +1,4 @@
-// t8-394 part 3 (Shared target keys: smaller keys): a pick of a stack object with targets
+// A pick of a stack object with targets
 // (`TargetType$ SpellAbility.numTargets GE1`, Wyll's Reversal) is read by the shared TargetType reader. Scripts are
 // made-up cards.
 

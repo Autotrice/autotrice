@@ -1,5 +1,5 @@
 /** @file t8_830_dealdamage_keys_test.cpp
- *  @brief t8-830: DealDamage DamageSource forms that had no reader: ThisTargetedCard, a return from the graveyard
+ *  @brief DealDamage DamageSource forms that had no reader: ThisTargetedCard, a return from the graveyard
  *         (an entry), and the delayed-trigger remembered card of a reflexive trigger. Real scripts when
  *         FORGE_CARDSFOLDER is set; made-up scripts otherwise.
  *  @ingroup Tests
@@ -290,7 +290,7 @@ TEST(T8830, HalanaStaysRefused)
     }
     EXPECT_TRUE(reasonsOfText(text).join(QLatin1Char(' ')).contains(QLatin1String("DamageSource")));
 }
-// A creature that died deals the damage as it last was, read since #4048.
+// A creature that died deals the damage as it last was, read.
 TEST(T8830, StalkingVengeance)
 {
     expectNoReason("s/stalking_vengeance.txt", "DamageSource");

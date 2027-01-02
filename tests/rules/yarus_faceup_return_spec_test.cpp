@@ -1,4 +1,4 @@
-// Yarus dies-return chain end to end: Yarus dies-return chain end to end
+// Yarus dies-return chain end to end
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

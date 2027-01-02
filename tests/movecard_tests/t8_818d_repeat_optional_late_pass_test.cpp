@@ -1,5 +1,5 @@
 /** @file t8_818d_repeat_optional_late_pass_test.cpp
- *  @brief TRAIN-T8-818D-REPEAT-OPTIONAL-LATE-PASS: Focused slice tests
+ *  @brief Tests for an optional late repeat pass.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

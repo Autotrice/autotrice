@@ -1,5 +1,5 @@
 /** @file object_identity_test.cpp
- *  @brief S5-1: buffs, effects and remembered cards follow the object, not its place (CR 400.7).
+ *  @brief Buffs, effects and remembered cards follow the object, not its place (CR 400.7).
  *  @ingroup Tests
  */
 

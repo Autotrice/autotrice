@@ -39,7 +39,7 @@ QStringList checkProtection(const ScriptAbility &ability, bool playerChosen, con
         ability.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent")) {
         reasons.append(QStringLiteral("param:Protection.Duration"));
     }
-    // CHOOSER-PLAYER-PARAMS-A: `Choser$ Controller` asks the protected permanent's controller for the colour.
+    // `Choser$ Controller` asks the protected permanent's controller for the colour.
     if (ability.has(QStringLiteral("Choser")) &&
         ability.param(QStringLiteral("Choser")).trimmed() != QLatin1String("Controller")) {
         reasons.append(QStringLiteral("param:Protection.Choser"));
@@ -143,7 +143,7 @@ namespace
 void protectionInContext(const CheckContext &context, CheckResult &out)
 {
     const ScriptAbility &ability = context.ability;
-    // PROTECTION-PARENT-TARGET: `Protection | Defined$ Targeted` with no ValidTgts$ protects the permanent an
+    // `Protection | Defined$ Targeted` with no ValidTgts$ protects the permanent an
     // earlier targeted link chose (the handler refuses a player or a card that has left, per resolve).
     if (context.hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted")) {

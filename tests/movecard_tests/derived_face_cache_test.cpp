@@ -1,8 +1,8 @@
 /**
  *  @file derived_face_cache_test.cpp
- *  @brief #4651: the faces the server builds from a script's faces (bestowed, fused, merged, prototype, granted
+ *  @brief The faces the server builds from a script's faces (bestowed, fused, merged, prototype, granted
  * ability, stripped, exchanged text box) go when their library does, and read the same as before while it lives.
- * #4676: they also follow an edit of the face they were built from.
+ * They also follow an edit of the face they were built from.
  */
 
 #include "game/server_card.h"
@@ -107,7 +107,7 @@ TEST(DerivedFaceCacheTest, PrototypeAndGrantedFacesGoWithTheirLibrary)
     EXPECT_EQ(serverrules::derivedFaceCountForTest(), before) << "the library's faces outlived it";
 }
 
-/// #4651: two different faces read through one address (a freed face's address can be handed to another) each keep
+/// Two different faces read through one address (a freed face's address can be handed to another) each keep
 /// their own prototype face: reading one does not evict the other, and each pointer handed out stays correct.
 TEST(DerivedFaceCacheTest, AlternatingFacesKeepBothPrototypeFaces)
 {
@@ -141,7 +141,7 @@ TEST(DerivedFaceCacheTest, AlternatingFacesKeepBothPrototypeFaces)
     EXPECT_EQ(serverrules::derivedFaceCountForTest(), before + 2);
 }
 
-/// #4676: the stripped and exchanged faces follow any edit of a source face and rebuild in place, so a pointer handed
+/// The stripped and exchanged faces follow any edit of a source face and rebuild in place, so a pointer handed
 /// out earlier reads the fresh face.
 TEST(DerivedFaceCacheTest, StrippedFaceFollowsAnSVarValueAndSpecializeColor)
 {

@@ -1,7 +1,7 @@
 // MultiplyCounter ("double the number of each kind of counter on target permanent"): the resolve side. The support
 // side is libcockatrice/rules/effects/multiply_counter.cpp. The subject comes from the link's arrows or from Defined$
 // (Self when absent). Multiplier$ N (2 when absent) raises each kind (or only CounterType$) to N times its count, that
-// is, it puts (N - 1) times the current count on the permanent. The counters added go through the COUNTER-REPLACE
+// is, it puts (N - 1) times the current count on the permanent. The counters added go through the counter replacement
 // layer like any other placement ("one more", doubling, "one fewer" apply to the added amount). The counts are read
 // when the effect runs, so two links on one permanent agree. Each change is recorded as a resolver CardCounter undo
 // step. Generic over every card: it never reads a card name.
@@ -13,9 +13,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_player.h"
-#include "server_response_containers.h"
 
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -76,19 +74,13 @@ public:
                 // A second counter with the same name (set by hand under its own id) is put by its id.
                 if (!kind.isEmpty() && subject.card->counterIdForType(kind) == id) {
                     // addCounters applies the counter replacements (CR 614.1); a named kind is put by name.
-                    effecthandlers::addCounters(ges, subject.controller, table, subject.card, kind, added, &undoSteps,
-                                                caster, false);
+                    effecthandlers::addCounters(ges, subject.controller, table, subject.card, kind, added,
+                                                {caster, cause.ability}, &undoSteps, false);
                     continue;
                 }
-                // A counter with no name, or a second one of a name, is put by its id, as before.
-                Command_SetCardCounter cmd;
-                cmd.set_zone(ZoneNames::TABLE);
-                cmd.set_card_id(subject.card->getId());
-                cmd.set_counter_id(id);
-                cmd.set_counter_value(before + added);
-                ResponseContainer rc(0);
-                subject.controller->cmdSetCardCounter(cmd, rc, ges);
-                const int delta = subject.card->getCounter(id) - before;
+                // A counter with no name, or a second one of a name, is put by its id.
+                const int delta = effecthandlers::addCountersById(ges, subject.controller, subject.card, id, added,
+                                                                  {caster, cause.ability});
                 if (delta != 0) {
                     ResolveUndoStep undoStep;
                     undoStep.kind = ResolveUndoStep::CardCounter;
@@ -109,7 +101,7 @@ private:
     int multiplier;
     const rules::CardScriptLibrary *library;
     QList<Server_Player *> players;
-    const Server_Player *caster; ///< REPLACE-QW-2: who puts the counters (`ValidSource$ You`)
+    const Server_Player *caster; ///< Who puts the counters (`ValidSource$ You`)
 };
 
 class MultiplyCounterHandler : public EffectHandler
@@ -132,6 +124,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         int multiplier = 2;
         if (rules::MultiplyCounterLinkSpec(link).hasMultiplier()) {
             bool ok = false;

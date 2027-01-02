@@ -1,4 +1,4 @@
-// t8-228 part 3: trigger parameters that name a player or decide a may, continued: OptionalDecider$,
+// Trigger parameters that name a player or decide a may, continued: OptionalDecider$,
 // ValidPlayer$, TriggerController$ and CheckDefinedPlayer$ on the modes whose cards still raise them.
 // Each line is the shape a real card raises; a form the server does not run yet is pinned to its exact reason so
 // the gap cannot change silently.
@@ -193,7 +193,7 @@ TEST(T8_228TriggerPlayers, PhaseCheckDefinedPlayerOtherConditionsStayManual)
 }
 
 // ---------------------------------------------------------------- Carried reasons that stay manual
-// Each is documented in the PR's Still manual section with the exact thing that is missing.
+// Each lacks a specific piece, named below.
 
 TEST(T8_228TriggerPlayers, BecomeMonarchValidPlayerOfRememberedPlayerStaysManual)
 {

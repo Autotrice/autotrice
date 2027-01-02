@@ -355,7 +355,7 @@ TEST_F(RoomChannelTest, UnknownChannelIdIsRejected)
     EXPECT_TRUE(db.getLogEntries().isEmpty());
 }
 
-// #4682: channel chat is capped whether or not messages are counted.
+// Channel chat is capped whether or not messages are counted.
 TEST_F(RoomChannelTest, ChannelChatTextIsCapped)
 {
     joinMember(user, plainUser);

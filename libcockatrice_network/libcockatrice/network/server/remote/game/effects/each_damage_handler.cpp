@@ -5,7 +5,7 @@
 // damager itself. A planeswalker or battle recipient loses loyalty or defense counters instead of taking marked
 // damage. Damage is marked at once (like Fight) and undone through the ordinary Damage step. The DamagePlanner
 // applies damage replacement and prevention, whoever is hit; Lifelink and Deathtouch (CR 702.15, 702.2), and Infect and
-// Wither (T8-543: -1/-1 counters on a creature and, for Infect, poison counters on a player), are applied.
+// Wither (-1/-1 counters on a creature and, for Infect, poison counters on a player), are applied.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
@@ -115,7 +115,7 @@ public:
         const bool playerTargets =
             !toItself && !toEachOther && rules::EachDamageLinkSpec(link).hasValidTgts() &&
             rules::TargetSpec::parse(rules::EachDamageLinkSpec(link).validTgts()).players != rules::TargetSpec::None;
-        // #2454: beside ValidTgts$, Defined$ (only `Targeted`, checkEachDamage) restates the link's own target: the
+        // Beside ValidTgts$, Defined$ (only `Targeted`, checkEachDamage) restates the link's own target: the
         // recipients are ctx.targets (Forge's getTargetEntities reads the targets first), not a player Defined$ names.
         const bool definedRecipients = !toItself && !toEachOther && !rules::EachDamageLinkSpec(link).hasValidTgts() &&
                                        rules::EachDamageLinkSpec(link).hasDefined();
@@ -132,7 +132,7 @@ public:
                 }
                 return refuse(QStringLiteral("this effect needs a player as its target"));
             }
-            // t8-844: "target player or planeswalker": a card target (the spec admits only planeswalkers and
+            // "target player or planeswalker": a card target (the spec admits only planeswalkers and
             // battles) is a permanent recipient, a player target a life recipient.
             const bool cardsAllowed = rules::TargetSpec::parse(rules::EachDamageLinkSpec(link).validTgts()).hasCards;
             for (const EffectTarget &each : ctx.targets) {

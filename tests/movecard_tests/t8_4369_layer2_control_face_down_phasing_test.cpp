@@ -1,5 +1,5 @@
 /** @file t8_4369_layer2_control_face_down_phasing_test.cpp
- *  @brief #4369: Layer 2 control keeps applying to a face-down permanent and a phased-out permanent keeps its
+ *  @brief Layer 2 control keeps applying to a face-down permanent and a phased-out permanent keeps its
  *         controller (and Aura) until it phases in; a borrowed phased-out permanent still returns to its owner
  *         when its controller leaves.
  *  @ingroup Tests
@@ -334,7 +334,7 @@ TEST_F(T8_4369Layer2ControlTest, GarlandControlStaysWhenItsCreatureIsTurnedFaceD
     EXPECT_FALSE(game->getControlEffects().isEmpty());
 
     // When the remembered player stops being the monarch, the face-down creature still returns to its owner.
-    setMonarch(players[2], players[0]); // CR 724, #4680: the active player moves the monarch
+    setMonarch(players[2], players[0]); // CR 724: the active player moves the monarch
     EXPECT_EQ(controllerOf(bear), players[1]->getPlayerId());
 }
 

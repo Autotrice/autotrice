@@ -1,5 +1,5 @@
 /** @file t8_910_changezone_origin_graveyard_exile_self_test.cpp
- *  @brief TRAIN-T8-910-CHANGEZONE-ORIGIN-GRAVEYARD-EXILE-SELF: Focused slice tests
+ *  @brief Focused tests
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -200,6 +200,9 @@ protected:
         ASSERT_NE(ability, nullptr);
         GameEventStorage res;
         ASSERT_EQ(resolve(players[0], ability, res), Response::RespOk);
+        if (qstrcmp(from, ZoneNames::GRAVE) == 0) {
+            EXPECT_TRUE(announced(res, Event_GameLogNotice::GRAVEYARD_CARD_MOVED));
+        }
         Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
         ASSERT_TRUE(table->getCards().contains(card));
         EXPECT_TRUE(card->getTapped());

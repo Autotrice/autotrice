@@ -1,5 +1,5 @@
 /** @file train_t8_490_combat_facts_of_a_creature_sacrificed_as_test.cpp
- *  @brief COMBAT-SAC-SOURCE: an activated ability whose cost sacrifices its source still reads the source's block
+ *  @brief An activated ability whose cost sacrifices its source still reads the source's block
  *         relations. They are copied onto the ability token before the cost is paid, so the target check (arrow
  *         draw, valid-target list) and the resolve answer `blockingSource` / `blockedBySourceLKI` like a live
  *         combat entry. Tinder Wall, Urborg Panther and Wall of Corpses read these forms. Scripts are made-up cards.

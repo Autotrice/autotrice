@@ -15,7 +15,7 @@ namespace rules
 {
 
 /**
- * MANA-CONVERT: "you may spend mana as though it were mana of any color":
+ * "you may spend mana as though it were mana of any color":
  * `S:Mode$ ManaConvert | ManaConversion$ AnyType->AnyColor [| ValidPlayer$ You] [| ValidCard$ <selector>]
  * [| ValidSA$ Spell|Activated|Spell,Activated]`.
  *

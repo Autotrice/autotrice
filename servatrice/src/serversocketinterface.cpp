@@ -220,7 +220,7 @@ inline Q_LOGGING_CATEGORY(WebsocketServerSocketInterfaceLog, "websocket_server_s
 static const int protocolVersion = 14;
 
 // Maximum size of a single TCP protocol message. Matches the websocket limit.
-// 3 MB: a 2 MB proxy art upload plus its framing (DanFLewis/webatrice#277).
+// 3 MB: a 2 MB proxy art upload plus its framing.
 static const int MAX_TCP_MESSAGE_SIZE = 3000000;
 
 AbstractServerSocketInterface::AbstractServerSocketInterface(Servatrice *_server,
@@ -263,7 +263,7 @@ bool AbstractServerSocketInterface::initSession()
         identEvent.set_art_packs_url(artPacks.toStdString());
     }
     identEvent.set_supports_server_icon(true);
-    // #2325: admin-only test players; clients show the UI to admins only, and the server checks again on every command.
+    // Admin-only test players; clients show the UI to admins only, and the server checks again on every command.
     identEvent.set_supports_test_players(servatrice->getAllowTestPlayers());
     const Servatrice::ServerIconSnapshot icon = servatrice->getServerIcon();
     if (!icon.hash.isEmpty()) {
@@ -1496,7 +1496,7 @@ Response::ResponseCode AbstractServerSocketInterface::cmdUploadProxyArt(const Co
     bool known = databaseInterface->hasProxyArt(ownerId, id);
     re->set_id(id.toStdString());
     if (!known && databaseInterface->hasProxyArt(ownerId, prepared.pictureId)) {
-        // #4894: an upload from when the id was the picture's alone keeps its id, for the card it was made for.
+        // An upload from when the id was the picture's alone keeps its id, for the card it was made for.
         for (const auto &entry : databaseInterface->listProxyArt(ownerId)) {
             if (entry.id == prepared.pictureId && proxyart::sameCardName(entry.cardName, cardName)) {
                 re->set_id(entry.id.toStdString());
@@ -1574,7 +1574,7 @@ Response::ResponseCode AbstractServerSocketInterface::cmdDeleteProxyArt(const Co
     if (!databaseInterface->deleteProxyArt(userInfo->id(), id)) {
         return Response::RespNameNotFound;
     }
-    // An upload from before #4894 can share its file with another player's; the file goes with its last owner.
+    // An upload stored by picture id alone can share its file with another player's; the file goes with its last owner.
     if (!databaseInterface->isProxyArtInUse(id)) {
         proxyart::Store(servatrice->getProxyArtPath()).remove(id);
     }

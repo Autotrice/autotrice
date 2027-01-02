@@ -12,6 +12,7 @@
 #include "../server_effect_statics.h"
 #include "../server_eval_cache.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "link_condition_gate.h"
@@ -191,8 +192,7 @@ public:
         }
         ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         undoStep.tappedBefore = card->getTapped();
-        controller->setCardAttrHelper(ges, undoStep.playerId, ZoneNames::TABLE, undoStep.cardId, AttrTapped,
-                                      tap ? QStringLiteral("1") : QStringLiteral("0"));
+        mutators::setCardTapped(controller, ges, card, tap, false);
         if (card->getTapped() == tap && !card->getFaceDown() && !card->isOfferedTrigger()) {
             controller->getGame()->noteCardEvent(
                 tap ? rules::TriggerSpec::Event::Taps : rules::TriggerSpec::Event::Untaps, card,
@@ -209,7 +209,7 @@ private:
     RememberedObject subject; ///< the permanent when planned (EffectPlanContext::plannedPermanent)
 };
 
-/// KW-SADDLE (CR 702.171): the Mount becomes saddled until end of turn (Server_Card::saddledEpoch). Undo puts the
+/// CR 702.171: the Mount becomes saddled until end of turn (Server_Card::saddledEpoch). Undo puts the
 /// epoch it had before back; it is refused once the Mount has left the battlefield.
 class SaddleEffect : public PlannedEffect
 {
@@ -229,7 +229,7 @@ public:
         undoStep.data.insert(QStringLiteral("saddledNow"), epoch);
         card->setSaddledEpoch(epoch);
         undoSteps.append(undoStep);
-        // T5b keyword actions: Mode$ BecomesSaddled sees the Mount that just became saddled. Reaching here is the
+        // Keyword actions: Mode$ BecomesSaddled sees the Mount that just became saddled. Reaching here is the
         // first saddle of the turn (an already-saddled Mount returned above), which FirstTimeSaddled$ asks for.
         Server_CardZone *zone = card->getZone();
         if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && !card->isOfferedTrigger()) {
@@ -250,7 +250,7 @@ private:
     Server_Player *controller;
 };
 
-/// T5b keyword actions: a creature stationed a Spacecraft (CR 702.184). Noted when the station ability resolves,
+/// Keyword actions: a creature stationed a Spacecraft (CR 702.184). Noted when the station ability resolves,
 /// after the creature was tapped; Mode$ Stationed judges the Spacecraft (subject) and the creature (ValidCrew$).
 class StationedEffect : public PlannedEffect
 {
@@ -290,7 +290,7 @@ private:
     rules::CardFacts creatureFacts;
 };
 
-/// KW-CREW (CR 702.122): the Vehicle was crewed this turn (Server_Card::crewedEpoch). Undo puts back the epoch it had
+/// CR 702.122: the Vehicle was crewed this turn (Server_Card::crewedEpoch). Undo puts back the epoch it had
 /// before; it is refused once the Vehicle has left the battlefield.
 class CrewedEffect : public PlannedEffect
 {
@@ -312,7 +312,7 @@ public:
             card->setCrewedEpoch(epoch);
             undoSteps.append(undoStep);
         }
-        // P5d: the Vehicle became crewed (again): Mode$ BecomesCrewed triggers see it as the subject, with the number
+        // The Vehicle became crewed (again): Mode$ BecomesCrewed triggers see it as the subject, with the number
         // of crewers kept from the paid cost and whether this was its first crew of the turn.
         Server_CardZone *zone = card->getZone();
         if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && !card->isOfferedTrigger()) {
@@ -333,7 +333,7 @@ private:
     Server_Player *controller;
 };
 
-/// RAMP-SEARCH: untaps the cards an earlier link remembered, if the link's condition holds when it runs (the cards the
+/// Untaps the cards an earlier link remembered, if the link's condition holds when it runs (the cards the
 /// search put onto the battlefield are counted among the lands: "if you control four or more lands, untap that land").
 class UntapRememberedEffect : public PlannedEffect
 {
@@ -431,9 +431,9 @@ public:
                 QStringLiteral("Crew"), QStringLiteral("Station"), QStringLiteral("Saddle")};
     }
 
-    /// KW-CREW (CR 702.122): "Tap any number of untapped creatures you control with total power N or greater: this
+    /// CR 702.122: "Tap any number of untapped creatures you control with total power N or greater: this
     /// Vehicle becomes an artifact creature until end of turn." Tapping the creatures is the COST of activating Crew,
-    /// so it was paid when the ability was activated (Server_Player::answerCrewCost, KW-CREW-COST); resolving only runs
+    /// so it was paid when the ability was activated (Server_Player::answerCrewCost); resolving only runs
     /// the same Animate the card scripts use, even if the crew has since left or untapped. Undo drops the animation;
     /// the payment is undone separately (Command_UndoMana untaps the crew while the ability is still on the stack).
     QString planCrew(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
@@ -471,7 +471,7 @@ public:
         return {};
     }
 
-    /// KW-STATION (CR 702.184): "Tap another untapped creature you control: put charge counters equal to its power on
+    /// CR 702.184: "Tap another untapped creature you control: put charge counters equal to its power on
     /// this permanent. Station only as a sorcery." The controller picks the creature (summoning-sick ones too, never
     /// the permanent itself); it is tapped and its current power becomes charge counters through the ordinary
     /// PutCounter. The `Station$ N` threshold statics are not read here; they stay manual.
@@ -489,7 +489,7 @@ public:
         static const rules::ValidSelector creature =
             rules::ValidSelector::parse(QStringLiteral("Creature.untapped+Other"));
         Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE);
-        // TAP-POWER-VALUE: a creature's own statics can raise (or replace) the power it stations with. The
+        // A creature's own statics can raise (or replace) the power it stations with. The
         // `Activated.Station+Spacecraft` form applies only when the permanent being stationed is a Spacecraft.
         const bool spacecraftType =
             serverrules::factsOf(*ctx.library, spacecraft, true, false).types.contains(QStringLiteral("Spacecraft"));
@@ -557,7 +557,7 @@ public:
             return QStringLiteral("no creature was chosen to station with");
         }
         out.effects.append(std::make_shared<TapEffect>(ctx.plannedPermanent(chosen), chosen, ctx.caster, true));
-        // T5b keyword actions: Mode$ Stationed sees the Spacecraft and the creature that stationed it, whether or
+        // Keyword actions: Mode$ Stationed sees the Spacecraft and the creature that stationed it, whether or
         // not its power was more than zero.
         out.effects.append(std::make_shared<StationedEffect>(spacecraft, ctx.caster, chosen,
                                                              serverrules::factsOf(*ctx.library, chosen, true, false)));
@@ -577,7 +577,7 @@ public:
                              ctx, out);
     }
 
-    /// KW-SADDLE (CR 702.171): "Tap any number of other untapped creatures you control with total power N or greater:
+    /// CR 702.171: "Tap any number of other untapped creatures you control with total power N or greater:
     /// this Mount becomes saddled until end of turn. Saddle only as a sorcery." As with Crew, tapping the creatures was
     /// the cost, paid when the ability was activated (Server_Player::answerCrewCost); resolving only marks the Mount.
     QString planSaddle(const EffectPlanContext &ctx, EffectPlan &out) const
@@ -594,7 +594,7 @@ public:
         return {};
     }
 
-    /// W11-UNTAP-PARAMS: "untap up to N lands" (`UntapType$`, `Amount$`). The `Defined$` player (default You) picks
+    /// "untap up to N lands" (`UntapType$`, `Amount$`). The `Defined$` player (default You) picks
     /// that many tapped permanents matching the type, on any battlefield, as the link resolves; `UntapExactly$` makes
     /// them take as many as they can up to N.
     QString planUntapChosen(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
@@ -685,7 +685,7 @@ public:
         return {};
     }
 
-    /// W23-TAP-ANYNUMBER: "tap any number of untapped creatures you control" (`CardChoices$`, `AnyNumber$ True`). The
+    /// "tap any number of untapped creatures you control" (`CardChoices$`, `AnyNumber$ True`). The
     /// caster picks none up to all of the untapped permanents the selector matches (on any battlefield; the selector
     /// names who controls them); `RememberTapped$` remembers the ones picked.
     QString planTapAnyNumber(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
@@ -827,7 +827,7 @@ public:
         }
         const bool tapOrUntap = link.api == QLatin1String("TapOrUntap");
         const bool tap = link.api == QLatin1String("Tap");
-        // TAP-REMEMBER-TAPPED: `RememberTapped$ True` remembers the permanents this link taps (untapped when planned).
+        // `RememberTapped$ True` remembers the permanents this link taps (untapped when planned).
         const bool rememberTapped =
             tap && rules::TapUntapLinkSpec(link).rememberTapped().trimmed() == QLatin1String("True");
         if (rules::TapUntapLinkSpec(link).hasRememberTapped() && (!rememberTapped || !ctx.remembered)) {
@@ -836,7 +836,7 @@ public:
         if (rememberTapped) {
             ctx.remembered->produced = true;
         }
-        // TAP-OR-UNTAP: "tap or untap target permanent": the caster picks the direction for each permanent, in plan
+        // "tap or untap target permanent": the caster picks the direction for each permanent, in plan
         // order.
         const auto addTap = [&](Server_Card *card, Server_Player *controller, QString &refusal) {
             bool tapIt = tap;
@@ -864,7 +864,7 @@ public:
         };
         QString refusal;
         if (!rules::TapUntapLinkSpec(link).hasValidTgts()) {
-            // TAP-DEFINED: Defined$ names the permanents; a missing Defined$ is Self (Forge's default).
+            // Defined$ names the permanents; a missing Defined$ is Self (Forge's default).
             const QString defined = rules::TapUntapLinkSpec(link).defined().trimmed();
             QList<EffectTarget> subjects;
             if (const QString reason = definedresolver::resolveCards(
@@ -951,8 +951,7 @@ public:
             }
             return;
         }
-        p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrTapped,
-                             step.tappedBefore ? QStringLiteral("1") : QStringLiteral("0"));
+        mutators::setCardTapped(p, ges, step.cardId, step.tappedBefore, false);
     }
 };
 

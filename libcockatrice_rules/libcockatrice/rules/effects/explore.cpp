@@ -20,7 +20,7 @@ QStringList checkExplore(const ScriptAbility &ability, bool playerChosen, const 
 {
     static const QSet<QString> allowed = {"Defined", "Num", "ValidTgts"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
-    // W23: a single targeted creature ("target creature you control explores"); players can't explore.
+    // A single targeted creature ("target creature you control explores"); players can't explore.
     if (ability.has(QStringLiteral("ValidTgts")) &&
         TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
         reasons.append(QStringLiteral("valid:Player"));

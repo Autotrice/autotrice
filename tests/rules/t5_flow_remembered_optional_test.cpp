@@ -1,4 +1,4 @@
-// t5b-flow-remembered-optional: a registered family's gate on what an earlier link of the same resolve remembered,
+// A registered family's gate on what an earlier link of the same resolve remembered,
 // plus the Optional and RepeatEach gate refusals that share this seam. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

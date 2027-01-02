@@ -96,7 +96,7 @@ QStringList checkLifeEnd(const ScriptAbility &ability, bool playerChosen, const 
     }
     if (ability.api == QLatin1String("ExchangeLife")) {
         allowed.remove(QStringLiteral("Defined"));
-        // REMEMBER-LIFE: the difference the exchange made, or how much the caster lost, for
+        // The difference the exchange made, or how much the caster lost, for
         // `Count$RememberedNumber` in the next link. Both are flags the handler fills.
         allowed.insert(QStringLiteral("RememberDifference"));
         allowed.insert(QStringLiteral("RememberOwnLoss"));
@@ -120,7 +120,7 @@ QStringList checkLifeEnd(const ScriptAbility &ability, bool playerChosen, const 
         if (!ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) || !(pair || single)) {
             reasons.append(QStringLiteral("targets:many"));
         }
-        // REMEMBER-LIFE: both flags are plain True/False, and one remembered number can't be two values.
+        // Both flags are plain True/False, and one remembered number can't be two values.
         const bool difference = ability.param(QStringLiteral("RememberDifference")).trimmed() == QLatin1String("True");
         const bool ownLoss = ability.param(QStringLiteral("RememberOwnLoss")).trimmed() == QLatin1String("True");
         const QString differenceText = ability.param(QStringLiteral("RememberDifference")).trimmed();
@@ -167,7 +167,7 @@ void registerLifeEndChecks(EffectRegistry &registry)
     EffectCheck check;
     check.check = listCheck(checkLifeEnd);
     check.changesBoard = false;
-    check.definedNamesPlayers = true; // #2283: Defined$ is the player; a damaged permanent names nobody
+    check.definedNamesPlayers = true; // Defined$ is the player; a damaged permanent names nobody
     for (const char *api :
          {"LosesGame", "WinsGame", "GameDrawn", "SetLife", "Poison", "ExchangeLife", "ExchangeLifeVariant"}) {
         registry.add(QString::fromLatin1(api), check);

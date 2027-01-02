@@ -1,4 +1,4 @@
-// The links a handler leaves behind are built, not written as text and re-read (#4656). The Connive stage and
+// The links a handler leaves behind are built, not written as text and re-read. The Connive stage and
 // SetState TurnFaceUp continuations are pinned by connive_n_test, t8_850_connive_multi_subject_test and
 // t8_773_setstate_reveal_and_faces_test.
 #include "game/effect_handler.h"

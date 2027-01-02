@@ -93,7 +93,7 @@ struct DigResult
     bool random = false;       ///< shuffle the rest's order when they go to the library
     bool tapped = false;       ///< the found card enters the battlefield tapped
     int defenderPlayerId = -1; ///< defending player joined in combat when Attacking$ True (-1: none)
-    bool shuffle = false;      ///< DIG-SHUFFLE: the library is shuffled once the cards have moved
+    bool shuffle = false;      ///< The library is shuffled once the cards have moved
     bool keepRest = false;     ///< NoMoveRevealed$ True: the revealed cards that weren't found stay where they are
     bool foundStays = false;   ///< the found cards stay in the library too (NoMoveRevealed$ without FoundDestination$)
     QHash<int, QString>
@@ -115,12 +115,11 @@ public:
         Server_Player *taker = result.taker ? result.taker : player;
         Server_CardZone *foundTo = taker->getZones().value(result.foundZone);
         Server_CardZone *restTo = player->getZones().value(result.restZone);
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::DIG_UNTIL);
-        notice.set_card_name(spellName.toStdString());
-        notice.set_zone_name(ZoneNames::DECK);
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::DIG_UNTIL, spellName, {}, std::nullopt,
+                                       effecthandlers::kNoticeCardIdUnset, ZoneNames::DECK);
         if (!deck || !foundTo || !restTo || libraryIds(deck).mid(0, result.revealed.size()) != result.revealed) {
-            rules::reportGap(QStringLiteral("manual:library-changed"), spellName); // GAP-LOG-2
+            rules::reportGap(QStringLiteral("manual:library-changed"), spellName);
             notice.set_value(0);
             notice.set_card_id(-1);
             // clang-format off
@@ -252,7 +251,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        // DIG-VALIDTGTS: a targeting link digs the targeted player's library; with no target left it must not fall
+        // A targeting link digs the targeted player's library; with no target left it must not fall
         // back to the caster's.
         if (rules::DigUntilLinkSpec(link).hasValidTgts() && effecthandlers::targetedPlayers(ctx).isEmpty()) {
             const QString reason = QStringLiteral("there is no targeted player; resolve it by hand");
@@ -277,7 +276,7 @@ public:
         const QString defined = rules::DigUntilLinkSpec(link).defined().trimmed();
         if ((defined == QLatin1String("RememberedOwner") || defined == QLatin1String("RememberedController")) &&
             ctx.remembered) {
-            // T8-512: RememberedOwner / RememberedController names EVERY owner (controller) of the remembered cards,
+            // RememberedOwner / RememberedController names EVERY owner (controller) of the remembered cards,
             // not just one: Collision of Realms digs for each player who shuffled a creature in. A single-player
             // reader would refuse once two players' cards are remembered.
             QSet<Server_Player *> named;
@@ -366,7 +365,7 @@ public:
         if (!selector.isSupported()) {
             return manual;
         }
-        // Q1a: `cmcEQX` style tests read X from the ability's SVar when the dig resolves.
+        // `cmcEQX` style tests read X from the ability's SVar when the dig resolves.
         if (!effectsupport::bindSelectorX(selector, valid, ctx).isEmpty()) {
             return manual;
         }
@@ -377,7 +376,7 @@ public:
         if (!digZoneOf(foundForge, result.foundZone) || !digZoneOf(restForge, result.restZone)) {
             return manual;
         }
-        // DIG-POSITION: the rest goes to the bottom (-1, the default) or the top (0) of the library.
+        // The rest goes to the bottom (-1, the default) or the top (0) of the library.
         const QString restPosition = linkSpec.revealedLibraryPosition(QStringLiteral("-1")).trimmed();
         result.restTop = result.restZone == QLatin1String(ZoneNames::DECK) && restPosition == QLatin1String("0");
         if (result.restZone == QLatin1String(ZoneNames::DECK) && !result.restTop &&
@@ -473,7 +472,7 @@ public:
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, mine, false);
             facts.ownerKnown = true; // a library is its owner's
             facts.youOwn = mine;
-            effectsupport::applySpellChosenType(facts, ctx.remembered); // Q3a: a spell's chosen type/colour/name
+            effectsupport::applySpellChosenType(facts, ctx.remembered); // A spell's chosen type/colour/name
             rules::Match m = selector.matches(facts);
             if (m == rules::Match::Unknown) {
                 // The server can't read this card: it is revealed anyway, so its player says whether it is the one.
@@ -550,11 +549,10 @@ public:
             if (!ctx.caster) {
                 return QStringLiteral("this dig asks the caster whether the found card moves; resolve it by hand");
             }
-            const PromptSpec confirm =
-                twoOptionPrompt(PromptSpec::Confirm, ctx.caster->getPlayerId(),
-                                QStringLiteral("Move the found card (%1)?").arg(foundCards.first()->getName()),
-                                QStringLiteral("yes"), QStringLiteral("no"), QStringLiteral("Move it"),
-                                QStringLiteral("Don't"));
+            const PromptSpec confirm = twoOptionPrompt(
+                PromptSpec::Confirm, ctx.caster->getPlayerId(),
+                QStringLiteral("Move the found card (%1)?").arg(foundCards.first()->getName()), QStringLiteral("yes"),
+                QStringLiteral("no"), QStringLiteral("Move it"), QStringLiteral("Don't"));
             QStringList answer;
             if (!ctx.ask(confirm, answer)) {
                 return {}; // the resolver reports the question, or why the stored answer no longer fits
@@ -664,7 +662,7 @@ public:
             }
         }
         out.effects.append(std::make_shared<DigUntilEffect>(ctx.game, ctx.caster, result, nameOf(ctx.spell)));
-        // CHOSEN-STATE: ImprintFound$ / ImprintRevealed$ keep the cards on the source permanent (Defined$ Imprinted
+        // ImprintFound$ / ImprintRevealed$ keep the cards on the source permanent (Defined$ Imprinted
         // later). Cards that moved are skipped if the dig was skipped; cards that stay in the library are kept as they
         // are.
         QList<Server_Card *> toImprint;

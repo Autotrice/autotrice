@@ -2,6 +2,7 @@
 
 #include "step_effects.h"
 
+#include "../effect_handler.h"
 #include "../effect_support_board_eval.h"
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_counter_mill.h"
@@ -12,6 +13,8 @@
 #include "../effect_support_offer_lifecycle.h"
 #include "../effect_support_repeat.h"
 #include "../effect_support_replacement_gates.h"
+#include "../server_etb_counters.h"
+#include "../server_mutators.h"
 #include "resolve_internal.h"
 
 #include <libcockatrice/rules/link_builder.h>
@@ -240,10 +243,8 @@ void CardCounterOp::execute(Step &step, StepRun &run) const
         noteDamage(step, step.controller, step.card, -delta);
     }
     if (before > 0 && step.card->getCounter(step.counterId) == 0) {
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::LOYALTY_ZERO);
-        notice.set_card_id(step.card->getId());
-        notice.set_card_name(nameOf(step.card).toStdString());
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::LOYALTY_ZERO, nameOf(step.card),
+                                                                {}, std::nullopt, step.card->getId());
         notices.append(notice);
     }
 }
@@ -256,11 +257,11 @@ void NamedCounterOp::execute(Step &step, StepRun &run) const
     auto &tokenGroupCards = run.tokenGroupCards;
     auto &noteDamage = run.noteDamage;
     if (step.tokenGroup >= 0) {
-        // TOKEN-ATEOT: counters on the tokens a RememberTokens link of this resolve made.
+        // Counters on the tokens a RememberTokens link of this resolve made.
         const QList<Server_Card *> groupTokens = tokenGroupCards.value(step.tokenGroup);
         for (int tokenIndex = 0; tokenIndex < groupTokens.size(); ++tokenIndex) {
             if (step.x < 0 && tokenIndex != -1 - step.x) {
-                continue; // PER-DEFINED-KIND: this step is for one token of the group
+                continue; // This step is for one token of the group
             }
             Server_Card *token = groupTokens.at(tokenIndex);
             Server_CardZone *tokenZone = token->getZone();
@@ -311,7 +312,7 @@ void NamedCounterOp::execute(Step &step, StepRun &run) const
     }
     if (Server_CardZone *cardZone = step.card->getZone();
         cardZone && cardZone->getName() != QLatin1String(ZoneNames::TABLE)) {
-        // KW-SUSPEND / L6c: a card in exile or a graveyard (no coordinates, so no client command): set it
+        // Suspend: a card in exile or a graveyard (no coordinates, so no client command): set it
         // directly.
         if (cardZone->getPlayer() != step.controller) {
             return; // the card moved since the plan; nothing to change
@@ -339,8 +340,8 @@ void NamedCounterOp::execute(Step &step, StepRun &run) const
     Server_CardZone *controllerTable = step.controller->getZones().value(ZoneNames::TABLE);
     if (step.card->getZone() == controllerTable) {
         effecthandlers::addCounters(ges, step.controller, controllerTable, step.card, step.counterType, step.amount,
-                                    nullptr, step.placerId >= 0 ? findLivePlayer(game, step.placerId) : nullptr, false,
-                                    false, true);
+                                    {step.placerId >= 0 ? findLivePlayer(game, step.placerId) : run.caster, run.card},
+                                    nullptr, false, false, true);
     }
     if (step.placerId >= 0) {
         game->setCounterActor(placerBefore);
@@ -370,7 +371,7 @@ void NamedCounterOp::execute(Step &step, StepRun &run) const
         record.steps.append(undoStep);
     }
     if (step.dealsDamage && delta > 0) {
-        // T8-543: counters from Infect or Wither are still damage dealt (CR 120.3d), so DamageDone
+        // Counters from Infect or Wither are still damage dealt (CR 120.3d), so DamageDone
         // triggers see the damage amount, not the (possibly replaced) counter count.
         noteDamage(step, step.controller, step.card, step.damageAmount > 0 ? step.damageAmount : delta);
     }
@@ -443,22 +444,27 @@ void CreateTokensOp::execute(Step &step, StepRun &run) const
                              step.tokenChosenType;
                 tokenName = step.tokenChosenType + QStringLiteral(" Token");
             }
-            Server_Card *token = owner->createTokenCard(
-                table, {tokenName, QString(), name, tokenTypes}, -1, look.row, look.annotation, true, ges, false,
-                step.tokenChosenColor.isEmpty() ? look.color : step.tokenChosenColor,
-                step.tokenPt.isEmpty() ? look.pt : step.tokenPt);
+            rules::TokenAppearance made = look;
+            made.name = tokenName;
+            made.types = tokenTypes;
+            if (!step.tokenChosenColor.isEmpty()) {
+                made.color = step.tokenChosenColor;
+            }
+            const QList<Server_Card *> created =
+                effecthandlers::createTokens(ges, owner, table, made, name, 1, nullptr, step.tokenPt);
+            Server_Card *token = created.isEmpty() ? nullptr : created.first();
             if (!token) {
                 break; // refused: the token would enter under a chosen opponent's control
             }
             if (step.tapped) {
                 mutators::setCardTapped(owner, ges, token->getId(), true, false);
             }
-            // TOKEN-COUNTERS: `WithCountersType$`: the counters go on in this same step, before the
+            // `WithCountersType$`: the counters go on in this same step, before the
             // token is checked for lethal damage, so a 0/0 token with +1/+1 counters survives, and undo
             // removes them with the token.
             if (!step.tokenCounterType.isEmpty() && step.tokenCounterAmount > 0) {
                 (void)effecthandlers::addCounters(ges, owner, table, token, step.tokenCounterType,
-                                                  step.tokenCounterAmount);
+                                                  step.tokenCounterAmount, {owner, run.card});
             }
             undoStep.createdTokenIds.append(token->getId());
             if (!step.tokenGainedTriggers.isEmpty()) {
@@ -482,11 +488,9 @@ void CreateTokensOp::execute(Step &step, StepRun &run) const
                 const QString defenderName =
                     combat::enterAttacking(game, ges, owner, token, step.attackPlayerId, step.attackCardId);
                 if (!defenderName.isEmpty()) {
-                    Event_GameLogNotice notice;
-                    notice.set_notice_type(Event_GameLogNotice::ENTERED_ATTACKING);
-                    notice.set_card_id(token->getId());
-                    notice.set_card_name(nameOf(token).toStdString());
-                    notice.set_reason(defenderName.toStdString());
+                    Event_GameLogNotice notice =
+                        effecthandlers::makeNotice(Event_GameLogNotice::ENTERED_ATTACKING, nameOf(token), defenderName,
+                                                   std::nullopt, token->getId());
                     notices.append(notice);
                 }
             }
@@ -494,7 +498,7 @@ void CreateTokensOp::execute(Step &step, StepRun &run) const
     }
     factsTogether.reset();
     if (step.blockIn && !undoStep.createdTokenIds.isEmpty()) {
-        // TOKEN-BLOCKING: each new token blocks the named attacker; the block reaches its whole band and
+        // Each new token blocks the named attacker; the block reaches its whole band and
         // the block triggers are offered after.
         CombatState &combatState = game->getCombat();
         QList<combat::BlockChange> changes;
@@ -508,7 +512,7 @@ void CreateTokensOp::execute(Step &step, StepRun &run) const
         }
     }
     if (step.imprintOnSource) {
-        // IMPRINT-TOKENS: the made tokens join the source permanent's imprinted set (Defined$ Imprinted),
+        // The made tokens join the source permanent's imprinted set (Defined$ Imprinted),
         // the policy CopyPermanent shares (effectsupport::imprintMadeTokens). Undo puts the earlier set
         // back.
         QList<Server_Card *> tokens;
@@ -530,7 +534,7 @@ void CreateTokensOp::execute(Step &step, StepRun &run) const
         serverrules::invalidateActiveEvalCache(game);
     }
     if (step.rememberSourceOnTokens && sourcePermanent) {
-        // TOKEN-REMEMBER-SOURCE: each token remembers the permanent that made it, so the token's own
+        // Each token remembers the permanent that made it, so the token's own
         // static reads that card as `Remembered` (`Remembered$CardCounters.<KIND>`). Undo removes the
         // tokens, so the memory goes with them.
         for (int tokenId : undoStep.createdTokenIds) {
@@ -588,7 +592,7 @@ void PumpOp::execute(Step &step, StepRun &run) const
     auto &record = run.record;
     auto &tokenGroupCards = run.tokenGroupCards;
     if (step.tokenGroup >= 0) {
-        // W16-REMEMBER-TOKENS & PumpAll after CreateTokens: each matching token still on the battlefield
+        // PumpAll after CreateTokens: each matching token still on the battlefield
         // gets a copy of the template buff.
         Step grant{stepkind::Pump, {}, 0};
         for (Server_Card *token : tokenGroupCards.value(step.tokenGroup)) {
@@ -655,7 +659,7 @@ void HandlerOp::execute(Step &step, StepRun &run) const
         }
     }
     if (step.effect->tokenGroup >= 0) {
-        // Q5b: a handler's tokens (a CopyPermanent's) are filed like a Token link's.
+        // A handler's tokens (a CopyPermanent's) are filed like a Token link's.
         tokenGroupCards[step.effect->tokenGroup].append(step.effect->madeTokens());
     }
 }
@@ -698,10 +702,8 @@ void UmbraOp::execute(Step &step, StepRun &run) const
     if (!reason.isEmpty()) {
         gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
                                QStringLiteral("resolve"));
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-        notice.set_card_name(nameOf(card).toStdString());
-        notice.set_reason(reason.toStdString());
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, nameOf(card), reason);
         notices.append(notice);
     } else if (step.card) {
         // The damage this resolve marked was just healed, so the ledger the leave steps read follows.

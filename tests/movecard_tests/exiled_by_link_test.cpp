@@ -1,5 +1,5 @@
 /** @file exiled_by_link_test.cpp
- *  @brief EXILED-BY: a card in exile held by a permanent (exiled until the host leaves, or exiled with it) reports that
+ *  @brief A card in exile held by a permanent (exiled until the host leaves, or exiled with it) reports that
  *         permanent in ServerInfo_Card (exiled_by_*) and the link clears once the host leaves the battlefield.
  *  @ingroup Tests
  */
@@ -27,6 +27,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -400,4 +401,52 @@ TEST_F(ExiledByLinkTest, ADeceasedTokenHostLeavesTheExiledCardWithoutALink)
     const ServerInfo_Card info = infoOf(exiled);
     EXPECT_FALSE(info.has_exiled_by_card_id());
     EXPECT_TRUE(exiled->getExiledByReported().isEmpty());
+}
+
+TEST_F(ExiledByLinkTest, TheAttributeEventCarriesTheLinkAsFieldsWhenItIsSetAndWhenItEnds)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    const int bearId = bear->getId();
+    Server_Card *jailer = jail(bear);
+    const auto linkEvent = [&](GameEventStorage &ges) {
+        Event_SetCardAttr found;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_SetCardAttr::ext)) {
+                const auto &attr = event.GetExtension(Event_SetCardAttr::ext);
+                if (attr.attribute() == AttrExiledBy && attr.card_id() == bearId) {
+                    found = attr;
+                }
+            }
+        }
+        return found;
+    };
+    Server_Card *exiled = players[1]->getZones().value(ZoneNames::EXILE)->getCard(bearId);
+    ASSERT_NE(exiled, nullptr);
+
+    exiled->setExiledByReported(QString()); // so the next recompute announces the link again
+    GameEventStorage set;
+    game->recomputeStatics(set);
+    EXPECT_EQ(linkEvent(set).exiled_by_player_id(), 0);
+    EXPECT_EQ(linkEvent(set).exiled_by_card_id(), jailer->getId());
+    EXPECT_FALSE(linkEvent(set).exiled_until_leaves());
+
+    GameCommand command;
+    auto *move = command.MutableExtension(Command_MoveCard::ext);
+    move->set_start_player_id(players[0]->getPlayerId());
+    move->set_start_zone(ZoneNames::TABLE);
+    move->mutable_cards_to_move()->add_card()->set_card_id(jailer->getId());
+    move->set_target_player_id(players[0]->getPlayerId());
+    move->set_target_zone(ZoneNames::GRAVE);
+    move->set_x(0);
+    move->set_y(0);
+    ResponseContainer rc(0);
+    GameEventStorage cleared;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, cleared), Response::RespOk);
+    const Event_SetCardAttr end = linkEvent(cleared);
+    ASSERT_EQ(end.attribute(), AttrExiledBy);
+    EXPECT_EQ(end.exiled_by_player_id(), -1);
+    EXPECT_EQ(end.exiled_by_card_id(), -1);
+    EXPECT_FALSE(end.exiled_until_leaves());
 }

@@ -1,4 +1,4 @@
-// DELAYED-REFS: DelayedTriggerSpec reads `RememberObjects$` naming a card of the outer trigger's event, and names a
+// DelayedTriggerSpec reads `RememberObjects$` naming a card of the outer trigger's event, and names a
 // reason for the forms the server can't run safely. Made-up lines in Forge's script syntax.
 
 #include <QMap>

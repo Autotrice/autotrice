@@ -1,4 +1,4 @@
-// B1: ChangeZone targets:none (untargeted picks without Hidden$), NoReveal$ on a library search, and UnlessCost$ on a
+// ChangeZone targets:none (untargeted picks without Hidden$), NoReveal$ on a library search, and UnlessCost$ on a
 // hand pick. Scripts are made-up cards.
 
 #include "test_helpers.h"
@@ -64,7 +64,7 @@ TEST(ChangezoneNoneNorevealSpecTest, UntargetedExilePickNotAmongRememberedCardsI
 
 TEST(ChangezoneNoneNorevealSpecTest, ExilePickOtherShapesStayManual)
 {
-    // #2215 made an exile pick into the graveyard supported (Binding Negotiation); the library is still not read.
+    // An exile pick into the graveyard is supported (Binding Negotiation); the library is still not read.
     EXPECT_TRUE(supported("ChangeZone | Origin$ Exile | Destination$ Graveyard | ChangeType$ Creature"));
     EXPECT_FALSE(supported("ChangeZone | Origin$ Exile | Destination$ Library | ChangeType$ Creature"));
     EXPECT_FALSE(supported("ChangeZone | Origin$ Exile | Destination$ Hand | ChangeType$ Creature | Hidden$ False"));
@@ -80,8 +80,8 @@ TEST(ChangezoneNoneNorevealSpecTest, UntargetedCommandZonePickIsSupported)
                           "True | ChangeNum$ 1"));
 }
 
-// Q2b: a named card in the library moves out (Defined$ ChosenCard / Imprinted; the top card is ZO1 and the
-// remembered cards RAMP-SEARCH, read before this).
+// A named card in the library moves out (Defined$ ChosenCard / Imprinted; the top card and the
+// remembered cards are read elsewhere).
 TEST(ChangezoneNoneNorevealSpecTest, DefinedLibraryMoveToEveryReadDestinationIsSupported)
 {
     for (const char *destination : {"Hand", "Graveyard", "Exile", "Battlefield"}) {
@@ -118,7 +118,7 @@ TEST(ChangezoneNoneNorevealSpecTest, DefinedLibraryMoveOtherShapesStayManual)
     EXPECT_FALSE(supported("ChangeZone | Defined$ ChosenCard | Origin$ Library | Destination$ Ante"));
 }
 
-// Q2b: one untargeted pick across two of the caster's own zones.
+// One untargeted pick across two of the caster's own zones.
 TEST(ChangezoneNoneNorevealSpecTest, OwnTwoZonePicksAreSupported)
 {
     for (const char *origins : {"Hand,Graveyard", "Graveyard,Hand", "Library,Graveyard", "Graveyard,Library",
@@ -152,7 +152,7 @@ TEST(ChangezoneNoneNorevealSpecTest, OwnTwoZonePickOtherShapesStayManual)
 
 TEST(ChangezoneNoneNorevealSpecTest, CommandZonePickOtherShapesStayManual)
 {
-    // #2161 made a pick with no ChangeType$ supported (every commander is a candidate, Derevi); other destinations, a
+    // A pick with no ChangeType$ is supported (every commander is a candidate, Derevi); other destinations, a
     // target and ForgetChanged$ are not read.
     EXPECT_TRUE(supported("ChangeZone | Origin$ Command | Destination$ Hand"));
     EXPECT_FALSE(supported("ChangeZone | Origin$ Command | Destination$ Library"));

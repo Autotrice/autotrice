@@ -1,4 +1,4 @@
-// t6u-counters: PutCounterAll's second counter set (CounterType2$/ValidCards2$/CounterNum2$). The first set still
+// PutCounterAll's second counter set (CounterType2$/ValidCards2$/CounterNum2$). The first set still
 // needs ValidCards$ and CounterType$; the second set puts another kind of counter on another (or the same) set of
 // permanents. Scripts are made-up cards.
 
@@ -46,7 +46,7 @@ TEST(T6uCounters, RemoveCounterAllCounterNumDefaultsToOne)
     // An unreadable amount is still refused, and AllCounters$ True takes the whole kind.
     EXPECT_FALSE(supported("RemoveCounterAll | ValidCards$ Permanent | CounterType$ RUST | CounterNum$ All"));
     EXPECT_TRUE(supported("RemoveCounterAll | ValidCards$ Permanent | CounterType$ RUST | AllCounters$ True"));
-    // Cards in exile are read since #3062; another zone is not.
+    // Cards in exile are read; another zone is not.
     EXPECT_TRUE(supported("RemoveCounterAll | ValidCards$ Card.suspended | CounterType$ TIME | ValidZone$ Exile"));
     EXPECT_FALSE(supported("RemoveCounterAll | ValidCards$ Card | CounterType$ TIME | ValidZone$ Graveyard"));
 }
@@ -67,7 +67,7 @@ TEST(T6uCounters, PutCounterAllSecondSetRefusesUnreadableForms)
     EXPECT_TRUE(reasons("PutCounterAll | ValidCards$ Creature.YouCtrl | CounterType$ P1P1 | CounterType2$ OIL | "
                         "ValidCards2$ Creature.cmcEQX")
                     .contains(first.first()));
-    // Exile is read since #3062; any other ValidZone$ selects a zone the counter arm does not walk.
+    // Exile is read; any other ValidZone$ selects a zone the counter arm does not walk.
     EXPECT_TRUE(supported("PutCounterAll | ValidCards$ Card | CounterType$ TIME | ValidZone$ Exile"));
     EXPECT_FALSE(supported("PutCounterAll | ValidCards$ Card | CounterType$ TIME | ValidZone$ Graveyard"));
     EXPECT_TRUE(reasons("PutCounterAll | ValidCards$ Card | CounterType$ TIME | ValidZone$ Graveyard")

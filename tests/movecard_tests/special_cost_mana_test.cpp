@@ -1,5 +1,5 @@
 /** @file special_cost_mana_test.cpp
- *  @brief F4-S7: restricted mana is judged when it pays for cycling, unearth, foretell and turning a card face up.
+ *  @brief Restricted mana is judged when it pays for cycling, unearth, foretell and turning a card face up.
  *         Cycling and unearth are activated abilities; foretelling and turning face up are special actions (CR 116),
  *         neither a spell nor an ability. Scripts are made-up cards.
  *  @ingroup Tests

@@ -167,7 +167,7 @@ QList<Permanent> permanentsInPlay(Server_Game *game, Scan scan)
 
 namespace
 {
-/// NAME-STATIC: set while a `SetName$` line's Affected$ is matched, as building those facts reads names again.
+/// Set while a `SetName$` line's Affected$ is matched, as building those facts reads names again.
 thread_local bool matchingNameStatic = false;
 
 /// The latest `SetName$` static (CR 613.7: by its source's timestamp) that reaches the permanent @p card.
@@ -363,7 +363,7 @@ QList<Server_Player *> liveOpponents(Server_Game *game, const Server_Player *pla
 
 namespace
 {
-// RING-TEMPTS: the Ring emblem is a token with no Forge script of its own, so its face is built in. Its statics are
+// The Ring emblem is a token with no Forge script of its own, so its face is built in. Its statics are
 // the level 2-4 AddTrigger grants, read in this order; the SVars hold the level triggers and their chains, which the
 // server resolves by the Ring's name like a granted trigger of any other card.
 const char *const kRingScriptText =
@@ -482,7 +482,7 @@ struct LibraryFaces
     std::unique_ptr<DerivedFaceStore> store;
 };
 
-/// One store per library this thread has read, dropped once its library is gone (#4651): before, these faces were
+/// One store per library this thread has read, dropped once its library is gone: before, these faces were
 /// kept in function-level thread_local maps for the life of the thread, whatever library they came from.
 thread_local std::vector<LibraryFaces> t_derivedFaces;
 
@@ -528,7 +528,7 @@ std::size_t derivedFaceCountForTest()
     return count;
 }
 
-/// KW-BESTOW (CR 702.103b): a card cast for its bestow cost is an Aura spell with enchant creature, and stays an
+/// CR 702.103b: a card cast for its bestow cost is an Aura spell with enchant creature, and stays an
 /// Aura while attached (702.103c). Its face is the printed one with Aura for Creature and `Enchant:Creature` added,
 /// kept per script so the pointer stays valid. @p choice unchanged when the card isn't bestowed or has no such face.
 FaceChoice bestowedFaceOf(const FaceChoice &choice, const Server_Card *card)
@@ -623,14 +623,14 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
         return choice;
     };
 
-    // U-MECH-MUTATE: a merged permanent's face is built from its components, never the host's own face. A named
+    // A merged permanent's face is built from its components, never the host's own face. A named
     // face (a modal choice) is not supported on a merged permanent: it shows the merged face only.
     if (card->isMerged() && faceName.isEmpty()) {
         return store(mergedFaceOf(library, card));
     }
 
-    // A token made from a script (cockatrice-commander#1199: "Treasure Token") is no cardsfolder card, so its own
-    // script is its only source of abilities, as in printedFace(). RING-VENTURE: a dungeon room's trigger is named
+    // A token made from a script ("Treasure Token") is no cardsfolder card, so its own
+    // script is its only source of abilities, as in printedFace(). A dungeon room's trigger is named
     // after the dungeon, also a token script.
     if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
         if (auto script = library.findToken(card->getTokenScript())) {
@@ -638,7 +638,7 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
             return store({script, qMax(0, script->faceIndex(card->getActiveFace()))});
         }
     }
-    // RING-TEMPTS: the Ring emblem's face is built in (it is a token with no Forge script); its level triggers resolve
+    // The Ring emblem's face is built in (it is a token with no Forge script); its level triggers resolve
     // by this face, like a granted trigger's grantor.
     if (card->getName() == QLatin1String("The Ring") && card->getTokenScript().isEmpty() &&
         card->getCopyOf().isEmpty() && card->getManualTypes().isEmpty()) {
@@ -648,7 +648,7 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
     if (!lookup) {
         return store({});
     }
-    // KW-FUSE (CR 702.102): a split card with Fuse cast from hand as the whole card ("A // B") is both halves at once.
+    // CR 702.102: a split card with Fuse cast from hand as the whole card ("A // B") is both halves at once.
     // The names are client-supplied: only the card's own full name counts, and only from hand. A spell copy or an
     // offered token on the stack keeps the fused face (CR 707.10) and is named by its active face alone.
     if (lookup.script->isSplit()) {
@@ -898,7 +898,7 @@ bool mergeCardInto(Server_Game *game,
 namespace
 {
 
-/// SHARES-OWNER: the owner of @p card for `sharesOwnerWith TriggeredCard`: its zone's player when it sits in an owner's
+/// The owner of @p card for `sharesOwnerWith TriggeredCard`: its zone's player when it sits in an owner's
 /// zone (graveyard, hand, library, exile), the recorded owner on the battlefield; -1 when neither is read.
 int ownerIdOfCard(const Server_Card *card)
 {
@@ -1131,7 +1131,7 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
         return store(token ? &token->faces[qMax(0, token->faceIndex(card->getActiveFace()))] : nullptr);
     }
     if (!card->getCopyOf().isEmpty()) {
-        // COPY-S1b: a copy has the copied card's characteristics. A copied card with no script leaves it unknown; the
+        // A copy has the copied card's characteristics. A copied card with no script leaves it unknown; the
         // printed face of a Clone is never read in its place. A copy of a token script reads that token script's face
         // (CR 707.2: a token's copiable values come from its token script).
         // A copy of a prototyped spell is prototyped too (CR 707.10, 718.3b): its copiable values are the prototype's.
@@ -1148,7 +1148,7 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
         return store(nullptr);
     }
     const rules::CardFace *chosen = &choice.script->faces[choice.face];
-    // KW-PROTOTYPE (CR 718.3b): a prototyped spell or permanent has the prototype's mana cost, colour and P/T as its
+    // CR 718.3b: a prototyped spell or permanent has the prototype's mana cost, colour and P/T as its
     // copiable values; everything else is the printed face.
     return store(card->castAs().mode == CastMode::Prototype ? prototypeFaceFor(library, chosen) : chosen);
 }
@@ -1332,7 +1332,7 @@ namespace
 
 /// Whether the object with @p serial is a permanent on some battlefield now, as the same object (zone-change count
 /// @p zoneChanges). Found by serial: a change of controller changes its table slot, not the object. Only cards on a
-/// table are dereferenced, never a recorded one (#4643: a token partner may be deleted by now).
+/// table are dereferenced, never a recorded one (a token partner may be deleted by now).
 bool tableObjectLive(Server_Game *game, quintptr serial, int zoneChanges)
 {
     if (!serial) {
@@ -1349,7 +1349,7 @@ bool tableObjectLive(Server_Game *game, quintptr serial, int zoneChanges)
     return false;
 }
 
-/// EXCHANGE-TEXT-BOX: the printed face whose text box @p card reads because of a live exchange, or nullptr. A swap
+/// The printed face whose text box @p card reads because of a live exchange, or nullptr. A swap
 /// tied to a source (`Duration$ AsLongAsInPlay`) holds while that source stays on the battlefield, whatever happens
 /// to the partner; one with no source holds while both permanents stay.
 const rules::CardFace *swappedTextBoxOf(Server_Game *game, const Server_Card *card)
@@ -1425,7 +1425,7 @@ const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game,
     if (!game || !cardKey || zoneChangesThen < 0) {
         return nullptr;
     }
-    // #4643: objects are compared by stored serial and zone-change count only: a departed token may already be
+    // Objects are compared by stored serial and zone-change count only: a departed token may already be
     // deleted, so nothing the swap recorded is dereferenced.
     const QList<TextBoxSwap> &swaps = game->textBoxSwaps();
     for (int i = swaps.size() - 1; i >= 0; --i) {
@@ -1658,7 +1658,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     QList<TypeGrantStep> granted;
     const Server_CardZone *zone = card->getZone();
     const QString zoneWord = zone ? affectedZoneWordOf(zone->getName()) : QString();
-    // ZONE-SET: a card off the battlefield is still judged, for a line whose AffectedZone$ names its zone (`All` or a
+    // A card off the battlefield is still judged, for a line whose AffectedZone$ names its zone (`All` or a
     // list); a line that does not name it changes nothing there.
     if (grantingTypes || card->getFaceDown() || !zone || zoneWord.isEmpty() || !zone->getPlayer() ||
         !zone->getPlayer()->getGame()) {
@@ -1667,7 +1667,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     const bool onTable = zone->getName() == ZoneNames::TABLE;
     Server_Game *game = zone->getPlayer()->getGame();
     BoardEvalCache *cache = activeEvalCache(game, library);
-    // RING-TEMPTS: level 1 makes the Ring-bearer legendary, a layer 4 add read like a static's `AddType$`. It is
+    // Level 1 makes the Ring-bearer legendary, a layer 4 add read like a static's `AddType$`. It is
     // appended after every walk (and after a cached result), so it never feeds the selectors of the grants themselves.
     auto *ringHolder = qobject_cast<Server_Player *>(zone->getPlayer());
     const bool ringLegendary = onTable && card->isRingBearer() && ringHolder && ringLevelOf(ringHolder) >= 1;
@@ -1683,17 +1683,17 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     WalkCache<QList<TypeGrantStep>> *typeCache = canCacheResult ? &cache->typeGrants : nullptr;
     const FactsKey key = factsKey(card);
     const WalkReads reads;
-    // #4651: a kept answer is read before the effect and command-zone sources are collected, so a hit costs neither.
+    // A kept answer is read before the effect and command-zone sources are collected, so a hit costs neither.
     if (typeCache) {
         ensureStaticIndex(*cache);
         if (const QList<TypeGrantStep> *kept = typeCache->find(key)) {
             return withRing(*kept);
         }
     }
-    // EFFECT-TYPES: the active effects whose static line changes types (an Effect's `AddType$`).
+    // The active effects whose static line changes types (an Effect's `AddType$`).
     QList<EffectStaticSource> effectTypeSources = effectStaticSources(game, library);
     effectTypeSources.removeIf([](const EffectStaticSource &e) { return !rules::changesTypes(e.ability); });
-    // COMMAND-TYPES: the command zone is not part of the static index, so its type-grant lines are collected here;
+    // The command zone is not part of the static index, so its type-grant lines are collected here;
     // a vanguard, plane or commander static (Karn: "Each noncreature artifact you control is an artifact creature
     // ...") changes types like a battlefield one, and the line's zone list still decides where it applies.
     struct CommandSource
@@ -1726,7 +1726,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             }
         }
     }
-    // CDA-EXCLUDE-ZONE: a card off the battlefield is not in the static index; its own characteristic-defining
+    // A card off the battlefield is not in the static index; its own characteristic-defining
     // type grant that excludes a zone (Grist, the Hunger Tide) is read from the card itself.
     QList<const rules::ScriptAbility *> selfCdaLines;
     const rules::CardFace *selfFace = nullptr;
@@ -1751,7 +1751,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     }
     const KeepableRead keepable;
     std::optional<rules::ScopedValue<bool>> granting(std::in_place, grantingTypes, true);
-    // EFFECT-TYPES: @p effect is set when the line is an Effect's static (read from the card that made it).
+    // @p effect is set when the line is an Effect's static (read from the card that made it).
     auto visitAbility = [&](const Server_Player *player, const Server_Card *source, const rules::CardFace *face,
                             const rules::ScriptAbility &ability, const EffectStaticSource *effect) {
         {
@@ -1779,7 +1779,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             if ((!grant.supported() && !removesLand) || !grant.zones.names(zoneWord)) {
                 return;
             }
-            // SET-PT-STATION: `Station$ N` grants only while the source has N or more charge counters.
+            // `Station$ N` grants only while the source has N or more charge counters.
             if (grant.station > 0 &&
                 source->getCounter(source->counterIdForType(QStringLiteral("CHARGE"))) < grant.station) {
                 return;
@@ -1829,7 +1829,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
                     }
                 }
             }
-            // CHOSEN-TYPE: only a subtype is added; a chosen card type would change what the card-type tests see.
+            // Only a subtype is added; a chosen card type would change what the card-type tests see.
             static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
                                                   "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
             if (grant.chosenType && !source->getChosenType().isEmpty() &&
@@ -1878,7 +1878,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
         }
     }
     granting.reset();
-    // #4651: a grant judged halfway, or from greatestPower's board with a board comparison left out, is not kept.
+    // A grant judged halfway, or from greatestPower's board with a board comparison left out, is not kept.
     if (typeCache && keepable.keep()) {
         typeCache->insert(key, granted, reads.bits());
     }
@@ -2010,8 +2010,8 @@ void fillGateBoardStats(rules::BoardView &board, const QList<Server_Player *> &p
         static_cast<int>(players.size()) - (players.contains(const_cast<Server_Player *>(controller)) ? 1 : 0);
 }
 
-/// SET-COLOR-STATIC: layer 5. Applies CR 613.3a characteristic-defining `SetColor$` abilities first, then non-CDA
-/// `SetColor$` / standalone `AddColor$` statics and `Animate` color buffs ordered by F3 PR 4 timestamps (CR 613.7);
+/// Layer 5. Applies CR 613.3a characteristic-defining `SetColor$` abilities first, then non-CDA
+/// `SetColor$` / standalone `AddColor$` statics and `Animate` color buffs ordered by layer timestamps (CR 613.7);
 /// ties or missing stamps stay manual (`colorsKnown = false`) when results differ. A line applies only in the zones
 /// its `AffectedZone$` names (Battlefield by default): `All` reaches cards in every zone, read on the card's facts.
 void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts)
@@ -2127,7 +2127,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
                 return;
             }
             if (!effect && !rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
-                return; // #2302: a printed `EffectZone$ Command` line does nothing from the battlefield
+                return; // A printed `EffectZone$ Command` line does nothing from the battlefield
             }
             isSet = true;
         } else if (rules::RulesSupportLinkSpec(ability).hasAddColor()) {
@@ -2368,7 +2368,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
     }
 }
 
-/// SET-COLOR-STATIC: CR 604.3 characteristic-defining `SetColor$` ability applying in off-battlefield zones.
+/// CR 604.3 characteristic-defining `SetColor$` ability applying in off-battlefield zones.
 void applySelfColorCdas(const rules::CardScriptLibrary &library,
                         const Server_Card *card,
                         QStringList &colors,
@@ -2419,7 +2419,7 @@ QStringList canonicalColors(QStringList colors)
     return colors;
 }
 
-/// COMBAT-SAC-SOURCE: copies @p source's block relations onto @p token, the ability being put on the stack, before
+/// Copies @p source's block relations onto @p token, the ability being put on the stack, before
 /// its cost is paid. The target check and the resolve read them back through fillCombatRelations when the cost has
 /// sacrificed the source. Blocks still being chosen are not copied (nothing is settled yet).
 void snapshotCombatRelations(Server_Card *token, const Server_Card *source, Server_Game *game)
@@ -2504,14 +2504,14 @@ void fillCombatRelations(rules::CardFacts &facts,
         const CombatAttack *attack = combat.findAttack(keyOf(card).first, keyOf(card).second);
         bool attackingYou = attack && attack->defenderPlayerId == youPlayer->getPlayerId();
         bool attackingYouKnown = true;
-        // COMBAT-REFS: `attackedYouThisTurn` from the turn history's attack record (the key factsOf reads too).
+        // `attackedYouThisTurn` from the turn history's attack record (the key factsOf reads too).
         if (Server_Game *game = youPlayer->getGame(); game && game->getTurnHistory()) {
             const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
             const QSet<int> attacked =
                 history->attackedPlayersBySource.value(qMakePair(card->getSerial(), card->getZoneChanges()));
             facts.combat.attackedYouThisTurnKnown = true;
             facts.combat.attackedYouThisTurn = attacked.contains(youPlayer->getPlayerId());
-            // COMBAT-REF-LKI: an attacker removed from combat is no longer in the live state, but the turn
+            // An attacker removed from combat is no longer in the live state, but the turn
             // history kept the declaration (`attackingYouOrYourPWLKI`). A truncated history may have lost it:
             // refuse rather than answer No.
             facts.attackingYouLkiKnown = !history->attackersTruncated || !attacked.isEmpty();
@@ -2580,7 +2580,7 @@ void fillCombatRelations(rules::CardFacts &facts,
         facts.blockedBySourceKnown = true;
         facts.blockedBySource = cardAttack && cardAttack->blockers.contains(keyOf(source));
     } else if (snapshot) {
-        // COMBAT-SAC-SOURCE: a cost sacrificed the source, so it has no combat entry to read any more; the pairs
+        // A cost sacrificed the source, so it has no combat entry to read any more; the pairs
         // copied onto the ability when it was activated answer instead. A pair names the card by player and id, so
         // the card's zoneChanges must still be the one recorded: a card that left and came back is a new object,
         // not the one that blocked.
@@ -2598,7 +2598,7 @@ void fillCombatRelations(rules::CardFacts &facts,
             facts.blockedBySource = facts.blockedBySource || matchesRef(ref, card);
         }
     }
-    // Q1c: `blockedThisTurn` reads the turn history's block record (buildFacts) and, while the combat is live, its
+    // `blockedThisTurn` reads the turn history's block record (buildFacts) and, while the combat is live, its
     // blockers. OR into the value: a record already made stays.
     for (const CombatAttack &attack : combat.getAttacks()) {
         if (attack.blockers.contains(keyOf(card))) {
@@ -2607,10 +2607,10 @@ void fillCombatRelations(rules::CardFacts &facts,
         }
     }
     const bool inCombat = !combat.getAttacks().isEmpty();
-    // T6-SEL-COMBAT-REFS: `blockingCreatureYouCtrl` (the attacker the card blocks is controlled by the resolving
+    // `blockingCreatureYouCtrl` (the attacker the card blocks is controlled by the resolving
     // player) and `blockingEnchanted` / `blockingEquipped` (the attacker is the card the source is attached to).
     // Both stay unknown outside combat, never a guess. In combat, a host on the battlefield with no attack entry is
-    // blocked by nothing, so the card is a firm no (#2463).
+    // blocked by nothing, so the card is a firm no.
     if (youPlayer && inCombat) {
         facts.combat.blockingYouCtrlKnown = true;
         for (const CombatAttack &attack : combat.getAttacks()) {
@@ -2627,7 +2627,7 @@ void fillCombatRelations(rules::CardFacts &facts,
             facts.combat.blockingAttachedSource = hostAttack && hostAttack->blockers.contains(keyOf(card));
         }
     }
-    // Q1c: the combat forms that name the cards an Effect remembered. A match is settled at once; a "no" needs every
+    // The combat forms that name the cards an Effect remembered. A match is settled at once; a "no" needs every
     // remembered card to be on a battlefield so its combat entry can be read.
     if (remembered && !remembered->isEmpty()) {
         bool allReadable = true;
@@ -2662,7 +2662,7 @@ void fillCombatRelations(rules::CardFacts &facts,
 
 namespace
 {
-/// FACTS-PUMPED-PT: a battlefield card that has no computed P/T string yet has its printed P/T in @p power and
+/// A battlefield card that has no computed P/T string yet has its printed P/T in @p power and
 /// @p toughness. This adds what the server's recompute (recomputePtStatics) would on top of that, in its order:
 /// an until-end-of-turn set P/T (layer 7b), +1/+1 and -1/-1 counters, until-end-of-turn pumps (7c) and a switch (7d).
 /// Static P/T changes aren't added: the recompute alone knows when they apply. Off the battlefield, or while a
@@ -2771,7 +2771,7 @@ void fillTypeRefFromFacts(const rules::CardFacts &src, bool cardMutable, rules::
     out.types = src.types;
 }
 
-/// Q7a: the reference's colours for `SharesColorWith <ref>`; a card whose colours can't be read leaves it unknown.
+/// The reference's colours for `SharesColorWith <ref>`; a card whose colours can't be read leaves it unknown.
 void fillColorRefFromFacts(const rules::CardFacts &src, rules::CardFacts::ColorRef &out)
 {
     out.known = src.colorsKnown;
@@ -2843,7 +2843,7 @@ bool cardMayHaveCounterKeywords(const Server_Card *card)
     return false;
 }
 
-/// Q1b: `TriggeredCard` / `TriggeredAttacker` / `TriggeredNewCard` / `TriggeredTarget` say whether @p card IS the
+/// `TriggeredCard` / `TriggeredAttacker` / `TriggeredNewCard` / `TriggeredTarget` say whether @p card IS the
 /// offered trigger's object. Overlaid after the caches (which know nothing of the resolving trigger), on every
 /// facts a selector can read, the BoardView's included.
 void overlayTriggeredObjects(rules::CardFacts &facts, const Server_Card *card)
@@ -2888,7 +2888,7 @@ void overlayTriggeredObjects(rules::CardFacts &facts, const Server_Card *card)
     }
 }
 
-/// GRAVE-HIDDEN-KW: the hidden keywords a card's own Continuous static adds to it in the zone it is in (`Pardic
+/// The hidden keywords a card's own Continuous static adds to it in the zone it is in (`Pardic
 /// Firecat`: "CARDNAME count as Flame Burst." while in a graveyard). Only self-affecting, ungated graveyard grants
 /// are read; a grant from another card stays manual.
 QStringList selfHiddenKeywordsInZone(const rules::CardScriptLibrary &library,
@@ -2921,7 +2921,7 @@ QStringList selfHiddenKeywordsInZone(const rules::CardScriptLibrary &library,
     return out;
 }
 
-/// MANA-ABILITY-PROPS: one static on the board that can give or take an activated or mana ability.
+/// One static on the board that can give or take an activated or mana ability.
 struct AbilityChange
 {
     const Server_Player *player = nullptr;
@@ -3393,7 +3393,7 @@ void applyGrantsAndLosses(Server_Game *game,
                           rules::CardFacts &facts)
 {
     BoardEvalCache *cache = activeEvalCache(game, library);
-    // #4651: asked of the scope's index, not the cache, so the answer is the same with the cache off.
+    // Asked of the scope's index, not the cache, so the answer is the same with the cache off.
     if (const BoardEvalCache *index = scopeStaticIndex(game, library);
         index && !index->anyAbilityChange && !index->anyRemoveAllAbilities) {
         return; // the usual board: what the card prints is what it has
@@ -3402,7 +3402,7 @@ void applyGrantsAndLosses(Server_Game *game,
         setAbilityFacts(facts, {});
         return;
     }
-    // #4651: taken before the guard below is set, so the answer is kept under the key it is looked up by.
+    // Taken before the guard below is set, so the answer is kept under the key it is looked up by.
     const FactsKey key = factsKey(card);
     const WalkReads reads;
     if (cache) {
@@ -3615,22 +3615,22 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
         }
         facts.tapped = card->getTapped();
-        facts.onStackZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK); // I-009
-        facts.abilityOnStack = facts.onStackZone && card->isOfferedTrigger(); // J5e: an ability token, not a spell
-        facts.activatedAbilityOnStack = facts.abilityOnStack && card->isOfferedAbility(); // STACK-OBJECTS
+        facts.onStackZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK);
+        facts.abilityOnStack = facts.onStackZone && card->isOfferedTrigger(); // An ability token, not a spell
+        facts.activatedAbilityOnStack = facts.abilityOnStack && card->isOfferedAbility();
         for (const Server_Card *attached : card->getAttachedCards()) {
             facts.attachedBy.append(attached->getSerial()); // identity only, safe after the card is gone
         }
         facts.attacking = card->getAttacking();
         if (card->getAttacking() && card->getZone() && card->getZone()->getPlayer() &&
             card->getZone()->getPlayer()->getGame()) {
-            // KW-NINJUTSU: `unblocked` reads the combat state; blocked stays set when blockers leave (rule 509.1h).
+            // `unblocked` reads the combat state; blocked stays set when blockers leave (rule 509.1h).
             const CombatState &combatState = card->getZone()->getPlayer()->getGame()->getCombat();
             if (const CombatAttack *attack =
                     combatState.findAttack(card->getZone()->getPlayer()->getPlayerId(), card->getId())) {
                 facts.unblockedKnown = true;
                 facts.unblocked = !attack->blocked && attack->blockers.isEmpty() && combatState.getBlockersConfirmed();
-                // COMBAT-REFS: the defender of this attack, and whether it is the only attacker of its controller.
+                // The defender of this attack, and whether it is the only attacker of its controller.
                 facts.combat.attackingDefenderKnown = true;
                 facts.combat.attackingDefenderId = attack->defenderPlayerId;
                 facts.combat.attackingPlayerKnown = true;
@@ -3662,7 +3662,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
         }
         if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame()) {
-            // W10-SELECTOR-BLOCKING: a blocker is listed on the attack it blocks; outside combat nothing blocks. A
+            // A blocker is listed on the attack it blocks; outside combat nothing blocks. A
             // creature becomes a blocking creature once the block declaration is made (CR 509.1), not while blocks are
             // being chosen.
             const int controllerId = card->getZone()->getPlayer()->getPlayerId();
@@ -3678,14 +3678,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     ++blockedAttacks;
                 }
             }
-            // COMBAT-REFS: `blockingAlone`: it blocks exactly one attacker and is that attack's only blocker.
+            // `blockingAlone`: it blocks exactly one attacker and is that attack's only blocker.
             if (combat.getBlockersConfirmed()) {
                 facts.combat.blockingAloneKnown = true;
                 facts.combat.blockingAlone = blocks && blockedAttacks == 1 && blocks->blockers.size() == 1;
             }
         }
         if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame()) {
-            // COMBAT-SELECTOR-PROPS: `blocked` is an attacker blockers were declared for; it stays true when they
+            // `blocked` is an attacker blockers were declared for; it stays true when they
             // leave. Before the blocks are confirmed an attacker's state isn't settled, so it stays unknown then.
             const CombatState &combat = card->getZone()->getPlayer()->getGame()->getCombat();
             const CombatAttack *own =
@@ -3699,7 +3699,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
         }
         if (card->getZone()) {
-            facts.zoneName = card->getZone()->getName(); // Q1c: `inZoneHand` / `inZoneGraveyard` / `inZoneExile`
+            facts.zoneName = card->getZone()->getName(); // `inZoneHand` / `inZoneGraveyard` / `inZoneExile`
             // `TopLibrary` / `TopGraveyardCreature`: the server keeps the top card first in both a library and a
             // graveyard (a card moved into a graveyard is inserted at the front), so the top of either is its first
             // card.
@@ -3728,7 +3728,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     }
                 }
             }
-            // MEMORY-REFS: `BottomLibrary` / `BottomGraveyard`: the other end of the same order.
+            // `BottomLibrary` / `BottomGraveyard`: the other end of the same order.
             if (!zoneCards.isEmpty() && (zone->getName() == ZoneNames::DECK || zone->getName() == ZoneNames::GRAVE)) {
                 facts.bottomOfZoneKnown = true;
                 facts.isBottomOfZone = zoneCards.last() == card;
@@ -3739,7 +3739,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.suspended = facts.zoneName == QLatin1String(ZoneNames::EXILE) && !card->getFaceDown() &&
                               card->getCounter(card->counterIdForType(QStringLiteral("time"))) > 0;
         }
-        // CARDFACTS-NAME-MANACOST: a face-down card has no name. A name an effect gives it (NAME-IN-EFFECT: an
+        // A face-down card has no name. A name an effect gives it (an
         // Animate's Name$ or a copy's NewName$) is read first; without one a copy's name isn't tracked here.
         facts.nameless = publicIdentity.nameless; // CR 708.2: a face-down card has no name, so it is named nothing
         if (!publicIdentity.faceDown) {
@@ -3782,7 +3782,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.extraCostRepeated = card->getTimesCostRepeated() > 0;
         facts.solvedKnown = true;
         facts.solved = card->isSolved();
-        // OPT-ATTACK-COST: the exert mark (Combat Celebrant's `notExertedThisTurn`), spent at the next untap step.
+        // The exert mark (Combat Celebrant's `notExertedThisTurn`), spent at the next untap step.
         facts.exertedKnown = true;
         facts.exerted = card->getExerted();
         facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
@@ -3799,17 +3799,17 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.webSlinged = card->castAs().mode == CastMode::WebSling;
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
         facts.surged = card->castAs().mode == CastMode::Surge;
-        // ALT-COST-KIND: set by CostPayer when it priced the cast; a manual cast leaves the kind unknown.
+        // Set by CostPayer when it priced the cast; a manual cast leaves the kind unknown.
         facts.altCostKindKnown = card->getAltCostPaid() >= 0;
         facts.altCostKind = card->getAltCostKind();
-        // KW-ETBCOUNTER: on the battlefield the cast-from record is what it entered with (castFromZone is cleared
+        // On the battlefield the cast-from record is what it entered with (castFromZone is cleared
         // on the way there). A permanent that was not cast has neither, so the cast-form selectors stay unknown.
         const QString castFrom = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)
                                      ? card->getEnteredCastFrom()
                                      : card->getCastFromZone();
         facts.castFromKnown = !castFrom.isEmpty();
         facts.castFromZone = castFrom;
-        // CAST-RECORD: flags the card keeps from the cast. madness is 2 only while the spell on the stack was cast
+        // Flags the card keeps from the cast. madness is 2 only while the spell on the stack was cast
         // that way; the gift is -2 until a cast records the promise (a manual cast never does); Unearth is a card
         // designation.
         facts.madnessKnown = true;
@@ -3821,7 +3821,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.manaSpent = card->getManaSpent();
         facts.commanderKnown = true;
         facts.isCommander = card->isCommander();
-        // VALID-SELECTOR-EXT: `wasDealtDamageThisTurn` reads the marked damage; `equipped` / `Attached` read the
+        // `wasDealtDamageThisTurn` reads the marked damage; `equipped` / `Attached` read the
         // attachments.
         facts.dealtDamageKnown = true;
         facts.dealtDamage = card->getDamage() > 0;
@@ -3844,7 +3844,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.monstrous = card->isMonstrous();
         facts.renownedKnown = true;
         facts.renowned = card->isRenowned();
-        facts.faceDownKnown = true; // FACEDOWN-SELECTOR
+        facts.faceDownKnown = true;
         facts.faceDown = card->getFaceDown();
         // `firstTurnControlled`: a permanent is summoning sick until its controller's turn begins (CR 302.6), so
         // one that is sick came under its controller's control this turn. Read only for a battlefield card.
@@ -3860,12 +3860,12 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     card->getControlStamp() > holder->getGame()->getUpkeepMarks(holder->getPlayerId()).first;
             }
         }
-        // THIS-TURN-ENTERED: read the turn history's record of the card; unknown outside a game or with automation off.
+        // Read the turn history's record of the card; unknown outside a game or with automation off.
         if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame() &&
             card->getZone()->getPlayer()->getGame()->getAutomateCardEffects()) {
             const auto history = card->getZone()->getPlayer()->getGame()->getTurnHistory();
             facts.enteredKnown = true;
-            facts.drawnKnown = true; // J5d
+            facts.drawnKnown = true;
             facts.drawnThisTurn = history && history->drawnCards.contains(card->getSerial());
             facts.discardedThisTurnKnown = true;
             facts.discardedThisTurn = history && history->wasDiscarded(card->getSerial());
@@ -3882,7 +3882,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                                        facts.enteredFromZone == QLatin1String(ZoneNames::DECK) && zone &&
                                        zone->getName() == ZoneNames::GRAVE;
             }
-            // CAST-RECORD `ThisTurnCast`: the card appears in the turn's cast history (keyed by identity, which a
+            // `ThisTurnCast`: the card appears in the turn's cast history (keyed by identity, which a
             // card keeps across the stack). A truncated history may have lost the cast, so it answers nothing then.
             if (history && !history->castsTruncated) {
                 facts.castThisTurnKnown = true;
@@ -3892,7 +3892,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                         break;
                     }
                 }
-                // SHARES-REFS `LastCastThisTurn`: the colours of the spell cast most recently this turn. With no
+                // `LastCastThisTurn`: the colours of the spell cast most recently this turn. With no
                 // cast yet the reference is known and empty: nothing shares a colour with it. A spell being paid for is
                 // in the history already; it is compared with the spell cast before it, never with itself.
                 facts.lastCastColorRef.known = true;
@@ -3910,7 +3910,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.lastCastColorRef.colors = lastCast.colors;
                 }
             }
-            // CAST-RECORD `activated`: a planeswalker's activated abilities are its loyalty abilities, recorded per
+            // `activated`: a planeswalker's activated abilities are its loyalty abilities, recorded per
             // turn epoch.
             if (facts.typesKnown && facts.types.contains(QStringLiteral("Planeswalker"))) {
                 facts.activatedKnown = true;
@@ -3918,14 +3918,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     card->getLoyaltyPaidEpoch() >= 0 &&
                     card->getLoyaltyPaidEpoch() == card->getZone()->getPlayer()->getGame()->getTurnEpoch();
             }
-            // ATTACKED-THIS-TURN: it has a declared attack on record this turn (undeclared attacks leave an empty set).
+            // It has a declared attack on record this turn (undeclared attacks leave an empty set).
             facts.attackedKnown = true;
             if (history) {
                 facts.attackedThisTurn =
                     !history->attackedPlayersBySource.value(qMakePair(card->getSerial(), card->getZoneChanges()))
                          .isEmpty();
             }
-            // ATTACKED-THIS-COMBAT: how many creatures the combat now going on has declared (`attackersByCombat`).
+            // How many creatures the combat now going on has declared (`attackersByCombat`).
             facts.combat.attackersThisCombat = history && !history->attackersTruncated
                                                    ? history->attackersByCombat.value(history->combatsBegun, 0)
                                                    : -1;
@@ -3946,7 +3946,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 history && history->turnedFaceUp.contains(qMakePair(card->getSerial(), card->getZoneChanges()));
             facts.blockedThisTurnKnown = true;
             facts.blockedThisTurn = history && history->blocked(qMakePair(card->getSerial(), card->getZoneChanges()));
-            // BLOCKED-SINCE-UPKEEP: it blocked or was blocked since the end of some player's last upkeep (each
+            // It blocked or was blocked since the end of some player's last upkeep (each
             // player's window is kept in its own set).
             facts.blockedSinceUpkeepKnown = true;
             if (history) {
@@ -3958,7 +3958,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     }
                 }
             }
-            // ATTACKED-LAST-TURN: it attacked during its controller's own last turn (kept when that turn ended).
+            // It attacked during its controller's own last turn (kept when that turn ended).
             facts.attackedLastTurnKnown = false;
             if (history && !history->attackersLastTurnTruncated) {
                 if (const Server_CardZone *zone = card->getZone();
@@ -3969,7 +3969,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                                                  .contains(qMakePair(card->getSerial(), card->getZoneChanges()));
                 }
             }
-            // THIS-TURN-COUNTERS: the counters put on it this turn, with who put them and how many, for
+            // The counters put on it this turn, with who put them and how many, for
             // `countersReceivedThisTurn_...`. A truncated history may have lost entries, so it answers nothing then.
             if (history && !history->countersTruncated) {
                 const auto counterKey = qMakePair(card->getSerial(), card->getZoneChanges());
@@ -4000,7 +4000,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 }
                 facts.dealtDamageByKnown = true;
                 facts.dealtDamageByThisTurn = history->damageDoneBy.value(damageKey) > 0;
-                // COMPAT-DAMAGE: the combat part of the same record, and the part dealt to a creature.
+                // The combat part of the same record, and the part dealt to a creature.
                 facts.dealtCombatDamageByKnown = true;
                 facts.dealtCombatDamageByThisTurn = history->combatDamageDoneBy.value(damageKey) > 0;
                 facts.dealtCombatDamageToCreatureKnown = !history->combatDamageRecipientUnknown;
@@ -4135,7 +4135,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         } else if (const rules::CardFace *face = printedFaceOf(library, card)) {
             manaFace = face;
             facts.typesKnown = true;
-            // CHOSEN-STATE: printed colours, for `ChosenColor`.
+            // Printed colours, for `ChosenColor`.
             facts.colorsKnown = rules::faceColors(face->colors, face->manaCost, facts.colors);
             if (card->getCopyMods().setsColor) { // a copy's "except it's red" (CR 707.9b)
                 facts.colorsKnown = true;
@@ -4148,7 +4148,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 }
             }
             if (rules::keywordsHaveDevoid(face->keywords)) {
-                facts.colorsKnown = true; // KW-DEVOID: a characteristic-defining ability, colourless in every zone
+                facts.colorsKnown = true; // A characteristic-defining ability, colourless in every zone
                 facts.colors.clear();
             }
             facts.cmcKnown = true;
@@ -4187,7 +4187,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 const bool isPlaneswalker = face->types.contains(QLatin1String("Planeswalker"));
                 const int loyalty = isPlaneswalker ? face->loyalty.trimmed().toInt(&loyaltyOk) : 0;
                 if (!isPlaneswalker || face->loyalty.trimmed().isEmpty()) {
-                    facts.baseLoyaltyKnown = true; // t8-697: no printed loyalty reads as 0
+                    facts.baseLoyaltyKnown = true; // No printed loyalty reads as 0
                 } else if (loyaltyOk) {
                     facts.baseLoyaltyKnown = true;
                     facts.baseLoyalty = loyalty;
@@ -4197,22 +4197,22 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.keywords = face->keywords;
             if (const Server_CardZone *swapZone = card->getZone();
                 swapZone && swapZone->getPlayer() && swapZone->getName() == ZoneNames::TABLE && !card->getFaceDown()) {
-                // EXCHANGE-TEXT-BOX: a swapped permanent starts from the keywords of the text box it now has.
+                // A swapped permanent starts from the keywords of the text box it now has.
                 if (const rules::CardFace *swapped = swappedTextBoxFaceOf(swapZone->getPlayer()->getGame(), card)) {
                     facts.keywords = swapped->keywords;
                 }
             }
             if (int bp = 0, bt = 0; basePtOf(library, card, bp, bt)) {
-                facts.basePowerKnown = true; // Q1a: the printed P/T, for `basePowerEQ1`
+                facts.basePowerKnown = true; // The printed P/T, for `basePowerEQ1`
                 facts.basePower = bp;
                 facts.baseToughness = bt;
             }
-            for (const QString &keyword : card->getCopyMods().addKeywords) { // ETB-CLONE-MODS
+            for (const QString &keyword : card->getCopyMods().addKeywords) {
                 if (!facts.keywords.contains(keyword)) {
                     facts.keywords.append(keyword);
                 }
             }
-            // GRAVE-HIDDEN-KW: a card's own graveyard static may add a hidden keyword to it (a "counts as" name).
+            // A card's own graveyard static may add a hidden keyword to it (a "counts as" name).
             // It is one of the card's keywords there, so a `hasKeyword` selector can read it.
             if (const Server_CardZone *ownZone = card->getZone(); ownZone && ownZone->getName() == ZoneNames::GRAVE) {
                 for (const QString &keyword :
@@ -4222,7 +4222,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     }
                 }
             }
-            // KEYWORD-FACTS: a face-up permanent has its current keywords: grants, losses, counters, statics. Not while
+            // A face-up permanent has its current keywords: grants, losses, counters, statics. Not while
             // a keyword or type walk is judging a selector (that would loop): those see the printed ones.
             if (const Server_CardZone *zone = card->getZone();
                 readHost && needKeywords && !card->getFaceDown() && !grantingTypes && !abilityLossWalkActive() &&
@@ -4247,7 +4247,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.toughness = t;
                 }
             }
-            // CDA-EXCLUDE-ZONE: `SetPower$ N | SetToughness$ N` of a characteristic-defining static that excludes the
+            // `SetPower$ N | SetToughness$ N` of a characteristic-defining static that excludes the
             // battlefield (Grist) is the card's P/T in every other zone.
             if (readHost && !facts.powerKnown && card->getPT().isEmpty()) {
                 const Server_CardZone *ownZone = card->getZone();
@@ -4276,8 +4276,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.tokenKnown = true; // a scripted card that isn't from a token script is a real card
             }
             facts.types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-            card->getCopyMods().applyToTypes(
-                facts.types); // ETB-CLONE-MODS: "except it's also an X", SetCreatureTypes$ ...
+            card->getCopyMods().applyToTypes(facts.types); // "except it's also an X", SetCreatureTypes$ ...
             if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
                 applyTokenChosenFacts(card->getTokenTypes(), {}, facts); // the chosen creature type (colour is above)
             }
@@ -4323,13 +4322,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         } else if (int p = 0, t = 0; !card->getPT().isEmpty() || rules::parsePT(card->getBasePT(), p, t)) {
             facts.types = {QStringLiteral("Creature")}; // a token with P/T; its other types are unknown
         }
-        // MANA-S7: types a plain AddType$ static gives (a land type, "snow"), for the permanents it affects.
+        // Types a plain AddType$ static gives (a land type, "snow"), for the permanents it affects.
         if (facts.typesKnown && !card->getFaceDown()) {
-            // CONT-GRANTS: each grant in order; a `RemoveLandTypes$ True` one (Blood Moon) drops the land subtypes
+            // Each grant in order; a `RemoveLandTypes$ True` one (Blood Moon) drops the land subtypes
             // first.
             applyTypeGrantsTo(facts, typeGrantsOf(library, card));
         }
-        // ANIM-S1b / ANIM-POLISH: types an Animate changed on the permanent (layer 4) before layer 5 colours.
+        // Types an Animate changed on the permanent (layer 4) before layer 5 colours.
         if (const Server_CardZone *zone = card->getZone();
             zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
             if (const Server_Game *game = zone->getPlayer()->getGame()) {
@@ -4342,11 +4341,11 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                                          facts.types.contains(QStringLiteral("Tribal"));
                 if (!card->getFaceDown() && creatureNow &&
                     game->buffs().eotAllCreatureTypesOf(playerId, card->getId())) {
-                    facts.changeling = true; // CONT-GRANTS-4: AddAllCreatureTypes$ (is every creature type)
+                    facts.changeling = true; // AddAllCreatureTypes$ (is every creature type)
                 }
             }
         }
-        // MANA-ABILITY-PROPS: the abilities the card prints and those of its final land types. These are cached base
+        // The abilities the card prints and those of its final land types. These are cached base
         // facts, shared by every reader; what the board gives and takes is applied below (applyAbilityChanges).
         if (manaFace) {
             rules::AbilityFacts printed = rules::cachedAbilityFacts(*manaFace);
@@ -4356,13 +4355,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             printed.addLandTypes(facts.types);
             setAbilityFacts(facts, printed);
         }
-        // SET-COLOR-STATIC: layer 5 (CDAs first, then non-CDA statics and Animate color changes ordered by timestamp),
+        // Layer 5 (CDAs first, then non-CDA statics and Animate color changes ordered by timestamp),
         // in the zones each line names.
         if (readHost && !card->getFaceDown()) {
             applyColorStatics(library, card, facts);
         }
         facts.isEmblem = !card->getFaceDown() && facts.typesKnown && facts.types.contains(QStringLiteral("Emblem"));
-        // TRIGGER-VALID-SADDLE: card history the `IsSaddled` / `wasCastByYou` trigger terms read
+        // Card history the `IsSaddled` / `wasCastByYou` trigger terms read
         // (rules::TriggerSelfState). The enters event captures its facts while the spell is still on the stack, so a
         // stack spell reads its cast origin.
         if (const Server_CardZone *zone = card->getZone(); zone && zone->getPlayer()) {
@@ -4372,7 +4371,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.keywords.append(rules::TriggerSelfState::saddledMarker());
                 }
                 if (const Server_Game *game = zone->getPlayer()->getGame()) {
-                    // KW-CREW: crewed in the current turn (the epoch ends it without a cleanup step).
+                    // Crewed in the current turn (the epoch ends it without a cleanup step).
                     facts.crewedThisTurnKnown = true;
                     facts.crewedThisTurn = card->isCrewed(game->getTurnEpoch());
                     // SaddledThisTurn reads the same turn-epoch record as crew; ActivePlayerCtrl compares the
@@ -4380,7 +4379,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.saddledThisTurnKnown = true;
                     facts.saddledThisTurn = card->isSaddled(game->getTurnEpoch());
                     // Harnessed and a Room's fully-unlocked state are designations the permanent carries.
-                    // KW-TRIBUTE: `Card.Self+tributeDeclined`: the opponent was asked and said no.
+                    // `Card.Self+tributeDeclined`: the opponent was asked and said no.
                     facts.tributeDeclinedKnown = true;
                     facts.tributeDeclined = card->isTributeDeclined();
                     facts.hasDevouredKnown = card->getDevoured().has_value();
@@ -4401,7 +4400,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             } else if (zone->getName() == ZoneNames::STACK && !card->getCastFromZone().isEmpty()) {
                 facts.keywords.append(rules::TriggerSelfState::castMarker());
             }
-            // T6U-CAST-FLAGS: what the cast record says about how the spell was cast. The server never offers the
+            // What the cast record says about how the spell was cast. The server never offers the
             // teamwork additional cost, so a cast it saw was not cast that way; an escape is a graveyard cast of a
             // card with the Escape ability (CR 702.138b). A manual cast records neither and stays unknown.
             const QString &castFrom =
@@ -4453,7 +4452,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
         }
     }
-    // CONTROLLER-REFS: the source-relative players an `EnchantedPlayerCtrl` / `EnchantedControllerCtrl` (or their
+    // The source-relative players an `EnchantedPlayerCtrl` / `EnchantedControllerCtrl` (or their
     // `ControlledBy <spec>` spellings) can name, and the player a permanent entered the battlefield under.
     facts.sourceKnown = source != nullptr;
     if (source) {
@@ -4465,7 +4464,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
     }
     facts.enteredUnderId = card->getDefaultControllerId();
-    // OWNED-BY: a card outside the battlefield and the stack sits in its owner's zone, so the owner is that zone's
+    // A card outside the battlefield and the stack sits in its owner's zone, so the owner is that zone's
     // player. On the battlefield the owner is recorded on the card when it is created (a control change moves it
     // between battlefields, the owner stays); -1 there means unknown, never "not yours". A spell on the stack is in
     // its caster's zone, not its owner's, so it stays unknown unless a caller resolves the owner.
@@ -4527,7 +4526,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
         }
     }
-    // E3: only a recorded pair is read; a pair made by hand is invisible, so the selectors answer Unknown, not No.
+    // Only a recorded pair is read; a pair made by hand is invisible, so the selectors answer Unknown, not No.
     if (const Server_Card *partner = card->getPairedWith() ? livePartnerOf(library, card) : nullptr) {
         facts.paired = true;
         facts.pairedWithSource = source && partner == source;
@@ -4682,7 +4681,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             return *tableMutable;
         };
         auto onTable = [](const Server_Card *c) { return serverrules::onBattlefield(c); };
-        // E3: `sharesNameWith ChosenCard|Imprinted` and `sharesCreatureTypeWith ChosenCard|Imprinted`.
+        // `sharesNameWith ChosenCard|Imprinted` and `sharesCreatureTypeWith ChosenCard|Imprinted`.
         auto fillCardSetRefs = [&](const QList<Server_Card *> &cards, rules::CardFacts::NameRef &names,
                                    rules::CardFacts::CreatureTypeRef &typeRef, rules::CardFacts::ColorRef &colorRef) {
             bool namesKnown = true;
@@ -4749,7 +4748,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 }
             }
         }
-        // E3: `sharesNameWith|sharesCreatureTypeWith|sharesCardTypeWith Targeted|TriggeredCard`, only when the
+        // `sharesNameWith|sharesCreatureTypeWith|sharesCardTypeWith Targeted|TriggeredCard`, only when the
         // resolving caller opened a RefCardsScope; otherwise the references stay unknown and the ability stays manual.
         // The nested buildFacts calls of the fill below must not fill again (targeted <-> triggered would recurse
         // without end), so only the outermost call does.
@@ -4769,7 +4768,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 triggeredCardFilled = true;
                 facts.triggeredCardOwnerId = ownerIdOfCard(refs->triggered);
             }
-            // Q1b: the resolve's memory, as live lists the resolver keeps while it plans. The memory lists have no
+            // The resolve's memory, as live lists the resolver keeps while it plans. The memory lists have no
             // shares-<colour> reference, so their colours are filled into a scratch ref that nobody reads.
             rules::CardFacts::ColorRef unusedColorRef;
             if (refs->rememberedCards) {
@@ -4841,7 +4840,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 fillFactsSetRef(*refs->discardedFacts, facts.discardedRef);
             }
         }
-        // Q1b: the offered trigger's objects, built once per resolve (the same for every judged card) so
+        // The offered trigger's objects, built once per resolve (the same for every judged card) so
         // `shares...With TriggeredCards|TriggeredAttacker` and the card-type/name forms read them in a real trigger.
         if (const TriggeredObjectsScope *objects = TriggeredObjectsScope::current()) {
             auto &mutableObjects = const_cast<TriggeredObjectsScope &>(*objects);
@@ -4917,7 +4916,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         Q_UNUSED(cache_unused);
         const Server_Player *youPlayer = sourcePlayer ? sourcePlayer : (youControl ? cardPlayer : nullptr);
         if (youPlayer) {
-            // TOP-OF-LIBRARY: `SharesColorWith TopOfLibrary` reads the colours of the top card of the source
+            // `SharesColorWith TopOfLibrary` reads the colours of the top card of the source
             // controller's library. Read once per player and command when a cache is active.
             const auto readTopLibrary = [&](rules::CardFacts::ColorRef &out) {
                 out.known = true;
@@ -5250,7 +5249,7 @@ namespace
 /// While a board is being read for greatestPower, the facts built for its cards must not read one again.
 thread_local bool fillingPowerExtremes = false;
 
-/// #4651: the RefCardsScope a read is taken in, and the objects it lends: a read kept for it is served again only while
+/// The RefCardsScope a read is taken in, and the objects it lends: a read kept for it is served again only while
 /// both are the same.
 RefScopeKey refScopeKey(const RefCardsScope &refs)
 {
@@ -5275,13 +5274,13 @@ void attachPowerExtremes(const rules::CardScriptLibrary &library, rules::CardFac
     }
     Server_Game *game =
         card && card->getZone() && card->getZone()->getPlayer() ? card->getZone()->getPlayer()->getGame() : nullptr;
-    // #4651: asks whether a scope is open, not whether it caches, so turning the cache off changes no answer.
+    // Asks whether a scope is open, not whether it caches, so turning the cache off changes no answer.
     if (!game || !evalScopeOpen(game, library) || TriggeredObjectsScope::current()) {
         return;
     }
     // Kept per walk state, as the BoardView cache keys it; not kept under RefCardsScope/TriggeredObjectsScope (-1).
     const int outerFlags = factsWalkFlags();
-    // #4651: under a RefCardsScope the BoardView cache keeps no board, so the open scope keeps the two reads taken
+    // Under a RefCardsScope the BoardView cache keeps no board, so the open scope keeps the two reads taken
     // from it, for that RefCardsScope only (a resolve naming Remembered would otherwise read the whole board again for
     // every card it judges).
     const RefCardsScope *refs = RefCardsScope::current();
@@ -5606,7 +5605,7 @@ void fillStackTargetFacts(const rules::CardScriptLibrary &library,
 
 void rebaseNestedYou(rules::CardFacts &facts, int youId)
 {
-    // #2284: the nested facts were built with "you" as the card's own controller; a watcher's `YouCtrl` on an
+    // The nested facts were built with "you" as the card's own controller; a watcher's `YouCtrl` on an
     // attachment (`EnchantedBy Aura.YouCtrl`) names the watcher's controller.
     const auto rebased = [youId](const std::shared_ptr<const rules::CardFacts> &nested) {
         auto copy = std::make_shared<rules::CardFacts>(*nested);
@@ -5948,7 +5947,7 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
 {
     rules::SpellFacts spell;
     spell.card = factsOf(library, card, youControl);
-    // MANA-SPENT-COMMANDER (CR 903.3, 205.3m): the caster's commanders, read for `Card.IsCommander+YouOwn` (a spell is
+    // CR 903.3, 205.3m: the caster's commanders, read for `Card.IsCommander+YouOwn` (a spell is
     // on the stack, so factsOf names no owner) and `sharesCreatureTypeWith Commander` (the creature types of the
     // creature cards among them). Left unknown unless the spell's controller is known.
     if (const auto *caster = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK)
@@ -6019,7 +6018,7 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
         }
     }
     if (rules::keywordsHaveDevoid(face->keywords)) {
-        found.clear(); // KW-DEVOID
+        found.clear();
         spell.colorsKnown = true;
     }
     for (const QChar letter : order) {
@@ -6466,13 +6465,13 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
         controller ? controller->getGame() : (!players.isEmpty() ? players.first()->getGame() : nullptr);
     BoardEvalCache *cache = game ? activeEvalCache(game, library) : nullptr;
     BoardEvalCache::BoardViewKey cacheKey;
-    // #4651: the board's facts are read under the same walk state as any facts, so the key is factsWalkFlags (a board
+    // The board's facts are read under the same walk state as any facts, so the key is factsWalkFlags (a board
     // built while greatestPower or a name static is being read sees less, and must not be served to a plain read).
     // A resolving trigger or ability lends the facts its objects (-1), so that board is never shared.
     const int factsFlags = cache ? factsWalkFlags() : -1;
     const bool wholeBoard = cache && players.size() == livePlayers(game).size();
     const bool canCache = factsFlags >= 0 && wholeBoard;
-    // #4651: under a RefCardsScope (not a trigger's objects) the board is kept for that RefCardsScope only, as
+    // Under a RefCardsScope (not a trigger's objects) the board is kept for that RefCardsScope only, as
     // greatestPower's reads are, so a gate judged for every card of a resolve reads the board once.
     const RefCardsScope *refs =
         wholeBoard && factsFlags < 0 && !TriggeredObjectsScope::current() ? RefCardsScope::current() : nullptr;
@@ -6509,7 +6508,7 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     }
     if (controller && controller->getGame()) {
         board.yourTurn = controller->getGame()->turn().getActivePlayer() == controller->getPlayerId();
-        // PHASES-GATE: the phase a `Phases$` static applies in. The board cache lives for one command and the
+        // The phase a `Phases$` static applies in. The board cache lives for one command and the
         // phase only changes between commands, so it need not be part of the cache key.
         if (controller->getGame()->turn().getActivePhase() >= 0) {
             board.currentPhase = controller->getGame()->turn().getActivePhase();
@@ -6541,7 +6540,7 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
                 rules::CardFacts facts =
                     buildFacts(library, card, mine, card == source, source && source->getParentCard() == card, source,
                                true, &typesMutable, includeKeywords);
-                // OWNED-BY: the board knows every permanent's controller, so an opponent's permanent (where
+                // The board knows every permanent's controller, so an opponent's permanent (where
                 // buildFacts has no `you`) still answers whether it is owned by the resolving player.
                 if (controller && card->getOwnerPlayerId() >= 0) {
                     facts.ownerId = card->getOwnerPlayerId();
@@ -6594,7 +6593,7 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
             }
             board.commandKnown = true;
         }
-        // COMMANDERS-ONLY: a count limited to commanders you own (`Card.IsCommander+YouOwn`) reads your commanders
+        // A count limited to commanders you own (`Card.IsCommander+YouOwn`) reads your commanders
         // from any zone. This board lists no hand or library card by card, so a commander there is carried in
         // ownedCommanders (its owner knows where its commanders are); a board that lists those zones leaves it
         // empty, so nothing is counted twice.
@@ -6970,7 +6969,7 @@ rules::Match gateConditionHolds(Server_Game *game,
         board.xPaid = source->getXPaid();
     }
     if (source) {
-        board.sourceIdentity = source->getSerial(); // Q1b: `CastSaSource` in cast-history counts
+        board.sourceIdentity = source->getSerial(); // `CastSaSource` in cast-history counts
     }
     if (source) {
         const rules::CardFacts own = factsOf(library, source, true, true);
@@ -7285,7 +7284,7 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
                 if (subtypesOnly) {
                     return false;
                 }
-                // J2d: typeGrantsOf applies a supported, ungated line whose selector reads no type exactly, in
+                // typeGrantsOf applies a supported, ungated line whose selector reads no type exactly, in
                 // layer order, so factsOf already holds the changed types and the type tests stay answerable.
                 if (grant.decidedInLayerOrder(ability)) {
                     return false;
@@ -7307,7 +7306,7 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
         }
         return false;
     };
-    // EFFECT-TYPES: an Effect's `AddType$` line counts the same as a permanent's.
+    // An Effect's `AddType$` line counts the same as a permanent's.
     if (!players.isEmpty() && players.first()->getGame()) {
         const QList<EffectStaticSource> effects = effectStaticSources(players.first()->getGame(), library);
         if (std::any_of(effects.cbegin(), effects.cend(), [&](const EffectStaticSource &e) {

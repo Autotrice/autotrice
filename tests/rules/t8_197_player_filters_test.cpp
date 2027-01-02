@@ -1,4 +1,4 @@
-// t8-197: player filters. A CopyPermanent whose ValidTgts$ names a player and whose Defined$ names that player's
+// Player filters. A CopyPermanent whose ValidTgts$ names a player and whose Defined$ names that player's
 // cards (`Valid ...TargetedPlayerCtrl`) is read as a player target, not as a card selector. Scripts are made-up
 // cards.
 
@@ -60,8 +60,8 @@ TEST(T8_197PlayerFilters, ControllerTargetedPlayerIsSupported)
 }
 
 // Still manual: a PutCounter aimed at a player (Animation Module), and the player-affecting keyword statics
-// (Aven Mindcensor's LimitSearchLibrary, K'rrik's pay-life-for-mana). The engine pieces for those are not in this
-// slice.
+// (Aven Mindcensor's LimitSearchLibrary, K'rrik's pay-life-for-mana). The engine pieces for those are not built
+// yet.
 TEST(T8_197PlayerFilters, PutCounterOnPlayerStaysManual)
 {
     const QStringList reasons =

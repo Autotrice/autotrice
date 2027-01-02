@@ -1,4 +1,4 @@
-// PUMP-PROTECT-EACH-COLOR: a Pump/PumpAll `KW$ Protection from each color` is a keyword grant the engine reads.
+// A Pump/PumpAll `KW$ Protection from each color` is a keyword grant the engine reads.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/protection_spec.h>
@@ -18,7 +18,7 @@ TEST(PumpProtectEachColor, KeywordIsAccepted)
 TEST(PumpProtectEachColor, OtherProtectionStaysManual)
 {
     QStringList bad;
-    // Colour protection is a known pump keyword since L7 (#1553).
+    // Colour protection is a known pump keyword.
     EXPECT_FALSE(pumpKeywords(QStringLiteral("Protection from red"), &bad).isEmpty());
     EXPECT_TRUE(bad.isEmpty());
 }

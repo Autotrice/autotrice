@@ -1,4 +1,4 @@
-// t5a-choices-pick-params: the pick parameters a Choices$ effect may carry (ChoiceAmount, MinChoiceAmount,
+// The pick parameters a Choices$ effect may carry (ChoiceAmount, MinChoiceAmount,
 // DividedAsYouChoose, ChoiceOptional, UpTo) and the counter forms that read them. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -116,7 +116,7 @@ TEST(ChoicesPickParams, RemoveCounterFormsKeepTheirVerdicts)
     // The pick family RemoveCounter already reads still stands.
     EXPECT_TRUE(supported("RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ 5 | UpTo$ True"))
         << joined(reasonsFor("RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ 5 | UpTo$ True"));
-    // A Choices$ pool over several permanents is read too (t6-choices-pick-params).
+    // A Choices$ pool over several permanents is read too.
     EXPECT_TRUE(supported("RemoveCounter | Choices$ Creature.YouCtrl+counters_GE1_P1P1 | ChoiceOptional$ True | "
                           "CounterType$ P1P1 | CounterNum$ Any"))
         << joined(reasonsFor("RemoveCounter | Choices$ Creature.YouCtrl+counters_GE1_P1P1 | ChoiceOptional$ True | "

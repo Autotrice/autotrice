@@ -450,7 +450,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
             sources.append(source);
         }
     }
-    // R6a: replacement lines Continuous statics grant to other permanents (`AddReplacementEffect$`). The receiver is
+    // Replacement lines Continuous statics grant to other permanents (`AddReplacementEffect$`). The receiver is
     // the card the line is read for; the grantor's face holds its SVars. Only applied kinds are kept (the rules
     // report the rest as manual).
     const bool mayGrant = [&]() {
@@ -671,7 +671,7 @@ entryFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card, co
                     return &face;
                 }
             }
-            // KW-FUSE: an effect a fused spell made names the whole card ("A // B"), the face that holds both halves.
+            // An effect a fused spell made names the whole card ("A // B"), the face that holds both halves.
             if (lookup.script->isSplit() && entry.faceName == lookup.script->cockatriceName()) {
                 if (const auto fused = fusedScriptOf(lookup.script)) {
                     return &fused->faces[0];
@@ -743,7 +743,7 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
             QString activeFace = card ? card->getActiveFace() : entry.sourceActiveFace;
             const QString sourceName = card ? card->getName() : entry.sourceName;
             if (activeFace.isEmpty() && !face->name.isEmpty()) {
-                // KW-FUSE: the fused face carries the whole card's name ("A // B"), equal to the source's own, yet
+                // The fused face carries the whole card's name ("A // B"), equal to the source's own, yet
                 // it is still a face the offer must name once the card has left the stack and lost its active face.
                 bool fusedFace = false;
                 if (face->name == sourceName) {
@@ -766,26 +766,98 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
     return sources;
 }
 
-QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary &library)
+namespace
 {
-    QStringList lines;
+int holderIdOf(const Server_Card *card)
+{
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    return zone && zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
+}
+
+/// The one way a card is named in an effect line: every line goes to the whole table, so a face-down card is
+/// "a face-down card" in the prose, and its name is left out of the typed fields.
+QString publicName(const Server_Card *card)
+{
+    return effecthandlers::nameOf(card);
+}
+
+bool isFaceDownSource(const Server_Card *card)
+{
+    return card && card->getFaceDown();
+}
+
+/// @p name is what the line calls the source; "a face-down card" (what publicName says) is not a name.
+void setEffectSource(EffectStaticInfo &info, const Server_Card *card, const QString &name)
+{
+    if (const int holder = holderIdOf(card); holder >= 0) {
+        info.set_source_player_id(holder);
+        info.set_source_card_id(card->getId());
+    }
+    if (!name.isEmpty() && !isFaceDownSource(card) && name != QLatin1String("a face-down card")) {
+        info.set_source_card_name(name.toStdString());
+    }
+}
+
+void setEffectSubject(EffectStaticInfo &info, const Server_Card *card)
+{
+    if (const int holder = holderIdOf(card); holder >= 0) {
+        info.set_subject_player_id(holder);
+        info.set_subject_card_id(card->getId());
+    }
+    if (card && !card->getFaceDown()) {
+        info.set_subject_card_name(publicName(card).toStdString());
+    }
+}
+
+EffectStaticLine effectLine(EffectStaticInfo::Kind kind, const QString &text)
+{
+    EffectStaticLine line;
+    line.info.set_kind(kind);
+    line.text = text;
+    return line;
+}
+} // namespace
+
+QList<EffectStaticLine> effectStaticLines(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    QList<EffectStaticLine> lines;
     for (const EffectStaticSource &source : effectStaticSources(game, library)) {
-        lines.append(source.description);
+        // A face-down source's rules text would name it as well as its name would.
+        const bool hidden = isFaceDownSource(source.card);
+        EffectStaticLine line = effectLine(EffectStaticInfo::STATIC,
+                                           hidden ? QStringLiteral("%1: effect in force").arg(publicName(source.card))
+                                                  : source.description);
+        setEffectSource(line.info, source.card, source.sourceName);
+        QString what = hidden ? QString() : rules::EffectStaticsLinkSpec(source.ability).description().trimmed();
+        what.replace(QLatin1String("CARDNAME"), source.sourceName);
+        line.info.set_card_text(what.toStdString());
+        lines.append(line);
     }
     for (const EffectStatic &entry : game->getEffectStatics()) {
         if (entry.exileLink && !entry.remembered.isEmpty() && rememberedObjectPresent(game, entry.remembered.first())) {
             const Server_Card *source = effectSourceCard(game, entry);
-            lines.append(QStringLiteral("%1: %2 stays exiled until it leaves the battlefield")
-                             .arg(source ? source->getName() : QStringLiteral("(source)"),
-                                  entry.remembered.first().card->getName()));
+            EffectStaticLine line = effectLine(EffectStaticInfo::EXILE_LINK,
+                                               QStringLiteral("%1: %2 stays exiled until it leaves the battlefield")
+                                                   .arg(source ? publicName(source) : QStringLiteral("(source)"),
+                                                        publicName(entry.remembered.first().card)));
+            setEffectSource(line.info, source, publicName(source));
+            setEffectSubject(line.info, entry.remembered.first().card);
+            lines.append(line);
         }
     }
     for (const EffectReplacementSource &source : effectReplacementSources(game, library)) {
-        for (const rules::ScriptAbility &line : source.lines) {
-            QString what = rules::EffectStaticsLinkSpec(line).description().trimmed();
-            what.replace(QLatin1String("CARDNAME"), source.card->getName());
-            lines.append(QStringLiteral("%1: %2").arg(source.card->getName(),
-                                                      what.isEmpty() ? QStringLiteral("replacement effect") : what));
+        for (const rules::ScriptAbility &ability : source.lines) {
+            const QString name = publicName(source.card);
+            QString what = isFaceDownSource(source.card)
+                               ? QString()
+                               : rules::EffectStaticsLinkSpec(ability).description().trimmed();
+            what.replace(QLatin1String("CARDNAME"), name);
+            EffectStaticLine line = effectLine(
+                EffectStaticInfo::REPLACEMENT,
+                QStringLiteral("%1: %2").arg(name, what.isEmpty() ? QStringLiteral("replacement effect") : what));
+            setEffectSource(line.info, source.card, name);
+            line.info.set_card_text(what.toStdString());
+            lines.append(line);
         }
     }
     for (const EffectTriggerSource &source : effectTriggerSources(game, library)) {
@@ -793,21 +865,34 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
         const rules::ScriptAbility parsed = source.extraTurnDelayed
                                                 ? rules::extraTurnDelayedTriggerLine(firstSvar, source.delayedExecute)
                                                 : rules::ScriptAbility::parse(firstSvar);
-        const QString displayName = source.card ? source.card->getName() : source.sourceName;
-        QString what = rules::EffectStaticsLinkSpec(parsed).triggerDescription().trimmed();
+        const QString displayName = source.card ? publicName(source.card) : source.sourceName;
+        QString what = isFaceDownSource(source.card)
+                           ? QString()
+                           : rules::EffectStaticsLinkSpec(parsed).triggerDescription().trimmed();
         what.replace(QLatin1String("CARDNAME"), displayName);
+        const QString cardText = what;
         if (what.isEmpty()) {
             what = source.delayed     ? QStringLiteral("delayed trigger")
                    : source.permanent ? QStringLiteral("emblem")
                                       : QStringLiteral("trigger until end of turn");
         }
-        lines.append(QStringLiteral("%1: %2").arg(displayName, what));
+        EffectStaticLine line = effectLine(source.delayed     ? EffectStaticInfo::DELAYED_TRIGGER
+                                           : source.permanent ? EffectStaticInfo::EMBLEM
+                                                              : EffectStaticInfo::TRIGGER,
+                                           QStringLiteral("%1: %2").arg(displayName, what));
+        setEffectSource(line.info, source.card, displayName);
+        line.info.set_card_text(cardText.toStdString());
+        lines.append(line);
     }
     // Fog and Goad live as end-of-turn buffs on the game: listed so a reconnecting client sees them still in force.
     for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         const QString source = buff.sourceName.isEmpty() ? QStringLiteral("(effect)") : buff.sourceName;
         if (buff.combatFog) {
-            lines.append(QStringLiteral("%1: all combat damage this turn is prevented").arg(source));
+            EffectStaticLine line =
+                effectLine(EffectStaticInfo::COMBAT_FOG,
+                           QStringLiteral("%1: all combat damage this turn is prevented").arg(source));
+            setEffectSource(line.info, nullptr, buff.sourceName);
+            lines.append(line);
         }
         if (buff.goadedBy >= 0) {
             Server_Player *owner =
@@ -815,8 +900,14 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
             Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
             const Server_Card *goaded = table ? table->getCard(buff.targetCardId) : nullptr;
             if (goaded) {
-                lines.append(QStringLiteral("%1: goaded (attacks each combat if able, and not the goader if able)")
-                                 .arg(goaded->getName()));
+                EffectStaticLine line =
+                    effectLine(EffectStaticInfo::GOAD,
+                               QStringLiteral("%1: goaded (attacks each combat if able, and not the goader if able)")
+                                   .arg(publicName(goaded)));
+                setEffectSource(line.info, nullptr, buff.sourceName);
+                line.info.set_source_player_id(buff.goadedBy);
+                setEffectSubject(line.info, goaded);
+                lines.append(line);
             }
         }
     }
@@ -833,12 +924,46 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
                                : duty.when() == EndStepDuty::When::YourUpkeep  ? "at your next upkeep"
                                : duty.when() == EndStepDuty::When::Cleanup     ? "in the cleanup step"
                                                                            : "at the beginning of the next end step";
-            lines.append(
-                QStringLiteral("%1: %2 (from %3) is %4 %5")
-                    .arg(token->getName(), token->getName(), duty.source, QLatin1String(what), QLatin1String(when)));
+            // A duty a permanent holds on itself (may-flash sacrifice, AtEOT$) records its own name as the source.
+            const QString from =
+                isFaceDownSource(token) && duty.source == token->getName() ? publicName(token) : duty.source;
+            EffectStaticLine line =
+                effectLine(EffectStaticInfo::END_STEP_DUTY, QStringLiteral("%1: %2 (from %3) is %4 %5")
+                                                                .arg(publicName(token), publicName(token), from,
+                                                                     QLatin1String(what), QLatin1String(when)));
+            setEffectSource(line.info, nullptr, from);
+            if (duty.creatorId >= 0) {
+                line.info.set_source_player_id(duty.creatorId);
+            }
+            setEffectSubject(line.info, token);
+            line.info.set_duty_what(
+                duty.what() == EndStepDuty::What::Exile            ? EffectStaticInfo::DUTY_EXILE
+                : duty.what() == EndStepDuty::What::Sacrifice      ? EffectStaticInfo::DUTY_SACRIFICE
+                : duty.what() == EndStepDuty::What::RemoveCounters ? EffectStaticInfo::DUTY_REMOVE_COUNTERS
+                : duty.what() == EndStepDuty::What::ReturnToHand   ? EffectStaticInfo::DUTY_RETURN_TO_HAND
+                                                                   : EffectStaticInfo::DUTY_DESTROY);
+            line.info.set_duty_when(duty.when() == EndStepDuty::When::EndOfCombat ? EffectStaticInfo::WHEN_END_OF_COMBAT
+                                    : duty.when() == EndStepDuty::When::YourEndStep
+                                        ? EffectStaticInfo::WHEN_YOUR_END_STEP
+                                    : duty.when() == EndStepDuty::When::YourUpkeep ? EffectStaticInfo::WHEN_YOUR_UPKEEP
+                                    : duty.when() == EndStepDuty::When::Cleanup    ? EffectStaticInfo::WHEN_CLEANUP
+                                                                                : EffectStaticInfo::WHEN_NEXT_END_STEP);
+            if (from != QLatin1String("a face-down card")) {
+                line.info.set_duty_source(from.toStdString());
+            }
+            lines.append(line);
         }
     }
     return lines;
+}
+
+QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    QStringList texts;
+    for (const EffectStaticLine &line : effectStaticLines(game, library)) {
+        texts.append(line.text);
+    }
+    return texts;
 }
 
 namespace

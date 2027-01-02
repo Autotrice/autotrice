@@ -1,5 +1,5 @@
 /** @file goad_static_server_test.cpp
- *  @brief GOAD-STATIC: `Goad$ True` on a continuous static (an Aura): who is goaded, by whom, and when it stops.
+ *  @brief `Goad$ True` on a continuous static (an Aura): who is goaded, by whom, and when it stops.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

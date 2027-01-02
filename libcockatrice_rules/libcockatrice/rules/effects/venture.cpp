@@ -108,12 +108,12 @@ void registerVentureChecks(EffectRegistry &registry)
 {
     EffectCheck check;
     check.check = listCheck(checkVenture);
-    // #2283: designation_handler needs exactly one player; a form that may name several keeps its reason.
+    // designation_handler needs exactly one player; a form that may name several keeps its reason.
     check.readsDefined = [](const ScriptAbility &, const QString &form) { return onePlayerForm(form); };
     check.definedNamesPlayers = true; // a damaged permanent is no venturing player
     registry.add(QStringLiteral("Venture"), check);
 
-    // RING-TEMPTS: "The Ring tempts you" takes no parameters beyond `Defined$ You`, like Venture.
+    // "The Ring tempts you" takes no parameters beyond `Defined$ You`, like Venture.
     EffectCheck ring;
     ring.check = listCheck(checkVenture);
     registry.add(QStringLiteral("RingTemptsYou"), ring);

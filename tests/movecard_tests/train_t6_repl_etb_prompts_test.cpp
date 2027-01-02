@@ -1,5 +1,5 @@
 /** @file train_t6_repl_etb_prompts_test.cpp
- *  @brief T6: `R:Event$ Moved | Destination$ Battlefield | ReplaceWith$ PayBeforeETB` enter questions: the
+ *  @brief `R:Event$ Moved | Destination$ Battlefield | ReplaceWith$ PayBeforeETB` enter questions: the
  *         sacrifice-or-graveyard family (Lotus Vale, Kjeldoran Outpost, Scorched Ruins) keeps the entering card only
  *         when the controller sacrificed what the line asks for, else the card goes to its owner's graveyard.
  *         Scripts are made-up cards in Forge syntax.

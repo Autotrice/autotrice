@@ -35,11 +35,9 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        // A game-log line only: no client banner and no state field (Dan's decision for t8-809).
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::GAME_END_EFFECT);
-        notice.set_card_name(source.toStdString());
-        notice.set_reason("restarts the game");
+        // A game-log line only: no client banner and no state field.
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::GAME_END_EFFECT, source,
+                                                                QStringLiteral("restarts the game"));
         ges.enqueueGameEvent(notice, request.activatorId);
         game->requestRestart(request);
         ResolveUndoStep step = effecthandlers::handlerStep(kFamily, request.activatorId, -1);

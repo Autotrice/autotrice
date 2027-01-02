@@ -1,5 +1,5 @@
 /** @file dice_coins_upkeep_test.cpp
- *  @brief W24-12: Dice rolls, coin flips, and cumulative upkeep behavioral, undo, and gap-log tests.
+ *  @brief Dice rolls, coin flips, and cumulative upkeep behavioral, undo, and gap-log tests.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -8,6 +8,7 @@
 #include "../server_cardzone.h"
 #include "../server_combat.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -60,8 +61,7 @@ public:
             if (!card || card->getTapped() == tap) {
                 continue; // it left, or something earlier in the chain already did this: skip, never refuse
             }
-            entry.controller->setCardAttrHelper(ges, entry.controller->getPlayerId(), ZoneNames::TABLE, entry.cardId,
-                                                AttrTapped, flag(tap));
+            mutators::setCardTapped(entry.controller, ges, card, tap, false);
             if (card->getTapped() == tap && !card->getFaceDown() && !card->isOfferedTrigger()) {
                 entry.controller->getGame()->noteCardEvent(
                     tap ? rules::TriggerSpec::Event::Taps : rules::TriggerSpec::Event::Untaps, card);
@@ -69,17 +69,15 @@ public:
             changed << entry.controller->getPlayerId() << entry.cardId;
         }
         if (omitted > 0) {
-            rules::reportGap(QStringLiteral("manual:capped"), QString::number(omitted)); // GAP-LOG-2
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-            notice.set_card_name(spellName.toStdString());
-            notice.set_value(omitted);
-            notice.set_reason(QStringLiteral("%1 stopped at %2 permanents; %3 more left for you to %4 by hand")
-                                  .arg(tap ? QStringLiteral("TapAll") : QStringLiteral("UntapAll"))
-                                  .arg(kMaxCards)
-                                  .arg(omitted)
-                                  .arg(tap ? QStringLiteral("tap") : QStringLiteral("untap"))
-                                  .toStdString());
+            rules::reportGap(QStringLiteral("manual:capped"), QString::number(omitted));
+            Event_GameLogNotice notice = effecthandlers::makeNotice(
+                Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, spellName,
+                QStringLiteral("%1 stopped at %2 permanents; %3 more left for you to %4 by hand")
+                    .arg(tap ? QStringLiteral("TapAll") : QStringLiteral("UntapAll"))
+                    .arg(kMaxCards)
+                    .arg(omitted)
+                    .arg(tap ? QStringLiteral("tap") : QStringLiteral("untap")),
+                omitted);
             ges.enqueueGameEvent(notice, caster->getPlayerId());
         }
         if (changed.isEmpty()) {
@@ -120,7 +118,7 @@ public:
         }
         bool tap = link.api != QLatin1String("UntapAll");
         if (link.api == QLatin1String("TapOrUntapAll") || link.api == QLatin1String("TaporUntapAll")) {
-            // TAP-OR-UNTAP-ALL: the caster picks the direction once, for every permanent; the answer is a prompt.
+            // The caster picks the direction once, for every permanent; the answer is a prompt.
             const PromptSpec prompt =
                 twoOptionPrompt(PromptSpec::PickMode, ctx.caster ? ctx.caster->getPlayerId() : -1,
                                 QStringLiteral("Tap or untap the matching permanents?"), QStringLiteral("tap"),
@@ -147,7 +145,7 @@ public:
         if (const QString bad = effectsupport::bindSelectorX(selector, valid, ctx); !bad.isEmpty()) {
             return bad;
         }
-        // ACTING-PLAYER: `Defined$` names the player whose permanents are swept (Power Sink: the target spell's
+        // `Defined$` names the player whose permanents are swept (Power Sink: the target spell's
         // controller; Sands of Time: the upkeep's player), read through the shared player resolver. It replaces the
         // arrow restriction: Reins of Power names the target and the caster.
         QList<Server_Player *> acting;
@@ -184,14 +182,14 @@ public:
                 effectsupport::applyRememberedPlayers(facts, ctx.remembered, p);
                 effectsupport::applySpellChosenType(facts, ctx.remembered); // the type this spell chose
                 if (ctx.remembered && ctx.remembered->produced) {
-                    // EFFECT-REMEMBERED: `IsRemembered` is judged against the resolve's remembered cards.
+                    // `IsRemembered` is judged against the resolve's remembered cards.
                     facts.rememberedKnown = true;
                     facts.isRemembered =
                         std::any_of(ctx.remembered->cards.cbegin(), ctx.remembered->cards.cend(),
                                     [permanent](const Server_Card *held) { return held == permanent; });
                 }
                 if (selector.readsDamagedBy()) {
-                    // DAMAGED-BY: this turn's damage history, with the resolving source (a trigger's permanent, or
+                    // This turn's damage history, with the resolving source (a trigger's permanent, or
                     // the spell itself) as `Self` and the resolve's remembered cards read by `Remembered`.
                     const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
                     QList<const Server_Card *> remembered;
@@ -205,7 +203,7 @@ public:
                                                     ctx.remembered ? &remembered : nullptr);
                 }
                 if (ctx.caster && ctx.caster->getGame()) {
-                    // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
+                    // `blockingSource` / `blockedBySource` read the source's combat entry.
                     serverrules::fillCombatRelations(facts, permanent, ctx.sourcePermanent, nullptr,
                                                      ctx.caster->getGame()->getCombat(), ctx.caster,
                                                      ctx.remembered ? &ctx.remembered->cards : nullptr);
@@ -272,8 +270,7 @@ public:
         const bool tapped = step.data.value(QStringLiteral("tapped")).toBool();
         for (int i = 0; i + 1 < cards.size(); i += 2) {
             Server_Player *p = findLivePlayer(game, cards[i].toInt());
-            p->setCardAttrHelper(ges, p->getPlayerId(), ZoneNames::TABLE, cards[i + 1].toInt(), AttrTapped,
-                                 flag(!tapped));
+            mutators::setCardTapped(p, ges, cards[i + 1].toInt(), !tapped, false);
         }
     }
 };

@@ -1,6 +1,6 @@
 /** @file mana_exert_chosen_test.cpp
- *  @brief MANA-EXERT: `Exert<1/CARDNAME>` in a mana ability's cost really keeps the permanent tapped through its
- *         controller's next untap step, and undo takes the exert back. MANA-CHOSEN: `DB$ Mana | Produced$ Chosen`
+ *  @brief `Exert<1/CARDNAME>` in a mana ability's cost really keeps the permanent tapped through its
+ *         controller's next untap step, and undo takes the exert back. Chosen mana: `DB$ Mana | Produced$ Chosen`
  *         adds mana of the colour the source chose earlier in the same chain. Made-up cards; three players.
  *  @ingroup Tests
  */

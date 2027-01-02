@@ -1,5 +1,5 @@
 /** @file t8_164_rest_of_other_static_modes_3_small_test.cpp
- *  @brief IGNORE-PROTECTION: an Effect-hosted `Mode$ IgnoreShroud` / `IgnoreHexproof` is read (Autumn Willow,
+ *  @brief An Effect-hosted `Mode$ IgnoreShroud` / `IgnoreHexproof` is read (Autumn Willow,
  *         Detection Tower); a printed one or an unreadable form stays manual.
  *  @ingroup Tests
  */

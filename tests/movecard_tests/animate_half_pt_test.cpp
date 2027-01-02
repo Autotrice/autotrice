@@ -1,5 +1,5 @@
 /** @file animate_half_pt_test.cpp
- *  @brief Tests for Animate until end of turn (ANIM-S1b): support check, set P/T, added types and keywords, turn-end
+ *  @brief Tests for Animate until end of turn: support check, set P/T, added types and keywords, turn-end
  *         expiry, undo, a self animation, unsupported refusals. Made-up cards.
  *  @ingroup Tests
  */

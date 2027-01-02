@@ -1,4 +1,4 @@
-// Enters-with-counters (ETB-COUNTERS): see server_etb_counters.h.
+// Enters-with-counters: see server_etb_counters.h.
 
 #include "server_etb_counters.h"
 
@@ -275,7 +275,7 @@ void applyEtbCounters(Server_Game *game,
     if (!table || table->getCard(card->getId()) != card) {
         return;
     }
-    // KW-MAYFLASHSAC (CR 603.7): it was cast with flash only the keyword gave, so its controller sacrifices it at the
+    // CR 603.7: it was cast with flash only the keyword gave, so its controller sacrifices it at the
     // beginning of the next cleanup step. A delayed trigger kept by the game; it follows the permanent and goes with
     // it.
     if (card->isMayFlashSacrificed() && !card->isOfferedTrigger()) {
@@ -310,17 +310,14 @@ void applyEtbCounters(Server_Game *game,
             ges.enqueueGameEvent(notice, controller->getPlayerId());
         } else if (const int reduction = compleatedLoyaltyReduction(card, face); reduction > 0) {
             // The starting loyalty was already lowered before its counter replacements (server_enter_event).
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
-            notice.set_card_id(card->getId());
-            notice.set_card_name(effecthandlers::nameOf(card).toStdString());
-            notice.set_zone_name(ZoneNames::TABLE);
-            notice.set_reason(
-                QStringLiteral("Compleated: enters with %1 fewer loyalty counters").arg(reduction).toStdString());
+            Event_GameLogNotice notice = effecthandlers::makeNotice(
+                Event_GameLogNotice::CARD_RESOLVED, effecthandlers::nameOf(card),
+                QStringLiteral("Compleated: enters with %1 fewer loyalty counters").arg(reduction), std::nullopt,
+                card->getId(), ZoneNames::TABLE);
             ges.enqueueGameEvent(notice, controller->getPlayerId());
         }
     }
-    // KW-CHORUS: the {1} paid per count for a Chorus permanent's extra cost comes after the face's own announced costs;
+    // The {1} paid per count for a Chorus permanent's extra cost comes after the face's own announced costs;
     // each count is one more +1/+1 counter as the creature enters (through the counter replacements).
     {
         const QList<int> &counts = card->getEnteredAnnouncedCounts();
@@ -328,7 +325,7 @@ void applyEtbCounters(Server_Game *game,
         int paid = counts.size() > own ? counts.at(own) : 0;
         if (paid > 0) {
             effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card,
-                                        QStringLiteral("P1P1"), paid);
+                                        QStringLiteral("P1P1"), paid, {});
         }
     }
     for (const QString &keyword : face.keywords) {
@@ -395,9 +392,9 @@ void applyEtbCounters(Server_Game *game,
         if (amount <= 0) {
             continue;
         }
-        // COUNTER-REPLACE: addCounters applies the counters already on the battlefield (this card's own lines too).
+        // addCounters applies the counters already on the battlefield (this card's own lines too).
         effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, etb.type,
-                                    amount);
+                                    amount, {});
     }
     // "As this enters, choose a creature type ... it enters with a counter for each creature you control of that type"
     // (Banner of Kinship): the type was chosen as the card entered, so the amount reads it now.
@@ -433,8 +430,8 @@ void applyEtbCounters(Server_Game *game,
             continue;
         }
         const QString type = repl.enterPrompt.chooseCounterType;
-        effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, type,
-                                    amount);
+        effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, type, amount,
+                                    {});
     }
     // "Each other creature you control of the chosen type enters with an additional counter": the line is read off
     // every other existing face-up permanent (not ones entering in the same batch), judged with that permanent as
@@ -478,7 +475,7 @@ void applyEtbCounters(Server_Game *game,
             }
             for (const auto &[type, amount] : extra) {
                 effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, type,
-                                            amount, nullptr, holderController);
+                                            amount, {holderController});
             }
         };
         if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
@@ -517,7 +514,7 @@ void applyEtbCounters(Server_Game *game,
             }
         }
     }
-    // PREPARED-2 (CR 614.12, 723.2): "enters prepared" is part of entering, so the designation is there before any
+    // CR 614.12, 723.2: "enters prepared" is part of entering, so the designation is there before any
     // enters trigger is offered. A permanent without a prepare spell, or one that already has it, is left alone.
     if (!card->isPrepared() && hasPrepareSpell(&library, card)) {
         for (const QString &keyword : face.keywords) {
@@ -549,7 +546,8 @@ void applyBackupCounters(Server_Game *game,
     // The counters are put as the creature enters, so the permanents entering with it do not change how many land
     // (CR 614.12), except the target's own lines.
     const QString type = QStringLiteral("+1/+1");
-    effecthandlers::addCounters(ges, targetController, table, target, type, count, &record.steps, controller);
+    effecthandlers::addCounters(ges, targetController, table, target, type, count,
+                                {controller, nullptr, QStringLiteral("Backup")}, &record.steps);
 }
 
 namespace effecthandlers

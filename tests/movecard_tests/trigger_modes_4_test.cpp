@@ -1,5 +1,5 @@
 /** @file trigger_modes_4_test.cpp
- *  @brief TRIGGER-MODES-4: UnlockDoor (Room door state), AttackersDeclaredOneTarget and ValidAttackersAmount.
+ *  @brief UnlockDoor (Room door state), AttackersDeclaredOneTarget and ValidAttackersAmount.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -89,7 +89,7 @@ const char *kScripts[][2] = {
     {"horde", "Name:Test Horde\nManaCost:2\nTypes:Artifact\n"
               "T:Mode$ AttackersDeclared | ValidAttackers$ Creature | ValidAttackersAmount$ GE3 | AttackingPlayer$ "
               "You | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    // P5d trigger modes (train-p5d-trigger-modes-batch-a).
+    // More trigger modes.
     {"crewer_watcher", "Name:Test Crewer Watcher\nManaCost:2\nTypes:Artifact\n"
                        "T:Mode$ Crewed | ValidCrew$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                        "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -156,6 +156,10 @@ const char *kScripts[][2] = {
     {"renown_solemnity", "Name:Test Renown Solemnity\nManaCost:2\nTypes:Artifact\n"
                          "S:Mode$ CantPutCounter | ValidCard$ Creature.YouCtrl | CounterType$ P1P1 | Description$ no "
                          "counters\n"},
+    {"renown_spark", "Name:Test Renown Spark\nManaCost:G\nTypes:Enchantment\n"
+                     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCause$ Triggered | ValidCard$ "
+                     "Permanent.YouCtrl+inZoneBattlefield | ReplaceWith$ Weird | Description$ odd\n"
+                     "SVar:Weird:DB$ Draw | NumCards$ 1\n"},
     {"renown_doubler", "Name:Test Renown Doubler\nManaCost:2 G\nTypes:Enchantment\n"
                        "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl | "
                        "ValidCounterType$ P1P1 | ReplaceWith$ DoubleCounters | Description$ twice\n"
@@ -205,6 +209,7 @@ std::string makeDeck()
                              "Test Renown Hero",
                              "Test Renown Solemnity",
                              "Test Renown Doubler",
+                             "Test Renown Spark",
                              "Test Renown Opaque",
                              "Test Copy Watcher",
                              "Test Copy Target",
@@ -473,7 +478,7 @@ protected:
         return send(player, command);
     }
 
-    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    /// How many triggers @p player's offers stand for (identical ones from one event share a token).
     static int memberCount(Server_Player *player)
     {
         int members = 0;
@@ -696,7 +701,7 @@ TEST_F(TriggerModes4Test, AmountGateNeedsThreeAttackers)
     EXPECT_EQ(offers(players[0]).size(), 1) << "three attackers";
 }
 
-// P5d trigger modes (train-p5d-trigger-modes-batch-a).
+// More trigger modes.
 
 TEST_F(TriggerModes4Test, AdaptOffersToTheAdaptingPermanentAndUndoes)
 {
@@ -1031,6 +1036,18 @@ TEST_F(TriggerModes4Test, RenownLeavesAnUnreadableCounterReplacementToThePlayers
     dealRenownCombat(hero);
     EXPECT_FALSE(hero->isRenowned());
     EXPECT_EQ(hero->getCounter(Server_Card::canonicalCounterId("+1/+1")), 0);
+}
+
+// CR 702.112a: renown is a triggered ability, so a line about triggered abilities' counters is about these.
+TEST_F(TriggerModes4Test, RenownCountersAreATriggeredAbilitys)
+{
+    startGame();
+    place(players[0], "Test Renown Spark", ZoneNames::TABLE);
+    Server_Card *hero = place(players[0], "Test Renown Hero", ZoneNames::TABLE);
+    ASSERT_NE(hero, nullptr);
+    dealRenownCombat(hero);
+    EXPECT_FALSE(hero->isRenowned());
+    EXPECT_EQ(hero->getCounter(hero->counterIdForType("P1P1")), 0);
 }
 
 } // namespace

@@ -20,7 +20,7 @@ class CardScriptLibrary;
 
 /**
  * Untap and turn-face-up replacements: CantHappen lines, untap restrictions and the counters a turn-face-up puts.
- * Part of effect_support.h (#4657); include this header for these helpers alone.
+ * Part of effect_support.h; include this header for these helpers alone.
  */
 namespace effectsupport
 {
@@ -66,13 +66,13 @@ void undoTurnFaceUpCounters(GameEventStorage &ges,
                             Server_Card *card,
                             const QList<std::pair<QString, int>> &counters);
 
-/// REPL-UNTAP: the tapped permanents (player id, card id) of @p activePlayerId that a face-up permanent's supported
+/// The tapped permanents (player id, card id) of @p activePlayerId that a face-up permanent's supported
 /// `Event$ Untap | Layer$ CantHappen` line (rules::ReplacementSpec::UntapPrevention) keeps from untapping in that
 /// player's untap step. Empty with card effects off.
 QList<std::pair<int, int>>
 untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library, int activePlayerId);
 
-/// REPL-UNTAP-COUNTER: a tapped permanent of the active player that a supported
+/// A tapped permanent of the active player that a supported
 /// `Event$ Untap | ReplaceWith$ <DB$ RemoveCounter | Defined$ ReplacedCard>` line (printed or granted;
 /// rules::ReplacementSpec::UntapCounterRemoval) takes counters off in the untap step instead of untapping it.
 struct UntapCounterTake

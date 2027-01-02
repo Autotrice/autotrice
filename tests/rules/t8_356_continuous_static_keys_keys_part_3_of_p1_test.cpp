@@ -1,4 +1,4 @@
-// t8-356 (part 1 of 4): Continuous static keys. `Phases$` is a static gate: the static applies only while the
+// Continuous static keys. `Phases$` is a static gate: the static applies only while the
 // game is in one of the named phases (Zurgo, Thunder's Decree). Scripts are made-up cards.
 
 #include <gtest/gtest.h>

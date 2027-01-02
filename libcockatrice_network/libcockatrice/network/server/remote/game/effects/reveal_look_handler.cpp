@@ -119,10 +119,9 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *deck = owner->getZones().value(ZoneNames::DECK);
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
-        notice.set_card_name(spellName.toStdString());
-        notice.set_zone_name(ZoneNames::DECK);
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::LIBRARY_LOOKED, spellName, {}, std::nullopt,
+                                       effecthandlers::kNoticeCardIdUnset, ZoneNames::DECK);
         if (!deck || topIds(deck, looked.size()) != looked) {
             rules::reportGap(QStringLiteral("manual:library-changed"), spellName);
             notice.set_value(0);
@@ -174,11 +173,9 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
     {
         // Nothing moves, so there is nothing to undo; the notice is the whole effect.
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
-        notice.set_card_name(spellName.toStdString());
-        notice.set_zone_name(ZoneNames::HAND);
-        notice.set_value(names.size());
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::LIBRARY_LOOKED, spellName, {},
+                                                                static_cast<int>(names.size()),
+                                                                effecthandlers::kNoticeCardIdUnset, ZoneNames::HAND);
         QString reason;
         if (look) {
             reason = QStringLiteral("looked at %1's hand").arg(owner->getPlayerName());
@@ -224,9 +221,7 @@ public:
             }
         }
         for (const auto &[zone, names] : groups) {
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
-            notice.set_card_name(spellName.toStdString());
+            Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::LIBRARY_LOOKED, spellName);
             notice.set_zone_name(zone.toStdString());
             notice.set_value(names.size());
             notice.set_reason(QStringLiteral("%1 revealed %2: %3")
@@ -810,7 +805,7 @@ private:
                 ctx.remembered->produced = true;
             }
             if (imprint) {
-                // CHOSEN-STATE: the revealed hand cards stay readable as `Imprinted` (on the source permanent, or in
+                // The revealed hand cards stay readable as `Imprinted` (on the source permanent, or in
                 // this resolve's memory when the source is a spell).
                 for (Server_Card *c : cards) {
                     if (!ctx.remembered->imprinted.contains(c)) {

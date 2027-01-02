@@ -19,7 +19,7 @@ TEST(PutCounterRemember, PermanentFormsAreSupported)
 
 TEST(PutCounterRemember, PlayerCountersRememberThePlayers)
 {
-    // #2942: the players who got the counters are remembered.
+    // The players who got the counters are remembered.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ You | CounterType$ ENERGY | "
                                                     "CounterNum$ 2 | RememberPut$ True")),
               QStringList{});
@@ -46,7 +46,7 @@ TEST(PutCounterRemember, PowerUpOnAnActivatedPutCounterIsSupported)
 
 TEST(PutCounterRemember, OptionalRememberIsSupported)
 {
-    // automated by #1947: a declined Optional$ producer leaves a known, empty remembered list
+    // automated: a declined Optional$ producer leaves a known, empty remembered list
     for (const char *key : {"RememberPut", "RememberCards"}) {
         const QString line =
             QStringLiteral(

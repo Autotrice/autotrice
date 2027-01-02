@@ -1,5 +1,5 @@
 /** @file effect_once_prevent_body_test.cpp
- *  @brief RX2: once-only Effect prevention with a body: the prevented damage becomes life for the Effect's controller,
+ *  @brief Once-only Effect prevention with a body: the prevented damage becomes life for the Effect's controller,
  * then the Effect ends. Uses made-up scripts only.
  *  @ingroup Tests
  */

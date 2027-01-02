@@ -1,6 +1,6 @@
 /** @file t8_531_counters_that_run_out_vanishing_and_fading_test.cpp
  *  @brief K:Vanishing / K:Fading enter with their counters, lose one each upkeep and are sacrificed when they run out
- *         (KW-VANISHING, KW-FADING). Scripts are made-up cards in Forge syntax plus real cards when FORGE_CARDSFOLDER
+ *. Scripts are made-up cards in Forge syntax plus real cards when FORGE_CARDSFOLDER
  * is set.
  *  @ingroup Tests
  */

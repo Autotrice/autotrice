@@ -14,9 +14,9 @@ template <class T>
 concept HasAllCardRulesStateFields = requires(const T &s) {
     [](const T &x) {
         const auto &[activeFace, summoningSick, controlStamp, hasteReported, exiledByReported, eotBuffsReported,
-                     grantedKeywordsReported, attackGoadedBy, attackMustAttack, attackGoadedByReported,
-                     attackMustAttackReported, manaReported, manaReportedValid, damage, copyOf, departedCopyOf,
-                     departedZoneChanges, departedAttachedTo, departedAttachedToZoneChanges,
+                     grantedKeywordsReported, attackGoadedBy, attackGoadedByIds, attackMustAttack,
+                     attackGoadedByReported, attackMustAttackReported, manaReported, manaReportedValid, damage, copyOf,
+                     departedCopyOf, departedZoneChanges, departedAttachedTo, departedAttachedToZoneChanges,
                      departedAttachedToHostZoneChanges, copyMods, tempCopy, tempCopyDuration, tempBeforeCopyOf,
                      tempBeforeNote, tempBeforeMods, etbReplacementApplied, etbCountersApplied, enteredWith, monstrous,
                      ringBearer, gainedTriggers, chosenType, chosenColor, notedMana, chosenPlayerId, chosenName,

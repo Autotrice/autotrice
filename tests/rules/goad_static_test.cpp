@@ -1,5 +1,5 @@
 /** @file goad_static_test.cpp
- *  @brief GOAD-STATIC: `Goad$ True` on a continuous static runs beside P/T and keywords; any other value, and any
+ *  @brief `Goad$ True` on a continuous static runs beside P/T and keywords; any other value, and any
  *         other unsupported key on the same line, keeps the card manual with its reason.
  *  @ingroup Tests
  */

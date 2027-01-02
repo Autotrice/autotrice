@@ -69,8 +69,8 @@ public:
             return; // it left since the question was asked: skip, never refuse
         }
         // addCounters applies the counter replacements (CR 614.1) to the counters it puts.
-        effecthandlers::addCounters(ges, controller, table, subject, kPlusCounter, amount, &undoSteps, controller,
-                                    false);
+        effecthandlers::addCounters(ges, controller, table, subject, kPlusCounter, amount, {controller, cause.ability},
+                                    &undoSteps, false);
     }
 
 private:
@@ -96,6 +96,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         if (ctx.targeted || !ctx.library) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }

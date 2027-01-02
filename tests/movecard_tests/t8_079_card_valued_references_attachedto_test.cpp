@@ -1,5 +1,5 @@
 /** @file t8_079_card_valued_references_attachedto_test.cpp
- *  @brief T8-079: ChangeZone AttachedTo$ <card selector>: the caster picks the host among the permanents it names.
+ *  @brief ChangeZone AttachedTo$ <card selector>: the caster picks the host among the permanents it names.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -1,4 +1,4 @@
-// t6-sel-numeric-var-a: cmc/power/toughness compared to X/Y/Z.
+// Cmc/power/toughness compared to X/Y/Z.
 // The parser reads a stat test against an SVar behind allowX / allowY / allowNamedVar; these tests pin the callers
 // that now pass the whole SVar scope (not only X) where the resolver reads the selector's own SVar.
 // Scripts are made-up cards.
@@ -90,7 +90,7 @@ TEST(T6SelNumericVarA, ValidTgtsReadsX)
     EXPECT_TRUE(supported("A:AB$ Tap | Cost$ T | ValidTgts$ Creature.powerLEX", "SVar:X:Count$xPaid"));
     EXPECT_TRUE(supported("A:SP$ Destroy | ValidTgts$ Permanent.nonLand+cmcLEX+OppCtrl", "SVar:X:Count$xPaid"));
     EXPECT_FALSE(supported("A:AB$ Tap | Cost$ T | ValidTgts$ Creature.powerLEX"));
-    // #2170 names the target parameter in the reason.
+    // The reason names the target parameter.
     EXPECT_TRUE(reasonsOf("A:AB$ Tap | Cost$ T | ValidTgts$ Creature.powerLEX")
                     .contains(QStringLiteral("valid:ValidTgts.powerLEX")));
 }

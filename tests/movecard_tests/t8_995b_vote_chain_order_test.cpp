@@ -1,5 +1,5 @@
 /** @file t8_995b_vote_chain_order_test.cpp
- *  @brief t8-995b: a vote spliced after a resolve-time question is asked in chain order (CR 608.2c).
+ *  @brief A vote spliced after a resolve-time question is asked in chain order (CR 608.2c).
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

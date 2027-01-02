@@ -1,5 +1,5 @@
 /** @file trigger_cost_test.cpp
- *  @brief G9a: Triggers and chapters charge their Cost$: G9a: Triggers and chapters charge their Cost$
+ *  @brief Triggers and chapters charge their Cost$.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -67,7 +67,7 @@ using movecard_test::ScriptedServer;
               "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"                                                             \
     }
 
-/// G9c: like COST_WATCHER, but the cost's amount is the SVar X (@p expr) and the first link gains X life.
+/// Like COST_WATCHER, but the cost's amount is the SVar X (@p expr) and the first link gains X life.
 #define COST_WATCHER_X(path, name, cost, expr)                                                                         \
     {                                                                                                                  \
         path, "Name:" name "\nManaCost:3 W\nTypes:Artifact\n"                                                          \
@@ -96,13 +96,13 @@ const char *kScripts[][2] = {
     COST_WATCHER("draw", "Test Draw", "Draw<1/You>", ""),
     COST_WATCHER("mand", "Test Mand", "Mandatory Sac<1/CARDNAME>", ""),
     COST_WATCHER("nick", "Test Nick", "Sac<1/NICKNAME>", ""),
-    // G9c: an amount from an SVar. `X:Count$xPaid` is asked (and the chain's LifeAmount$ X reads it); a counted X
+    // An amount from an SVar. `X:Count$xPaid` is asked (and the chain's LifeAmount$ X reads it); a counted X
     // (`Number$2`) is just worked out.
     COST_WATCHER_X("xenergy", "Test Xenergy", "PayEnergy<X>", "Count$xPaid"),
     COST_WATCHER_X("xlife", "Test Xlife", "PayLife<X>", "Count$xPaid"),
     COST_WATCHER_X("xdisc", "Test Xdisc", "Discard<X/Card>", "Count$xPaid"),
     COST_WATCHER_X("xmana", "Test Xmana", "X", "Count$xPaid"),
-    // t6-cost-trigger: the announced X beside a coloured shard, whose generic part several pool types may pay.
+    // The announced X beside a coloured shard, whose generic part several pool types may pay.
     COST_WATCHER_X("xrmana", "Test Xrmana", "X R", "Count$xPaid"),
     COST_WATCHER_X("xmand", "Test Xmand", "Mandatory Discard<X/Card>", "Count$xPaid"),
     COST_WATCHER_X("clife", "Test Clife", "PayLife<X>", "Number$2"),
@@ -110,7 +110,7 @@ const char *kScripts[][2] = {
     COST_WATCHER("mdisc", "Test Mdisc", "1 Discard<1/Card>", ""),
     COST_WATCHER("mtwo", "Test Mtwo", "PayLife<2> Sac<1/Creature/creature>", ""),
     COST_WATCHER("mdd", "Test Mdd", "Discard<1/Card> Discard<1/Card>", ""),
-    // P3d1: the cost parts the Unless payment learned: the event card out of a graveyard, an opponent's exiled card
+    // The cost parts the Unless payment learned: the event card out of a graveyard, an opponent's exiled card
     // into its owner's graveyard, and a drawn-X cost.
     COST_WATCHER_X("xdraw", "Test Xdraw", "Draw<X/You>", "Count$xPaid"),
     COST_WATCHER("mover", "Test Mover", "ExiledMoveToGrave<1/Card.OppOwn/card an opponent owns>", ""),
@@ -120,20 +120,20 @@ const char *kScripts[][2] = {
                "SVar:TrigA:AB$ GainLife | Cost$ ExileAnyGrave<1/Card.TriggeredNewCard> | LifeAmount$ 3 | "
                "SubAbility$ DBMore\n"
                "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"},
-    // t8-712: the dying card is exiled by the first part, so it can't be collected as evidence by the second.
+    // The dying card is exiled by the first part, so it can't be collected as evidence by the second.
     {"evrector", "Name:Test Evrector\nManaCost:3 W\nTypes:Creature Cleric\nPT:1/2\n"
                  "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Battlefield | Destination$ Graveyard | "
                  "Execute$ TrigA\n"
                  "SVar:TrigA:AB$ GainLife | Cost$ ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<3> | "
                  "LifeAmount$ 3\n"},
-    // The Adversaries' "you may pay {1}{R} any number of times. When you do, put that many counters on it" (#3470).
+    // The Adversaries' "you may pay {1}{R} any number of times. When you do, put that many counters on it".
     {"times", "Name:Test Times\nManaCost:3 R\nTypes:Creature Human\nPT:2/2\n"
               "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigPay\n"
               "SVar:TrigPay:AB$ ImmediateTrigger | Cost$ Mana<1 R\\NumTimes> | Announce$ NumTimes | "
               "ConditionCheckSVar$ NumTimes | RememberSVarAmount$ NumTimes | Execute$ TrigPutCounter\n"
               "SVar:TrigPutCounter:DB$ PutCounter | CounterType$ P1P1 | CounterNum$ X\n"
               "SVar:X:Count$TriggerRememberAmount\n"},
-    // t8-967 (Incinerator of the Guilty): collect evidence X, then a reflexive trigger carrying the announced X.
+    // Incinerator of the Guilty: collect evidence X, then a reflexive trigger carrying the announced X.
     {"evx", "Name:Test Evx\nManaCost:3 R\nTypes:Creature Human\nPT:2/2\n"
             "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigPay\n"
             "SVar:TrigPay:AB$ ImmediateTrigger | Cost$ CollectEvidence<X> | RememberSVarAmount$ X | "
@@ -144,7 +144,7 @@ const char *kScripts[][2] = {
              "K:Chapter:2:DBDiscard,DBMore\n"
              "SVar:DBDiscard:AB$ GainLife | Cost$ Discard<1/Card> | LifeAmount$ 3 | SubAbility$ DBMore\n"
              "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"},
-    // #4238/#4466: an owner cost with mana and a free X part, paid by the opponent who drew: the amount-bounded
+    // An owner cost with mana and a free X part, paid by the opponent who drew: the amount-bounded
     // payer branch must ask that opponent when their pool is short but untapped lands could pay.
     {"xtoll", "Name:Test Xtoll\nManaCost:2 W\nTypes:Enchantment\n"
               "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigPay\n"
@@ -1213,7 +1213,7 @@ TEST_F(TriggerCostTest, PaidXManaWithAnEmptyPoolAsksNothing)
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
-// #4238: a paid X (variable generic mana) with an empty pool and an untapped land asks the payer, who taps the land
+// A paid X (variable generic mana) with an empty pool and an untapped land asks the payer, who taps the land
 // and pays. Nothing is declined from the empty pool alone.
 TEST_F(TriggerCostTest, PaidXManaWithAnEmptyPoolAndUntappedLandIsAskedAndCanPay)
 {
@@ -1243,7 +1243,7 @@ TEST_F(TriggerCostTest, PaidXManaWithAnEmptyPoolAndUntappedLandIsAskedAndCanPay)
     EXPECT_EQ(lifeOf(players[0]), life + 1 + 2) << "paid X = 1: the chain runs with that X";
 }
 
-// #4238: tapping the source while the first unless prompt is open also pays without a retry question.
+// Tapping the source while the first unless prompt is open also pays without a retry question.
 TEST_F(TriggerCostTest, PaidXManaWithEmptyPoolTappedWhileAskedPaysInOneQuestion)
 {
     startGame();
@@ -1267,7 +1267,7 @@ TEST_F(TriggerCostTest, PaidXManaWithEmptyPoolTappedWhileAskedPaysInOneQuestion)
     EXPECT_EQ(lifeOf(players[0]), life + 3);
 }
 
-// #4238: `Cost$ X R` (manaX) with an empty pool and untapped lands asks the payer and lets them tap and pay.
+// `Cost$ X R` (manaX) with an empty pool and untapped lands asks the payer and lets them tap and pay.
 TEST_F(TriggerCostTest, PaidXManaBesideColourWithEmptyPoolAndUntappedLandsIsAskedAndCanPay)
 {
     startGame();
@@ -1299,7 +1299,7 @@ TEST_F(TriggerCostTest, PaidXManaBesideColourWithEmptyPoolAndUntappedLandsIsAske
     EXPECT_EQ(lifeOf(players[0]), life + 1 + 2) << "paid X = 1 and R";
 }
 
-// #4238: a paid-X-with-colour cost and a repeated mana cost with no possible source still decline unasked.
+// A paid-X-with-colour cost and a repeated mana cost with no possible source still decline unasked.
 TEST_F(TriggerCostTest, PaidXCostsWithEmptyPoolAndNoSourceAskNothing)
 {
     startGame();
@@ -1310,7 +1310,7 @@ TEST_F(TriggerCostTest, PaidXCostsWithEmptyPoolAndNoSourceAskNothing)
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
-// #4238: `Mana<1 R\NumTimes>` (manaTimes) with an empty pool and untapped lands asks the payer, who taps and pays.
+// `Mana<1 R\NumTimes>` (manaTimes) with an empty pool and untapped lands asks the payer, who taps and pays.
 TEST_F(TriggerCostTest, PaidXManaRepeatWithEmptyPoolAndUntappedLandsIsAskedAndCanPay)
 {
     startGame();
@@ -1347,7 +1347,7 @@ TEST_F(TriggerCostTest, PaidXManaRepeatWithEmptyPoolAndUntappedLandsIsAskedAndCa
     EXPECT_EQ(source->getCounter(plus), 1) << "paid one repeat";
 }
 
-// #4238/#4466: another payer whose pool is short but who has untapped lands is asked, like the plain mana-only cost.
+// Another payer whose pool is short but who has untapped lands is asked, like the plain mana-only cost.
 TEST_F(TriggerCostTest, AnotherPayerWithAShortPoolAndUntappedLandIsAsked)
 {
     startGame();
@@ -1386,7 +1386,7 @@ TEST_F(TriggerCostTest, AnotherPayerWithAShortPoolAndUntappedLandIsAsked)
     EXPECT_EQ(lifeOf(players[0]), life + 5) << "paid: the trigger's chain runs";
 }
 
-// #4238/#4466: decline without asking only when nothing the payer controls could pay the short pool.
+// Decline without asking only when nothing the payer controls could pay the short pool.
 TEST_F(TriggerCostTest, AnotherPayerWithAnEmptyHandAndNoUntappedSourceIsNotAsked)
 {
     startGame();
@@ -1405,7 +1405,7 @@ TEST_F(TriggerCostTest, AnotherPayerWithAnEmptyHandAndNoUntappedSourceIsNotAsked
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
-// #4238/#4466: with every permanent tapped, a non-empty hand still brings the question, without revealing its card.
+// With every permanent tapped, a non-empty hand still brings the question, without revealing its card.
 TEST_F(TriggerCostTest, AnotherPayerWithACardInHandAndNoUntappedSourceIsAsked)
 {
     startGame();
@@ -1422,7 +1422,7 @@ TEST_F(TriggerCostTest, AnotherPayerWithACardInHandAndNoUntappedSourceIsAsked)
 
 TEST_F(TriggerCostTest, PaidXBesideAColouredShardIsOfferedFromASurplusPool)
 {
-    // t6-cost-trigger: `X R` with a pool of four: the generic part has several payers, but X = 3 is payable.
+    // `X R` with a pool of four: the generic part has several payers, but X = 3 is payable.
     startGame();
     watcher(QStringLiteral("Test Xrmana"));
     const QList<int> mana = giveMana(players[0], QStringLiteral("WURG"));
@@ -1612,11 +1612,11 @@ TEST(TriggerCostSupportTest, UnpayableCostsAreListedWithTheirReason)
     EXPECT_TRUE(reasonsOf("Test Disc").isEmpty()) << reasonsOf("Test Disc").join(",").toStdString();
     EXPECT_TRUE(reasonsOf("Test Mana").isEmpty());
     EXPECT_TRUE(reasonsOf("Test Free").isEmpty());
-    // G9b: the source's own sacrifice, energy, draw and a mandatory sacrifice are paid now.
+    // The source's own sacrifice, energy, draw and a mandatory sacrifice are paid now.
     for (const char *name : {"Test Selfsac", "Test Nick", "Test Energy", "Test Draw", "Test Mand"}) {
         EXPECT_TRUE(reasonsOf(name).isEmpty()) << name << ": " << reasonsOf(name).join(",").toStdString();
     }
-    // G9c: an amount from an SVar and a cost of several parts are paid now; two parts of one kind stay manual.
+    // An amount from an SVar and a cost of several parts are paid now; two parts of one kind stay manual.
     for (const char *name : {"Test Xenergy", "Test Xlife", "Test Xdisc", "Test Xmana", "Test Clife", "Test Csac",
                              "Test Mdisc", "Test Mtwo"}) {
         EXPECT_TRUE(reasonsOf(name).isEmpty()) << name << ": " << reasonsOf(name).join(",").toStdString();
@@ -1625,7 +1625,7 @@ TEST(TriggerCostSupportTest, UnpayableCostsAreListedWithTheirReason)
         << reasonsOf("Test Mdd").join(",").toStdString();
 }
 
-// #4238: guard test. No unless-cost route may judge payability from the floating pool alone and then decline without
+// Guard test. No unless-cost route may judge payability from the floating pool alone and then decline without
 // asking: a short pool can still be paid by tapping sources. Only the shared unlessManaUnpayable (pool short AND no
 // source the payer controls could pay) may use unlessManaShort; the routes ask unlessPayerMightPayMana instead.
 TEST(UnlessCostGuardTest, NoRouteCallsUnlessManaShortToDeclineWithoutAsking)

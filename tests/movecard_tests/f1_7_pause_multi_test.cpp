@@ -164,11 +164,11 @@ const char *kScripts[][2] = {
      "A:SP$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | SubAbility$ DBSac\n"
      "SVar:DBSac:DB$ Sacrifice | Defined$ You | SacValid$ Creature | Amount$ 1 | SubAbility$ DBScry\n"
      "SVar:DBScry:DB$ Scry | ScryNum$ 1\n"},
-    // T8-592: a Destroy$ True sacrifice after an earlier step pauses and destroys the pick (Burning of Xinye).
+    // A Destroy$ True sacrifice after an earlier step pauses and destroys the pick (Burning of Xinye).
     {"destroysac", "Name:Test Destroy Sac\nManaCost:2 R\nTypes:Sorcery\n"
                    "A:SP$ GainLife | LifeAmount$ 2 | SubAbility$ DBSac\n"
                    "SVar:DBSac:DB$ Sacrifice | Defined$ You | SacValid$ Land | Amount$ 1 | Destroy$ True\n"},
-    // #2646: the targeted player picks a creature that is destroyed (Imperial Edict).
+    // The targeted player picks a creature that is destroyed (Imperial Edict).
     {"destroyedict", "Name:Test Destroy Edict\nManaCost:1 B\nTypes:Sorcery\n"
                      "A:SP$ Sacrifice | ValidTgts$ Opponent | SacValid$ Creature | Destroy$ True\n"},
     {"stoneguard", "Name:Test Stoneguard\nManaCost:2 W\nTypes:Creature Golem\nPT:2/2\nK:Indestructible\n"},
@@ -176,16 +176,16 @@ const char *kScripts[][2] = {
      "Name:Test Mourner\nManaCost:1 B\nTypes:Creature Spirit\nPT:1/1\n"
      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ TrigGain\n"
      "SVar:TrigGain:DB$ GainLife | LifeAmount$ 5\n"},
-    // T8-592: the second discard names the first link's targeted player (Rakdos Augermage).
+    // The second discard names the first link's targeted player (Rakdos Augermage).
     {"parentdiscard", "Name:Test Parent Discard\nManaCost:B R\nTypes:Sorcery\n"
                       "A:SP$ Discard | Defined$ You | ValidTgts$ Opponent | NumCards$ 1 | Mode$ RevealTgtChoose | "
                       "SubAbility$ DBDiscard\n"
                       "SVar:DBDiscard:DB$ Discard | Defined$ ParentTarget | NumCards$ 1 | Mode$ RevealYouChoose\n"},
-    // T8-592: the sacrifice names the first link's targeted player, who picks what to sacrifice.
+    // The sacrifice names the first link's targeted player, who picks what to sacrifice.
     {"parentsac", "Name:Test Parent Sac\nManaCost:2 B\nTypes:Sorcery\n"
                   "A:SP$ GainLife | LifeAmount$ 2 | ValidTgts$ Opponent | SubAbility$ DBSac\n"
                   "SVar:DBSac:DB$ Sacrifice | Defined$ ParentTarget | SacValid$ Creature | Amount$ 1\n"},
-    // T8-592: only one Clash branch runs, so the Otherwise discard pauses on its own (Pulling Teeth).
+    // Only one Clash branch runs, so the Otherwise discard pauses on its own (Pulling Teeth).
     {"clashdiscard", "Name:Test Clash Discard\nManaCost:2 B\nTypes:Sorcery\n"
                      "A:SP$ Clash | ValidTgts$ Opponent | WinSubAbility$ DBWin | OtherwiseSubAbility$ DBLose\n"
                      "SVar:DBWin:DB$ Discard | Defined$ Targeted | NumCards$ 2 | Mode$ TgtChoose\n"
@@ -1228,7 +1228,7 @@ TEST_F(F17PauseMultiTest, DestroySacrificeAfterAnEarlierStepPausesAndDestroysThe
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2);
 }
 
-// #2646: the pick's prompt names what will happen to the card, which matters for an indestructible one.
+// The pick's prompt names what will happen to the card, which matters for an indestructible one.
 TEST_F(F17PauseMultiTest, DestroyPickPromptSaysDestroy)
 {
     startGame();

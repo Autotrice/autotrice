@@ -1,5 +1,5 @@
-// PREPARED-1 (CR 723): `AlterAttribute | Attributes$ Prepared` is understood by the support side (also with
-// `Activate$ False`), the other attributes stay manual, and since PREPARED-3 the prepare spell face adds no reason
+// CR 723: `AlterAttribute | Attributes$ Prepared` is understood by the support side (also with
+// `Activate$ False`), the other attributes stay manual, and the prepare spell face adds no reason
 // of its own (the server casts the copy). Fixtures are made-up cards.
 
 #include <gtest/gtest.h>
@@ -27,7 +27,7 @@ TEST(PreparedSpec, SelfTargetedAndUnpreparedFormsAreSupported)
 
 TEST(PreparedSpec, OtherAttributesAndOddActivateValuesStayManual)
 {
-    // `Attributes$ Commander` is read since #3505; with an `Activate` it is not, and an unknown attribute stays manual.
+    // `Attributes$ Commander` is read; with an `Activate` it is not, and an unknown attribute stays manual.
     EXPECT_TRUE(reasonsOf("DB$ AlterAttribute | Attributes$ Commander").isEmpty());
     EXPECT_TRUE(
         reasonsOf("DB$ AlterAttribute | Attributes$ Commander | Activate$ False").contains("attribute:Commander"));

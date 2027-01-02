@@ -1,5 +1,5 @@
 /** @file name_card_test.cpp
- *  @brief E6: Name a card (NameCard), choose and remember the name: E6: Name a card (NameCard), choose and remember the
+ *  @brief Name a card (NameCard), choose and remember the
  * name Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -68,7 +68,7 @@ const char *kScripts[][2] = {
               "SetName$ ChosenName | RemoveCreatureTypes$ True | AddType$ ChosenType\n"
               "S:Mode$ CantBlockBy | ValidAttacker$ Creature.EquippedBy\n"},
     {"wolf", "Name:Test Wolf\nManaCost:1 G\nTypes:Creature Wolf\nPT:2/2\n"},
-    // N2: spells that name a card; the name lasts for the resolve only.
+    // Spells that name a card; the name lasts for the resolve only.
     {"cleanse", "Name:Test Cleanse\nManaCost:2\nTypes:Sorcery\n"
                 "A:SP$ NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBD\n"
                 "SVar:DBD:DB$ DestroyAll | ValidCards$ Card.NamedCard | SubAbility$ DBC\n"
@@ -115,7 +115,7 @@ const char *kScripts[][2] = {
                  "A:AB$ NameCard | Cost$ T | Defined$ You | AtRandom$ True | ChooseFromList$ A One,B Two\n"
                  "A:AB$ NameCard | Cost$ T | Defined$ You | ChooseFromList$ A One,B Two | SubAbility$ DBR\n"
                  "SVar:DBR:DB$ Pump | ValidTgts$ Card | NumAtt$ +1 | KW$ ChosenName\n"},
-    // N3: "as it enters, choose a card name", with the statics that read the stored name.
+    // "as it enters, choose a card name", with the statics that read the stored name.
     {"needle",
      "Name:Test Needle\nManaCost:1\nTypes:Artifact\nK:ETBReplacement:Other:DBN\n"
      "SVar:DBN:DB$ NameCard | Defined$ You | AILogic$ Needle | SpellDescription$ choose a card name.\n"
@@ -718,7 +718,7 @@ TEST_F(NameCardTest, ASpellWhoseChainReadsTheNameWhereTheServerCannotIsRefusedBe
     EXPECT_TRUE(rules::checkSupport(cleanse.script->faces.first()).abilities.first().reasons.isEmpty());
 }
 
-// N3: as it enters.
+// As it enters.
 namespace
 {
 class EntersNameTest : public NameCardTest

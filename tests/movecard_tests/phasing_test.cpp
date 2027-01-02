@@ -1,5 +1,6 @@
 /** @file phasing_test.cpp
- *  @brief PHASING: Phases effect, phased-out permanents ignored by targeting, untap and statics, phase-in at the controller's turn start, undo, the reconnect flag. Real Forge scripts need FORGE_CARDSFOLDER.
+ *  @brief PHASING: Phases effect, phased-out permanents ignored by targeting, untap and statics, phase-in at the
+ * controller's turn start, undo, the reconnect flag. Real Forge scripts need FORGE_CARDSFOLDER.
  */
 
 #include "game/effect_handler.h"
@@ -9,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_phasing.h"
 #include "game/server_player.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
@@ -20,20 +22,20 @@
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
-#include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
@@ -216,7 +218,8 @@ Response::ResponseCode nextTurnOf(Server_Player *player)
     return player->processGameCommand(command, rc, ges);
 }
 
-Response::ResponseCode setAttr(Server_Player *player, int cardId, CardAttribute attr, const char *value, GameEventStorage &ges)
+Response::ResponseCode
+setAttr(Server_Player *player, int cardId, CardAttribute attr, const char *value, GameEventStorage &ges)
 {
     Command_SetCardAttr cmd;
     cmd.set_zone(ZoneNames::TABLE);
@@ -254,17 +257,19 @@ TEST_F(PhasingTest, SupportCheckNamesTheRefusedParameters)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Phases | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Phases | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2")),
+              QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Phases | Defined$ Valid Permanent.YouCtrl")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Phases | Defined$ Enchanted")), QStringList{});
-    // #2190: RememberAffected$ is read (the phased permanents become the resolve's remembered cards).
+    // RememberAffected$ is read (the phased permanents become the resolve's remembered cards).
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Phases | Defined$ Self | RememberAffected$ True")),
               QStringList{});
-    // t8-691 v2: "phases out until ..." is run now.
+    // "Phases out until ..." is run.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Phases | Defined$ Self | WontPhaseInNormal$ True")),
               QStringList{});
     for (const char *param : {"AllValid$ Creature", "PhaseInOrOut$ True"}) {
-        EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(QString("DB$ Phases | Defined$ Self | ") + param)).isEmpty()) << param;
+        EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(QString("DB$ Phases | Defined$ Self | ") + param)).isEmpty())
+            << param;
     }
 }
 
@@ -280,6 +285,7 @@ TEST_F(PhasingTest, TargetsPhaseOutWithAttachmentsAndUndo)
     ASSERT_EQ(arrow(players[0], mist, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], mist, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(announced(ges, Event_GameLogNotice::PHASED_OUT));
     EXPECT_TRUE(bear->getPhasedOut());
     EXPECT_FALSE(bear->getPhasedOutIndirectly());
     EXPECT_TRUE(cloak->getPhasedOut());
@@ -345,11 +351,15 @@ TEST_F(PhasingTest, PhasesInAtItsControllersTurnStartNotTheOpponents)
     ASSERT_TRUE(cloak->getPhasedOutIndirectly());
     ASSERT_EQ(nextTurnOf(mine), Response::RespOk); // the opponent's turn
     EXPECT_TRUE(bear->getPhasedOut());
-    ASSERT_EQ(nextTurnOf(other), Response::RespOk); // back to the controller
+    GameCommand command;
+    command.MutableExtension(Command_NextTurn::ext);
+    ResponseContainer rc(0);
+    GameEventStorage back;
+    ASSERT_EQ(other->processGameCommand(command, rc, back), Response::RespOk); // back to the controller
     EXPECT_FALSE(bear->getPhasedOut());
     EXPECT_FALSE(cloak->getPhasedOut());
     EXPECT_EQ(cloak->getParentCard(), bear);
-    // Phasing in (CR 502.1) comes before the untap (CR 502.3), and the server now runs the untap step (#2013).
+    // Phasing in (CR 502.1) comes before the untap (CR 502.3), and the server now runs the untap step.
     EXPECT_FALSE(bear->getTapped());
 }
 
@@ -365,6 +375,17 @@ TEST_F(PhasingTest, AutomationOffNothingPhasesInAndManualToggleWorks)
     EXPECT_TRUE(bear->getPhasedOut());
     ASSERT_EQ(setAttr(players[active], bear->getId(), AttrPhasedOut, "0"), Response::RespOk);
     EXPECT_FALSE(bear->getPhasedOut());
+}
+
+/// The turn-start phase-in says which permanents came back.
+TEST_F(PhasingTest, PhaseInForPlayerAnnouncesIt)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(setAttr(players[0], bear->getId(), AttrPhasedOut, "1"), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_EQ(phasing::phaseInForPlayer(game, players[0], ges), 1);
+    EXPECT_TRUE(announced(ges, Event_GameLogNotice::PHASED_IN));
 }
 
 TEST_F(PhasingTest, PhasingOutClearsArrowsBothWaysAndFromOpponentsEmittingDeleteArrow)

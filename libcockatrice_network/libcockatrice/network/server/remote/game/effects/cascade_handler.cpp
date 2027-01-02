@@ -53,7 +53,7 @@ const QString kDeclineKey = QStringLiteral("decline");
 const QString kNoLandKey = QStringLiteral("noland");
 const QString kLandKeyPrefix = QStringLiteral("land:");
 
-/// t8-638b: what the cascade replacement lines in play say about @p player's cascade. `landLines` counts the
+/// What the cascade replacement lines in play say about @p player's cascade. `landLines` counts the
 /// face-up battlefield `CascadeLandLine`s of @p player's own, each offering one land pick (CR 616.1); `unknown` names a
 /// holder of any other line for the Cascade event (or an Effect's), which keeps the cascade manual.
 struct CascadeLines
@@ -121,12 +121,11 @@ public:
         Server_CardZone *exile = player->getZones().value(ZoneNames::EXILE);
         const QString foundZone = QString::fromLatin1(ZoneNames::STACK);
         Server_CardZone *foundTo = player->getZones().value(foundZone);
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::DIG_UNTIL);
-        notice.set_card_name(spellName.toStdString());
-        notice.set_zone_name(ZoneNames::DECK);
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::DIG_UNTIL, spellName, {}, std::nullopt,
+                                       effecthandlers::kNoticeCardIdUnset, ZoneNames::DECK);
         if (!deck || !exile || !foundTo || libraryIds(deck).mid(0, result.revealed.size()) != result.revealed) {
-            rules::reportGap(QStringLiteral("manual:library-changed"), spellName); // GAP-LOG-2
+            rules::reportGap(QStringLiteral("manual:library-changed"), spellName);
             notice.set_value(0);
             notice.set_card_id(-1);
             notice.set_reason(

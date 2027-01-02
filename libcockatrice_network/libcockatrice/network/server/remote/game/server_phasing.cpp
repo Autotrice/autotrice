@@ -37,7 +37,7 @@ void send(GameEventStorage &ges, const Server_Card *card, bool phasedOut)
     ges.enqueueGameEvent(event, zone->getPlayer()->getPlayerId());
 }
 
-/// Phasing changes which permanents' statics are live, so the scope's static index is rebuilt (#4654).
+/// Phasing changes which permanents' statics are live, so the scope's static index is rebuilt.
 void invalidateStaticIndex(const Server_Card *card)
 {
     const Server_CardZone *zone = card->getZone();
@@ -57,7 +57,7 @@ void clearArrows(GameEventStorage &ges, Server_Card *card)
         for (Server_Arrow *a : player->getArrows()) {
             if (a->getStartCard() == card || qobject_cast<Server_Card *>(a->getTargetItem()) == card) {
                 ids.append(a->getId());
-                // FIZZLE-SINGLE-TARGET: a target that was legal and phased out is vanished for stack spells.
+                // A target that was legal and phased out is vanished for stack spells.
                 if (a->getTargetItem() == card && a->getStartCard() != card && a->getStartCard() &&
                     a->countsWhenTargetLeaves() && a->getStartCard()->getZone() &&
                     a->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
@@ -239,10 +239,9 @@ int phaseInForPlayer(Server_Game *game, Server_Player *player, GameEventStorage 
         }
     }
     if (!changed.isEmpty()) {
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::PHASED_IN);
-        notice.set_card_name(effecthandlers::nameOf(changed.first()).toStdString());
-        notice.set_value(static_cast<int>(changed.size()) - 1);
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::PHASED_IN, effecthandlers::nameOf(changed.first()), {},
+                                       static_cast<int>(changed.size()) - 1);
         ges.enqueueGameEvent(notice, player->getPlayerId());
         if (game) {
             game->showDayNightBoundFaces(ges); // CR 702.145c/f: what phased in shows today's face
@@ -287,10 +286,9 @@ int phaseOutKeywordForPlayer(Server_Game *game,
     }
     if (!changed.isEmpty()) {
         notePhaseOutAll(changed);
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::PHASED_OUT);
-        notice.set_card_name(effecthandlers::nameOf(changed.first()).toStdString());
-        notice.set_value(static_cast<int>(changed.size()) - 1);
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::PHASED_OUT, effecthandlers::nameOf(changed.first()), {},
+                                       static_cast<int>(changed.size()) - 1);
         ges.enqueueGameEvent(notice, player->getPlayerId());
         Q_UNUSED(game);
     }

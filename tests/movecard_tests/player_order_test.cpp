@@ -272,7 +272,7 @@ TEST_F(PlayerOrderTest, ShufflePlayerSeatsIsAPermutation)
     EXPECT_EQ(game.getHostId(), 0);
 }
 
-// Q7b: player-valued forms and the card-state flags the selectors now read.
+// Player-valued forms and the card-state flags the selectors now read.
 namespace
 {
 rules::CardFacts sliceFacts()

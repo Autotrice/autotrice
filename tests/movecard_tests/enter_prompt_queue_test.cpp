@@ -1,11 +1,13 @@
 /** @file enter_prompt_queue_test.cpp
- *  @brief S4-2: the questions permanents ask as they enter the battlefield wait in one queue. They are asked one at a
+ *  @brief The questions permanents ask as they enter the battlefield wait in one queue. They are asked one at a
  *         time, the active player's first and then in turn order (CR 616.1); a card's enters triggers wait for its
  *         answer and fire once; a question nobody answers has a fixed outcome. Scripts are made-up cards.
  *  @ingroup Tests
  */
 
 #include "game/game_config.h"
+#include "game/game_state_rules.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
@@ -89,6 +91,13 @@ const char *kScripts[][2] = {
               "ShowChoice$ ExceptSelf\nSVar:North:DB$ Nothing | SpellDescription$ North\n"
               "SVar:South:DB$ Nothing | SpellDescription$ South\n"},
     {"boon", "Name:Test Boon\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 2 | Optional$ True\n"},
+    {"morphchoice",
+     "Name:Test Morph Choice\nManaCost:1 G\nTypes:Creature Shapeshifter\nPT:*/*\nK:Morph:1 G\n"
+     "R:Event$ TurnFaceUp | ValidCard$ Card.Self | ActiveZones$ Battlefield | Layer$ Copy | Secondary$ True | "
+     "ReplaceWith$ MorphChoice | Description$ As CARDNAME is turned face up, it becomes your choice of 5/1 or 1/5.\n"
+     "SVar:MorphChoice:DB$ GenericChoice | Defined$ You | Choices$ BigTough,BigPower\n"
+     "SVar:BigPower:DB$ Clone | Defined$ Self | SetPower$ 5 | SetToughness$ 1 | SpellDescription$ CARDNAME is 5/1\n"
+     "SVar:BigTough:DB$ Clone | Defined$ Self | SetPower$ 1 | SetToughness$ 5 | SpellDescription$ CARDNAME is 1/5\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -316,7 +325,7 @@ protected:
         return found;
     }
 
-    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    /// How many triggers @p player's offers stand for (identical ones from one event share a token).
     static int memberCount(Server_Player *player)
     {
         int members = 0;
@@ -678,7 +687,7 @@ TEST_F(EnterPromptQueueTest, ADeclinedAnswersTriggersAreWithdrawnWithTheResolveT
     EXPECT_TRUE(offers(players[2]).isEmpty());
 }
 
-// #3695: a concession clears the history between two questions about one card. The second answer finds no record to
+// A concession clears the history between two questions about one card. The second answer finds no record to
 // join, so its change gets an entry of its own.
 TEST_F(EnterPromptQueueTest, AnAnswerWhoseRecordIsGoneMakesItsOwnEntry)
 {
@@ -698,7 +707,7 @@ TEST_F(EnterPromptQueueTest, AnAnswerWhoseRecordIsGoneMakesItsOwnEntry)
     EXPECT_FALSE(land->getTapped());
 }
 
-// #4596: the question a resolve asked is about the spell on the stack. Moving that spell off by hand ends it, and the
+// The question a resolve asked is about the spell on the stack. Moving that spell off by hand ends it, and the
 // permanent is asked what a card moved from the hand is asked.
 TEST_F(EnterPromptQueueTest, DraggingAWaitingPermanentSpellToTheBattlefieldAsksItsEnterQuestion)
 {
@@ -754,4 +763,48 @@ TEST_F(EnterPromptQueueTest, MovingAnotherCardLeavesTheWaitingSpellsQuestionOpen
     answer({"South"});
     EXPECT_TRUE(cards(players[0], ZoneNames::TABLE).contains(siege));
     EXPECT_EQ(siege->getChosenMode(), QString("South"));
+}
+
+// #4644: queued TurnUpEntry items in EnterPromptQueue::turnUps are detected by GameStateDelta::diff and restored.
+TEST_F(EnterPromptQueueTest, TurnUpEntrySurvivesSnapshotDiffRoundTrip)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Test Morph Choice", ZoneNames::TABLE);
+    Server_Card *second = put(players[0], "Test Morph Choice", ZoneNames::TABLE);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    ASSERT_NE(first, second);
+
+    const gamestate::GameStateSnapshot emptySnap = gamestate::GameStateSnapshot::capture(game);
+    ASSERT_TRUE(game->getEnterPrompts().holdTurnUp(game, first, true));
+    EXPECT_TRUE(game->getEnterPrompts().hasPendingTurnUp(first));
+    const gamestate::GameStateSnapshot oneSnap = gamestate::GameStateSnapshot::capture(game);
+    EXPECT_FALSE(emptySnap.sameAs(oneSnap));
+    const gamestate::GameStateDelta diffEmptyToOne = gamestate::GameStateDelta::diff(emptySnap, oneSnap);
+    ASSERT_FALSE(diffEmptyToOne.isEmpty());
+    ASSERT_TRUE(diffEmptyToOne.rules && diffEmptyToOne.rules->prompts);
+
+    // Queue a second entry while turnUps is already non-empty: diff must still catch the change.
+    ASSERT_TRUE(game->getEnterPrompts().holdTurnUp(game, second, true));
+    const gamestate::GameStateSnapshot twoSnap = gamestate::GameStateSnapshot::capture(game);
+    EXPECT_FALSE(oneSnap.sameAs(twoSnap));
+    const gamestate::GameStateDelta diffOneToTwo = gamestate::GameStateDelta::diff(oneSnap, twoSnap);
+    ASSERT_FALSE(diffOneToTwo.isEmpty());
+    ASSERT_TRUE(diffOneToTwo.rules && diffOneToTwo.rules->prompts);
+
+    // Round-trip back to one entry, then back to empty, then forward to two entries.
+    ASSERT_TRUE(diffOneToTwo.apply(game));
+    EXPECT_TRUE(game->getEnterPrompts().hasPendingTurnUp(first));
+    EXPECT_FALSE(game->getEnterPrompts().hasPendingTurnUp(second));
+    // sameEnterQueue intentionally compares non-empty queues as unequal, so diffs always preserve them.
+    EXPECT_FALSE(oneSnap.sameAs(gamestate::GameStateSnapshot::capture(game)));
+
+    ASSERT_TRUE(diffEmptyToOne.apply(game));
+    EXPECT_FALSE(game->getEnterPrompts().hasPendingTurnUp(first));
+    EXPECT_FALSE(game->getEnterPrompts().hasPendingTurnUp(second));
+    EXPECT_TRUE(emptySnap.sameAs(gamestate::GameStateSnapshot::capture(game)));
+
+    ASSERT_TRUE(twoSnap.restore(game));
+    EXPECT_TRUE(game->getEnterPrompts().hasPendingTurnUp(first));
+    EXPECT_TRUE(game->getEnterPrompts().hasPendingTurnUp(second));
 }

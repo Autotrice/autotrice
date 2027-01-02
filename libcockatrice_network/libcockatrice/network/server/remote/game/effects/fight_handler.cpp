@@ -40,9 +40,7 @@ namespace
 
 const QString kFamily = QStringLiteral("Fight");
 
-const QString kMinusCounter = QStringLiteral("M1M1");
-
-/// t8-1019: the power and toughness a card will have once the counters and pumps earlier links of this resolve plan
+/// The power and toughness a card will have once the counters and pumps earlier links of this resolve plan
 /// have run (their steps come before the fight's, but the board still shows the old values).
 void plannedPt(const EffectPlanContext &ctx, const Server_Card *card, int &power, int &toughness)
 {
@@ -93,7 +91,7 @@ void noteFight(Server_Card *card, Server_Player *controller)
 
 /// Marks each fighter's damage at once. The lethal pass runs after every link (the damage is planned through
 /// EffectPlanContext::markDamaged), and undo takes the damage back through the ordinary Damage step.
-/// FIGHT-KEYWORDS: damage from a fighter with Wither or Infect lands as -1/-1 counters instead (CR 702.80, 702.90; the
+/// Damage from a fighter with Wither or Infect lands as -1/-1 counters instead (CR 702.80, 702.90; the
 /// zero-toughness check after the command handles a creature they kill), Lifelink gains its controller the damage it
 /// dealt (CR 702.15), and Deathtouch is planned as lethal damage. Every change is an ordinary Damage, CardCounter or
 /// Life step, so one undo takes back the whole fight.
@@ -104,16 +102,14 @@ public:
     {
         Server_Card *card = nullptr;
         Server_Player *controller = nullptr;
-        int damage = 0;          ///< what the other fighter deals to it
-        bool asCounters = false; ///< the other has Wither or Infect: the damage is -1/-1 counters instead
-        int counters = 0;        ///< how many, after the counter replacement lines
-        bool lifelink = false;   ///< the damage this fighter deals gains its controller that much life
+        int damage = 0;        ///< what the other fighter deals to it
+        bool lifelink = false; ///< the damage this fighter deals gains its controller that much life
         /// PHANTOM: "prevent that damage and remove a +1/+1 counter from it instead" replaced this fighter's damage.
         bool removesCounters = false;
         int countersRemoved = 0;
         QString counterType;
         int shielded = 0; ///< the damage a shield counter prevents: that counter is the one removed
-        /// t8-484: the rest of the removal line's body, run after the counters come off.
+        /// the rest of the removal line's body, run after the counters come off.
         QList<std::shared_ptr<PlannedEffect>> followUp;
     };
 
@@ -149,12 +145,6 @@ public:
                 }
             }
             if (fighter->damage <= 0) {
-                continue;
-            }
-            if (fighter->asCounters) {
-                if (fighter->counters > 0) {
-                    putCounters(*fighter, ges, undoSteps);
-                }
                 continue;
             }
             const int before = fighter->card->getDamage();
@@ -201,23 +191,6 @@ private:
         }
         effecthandlers::removeCounters(ges, fighter.controller, table, fighter.card, fighter.counterType,
                                        fighter.countersRemoved, &undoSteps);
-    }
-
-    static void putCounters(const Fighter &fighter, GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
-    {
-        Server_CardZone *table = fighter.controller->getZones().value(ZoneNames::TABLE);
-        if (!table || !serverrules::onBattlefield(fighter.card) || fighter.card->getZone() != table) {
-            return;
-        }
-        const int counterId = fighter.card->counterIdForType(kMinusCounter);
-        const int before = fighter.card->getCounter(counterId);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::CardCounter;
-        step.playerId = fighter.controller->getPlayerId();
-        if (mutators::setCardCounter(ges, fighter.controller->getPlayerId(), table, fighter.card, counterId,
-                                     kMinusCounter, before + fighter.counters, &step)) {
-            undoSteps.append(step);
-        }
     }
 
 private:
@@ -547,9 +520,9 @@ public:
             namesImprintedAndRemembered(rules::FightLinkSpec(link).defined())) {
             return planTokenFight(link, ctx, out);
         }
-        // The fighters: the Defined$ cards (TARGETS-NONE-2), then the link's own targets.
+        // The fighters: the Defined$ cards, then the link's own targets.
         QList<EffectTarget> fighterTargets;
-        // FIGHT-DIVIDED: Defined$ ParentTarget plus this link's own target: the earlier link's card fights it. With
+        // Defined$ ParentTarget plus this link's own target: the earlier link's card fights it. With
         // TargetMin$ 0 ("up to one") and nothing chosen there is no fight.
         const bool parentFights =
             ctx.targeted && rules::FightLinkSpec(link).defined().trimmed() == QLatin1String("ParentTarget");
@@ -563,7 +536,7 @@ public:
             }
             fighterTargets.append({nullptr, ctx.parentTargetCard, ctx.parentTargetController});
         } else if (rules::FightLinkSpec(link).hasDefined() || !ctx.targeted) {
-            // A1: with neither Defined$ nor a target the fighter is Defined$ Self, as the support side reads it.
+            // With neither Defined$ nor a target the fighter is Defined$ Self, as the support side reads it.
             const rules::DefinedSpec defined =
                 rules::DefinedSpec::parse(rules::FightLinkSpec(link).hasDefined() ? rules::FightLinkSpec(link).defined()
                                                                                   : QStringLiteral("Self"));

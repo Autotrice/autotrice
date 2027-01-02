@@ -27,6 +27,7 @@
 #include "libcockatrice/protocol/pb/serverinfo_zone.pb.h"
 #include "libcockatrice/utility/card_ref.h"
 #include "libcockatrice/utility/playmat_params.h"
+#include "server_annotation.h"
 #include "server_arrow.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
@@ -328,7 +329,7 @@ shouldBeFaceDown(const MoveCardStruct &cardStruct, const Server_CardZone *startZ
     return false;
 }
 
-// FULLY-UNLOCK (CR 709.5i): unlocks the door a Room shows (Server_Game::noteDoorUnlocked) and, when that takes it from
+// CR 709.5i: unlocks the door a Room shows (Server_Game::noteDoorUnlocked) and, when that takes it from
 // fewer than two unlocked doors to two, notes the Room as fully unlocked. Server_Game's noteEntered path unlocks only a
 // first door (a Room enters showing the one half it was cast as), so it never fully unlocks at once.
 static void unlockDoorAndNoteFully(Server_Game *game, Server_Card *card)
@@ -525,33 +526,6 @@ void syncEotBuffsOnControlChange(Server_Game *game, int fromPlayerId, int oldCar
     }
 }
 
-/// The player an "Owner: name" line of @p annotation names, or nothing.
-static QString ownerNameIn(const QString &annotation)
-{
-    static const QRegularExpression ownerRegex{QStringLiteral("Owner: ?([^\n]+)")};
-    return ownerRegex.match(annotation).captured(1).trimmed();
-}
-
-/// @p annotation without any "Owner: name" line, keeping the other lines. The note is added as the first line with a
-/// blank line after it; removing it drops that separator too.
-static QString annotationWithoutOwner(const QString &annotation)
-{
-    if (!annotation.contains(QLatin1String("Owner:"))) {
-        return annotation;
-    }
-    static const QRegularExpression ownerLineRegex{QStringLiteral("^[ \\t]*Owner: ?[^\\n]*(?:\\n{1,2})?"),
-                                                   QRegularExpression::MultilineOption};
-    QString cleaned = annotation;
-    cleaned.remove(ownerLineRegex);
-    while (cleaned.startsWith(QLatin1Char('\n'))) {
-        cleaned.remove(0, 1);
-    }
-    while (cleaned.endsWith(QLatin1Char('\n'))) {
-        cleaned.chop(1);
-    }
-    return cleaned;
-}
-
 /// Whether no card in any of @p player's zones currently uses id @p cardId.
 static bool cardIdIsFree(const Server_AbstractPlayer *player, int cardId)
 {
@@ -729,7 +703,7 @@ struct PreMoveLki
     QList<DepartedGrant> grants; ///< AddTrigger$ lines statics gave the card on the battlefield (it is judged after)
 };
 
-/// COUNTERS-REMAIN: the card's own line says its counters stay through a zone change. Read before the card leaves its
+/// The card's own line says its counters stay through a zone change. Read before the card leaves its
 /// zone and before its per-card state is reset: a copy has the copied face's line (CR 707.2), a face-down permanent has
 /// no abilities (CR 708.2a) and a permanent that lost its abilities has none either (CR 613.1f).
 /// Ability loss of a card leaving the battlefield is read from the batch's pre-move snapshot (@p lki), so a permanent
@@ -898,7 +872,7 @@ static void noteUnknownCastRider(Server_Game *game,
                          playerId);
 }
 
-/// KW-BLITZ: a spell with blitz, printed or granted, is about to enter and the server didn't see what was paid for it
+/// A spell with blitz, printed or granted, is about to enter and the server didn't see what was paid for it
 /// (paid by hand, as a granted blitz always is). Its player is told to run the blitz riders if it was blitzed.
 static void noteUnknownBlitz(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
 {
@@ -911,7 +885,7 @@ static void noteUnknownBlitz(Server_Game *game, const Server_Card *spell, int pl
         });
 }
 
-/// KW-DASH: a spell with dash is about to enter and the server didn't see what was paid for it (paid by hand).
+/// A spell with dash is about to enter and the server didn't see what was paid for it (paid by hand).
 /// Its player is told to run the dash riders if it was dashed.
 static void noteUnknownDash(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
 {
@@ -922,7 +896,7 @@ static void noteUnknownDash(Server_Game *game, const Server_Card *spell, int pla
         [](Server_Game *, const rules::CardScriptLibrary &, const Server_Card *) { return false; });
 }
 
-/// KW-WARP: a spell with warp is about to enter and the server didn't see what was paid for it (paid by hand).
+/// A spell with warp is about to enter and the server didn't see what was paid for it (paid by hand).
 /// Its player is told to exile it at the next end step if it was warped.
 static void noteUnknownWarp(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
 {
@@ -933,7 +907,7 @@ static void noteUnknownWarp(Server_Game *game, const Server_Card *spell, int pla
         [](Server_Game *, const rules::CardScriptLibrary &, const Server_Card *) { return false; });
 }
 
-/// KW-PROTOTYPE: a card with prototype is about to enter and the server didn't see what was paid for it (paid by
+/// A card with prototype is about to enter and the server didn't see what was paid for it (paid by
 /// hand). It keeps its printed values, so its player is told to correct them if it was cast prototyped.
 static void noteUnknownPrototype(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
 {
@@ -1045,7 +1019,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
             // A card that must enter under a player chosen as it enters (CR 614.12) never moves except as a resolving
             // permanent spell that planned the choice (EnterControlHonoured names that one card). Refused here, before
             // anything moves. This covers moves through moveCard only: createTokenCard and make_card_handler.cpp put
-            // cards on a battlefield without it (issue #4411).
+            // cards on a battlefield without it.
             // A card moved face down has no abilities (CR 708.2), so no such line applies to it.
             if (targetIsTable && startzone->getName() != ZoneNames::TABLE && card != enterControlHonouredCard &&
                 !shouldBeFaceDown(MoveCardStruct{card, position, cardToMove}, startzone, targetzone) &&
@@ -1222,7 +1196,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
     return Response::RespOk;
 }
 
-/// KW-MUTATE (CR 730.3): a merged permanent that leaves the battlefield puts every component into the zone it went to,
+/// CR 730.3: a merged permanent that leaves the battlefield puts every component into the zone it went to,
 /// each as its own card. The host remembers them (Server_Card::departedMerge) so undoing the leave merges them back.
 static void splitMergedComponents(GameEventStorage &ges, Server_Card *host, Server_CardZone *targetzone, int hostIndex)
 {
@@ -1285,7 +1259,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
     const bool zoneChanging = startzone->getName() != targetzone->getName();
     if (zoneChanging && card->getParentCard()) {
         if (startzone->getName() == ZoneNames::TABLE) {
-            // ATTACHED-BY-LKI: a card leaving the battlefield keeps the host it was attached to, for the leaves
+            // A card leaving the battlefield keeps the host it was attached to, for the leaves
             // trigger's `Defined$ AttachedBy <card>` (read back at this zone-change count).
             card->setDepartedAttachedTo(card->getParentCard());
         }
@@ -1302,25 +1276,25 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         for (auto &attachedCard : attachedCards) {
             attachedCard->getZone()->getPlayer()->unattachCard(ges, attachedCard);
             if (hostLeaves) {
-                attachedCard->setHostLeftBattlefield(true); // #1179: an Aura left this way goes to the graveyard
+                attachedCard->setHostLeftBattlefield(true); // An Aura left this way goes to the graveyard
             }
         }
     }
 
     const bool tableControlChange = startzone != targetzone && startzone->getName() == ZoneNames::TABLE &&
                                     targetzone->getName() == ZoneNames::TABLE;
-    // CONTROL-SPELL (T8-494): a spell moved between players' stack zones changes controller and keeps its cast state
+    // A spell moved between players' stack zones changes controller and keeps its cast state
     // and its arrows, exactly like a battlefield control change (the stack-to-stack reset clears neither, but the
     // card-level reset would).
     const bool stackControlChange = startzone != targetzone && startzone->getName() == ZoneNames::STACK &&
                                     targetzone->getName() == ZoneNames::STACK &&
                                     startzone->getPlayer() != targetzone->getPlayer();
     const bool keepsArrows = tableControlChange || stackControlChange;
-    QList<int> restoredCounterIds; // COUNTERS-REMAIN: counters the card kept through this move
+    QList<int> restoredCounterIds; // Counters the card kept through this move
     QList<PreservedArrow> preservedArrows;
 
     if (startzone != targetzone) {
-        // ACTIVATION-LIMIT: an activated ability taken off the stack other than by resolving was declined or taken
+        // An activated ability taken off the stack other than by resolving was declined or taken
         // back, so its activation does not count for the turn. A trigger's offer is different: it was used up when the
         // trigger happened, so declining it keeps the use (an undo or a refused offer gives it back through
         // effectsupport::withdrawOffers).
@@ -1374,7 +1348,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                 for (Server_Arrow *arrow : player->getArrows()) {
                     if ((arrow->getStartCard() == card) || (arrow->getTargetItem() == card)) {
                         arrowsToDelete.append(arrow->getId());
-                        // FIZZLE-SINGLE-TARGET: a target that was legal and has now left; its spell remembers it had
+                        // A target that was legal and has now left; its spell remembers it had
                         // one.
                         if (arrow->getTargetItem() == card && arrow->getStartCard() != card && arrow->getStartCard() &&
                             arrow->countsWhenTargetLeaves() && arrow->getStartCard()->getZone() &&
@@ -1430,7 +1404,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         int newX = isReversed ? targetzone->getCards().size() - xCoord + xIndex : xCoord + xIndex;
 
         bool faceDown = shouldBeFaceDown(cardStruct, startzone, targetzone);
-        // FACES-S: the "On an adventure" mark is the server's and only means something in exile.
+        // The "On an adventure" mark is the server's and only means something in exile.
         if (startzone->getName() == ZoneNames::EXILE && card->getAnnotation() == QLatin1String("On an adventure")) {
             card->setAnnotation(QString());
         }
@@ -1448,7 +1422,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         if (!keepsArrows) {
             // The one place the card's per-card state is cleared for this move; a target without coordinates also wipes
             // the board attributes. Only a move between the stack and the battlefield keeps the active face.
-            // COUNTERS-REMAIN: a card whose own line says so keeps its counters to any zone but a hand or library.
+            // A card whose own line says so keeps its counters to any zone but a hand or library.
             const QMap<int, int> keptCounters = card->getCounters();
             const QMap<int, QString> keptTypes = card->getCounterTypes();
             const int zoneChangesBefore = card->getZoneChanges();
@@ -1468,10 +1442,10 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                 }
             }
             if (startzone->getName() != targetzone->getName()) {
-                game->noteCardEntered(card, startzone->getName()); // THIS-TURN-ENTERED
+                game->noteCardEntered(card, startzone->getName());
             }
         }
-        // RING-TEMPTS: a Ring-bearer another player gains control of stops being the Ring-bearer (CR 701.54c).
+        // A Ring-bearer another player gains control of stops being the Ring-bearer (CR 701.54c).
         if (startzone->getPlayer() != targetzone->getPlayer()) {
             card->setRingBearer(false);
         }
@@ -1480,7 +1454,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         const int oldCardId = card->getId();
         const bool controlChange = targetzone->getPlayer() != startzone->getPlayer() && keepsArrows;
         if (controlChange) {
-            // #4501: keep the id the card had for the player it leaves, so a return to that player can give it back.
+            // Keep the id the card had for the player it leaves, so a return to that player can give it back.
             card->rememberPreviousCardId(startzone->getPlayer()->getPlayerId(), oldCardId);
         }
         if ((faceDown && (startzone != targetzone)) || (targetzone->getPlayer() != startzone->getPlayer())) {
@@ -1514,7 +1488,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         targetzone->insertCard(card, newX, yCoord);
         if (!keepsArrows && startzone->getName() != targetzone->getName() &&
             targetzone->getName() == ZoneNames::EXILE) {
-            card->setExiledByPlayerId(game->getResolvingControllerId()); // EXILED-BY-YOU
+            card->setExiledByPlayerId(game->getResolvingControllerId());
         }
         if (startzone != targetzone) {
             game->buffs().settleStackBuffs(card);
@@ -1553,7 +1527,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         enqueueMoveCardEvents(ges, playerId, startzone, targetzone, card, oldCardId, position, sourceBeingLookedAt,
                               sourceKnownToPlayer, targetHiddenToOthers, sourceHiddenToOthers, newX, yCoord, faceDown);
 
-        // COUNTERS-REMAIN: clients clear a card's counters when it lands in a pile zone, so the counters it kept are
+        // Clients clear a card's counters when it lands in a pile zone, so the counters it kept are
         // announced on the card's new id and zone once the move event has gone out.
         for (const int counterId : restoredCounterIds) {
             Event_SetCardCounter counterEvent;
@@ -1642,7 +1616,7 @@ void Server_AbstractPlayer::onCardBeingMoved(GameEventStorage &ges,
                               AttrActiveFace, card->getActiveFace());
         }
     }
-    // TRIGGER-MODES-4: a Room entering with its half chosen has that door unlocked (after the face is set).
+    // A Room entering with its half chosen has that door unlocked (after the face is set).
     if (targetzone->getName() == ZoneNames::TABLE && startzone->getName() != ZoneNames::TABLE) {
         unlockDoorAndNoteFully(game, card);
     }
@@ -1705,7 +1679,7 @@ bool serverrules::changeController(Server_Game *game,
 
     const int oldCardId = card->getId();
     const QString recordedOwner = ownerNameIn(card->getAnnotation());
-    // #4501: remember the id the card has for the player it leaves, so a return can give it back when it is free.
+    // Remember the id the card has for the player it leaves, so a return can give it back when it is free.
     card->rememberPreviousCardId(fromPlayer->getPlayerId(), oldCardId);
 
     // Preserve incident arrows around Event_MoveCard without bumping vanishedTargets.
@@ -1800,7 +1774,7 @@ void Server_AbstractPlayer::unattachCard(GameEventStorage &ges, Server_Card *car
     Server_CardZone *zone = card->getZone();
     Server_Card *parentCard = card->getParentCard();
     card->setParentCard(nullptr);
-    // KW-BESTOW (CR 702.103f): a bestowed Aura that comes off its host is a creature again.
+    // CR 702.103f: a bestowed Aura that comes off its host is a creature again.
     if (card->castAs().mode == CastMode::Bestow) {
         card->clearCastMode(CastMode::Bestow);
         serverrules::invalidateActiveEvalCache(game);
@@ -1831,7 +1805,7 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
         return Response::RespNameNotFound;
     }
     // The stack has no coordinates, but a spell on it can be a split half or an MDFC's back, and it carries the modes
-    // its caster chose (MODES-AT-CAST) as an annotation.
+    // its caster chose as an annotation.
     if (!zone->hasCoords() &&
         !((attribute == AttrActiveFace || attribute == AttrAnnotation) && zone->getName() == ZoneNames::STACK)) {
         return Response::RespContextError;
@@ -1855,8 +1829,9 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
     }
 
     QString result;
+    const Server_Card *singleCard = nullptr;
     QList<Server_Card *> keptTapped; // PHASING: phased-out cards an untap-all left tapped
-    QList<Server_Card *> usedMarks;  // PUMP-HIDDEN-KW: cards whose one-shot doesn't-untap mark this untap-all used up
+    QList<Server_Card *> usedMarks;  // Cards whose one-shot doesn't-untap mark this untap-all used up
     if (cardId == -1) {
         QListIterator<Server_Card *> CardIterator(zone->getCards());
         while (CardIterator.hasNext()) {
@@ -1869,13 +1844,13 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
                 }
                 continue;
             }
-            // #2013: the server's untap step kept this tapped this turn; an old client's untap-all echo leaves it so.
+            // The server's untap step kept this tapped this turn; an old client's untap-all echo leaves it so.
             if (attribute == AttrTapped && attrValue != QLatin1String("1") && game->getAutomateCardEffects() &&
                 each->getTapped() && game->keptTappedByServerUntap(getPlayerId(), each)) {
                 keptTapped.append(each);
                 continue;
             }
-            // PUMP-HIDDEN-KW: "doesn't untap during its controller's next untap step" uses up this untap-all: the
+            // "doesn't untap during its controller's next untap step" uses up this untap-all: the
             // permanent stays as it is and the mark is gone.
             if (attribute == AttrTapped && attrValue != QLatin1String("1") && game->getAutomateCardEffects() &&
                 each->getDoesntUntap() && each->getDoesntUntapOnce()) {
@@ -1893,13 +1868,14 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
             }
         }
         if (attribute == AttrTapped && attrValue != QLatin1String("1")) {
-            game->forgetServerUntapKeep(getPlayerId()); // #2013: only the first untap-all is taken as the echo
+            game->forgetServerUntapKeep(getPlayerId()); // Only the first untap-all is taken as the echo
         }
     } else {
         Server_Card *card = unzonedCard == nullptr ? zone->getCard(cardId) : unzonedCard;
         if (!card) {
             return Response::RespNameNotFound;
         }
+        singleCard = card;
         result = card->setAttribute(attribute, attrValue, false);
         if (result.isNull()) {
             return Response::RespInvalidCommand;
@@ -1916,6 +1892,9 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
     }
     event.set_attribute(attribute);
     event.set_attr_value(result.toStdString());
+    if (attribute == AttrAnnotation && singleCard) {
+        setAnnotationFields(event, game, *singleCard, result);
+    }
     ges.enqueueGameEvent(event, targetPlayerId);
     for (const Server_Card *used : usedMarks) {
         Event_SetCardAttr markEvent;
@@ -1967,6 +1946,7 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
         game->markRewindResync();
     }
     undoentries::forgetHistory(game);
+    game->forgetNotices(playerId);
     game->cancelPromptFor(playerId, ges);
     if (game->getAutomateCardEffects()) {
         // Mode$ LosesGame is offered now: the losing player's zones are gone by the end of the command.
@@ -2051,7 +2031,7 @@ Response::ResponseCode Server_AbstractPlayer::cmdSetCardPrinting(const Command_S
                                                                  ResponseContainer & /*rc*/,
                                                                  GameEventStorage &ges)
 {
-    // IN-GAME-PRINTING: a display choice for the player's own cards, shown to everyone. Not a game action: no undo,
+    // A display choice for the player's own cards, shown to everyone. Not a game action: no undo,
     // no priority, and allowed with automation off. A judge can't choose someone else's art.
     if (ges.getForcedByJudge() != -1) {
         return Response::RespFunctionNotAllowed;
@@ -2171,7 +2151,7 @@ Server_AbstractPlayer::cmdRollDie(const Command_RollDie &cmd, ResponseContainer 
     return Response::RespOk;
 }
 
-/// CAST-OTHERS: one cast of another player's card, with what it used up. Dropped once the spell is another object.
+/// One cast of another player's card, with what it used up. Dropped once the spell is another object.
 struct BorrowedCast
 {
     QPointer<QObject> card;
@@ -2281,7 +2261,7 @@ Response::ResponseCode Server_AbstractPlayer::playBorrowedCard(const Command_Mov
                 return same && object.cardId == card->getId() && object.zone == startZone->getName();
             });
         };
-        if (holdsCard(entry.remembered) || holdsCard(entry.imprinted)) { // CE5: the imprinted set too
+        if (holdsCard(entry.remembered) || holdsCard(entry.imprinted)) { // The imprinted set too
             cast->effects.append(entry);
         }
     }
@@ -2386,7 +2366,7 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
     if (cast->land) {
         game->forgetLandPlayed(playerId);
     } else {
-        serverrules::unbindForgetOnCast(game, card); // CS6: the cast is forgotten, so the effects it bound wait again
+        serverrules::unbindForgetOnCast(game, card); // The cast is forgotten, so the effects it bound wait again
         if (recorded) {
             game->forgetLastCast(playerId);
         }
@@ -2457,7 +2437,7 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
 Response::ResponseCode
 Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
-    const serverrules::ForgetOnCastSweep sweepSpentBindings(game); // CS6: a spell moved off the stack by hand is spent
+    const serverrules::ForgetOnCastSweep sweepSpentBindings(game); // A spell moved off the stack by hand is spent
     if (!game->getGameStarted()) {
         return Response::RespGameNotStarted;
     }
@@ -2474,7 +2454,7 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
         return Response::RespNameNotFound;
     }
 
-    // CAST-OTHERS: playing another player's card by permission, or taking that cast back. All else is judged as always.
+    // Playing another player's card by permission, or taking that cast back. All else is judged as always.
     if (const Server_AbstractPlayer *receiver = game->getPlayer(cmd.target_player_id()); receiver && !isJudge()) {
         Server_CardZone *receivingZone = receiver->getZones().value(nameFromStdString(cmd.target_zone()));
         if (receivingZone && isPermittedPlay(cmd, startZone, receivingZone)) {
@@ -2532,7 +2512,7 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
         }
     });
 
-    // B6: dragging a card with madness from your hand to your graveyard is a discard (CR 702.35a): it is exiled
+    // Dragging a card with madness from your hand to your graveyard is a discard (CR 702.35a): it is exiled
     // instead, noted as discarded, and its owner is asked whether to cast it. Other manual moves are untouched.
     if (game->getAutomateCardEffects() && startPlayer == this && targetPlayer == this &&
         startZone->getName() == ZoneNames::HAND && targetZone->getName() == ZoneNames::GRAVE) {
@@ -2580,7 +2560,7 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
         }
     }
 
-    // S2a1: a Moved replacement that sends the card to another zone applies to a move made by hand too (a card that
+    // A Moved replacement that sends the card to another zone applies to a move made by hand too (a card that
     // would die shuffled into its library, a resolving spell exiled instead of the graveyard, and the like). Only an
     // unambiguous redirect changes the move; a move the server can't judge goes ahead exactly as before.
     if (game->getAutomateCardEffects() && startPlayer == this && targetPlayer == this) {
@@ -2706,9 +2686,9 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     if (!faceDown) {
         card->setPtOverride(false);
     }
-    card->setManualPtDelta(0, 0); // #1212: a hand adjustment belonged to the face that was showing
+    card->setManualPtDelta(0, 0); // A hand adjustment belonged to the face that was showing
     if (faceDown && card->isTempCopy()) {
-        // T8-511: a copy made as it turned up (Duration$ UntilFacedown) ends when the permanent is turned face down.
+        // A copy made as it turned up (Duration$ UntilFacedown) ends when the permanent is turned face down.
         serverrules::DurationMoment faceDownMoment;
         faceDownMoment.kind = serverrules::DurationMoment::FaceDown;
         faceDownMoment.subject = card;
@@ -2755,7 +2735,7 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
         if (!turnUpCounters.isEmpty()) {
             lastFlipCounters = effectsupport::applyTurnFaceUpCounters(ges, controller, zone, card, turnUpCounters);
         }
-        // T8-511: a choice the card asks as it turns up is answered first; the queue offers the TurnFaceUp event
+        // A choice the card asks as it turns up is answered first; the queue offers the TurnFaceUp event
         // once the answer is settled (a declined or timed-out question still turned it up).
         if (game->getEnterPrompts().holdTurnUp(game, card, cmd.pay_cost())) {
             game->openDeferredEnterPrompt(ges);
@@ -2856,7 +2836,7 @@ Server_AbstractPlayer::cmdAttachCard(const Command_AttachCard &cmd, ResponseCont
         const bool becomingAttached = card->getParentCard() != targetCard;
         card->setParentCard(targetCard);
         if (becomingAttached) {
-            // GRAVE-HOST: attached to a real host now, no longer to a card in a graveyard (CR 704.5m).
+            // Attached to a real host now, no longer to a card in a graveyard (CR 704.5m).
             card->setEnchantedGraveHost(-1, -1, -1, 0);
         }
         if (becomingAttached && startzone->getName() == ZoneNames::TABLE) {
@@ -2930,14 +2910,14 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     }
     auto *card = new Server_Card(CardRef{cardRef.name, cardRef.providerId}, tokenId >= 0 ? tokenId : newCardId(),
                                  xCoord, yCoord);
-    // OWNED-BY: a token is owned by the player who creates it (CR 111.2), even when it enters under someone else's
+    // A token is owned by the player who creates it (CR 111.2), even when it enters under someone else's
     // control (the zone then belongs to that other player, so the creator is read from this player, not the zone).
     card->setOwnerPlayerId(getPlayerId());
     card->moveToThread(thread());
     // Marked before the create event goes out, so clients see an ability and not a copy of its source.
     if (mark.abilityIndex >= 0) {
         card->setOfferedAbility(mark.abilityIndex, mark.source);
-        card->setOriginalHost(mark.originalHost); // R6a: `OriginalHost` of a granted ability
+        card->setOriginalHost(mark.originalHost); // `OriginalHost` of a granted ability
     } else if (mark.triggerIndex >= 0) {
         card->setOfferedTrigger(mark.triggerIndex, mark.source);
     }
@@ -2983,7 +2963,7 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
         xCoord = qMax(0, serverrules::autoGridColumn(game, zone, card, yCoord, faceDown, false));
         card->setCoords(xCoord, yCoord);
     }
-    game->noteCardEntered(card, QString()); // THIS-TURN-ENTERED: a token comes from no zone
+    game->noteCardEntered(card, QString()); // A token comes from no zone
     if (zone->getName() == ZoneNames::TABLE) {
         card->setTimestamp(game->nextTimestamp());
         card->setControlStamp(game->nextTimestamp()); // ECHO
@@ -3042,7 +3022,7 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
     QString cardColor = nameFromStdString(cmd.color());
     QString cardPt = nameFromStdString(cmd.pt());
     QString cardAnnotation = nameFromStdString(cmd.annotation());
-    // TOKEN-IDENTITY: a token_script the library has says which token this is, so it takes the place of the name
+    // A token_script the library has says which token this is, so it takes the place of the name
     // match below. An unknown script, a face-down token and a transform are made as if the field were absent.
     const bool isTransformInto = targetCard && cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO;
     const rules::CardScriptLibrary *library =
@@ -3161,7 +3141,7 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
             return Response::RespOk;
         }
 
-        // MANUAL-TOKEN-TRIGGERS: a token made by hand enters the battlefield like one an effect creates, so the command
+        // A token made by hand enters the battlefield like one an effect creates, so the command
         // handler offers the watchers' enters triggers (noteEntered does nothing when automation is off). A token that
         // replaces another card in place, an ability token on the stack and a face-down one are not noted.
         if (game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE && !isTransformInto &&
@@ -3303,7 +3283,7 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
 
             targetCard->resetState();
             // A token (or a card already holding a stash) is not stashed: it is retired through the registry, so a
-            // held snapshot that names it parks it instead of writing to freed memory (#2149).
+            // held snapshot that names it parks it instead of writing to freed memory.
             if (Server_Card *replaced = card->setStashedCard(targetCard)) {
                 SnapshotRegistry::retire(game, replaced);
             }
@@ -3431,7 +3411,7 @@ Server_AbstractPlayer::cmdCreateArrow(const Command_CreateArrow &cmd, ResponseCo
     auto arrow = new Server_Arrow(game->generateArrowId(), startCard, targetItem, cmd.arrow_color(), currentPhase,
                                   deletionPhase);
     addArrow(arrow);
-    // FIZZLE-SINGLE-TARGET: note whether the target is legal as the arrow is drawn, so resolution can tell a target
+    // Note whether the target is legal as the arrow is drawn, so resolution can tell a target
     // that became illegal (fizzle) from one that never was legal (refuse).
     if (game->getAutomateCardEffects() && startZone->getName() == ZoneNames::STACK) {
         quint64 legalLinks = 0;
@@ -3551,7 +3531,7 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
             }
         }
     }
-    // TRIGGER-MODES-5: the face a permanent showed before the player turned it over by hand.
+    // The face a permanent showed before the player turned it over by hand.
     QString faceBefore;
     if (cmd.attribute() == AttrActiveFace && zoneName == ZoneNames::TABLE) {
         if (Server_CardZone *table = zones.value(zoneName)) {
@@ -3560,7 +3540,7 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
             }
         }
     }
-    // #1212: the P/T each card showed before the edit, so the edit is kept as a change on top of it.
+    // The P/T each card showed before the edit, so the edit is kept as a change on top of it.
     QHash<int, QString> ptBefore;
     if (cmd.attribute() == AttrPT) {
         if (Server_CardZone *zone = zones.value(zoneName)) {
@@ -3583,7 +3563,7 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
     if (response == Response::RespOk && cmd.attribute() == AttrPT) {
         markPtOverride(zoneName, cmd.card_id(), value, ptBefore);
     }
-    // TRIGGER-MODES-4: switching a Room on the battlefield to a half that was still locked unlocks that door.
+    // Switching a Room on the battlefield to a half that was still locked unlocks that door.
     if (response == Response::RespOk && cmd.attribute() == AttrActiveFace && zoneName == ZoneNames::TABLE) {
         if (Server_CardZone *table = zones.value(zoneName)) {
             unlockDoorAndNoteFully(game, table->getCard(cmd.card_id()));
@@ -3604,7 +3584,7 @@ void Server_AbstractPlayer::markPtOverride(const QString &zoneName,
         return;
     }
     // An empty value, or the card's own base, hands P/T back to the server. A plain number otherwise is kept as a
-    // change on top of the automated P/T (#1212: statics such as anthems still apply); anything else (`*/*`) is the
+    // change on top of the automated P/T (statics such as anthems still apply); anything else (`*/*`) is the
     // player's number and stays until they clear it.
     int valuePower = 0;
     int valueToughness = 0;

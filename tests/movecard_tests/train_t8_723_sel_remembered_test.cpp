@@ -1,5 +1,5 @@
 /** @file train_t8_723_sel_remembered_test.cpp
- *  @brief t8-723: the real Unforge (`Bookkeeping | RememberAll$ Creature.EquippedByTargeted`) damages the equipped
+ *  @brief The real Unforge (`Bookkeeping | RememberAll$ Creature.EquippedByTargeted`) damages the equipped
  *         creature, destroys an unattached Equipment with no damage, and undo restores both; the real Phyrexian
  *         Grimoire (`RememberAll$ Card.TopGraveyard2+YouCtrl`) offers the targeted opponent the top two cards only.
  *  @ingroup Tests

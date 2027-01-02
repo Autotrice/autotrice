@@ -1,4 +1,4 @@
-// T8-110: a Mana line that is a loyalty ability (CR 605.1a) or whose rider chain targets is not a mana ability; it
+// A Mana line that is a loyalty ability (CR 605.1a) or whose rider chain targets is not a mana ability; it
 // resolves on the stack. Scripts are made-up cards modelled on the blocked faces.
 
 #include <gtest/gtest.h>

@@ -227,7 +227,7 @@ TEST(FlowSpecChoice, MissingAndRandom)
 {
     const CardFace face = parseFace("Name:Test Bad Choose\nTypes:Sorcery\n"
                                     "A:SP$ GenericChoice | Choices$ A,B\n"
-                                    // RANDOM-PICKS: AtRandom$ True is read by the server; a named logic is not.
+                                    // AtRandom$ True is read by the server; a named logic is not.
                                     "A:SP$ GenericChoice | Choices$ A | AtRandom$ Urza\n"
                                     "A:SP$ GenericChoice\n"
                                     "SVar:A:DB$ Draw\n");

@@ -1,5 +1,5 @@
 /** @file train_t8_535_enters_with_counters_bloodthirst_sunburst_rave_test.cpp
- *  @brief t8-535: Bloodthirst, Sunburst and Ravenous expand into etbCounter lines the server applies as the
+ *  @brief Bloodthirst, Sunburst and Ravenous expand into etbCounter lines the server applies as the
  *         permanent enters. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

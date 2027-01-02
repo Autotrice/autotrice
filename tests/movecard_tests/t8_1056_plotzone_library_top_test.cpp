@@ -1,6 +1,6 @@
 /** @file t8_1056_plotzone_library_top_test.cpp
- *  @brief t8-1056: Mode$ PlotZone static and Plot granted to the library top (Fblthp, Lost on the Range): t8-1056:
- * Mode$ PlotZone static and Plot granted to the library top (Fblthp, Lost on the Range) Uses made-up scripts only.
+ *  @brief Mode$ PlotZone static and Plot granted to the library top (Fblthp, Lost on the Range). Uses made-up scripts
+ *         only.
  *  @ingroup Tests
  */
 

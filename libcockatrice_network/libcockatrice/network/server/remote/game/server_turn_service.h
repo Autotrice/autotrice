@@ -12,7 +12,7 @@ class Server_AbstractParticipant;
 class Server_AbstractPlayer;
 class Server_Player;
 
-/// SKIP-PHASE: which occurrences of a step or phase a `SkipPhase` effect skips.
+/// Which occurrences of a step or phase a `SkipPhase` effect skips.
 enum class PhaseSkipSpan
 {
     NextOne,         ///< the next one, whichever turn it comes in
@@ -21,7 +21,7 @@ enum class PhaseSkipSpan
     WholeNextTurn    ///< every one of the player's next turn, not of the current one
 };
 
-/// #4657 slice 3: turn, phase and turn-control methods (the data stays in Server_Game and RulesState; Server_Game emits
+/// Turn, phase and turn-control methods (the data stays in Server_Game and RulesState; Server_Game emits
 /// the signals).
 class TurnService
 {
@@ -51,7 +51,7 @@ public:
     void restorePendingTurnControl(int playerId, int controllerId, int serial, bool combatOnly = false);
     int getActivePlayer() const;
     int getTurnNumber() const;
-    /// S2a2: how many turns @p playerId has taken (Forge `Count$YourTurns`), extra turns included.
+    /// How many turns @p playerId has taken (Forge `Count$YourTurns`), extra turns included.
     int getTurnsTaken(int playerId) const;
     /// Whether the current turn is an extra turn (Forge `Condition$ ExtraTurn`).
     bool isExtraTurn() const;
@@ -76,7 +76,7 @@ private:
     /// Sends a PHASE_STOP notice for every stopped phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not
     /// sent yet this turn (backward reaches only @p toPhase), to each stopper and the active player. Nothing waits.
     void notifyPhaseStops(int fromPhase, int toPhase);
-    /// REPL-UNTAP: marks the active player's tapped permanents that a supported `Event$ Untap` replacement line keeps
+    /// Marks the active player's tapped permanents that a supported `Event$ Untap` replacement line keeps
     /// tapped as "doesn't untap" for the untap step (their untap-all skips them), and later takes the mark off again.
     void phaseInActivePlayer();
     void untapActivePlayer();

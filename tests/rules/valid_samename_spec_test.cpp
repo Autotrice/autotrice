@@ -39,6 +39,6 @@ TEST(ValidSamenameSpecTest, SameNameMatchesTheSourceName)
 
 TEST(ValidSamenameSpecTest, NamedCardStaysManual)
 {
-    // Card.NamedCard is a readable selector since N1 (#1477).
+    // Card.NamedCard is a readable selector.
     EXPECT_TRUE(supported("DestroyAll | ValidCards$ Card.NamedCard"));
 }

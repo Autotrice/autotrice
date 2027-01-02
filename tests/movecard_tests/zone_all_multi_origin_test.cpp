@@ -1,5 +1,5 @@
 /** @file zone_all_multi_origin_test.cpp
- *  @brief ChangeZoneAll naming several origin zones without UseAllOriginZones (t8-216 part 2): one move per origin.
+ *  @brief ChangeZoneAll naming several origin zones without UseAllOriginZones: one move per origin.
  * Made-up cards in the shape of Cantankerous Keepers, Thought Distortion, Legion's End and Moratorium Stone.
  *  @ingroup Tests
  */
@@ -253,7 +253,7 @@ TEST_F(ZoneAllMultiOriginTest, SameNameCardsLeaveThatPlayersHandAndGraveyardAfte
     Server_Card *spell = put(players[0], "Test Legion", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, players[1], target), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
-    // (The first link's `TargetedCard.Self` word is a single-origin matter outside this slice; the check here is the
+    // (The first link's `TargetedCard.Self` word is a single-origin matter outside these tests; the check here is the
     // second link, which names two origins.)
     EXPECT_EQ(twin->getZone()->getName(), QString(ZoneNames::EXILE)) << "twin";
     EXPECT_EQ(handBear->getZone()->getName(), QString(ZoneNames::EXILE)) << "hand";

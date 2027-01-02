@@ -64,8 +64,8 @@ public:
         }
         const QString type = QStringLiteral("loyalty");
         // addCounters applies the counter lines; a created token's counters go with the token (no undo step).
-        effecthandlers::addCounters(ges, caster, table, walker, type, amount, created ? nullptr : &undoSteps, caster,
-                                    false);
+        effecthandlers::addCounters(ges, caster, table, walker, type, amount, {caster, cause.ability},
+                                    created ? nullptr : &undoSteps, false);
     }
 
 private:
@@ -93,6 +93,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         if (ctx.targeted || !ctx.library || !ctx.caster) {
             return QStringLiteral("Empower with a target is not resolved by the server yet");
         }

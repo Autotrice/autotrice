@@ -10,4 +10,14 @@ message Event_SetCardAttr {
     optional sint32 card_id = 2;
     optional CardAttribute attribute = 3;
     optional string attr_value = 4;
+
+    // web#856, with AttrExiledBy: see ServerInfo_Card.exiled_by_player_id. -1, -1 and false when the link ends.
+    optional sint32 exiled_by_player_id = 5 [default = -1];
+    optional sint32 exiled_by_card_id = 6 [default = -1];
+    optional bool exiled_until_leaves = 7;
+    // web#856, with every AttrAnnotation on a stack trigger: see ServerInfo_Card.offer_count (0: not a group).
+    optional sint32 offer_count = 8;
+    // web#856, with every AttrAnnotation: see ServerInfo_Card.owner_player_id and annotation_text.
+    optional sint32 owner_player_id = 9 [default = -1];
+    optional string annotation_text = 10;
 }

@@ -1,4 +1,4 @@
-// t8-247: trigger parameters, smaller keys (part 2 of 5): the Phase mode reads Forge's own step names, the
+// Trigger parameters, smaller keys (part 2 of 5): the Phase mode reads Forge's own step names, the
 // Sacrificed mode accepts Forge's inert Origin$/Destination$ boilerplate, and the RolledDie and LifeLost modes read
 // the smaller keys their events carry (Number$ and LifeAmount$). Scripts are made-up cards in Forge syntax; no card
 // names are branched on.

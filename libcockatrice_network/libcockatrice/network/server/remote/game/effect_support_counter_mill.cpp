@@ -1,4 +1,4 @@
-// Counter, mill and event-count replacements, split out of effect_support.cpp (#4657).
+// Counter, mill and event-count replacements, split out of effect_support.cpp.
 
 #include "effect_support_counter_mill.h"
 
@@ -218,7 +218,12 @@ rules::Match placementMatch(const rules::CardScriptLibrary &library,
     if (placement.source) {
         event.sourceIsYou = yesOrNo(placement.source == p);
     }
-    fillCause(library, placement.ability, event);
+    if (placement.trigger) {
+        event.cause = rules::LineEvent::Cause::Trigger;
+        event.triggerKeyword = *placement.trigger;
+    } else {
+        fillCause(library, placement.ability, event);
+    }
     if (placement.player) {
         event.subject = rules::LineEvent::Subject::Player;
         event.subjectIsYours = yesOrNo(placement.player == p);
@@ -371,7 +376,7 @@ int replacedCounterCount(const rules::CardScriptLibrary &library,
         return count;
     }
     if (!serverrules::canPutCounter(placement.card, placement.counterType)) {
-        return 0; // CANT-ACTION: a CantPutCounter static stops these counters entirely
+        return 0; // A CantPutCounter static stops these counters entirely
     }
     return applyCounterLines(linesApplied(library, players, placement), count,
                              Server_Card::normalizeCounterType(placement.counterType));
@@ -388,7 +393,7 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
         return count;
     }
     if (!serverrules::canPutPlayerCounter(target, counterName)) {
-        return 0; // CANT-ACTION: a CantPutCounter static (ValidPlayer$) stops these counters entirely
+        return 0; // A CantPutCounter static (ValidPlayer$) stops these counters entirely
     }
     return applyCounterLines(
         linesApplied(library, players, CounterPlacement::onPlayer(target, counterName, sourceController)), count,

@@ -1,4 +1,4 @@
-// A6: Live power and toughness on animated permanents: A6: Live power and toughness on animated permanents
+// Live power and toughness on animated permanents
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

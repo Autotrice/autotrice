@@ -14,12 +14,12 @@ class Server_Player;
 
 /**
  * Repeat and RepeatEach planning (defined in effects/repeat_expand.cpp): passes, stop verdicts and blockers.
- * Part of effect_support.h (#4657); include this header for these helpers alone.
+ * Part of effect_support.h; include this header for these helpers alone.
  */
 namespace effectsupport
 {
 
-/// ALTER-REPEAT (effects/repeat_expand.cpp): runs @p pass on a `Repeat` link's RepeatSubAbility$ head once per pass,
+/// effects/repeat_expand.cpp: runs @p pass on a `Repeat` link's RepeatSubAbility$ head once per pass,
 /// MaxRepeat$ (worked out through @p ctx and the live @p players) times in a row. Sets @p halted and @p refusal when
 /// the count can't be read or is too big to plan.
 void repeatPasses(const rules::ScriptAbility &link,
@@ -30,7 +30,7 @@ void repeatPasses(const rules::ScriptAbility &link,
                   const std::function<void(const rules::ScriptAbility &pass)> &pass,
                   bool *lazy = nullptr);
 
-/// RP1: a Repeat with a stop param (RepeatCheckSVar$, RepeatDefined$, RepeatPresent$). repeatPasses plans its first
+/// A Repeat with a stop param (RepeatCheckSVar$, RepeatDefined$, RepeatPresent$). repeatPasses plans its first
 /// pass and the resolver keeps the link as a marker; at the marker repeatVerdict measures the planned state.
 bool hasRepeatStop(const rules::ScriptAbility &link);
 
@@ -47,13 +47,13 @@ enum class RepeatVerdict
     Refuse, ///< @p why is the gap key
 };
 
-/// RP1: whether the marker's loop plans another pass, after @p passes passes, with @p ctx reading the planned state.
-/// t8-988: @p live says the pass has run and nothing is planned ahead of the marker (a resumed segment opens on it), so
+/// Whether the marker's loop plans another pass, after @p passes passes, with @p ctx reading the planned state.
+/// @p live says the pass has run and nothing is planned ahead of the marker (a resumed segment opens on it), so
 /// a set is counted in the zones its cards really are in, not the ones the pass is planned to leave them in.
 RepeatVerdict
 repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int passes, QString *why, bool live = false);
 
-/// REPEAT-REMEMBERED (effects/repeat_expand.cpp): why a RepeatEach at @p marker in @p links can't iterate over @p
+/// effects/repeat_expand.cpp: why a RepeatEach at @p marker in @p links can't iterate over @p
 /// cards, the cards the planner has remembered so far; empty when it can. Only the producers the planner tracks
 /// (Destroy and DestroyAll `RememberDestroyed`, Discard `RememberDiscarded`, Sacrifice `RememberSacrificed`) may come
 /// earlier; any other link that remembers or forgets would make the list wrong, and one with no producer reads another

@@ -1,7 +1,7 @@
 #ifndef COCKATRICE_EFFECTS_MINIGAME_EXPAND_H
 #define COCKATRICE_EFFECTS_MINIGAME_EXPAND_H
 
-// MINIGAMES-2: Clash (CR 701.30) and TwoPiles (Fact or Fiction style separation).
+// Clash (CR 701.30) and TwoPiles (Fact or Fiction style separation).
 //
 // Both are expanded while the resolver plans the chain, like Vote (vote_expand.h): the players' answers are prompt
 // answers, so planning again replays them and nothing new is stored.
@@ -144,7 +144,7 @@ inline bool movesHandCards(const rules::ScriptAbility &link)
            linkSpec.origin().contains(QLatin1String("Hand"));
 }
 
-/// #4403: whether the clash @p link waits until the links before it in @p chain have run, because one of them moves
+/// Whether the clash @p link waits until the links before it in @p chain have run, because one of them moves
 /// cards out of a hand. It then reads the libraries as they really are, and nothing is refused (or shown) up front
 /// because of a card in a hand.
 inline bool clashWaitsForHandMove(const rules::ScriptAbility &link, const QList<rules::ScriptAbility> &chain)
@@ -165,7 +165,7 @@ inline bool mayMovePublicCards(const rules::ScriptAbility &link)
 
 /// Whether a live replacement line may send a card an earlier link moves into a library instead (Gravebane Zombie's "if
 /// it would die, put it on top of its owner's library instead"). Then a link that destroys, sacrifices, counters or
-/// kills a card may change a library's top before the Clash reveals it. Reads public cards only (#4403): the lines of
+/// kills a card may change a library's top before the Clash reveals it. Reads public cards only: the lines of
 /// the face-up permanents and command-zone cards (the replacement index), the effects', and, when @p fromStack (a link
 /// counters a spell), the own lines of the face-up cards on the stack. A face-down card has no such line (CR 708.2),
 /// and a card in a hand is not read: a clash after a link that moves one waits (clashWaitsForHandMove). Granted lines,
@@ -259,7 +259,7 @@ public:
                 undoSteps.append(step);
             }
         }
-        // CLASHED-TRIGGER: Mode$ Clashed, once per clasher, after the reveal and the top/bottom moves are known.
+        // Mode$ Clashed, once per clasher, after the reveal and the top/bottom moves are known.
         if (game) {
             for (int i = 0; i < clashers.size(); ++i) {
                 game->notePlayerEvent(rules::TriggerSpec::Event::Clashed, clashers.at(i)->getPlayerId(),
@@ -322,7 +322,7 @@ public:
             clashers.append(p);
             won.append(f.at(1) == QLatin1String("1"));
         }
-        // EFFECT-REMEMBERS-WHAT-IT-MOVED: `RememberClasher$ True` keeps the opposing clasher in this resolve's
+        // `RememberClasher$ True` keeps the opposing clasher in this resolve's
         // remembered-player set, which a later link of the chain reads (`Defined$ Remembered`, Captivating Glance's
         // `NewController$ Remembered`). The branch is spliced after this link, so it is recorded at plan time.
         if (rules::MinigameLinkSpec(link).rememberClasher().trimmed() == QLatin1String("True") && ctx.remembered) {
@@ -448,7 +448,7 @@ public:
             return true;
         }
         if (word == QLatin1String("Targeted") || word == QLatin1String("TargetedPlayer")) {
-            // ACTOR-FROM-TARGET: the one player this link (or its parent) targeted.
+            // The one player this link (or its parent) targeted.
             const QList<Server_Player *> targeted = effecthandlers::targetedPlayers(ctx);
             if (targeted.size() != 1) {
                 why = QStringLiteral("there is no single targeted player; resolve it by hand");
@@ -537,7 +537,7 @@ public:
                 }
                 ctx.remembered->produced = it->producedBefore || rememberChosen;
             } else {
-                // TWOPILES-ZONES: RememberChosen$ True keeps just the chosen pile for the links after the piles.
+                // RememberChosen$ True keeps just the chosen pile for the links after the piles.
                 ctx.remembered->cards = rememberChosen ? it->chosen : it->all;
                 ctx.remembered->produced = true;
             }
@@ -559,7 +559,7 @@ private:
         const bool fromTargets = linkSpec.definedCards().trimmed() == QLatin1String("Targeted");
         bool fromPiles = false; // DefinedPiles$: the piles are already made
         if (fromTargets) {
-            // TWOPILES-ZONES: the cards an earlier targeted link chose, still in the zone Zone$ names.
+            // The cards an earlier targeted link chose, still in the zone Zone$ names.
             const QString zoneName = rules::serverZoneOfForgeWordOr(linkSpec.zone().trimmed(), ZoneNames::TABLE);
             QList<Server_Card *> cards;
             for (const EffectTarget &t : ctx.parentTargets) {
@@ -571,7 +571,7 @@ private:
             ctx.remembered->cards = cards;
             ctx.remembered->produced = true;
         } else if (linkSpec.hasDefinedPiles()) {
-            // t8-762: pile 1 is what an earlier link remembered, pile 2 what an earlier link imprinted (this resolve's
+            // Pile 1 is what an earlier link remembered, pile 2 what an earlier link imprinted (this resolve's
             // memory only). Nobody separates; the Defined$ player (or the chooser) picks a pile.
             if (linkSpec.definedPiles().trimmed() != QLatin1String("Remembered,Imprinted") ||
                 !ctx.remembered->produced) {
@@ -862,7 +862,7 @@ bool expand(const rules::ScriptAbility &link,
         }
         casterDrawn += n;
     }
-    // CLASH-DEFINED: Defined$ (e.g. TriggeredDefendingPlayer, the player an attack trigger is naming) picks the
+    // Defined$ (e.g. TriggeredDefendingPlayer, the player an attack trigger is naming) picks the
     // clashing opponent directly; without it the caster clashes with their only opponent, or is asked when there
     // are several.
     const QString definedWord = linkSpec.defined().trimmed();
@@ -969,7 +969,7 @@ bool expand(const rules::ScriptAbility &link,
     rules::ScriptAbility clashed = link;
     clashed.params.append({QStringLiteral("ClashMoves"),
                            moves.isEmpty() ? QStringLiteral("%1:-1:top").arg(caster->getPlayerId()) : moves.join(',')});
-    // CLASHED-TRIGGER: who clashed and whether each of them won, for Mode$ Clashed (fired as ClashEffect executes).
+    // Who clashed and whether each of them won, for Mode$ Clashed (fired as ClashEffect executes).
     // A tie leaves both players not winning.
     clashed.params.append({QStringLiteral("ClashResults"), QStringLiteral("%1:%2,%3:%4")
                                                                .arg(caster->getPlayerId())
@@ -990,7 +990,7 @@ bool expand(const rules::ScriptAbility &link,
     if (subLink(won ? QStringLiteral("WinSubAbility") : QStringLiteral("OtherwiseSubAbility"), sub)) {
         spliceLink(sub);
     } else if (!won && face.svars.value(linkSpec.winSubAbility().trimmed()).contains(QLatin1String("Remember"))) {
-        // T8-675: the branch that would have remembered did not run, so later links read a known empty set.
+        // The branch that would have remembered did not run, so later links read a known empty set.
         chain.append(rules::LinkBuilder::db("Cleanup").param("EmptyRemembered", "True").build());
     }
     return true;

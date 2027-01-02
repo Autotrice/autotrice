@@ -457,7 +457,7 @@ TEST_F(RedirectMillCounterTest, MillGoesThroughWhenTwoEqualRedirectsApply)
     Server_Card *spell = put(players[0], "Test Churn", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
     GameEventStorage ges;
-    // F2-2: both lines exile, so the order makes no difference and the mill goes ahead.
+    // Both lines exile, so the order makes no difference and the mill goes ahead.
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::DECK), size - 2);
 }

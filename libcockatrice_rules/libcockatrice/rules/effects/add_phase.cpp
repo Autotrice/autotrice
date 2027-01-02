@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
-// AddPhase (API-ADD-PHASE): the support side. The resolve side is game/effects/add_phase_handler.cpp in the
+// AddPhase: the support side. The resolve side is game/effects/add_phase_handler.cpp in the
 // network library.
 //
 // Supported: `ExtraPhase$` (Upkeep, Draw, Main1/Main, Combat, BeginCombat, EndCombat, Main2, End/Cleanup — the extra

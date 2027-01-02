@@ -1,5 +1,5 @@
 /** @file t8_1015_balance_cant_discard_test.cpp
- *  @brief Balance's hand form respects CantDiscard (t8-1015): a player an opposing effect can't make discard keeps
+ *  @brief Balance's hand form respects CantDiscard: a player an opposing effect can't make discard keeps
  *         their hand (it still counts toward the minimum), the others discard as usual, a caster protected only
  *         from opponents still discards, and every resolve undoes as one unit.
  *  @ingroup Tests

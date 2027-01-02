@@ -1,4 +1,4 @@
-// T8-179: `XMin<N>` in an activated cost (X can't be zero) and an X-count `ExileFromGrave<X/..>` part.
+// `XMin<N>` in an activated cost (X can't be zero) and an X-count `ExileFromGrave<X/..>` part.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

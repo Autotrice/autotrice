@@ -1,4 +1,4 @@
-// Untap and turn-face-up replacements, split out of effect_support.cpp (#4657).
+// Untap and turn-face-up replacements, split out of effect_support.cpp.
 
 #include "effect_support_untap_face_up.h"
 
@@ -104,7 +104,7 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
             }
         }
     }
-    // C4: an Effect's `Event$ Untap | ValidCard$ <selector>.IsRemembered` line holds the cards it remembers.
+    // An Effect's `Event$ Untap | ValidCard$ <selector>.IsRemembered` line holds the cards it remembers.
     for (const serverrules::EffectReplacementSource &effect : serverrules::effectReplacementSources(game, library)) {
         for (int i = 0; i < effect.lines.size(); ++i) {
             rules::ReplacementSpec::UntapBlock block;
@@ -278,8 +278,7 @@ QList<std::pair<QString, int>> applyTurnFaceUpCounters(GameEventStorage &ges,
 {
     QList<std::pair<QString, int>> put;
     for (const auto &[type, amount] : counters) {
-        const int landed =
-            effecthandlers::addCounters(ges, controller, table, card, type, amount, nullptr, controller, false);
+        const int landed = effecthandlers::addCounters(ges, controller, table, card, type, amount, {}, nullptr, false);
         if (landed > 0) {
             put.append({type, landed}); // what landed, for the undo
         }

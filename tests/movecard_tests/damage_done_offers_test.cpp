@@ -1,5 +1,5 @@
 /** @file damage_done_offers_test.cpp
- *  @brief DamageDone triggers offered when damage is dealt (TRIG-S7b): combat damage and the Damage effect.
+ *  @brief DamageDone triggers offered when damage is dealt: combat damage and the Damage effect.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -496,7 +496,7 @@ TEST_F(DamageDoneOffersTest, DamageFromASpellIsOfferedAndUndoRemovesIt)
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
-// DISCARD-TRIGGERED: Defined$ TriggeredTarget names the player the damage went to, not the trigger's controller.
+// Defined$ TriggeredTarget names the player the damage went to, not the trigger's controller.
 TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheDamagedPlayer)
 {
     startGame();
@@ -518,7 +518,7 @@ TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheDamagedPlayer)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1) << "the controller discards nothing";
 }
 
-// DISCARD-TRIGGERED: with three players, TriggeredTarget is the player the damage went to, not the first opponent.
+// With three players, TriggeredTarget is the player the damage went to, not the first opponent.
 TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheThirdPlayerItDamaged)
 {
     startGame();
@@ -540,7 +540,7 @@ TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheThirdPlayerItDamaged)
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 1) << "the other opponent discards nothing";
 }
 
-// TRIGGERED-TARGET-2: Defined$ TriggeredTargetLKICopy names the permanent the damage went to.
+// Defined$ TriggeredTargetLKICopy names the permanent the damage went to.
 TEST_F(DamageDoneOffersTest, TriggeredTargetCardIsTheDamagedCreature)
 {
     startGame();
@@ -559,7 +559,7 @@ TEST_F(DamageDoneOffersTest, TriggeredTargetCardIsTheDamagedCreature)
     EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().first()->getName(), "Test Ogre");
 }
 
-// TRIGGERED-TARGET-2: ControlledBy TriggeredTarget in a ValidTgts filter: only the damaged player's artifact is legal.
+// ControlledBy TriggeredTarget in a ValidTgts filter: only the damaged player's artifact is legal.
 TEST_F(DamageDoneOffersTest, ControlledByTriggeredTargetLimitsTheTargets)
 {
     startGame();
@@ -596,7 +596,7 @@ TEST_F(DamageDoneOffersTest, ControlledByTriggeredTargetLimitsTheTargets)
     EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
 }
 
-// TRIGGERED-TARGET-2: the damaged player's artifact is a legal target and is destroyed.
+// The damaged player's artifact is a legal target and is destroyed.
 TEST_F(DamageDoneOffersTest, ControlledByTriggeredTargetAllowsTheDamagedPlayersArtifact)
 {
     startGame();

@@ -1,6 +1,6 @@
-// T8-177 KEY-VALIDCARDS-PARAM-ACROSS-2-EFFECTS: `ValidCards$` on the effects that read it as a card set, one case per
+// `ValidCards$` on the effects that read it as a card set, one case per
 // form the coverage dump named. A failure prints the reasons the script still gets, so it names what is missing.
-// Forms that stay manual are asserted as such: they are carried in the PR's `## Next` / `## Still manual` sections.
+// Forms that stay manual are asserted as such.
 // Scripts are made-up cards.
 
 #include "test_helpers.h"
@@ -63,7 +63,7 @@ TEST(T8KeyValidCardsParam, TwoPilesReadsAttackingCreaturesYouControl)
 }
 
 // Make an Example / Stand or Fall: the TwoPiles handler separates the remembered cards or `DefinedCards$` and never
-// reads ValidCards$, so inside a RepeatEach the resolver refuses the link and the check says so (#2527).
+// reads ValidCards$, so inside a RepeatEach the resolver refuses the link and the check says so.
 TEST(T8KeyValidCardsParam, RepeatEachTwoPilesValidCardsIsRead)
 {
     const QStringList reasons =

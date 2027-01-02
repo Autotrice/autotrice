@@ -1,4 +1,4 @@
-// T8-283 (part 2, part 1 of 5): card-valued references read through the one Defined$ reader.
+// Card-valued references read through the one Defined$ reader.
 // The effects that name their subject with Defined$ share DefinedSpec: a Combined value whose only
 // target-naming part is the link's own `Targeted` may sit beside ValidTgts$, and a zone-scoped
 // `Valid<Zone>` form is read by the effect that works in that zone (Pump reaches a library card for a

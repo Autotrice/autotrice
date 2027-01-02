@@ -1,4 +1,4 @@
-// t8-779: ChangeZone AdditionalActivationZone (an ability that also works from a second zone).
+// ChangeZone AdditionalActivationZone (an ability that also works from a second zone).
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

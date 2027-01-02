@@ -1,4 +1,4 @@
-// t8-103 zone-move options: AtEOT.
+// AtEOT.
 // One shared end-step reader for every ChangeZone-family option: TokenEffect::endStepFromName names the action
 // (return to hand, sacrifice at the next upkeep, ...) and the server's EndStepDuty runs it. Scripts are made-up cards.
 
@@ -78,7 +78,7 @@ TEST(T8_103ZoneMoveOptionsAtEot, PumpReturnsThePermanentAtTheEndStep)
 
 TEST(T8_103ZoneMoveOptionsAtEot, EffectCombatFormAtEotStaysManual)
 {
-    // t8-624: the Effect link reads Exile / Sacrifice / Destroy; the combat forms are still manual.
+    // The Effect link reads Exile / Sacrifice / Destroy; the combat forms are still manual.
     const QStringList why = reasons(
         "Effect | StaticAbilities$ CanAttack | AtEOT$ ExileCombat",
         "SVar:CanAttack:Mode$ CanAttackDefender | ValidCard$ Card.EffectSource | Description$ It can attack.\n");

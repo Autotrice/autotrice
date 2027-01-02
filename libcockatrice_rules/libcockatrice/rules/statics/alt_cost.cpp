@@ -9,15 +9,15 @@ namespace rules
 namespace statics
 {
 
-/// AlternativeCost on spells (ALT-COST).
+/// AlternativeCost on spells.
 bool checkAlternativeCost(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
 {
-    // ALT-COST: an alternative cost the payer picks in Command_PayCost (alt_cost); one it can read is supported, one it
+    // An alternative cost the payer picks in Command_PayCost (alt_cost); one it can read is supported, one it
     // can't stays manual with the part that is unreadable. The Activated.* forms (Unearth) are not this.
     if (ability.api == QLatin1String("AlternativeCost") && ability.kind == QLatin1String("Mode") &&
         ability.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Spell"))) {
         const AlternativeCostStatic alt = AlternativeCostStatic::parse(ability, face.svars);
-        // ALT-COST-OTHERS: a battlefield permanent's cost for the controller's spells (Fist of Suns, Rooftop Storm) is
+        // A battlefield permanent's cost for the controller's spells (Fist of Suns, Rooftop Storm) is
         // read at payment (server_mana grantedAltCostsFor). Another source zone, or one that is not about a spell the
         // payer casts, is not.
         const bool readAtPayment =

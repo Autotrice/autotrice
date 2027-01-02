@@ -66,7 +66,7 @@ const QString kPlusCounter = QStringLiteral("P1P1");
 const QString kDrawKey = QStringLiteral("draw");
 const QString kRecruit = QStringLiteral("Recruit");
 const QString kSoldierScript = QStringLiteral("w_1_1_human_soldier");
-// CY3: the discard half of a connive whose draw a replacement body changed. The resolver inserts this link after the
+// The discard half of a connive whose draw a replacement body changed. The resolver inserts this link after the
 // draw's effects and pauses before it, so it reads the hand the draw really left. It crosses the pause as ids.
 const QString kStage = QStringLiteral("ConniveStage");
 const QString kStageCtrl = QStringLiteral("ConniveCtrl");
@@ -200,14 +200,15 @@ public:
                     controller->getGame(), QStringLiteral("partial:step-skipped"),
                     subject ? subject->getName() : QStringLiteral("Connive"), {}, QStringLiteral("Connive"),
                     QStringLiteral("a replacement effect changes where discarded cards go"), QStringLiteral("resolve"));
-                Event_GameLogNotice blockedNotice;
-                blockedNotice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-                blockedNotice.set_card_name(subject ? nameOf(subject).toStdString()
-                                                    : std::string(tokens > 0 ? "Recruit" : "Connive"));
-                blockedNotice.set_value(1);
                 // The card is still in the hand and everyone reads this, so it is not named.
-                blockedNotice.set_reason("a replacement effect changes where the discarded cards would go, so the "
-                                         "discard and what follows from it are left to you; do them by hand");
+                Event_GameLogNotice blockedNotice = effecthandlers::makeNotice(
+                    Event_GameLogNotice::CARD_PARTIALLY_RESOLVED,
+                    subject      ? nameOf(subject)
+                    : tokens > 0 ? QStringLiteral("Recruit")
+                                 : QStringLiteral("Connive"),
+                    QStringLiteral("a replacement effect changes where the discarded cards would go, so the "
+                                   "discard and what follows from it are left to you; do them by hand"),
+                    1);
                 ges.enqueueGameEvent(blockedNotice, controller->getPlayerId());
                 return;
             }
@@ -229,18 +230,17 @@ public:
         if (unknownCard) {
             const Server_Card *picked = unknownCard;
             rules::reportGap(QStringLiteral("manual:connive-types"), picked->getName());
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-            notice.set_card_name(subject ? nameOf(subject).toStdString()
-                                         : std::string(tokens > 0 ? "Recruit" : "Connive"));
-            notice.set_value(1);
-            notice.set_reason(
+            Event_GameLogNotice notice = effecthandlers::makeNotice(
+                Event_GameLogNotice::CARD_PARTIALLY_RESOLVED,
+                subject      ? nameOf(subject)
+                : tokens > 0 ? QStringLiteral("Recruit")
+                             : QStringLiteral("Connive"),
                 (tokens > 0 ? QStringLiteral("recruit could not tell whether %1 is a land; create the token by hand "
                                              "if it was a nonland card")
                             : QStringLiteral("connive could not tell whether %1 is a land; add the counter by hand "
                                              "if it was a nonland card"))
-                    .arg(picked->getName())
-                    .toStdString());
+                    .arg(picked->getName()),
+                1);
             ges.enqueueGameEvent(notice, controller->getPlayerId());
             return;
         }
@@ -257,8 +257,8 @@ public:
         }
         // One counter per nonland card discarded, put as one event: addCounters applies the counter replacements to
         // the total (CR 701.50a, 614.1). `counters` is only the plan's probe of what they do to one counter.
-        effecthandlers::addCounters(ges, controller, table, subject, kPlusCounter, nonlandCount, &undoSteps, controller,
-                                    false);
+        effecthandlers::addCounters(ges, controller, table, subject, kPlusCounter, nonlandCount,
+                                    {controller, cause.ability}, &undoSteps, false);
     }
 
 private:
@@ -288,7 +288,7 @@ public:
         return {QStringLiteral("Connive"), kRecruit};
     }
 
-    // CY3: the draw half of a connive whose draw a body replaces. Each outcome is a body run that reads the real top of
+    // The draw half of a connive whose draw a body replaces. Each outcome is a body run that reads the real top of
     // the library, so a draw replaced by the same body several times runs one body per stage: this link plans the
     // first and a draw stage plans the rest against the library the first left. The last stage ends in the discard.
     QString planReplacedDraw(const rules::ScriptAbility &link,
@@ -341,7 +341,7 @@ public:
         return {};
     }
 
-    // CY3: the later draws of a connive N whose draw was replaced more than once, planned on the live library.
+    // The later draws of a connive N whose draw was replaced more than once, planned on the live library.
     QString planDrawStage(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
         const rules::ConniveLinkSpec linkSpec{link};
@@ -400,7 +400,7 @@ public:
         return planReplacedDraw(link, ctx, controller, subjectId, num, left, counters, drawPlan, out);
     }
 
-    // CY3: discard N against the live hand, then a +1/+1 counter per nonland card discarded (CR 701.50a). The creature
+    // Discard N against the live hand, then a +1/+1 counter per nonland card discarded (CR 701.50a). The creature
     // may have left since; the cards' types are still read from the discarded cards (CR 701.50b).
     QString planDiscardStage(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
@@ -493,6 +493,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         if (!ctx.library) {
             return QStringLiteral("Connive needs the card scripts; resolve it by hand");
         }
@@ -628,7 +629,7 @@ public:
                                    QStringLiteral("resolve"));
             return text;
         }
-        // CY3: a replacing body changes the hand the draw leaves in ways that are not known while planning, so with
+        // A replacing body changes the hand the draw leaves in ways that are not known while planning, so with
         // outcomes the discard is a continuation link the resolver pauses before. Recruit keeps refusing bodies.
         const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
             ctx.game, *ctx.library, controller, num + extra,
@@ -721,9 +722,9 @@ public:
         }
         const bool canDraw = drawPlan.draws > 0 && !deck->getCards().isEmpty();
         if (!recruit && canDraw && ctx.canPauseAfter) {
-            // P1b: draw first, then ask the discard against the hand the draw really left (CR 701.50a), so the drawn
-            // card is a card the player sees and can pick like any other. The discard stage is the same link CY3 uses
-            // for a replaced draw; the draw, the discard and the counter stay separate undo steps.
+            // Draw first, then ask the discard against the hand the draw really left (CR 701.50a), so the drawn
+            // card is a card the player sees and can pick like any other. The discard stage is the same link a replaced
+            // connive draw uses for a replaced draw; the draw, the discard and the counter stay separate undo steps.
             out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, nullptr, QList<int>(), 0, 0,
                                                                drawPlan.draws, drawPlan.loseLife));
             out.continuation = withRest(stageLink("Discard", controller->getPlayerId(), subject->getId(), num), rest);

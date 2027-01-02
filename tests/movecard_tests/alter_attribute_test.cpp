@@ -1,5 +1,5 @@
 /** @file alter_attribute_test.cpp
- *  @brief Tests for ALTER-ATTRIBUTE: `AlterAttribute` with `Attributes$ Suspected` sets the per-card suspected flag
+ *  @brief Tests for altered attributes: `AlterAttribute` with `Attributes$ Suspected` sets the per-card suspected flag
  *         (menace, can't block). The flag is reported to clients (reconnect), cleared when the permanent leaves the
  *         battlefield and undone with the resolve. Other attributes stay manual. Made-up cards plus real scripts.
  *  @ingroup Tests
@@ -60,7 +60,7 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"suspectall", "Name:Test Suspect All\nManaCost:B\nTypes:Sorcery\nA:SP$ AlterAttribute | Defined$ Valid "
                    "Creature.YouCtrl | Attributes$ Suspected\n"},
-    // #2066 made `Attributes$ Saddled` supported (a one-way designation); un-saddling (`Activate$ False`) stays manual.
+    // `Attributes$ Saddled` is supported (a one-way designation); un-saddling (`Activate$ False`) stays manual.
     {"saddle", "Name:Test Saddle\nManaCost:B\nTypes:Sorcery\nA:SP$ AlterAttribute | Defined$ Valid Creature.YouCtrl | "
                "Attributes$ Saddled | Activate$ False\n"},
     {"unsuspect", "Name:Test Unsuspect\nManaCost:B\nTypes:Sorcery\nA:SP$ AlterAttribute | Defined$ Valid "

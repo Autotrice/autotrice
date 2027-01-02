@@ -3,6 +3,7 @@
 // libcockatrice/rules.
 
 #include "../defined_resolver.h"
+#include "../effect_handler.h"
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_move_verdict.h"
 #include "../effect_support_replacement_gates.h"
@@ -54,7 +55,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
     RememberedCards &remembered = arm.remembered;
     QList<Step> &steps = arm.steps;
     int &supportedEffects = arm.supportedEffects;
-    // S1b: every arrow of a `TargetMax$` above 1 is countered; one that became illegal was dropped when the
+    // Every arrow of a `TargetMax$` above 1 is countered; one that became illegal was dropped when the
     // targets were read (CR 608.2b).
     // RememberSplicedOntoCounteredSpell$ True (Minamo's Meddling): the cards spliced onto the spell, filled in
     // below. Set before any target is judged: with nothing spliced the set is a known empty one, so a later
@@ -76,7 +77,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
     }
     QList<Target> counterSet = allTargets;
     if (!targeted) {
-        // STACK-OBJECTS: the subject is a spell or ability on a stack, named by Defined$.
+        // The subject is a spell or ability on a stack, named by Defined$.
         const rules::DefinedSpec definedSpec = rules::DefinedSpec::parse(defined);
         if (defined == QLatin1String("Targeted")) {
             // The targets an earlier link chose are countered, like this link's own arrows. Only stack
@@ -107,7 +108,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
                     rememberedForSelector = sourcePermanent->getRememberedCards();
                 }
             }
-            // MEMORY-REFS `shares...With ExiledWithSource`: the reference set is the cards the source
+            // `shares...With ExiledWithSource`: the reference set is the cards the source
             // exiled that are still in exile, read once for the whole scan. When the record can't be
             // trusted the whole effect is refused rather than judged against a guessed set.
             rules::CardFacts::CardSetRef exiledWithRef;
@@ -210,7 +211,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
                 return {}; // nothing on the stack is counterable: the counter resolves and does nothing
             }
         } else {
-            // A2: `Defined$ TriggeredSpellAbility` counters the spell the SpellCast trigger is about;
+            // `Defined$ TriggeredSpellAbility` counters the spell the SpellCast trigger is about;
             // `TriggeredSourceSA` the source spell ability of the trigger's event. No arrow.
             Server_Card *named = defined == QLatin1String("TriggeredSourceSA") ? handlerContext.triggeredSourceSa
                                                                                : handlerContext.triggeredSpell;
@@ -342,7 +343,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
                 return QStringLiteral("Counter to %1 is not resolved by the server yet").arg(destination);
             }
             step.x = destinationX;
-            // CAST-OTHERS: a spell cast from another player's zone goes to its owner's zone.
+            // A spell cast from another player's zone goes to its owner's zone.
             Server_Player *owner = nullptr;
             // ctr.controller is the taker of an earlier steal in this plan; the card still sits on, and is owned
             // through, the stack it is on now (CR 108.3, 400.3).
@@ -433,10 +434,8 @@ void executeCounterStep(Server_Game *game,
     undoStep.counteredGlobalIndex = game->stack().globalStackIndexOf(holder->getPlayerId(), countered->getId());
     // The move deletes the arrows at the countered spell's targets; undo draws them again.
     snapshotArrowsOf(game, countered, undoStep.counteredArrows);
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::SPELL_COUNTERED);
-    notice.set_card_id(countered->getId());
-    notice.set_card_name(nameOf(countered).toStdString());
+    Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::SPELL_COUNTERED, nameOf(countered), {},
+                                                            std::nullopt, countered->getId());
     notice.set_zone_name(step.destination.toStdString());
     if (countered->isOfferedAbility()) {
         // A countered ability stays used for ActivationLimit$ (the snapshot above keeps the flag for undo).
@@ -475,7 +474,7 @@ QString checkCounterSpellUndo(Server_Game *game, const QList<ResolveUndoStep> &r
             const QList<Server_Card *> &deckCards = destZone->getCards();
             const int idx = effectsupport::libraryIndexOf(snap.destinationX, int(deckCards.size()));
             const Server_Card *moved = deckCards.value(idx, nullptr);
-            // #2790: a shuffle after the move is undone first and puts the card back where the move left
+            // A shuffle after the move is undone first and puts the card back where the move left
             // it, so look for the card that was there when the shuffle started, wherever it is now.
             for (int later = stepIndex + 1; later < int(recordSteps.size()); ++later) {
                 const ResolveUndoStep &laterStep = recordSteps.at(later);

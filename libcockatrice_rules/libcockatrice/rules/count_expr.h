@@ -110,25 +110,25 @@ struct BoardView
     /// How many times the spell being resolved was kicked (`Count$Kicked.A.B`, `Count$TimesKicked`); unset when the
     /// server did not record it (a manual cast), so the amount stays manual.
     std::optional<int> timesKicked;
-    /// PSEUDO-KICKER: how many times the spell being resolved had its repeated additional cost paid
+    /// How many times the spell being resolved had its repeated additional cost paid
     /// (`Count$TimesCostRepeated`). Not a kick count; unset when the server did not record it (a manual cast).
     std::optional<int> timesCostRepeated;
     /// `Count$AnnouncedNumber.<i>`: the counts the caster announced while casting, in question order; an index past the
     /// end (not asked, or a manual cast) is unknown, so the amount stays manual.
     QList<int> announcedCounts;
-    /// U-MECH-MUTATE: the cards merged into the source permanent (`Count$TimesMutated`, CR 702.140); unset when the
+    /// The cards merged into the source permanent (`Count$TimesMutated`, CR 702.140); unset when the
     /// source isn't a known permanent, so the amount stays manual.
     std::optional<int> timesMutated;
-    /// STATIC-OPTIONAL-COST: whether the spell being resolved had its optional additional cost paid
+    /// Whether the spell being resolved had its optional additional cost paid
     /// (`Count$OptionalGenericCostPaid.A.B`); unset when nobody has said, so the amount stays manual.
     std::optional<bool> optionalCostPaid;
-    /// KW-BARGAIN: whether the bargain additional cost was paid for the spell being resolved
+    /// Whether the bargain additional cost was paid for the spell being resolved
     /// (`Count$Bargained.A.B`, `Condition$ Bargain`); unset when the server has no answer, so it stays manual.
     std::optional<bool> bargained;
-    /// KW-FORETELL: whether the spell being resolved was cast from exile after being foretold
+    /// Whether the spell being resolved was cast from exile after being foretold
     /// (`Condition$ Foretold`, CR 702.143); unset when the server has no record, so it stays manual.
     std::optional<bool> foretold;
-    /// CS3: whether the spell being resolved was cast for an alternative cost (`Count$AltCost.A.B`: A if so, else B);
+    /// Whether the spell being resolved was cast for an alternative cost (`Count$AltCost.A.B`: A if so, else B);
     /// unset when the server did not charge the cost (a manual cast), so the amount stays manual.
     std::optional<bool> altCostPaid;
     /// Whether the spell being resolved was cast for its madness cost (`Count$Madness.A.B`: A if so, else B); unset
@@ -137,14 +137,14 @@ struct BoardView
     /// `Count$Devotion.Chosen`: the one colour letter (`WUBRG`) the source permanent chose; empty when not chosen yet,
     /// so the amount stays unknown.
     QString chosenColor;
-    /// K-TAIL: the mana spent to cast the spell or permanent being resolved, one count per type in `WUBRGC` order
+    /// The mana spent to cast the spell or permanent being resolved, one count per type in `WUBRGC` order
     /// (`Count$Converge`, `Count$CastTotalManaSpent`, the etbCounter `Adamant$` condition); unset when the server did
     /// not charge the cost (a manual cast), so the amount stays manual. All zero for a permanent that was not cast.
     std::optional<QList<int>> manaSpent;
     /// `Count$xColorPaid <C>`: how much of X was paid with each type of mana (`WUBRGC` order). Set only when the
     /// server could settle the split from the mana spent and the printed cost; unset keeps the amount manual.
     std::optional<QList<int>> xColorPaid;
-    /// CS9: the mana spent on the spell or permanent being resolved, by where it came from
+    /// The mana spent on the spell or permanent being resolved, by where it came from
     /// (`Count$CastTotalManaSpent Snow`); unset when the server has no record, so the amount stays manual.
     std::optional<SpentProvenance> spentFrom;
     /// The total mana spent to cast the spell that set a SpellCast trigger off (`TriggeredCard$CastTotalManaSpent`);
@@ -169,7 +169,7 @@ struct BoardView
     std::optional<bool> castFromHand;
     /// Whether it was cast from a graveyard (`Count$wasCastFromGraveyard.A.B`); unset like castFromHand.
     std::optional<bool> castFromGraveyard;
-    /// CS4: cast from exile (`Count$wasCastFromExile.A.B`), from the controller's library
+    /// Cast from exile (`Count$wasCastFromExile.A.B`), from the controller's library
     /// (`Count$wasCastFromYourLibrary.A.B`), and cast during its controller's own main phase
     /// (`Count$IfCastInOwnMainPhase.A.B`); unset like castFromHand.
     std::optional<bool> castFromExile;
@@ -211,7 +211,7 @@ struct BoardView
     /// unset for a spell, a non-printed offer (granted, effect, Saga, Ward, etc.) and a trigger with no source
     /// permanent.
     std::optional<int> resolvedThisTurn;
-    /// KW-STORM: the spells cast this turn, by every player, before the spell a SpellCast trigger is about, counted
+    /// The spells cast this turn, by every player, before the spell a SpellCast trigger is about, counted
     /// when that spell was cast (`TriggerCount$CurrentStormCount`); unset outside those triggers.
     std::optional<int> triggerStormCount;
     /// The attackers an AttackersDeclared trigger matched (`TriggerObjectsAttackers$Amount`); unset outside those
@@ -237,7 +237,7 @@ struct BoardView
     /// The identity of that card (only compared), for the damage record counts that read it after it left
     /// (`TriggeredCard$TotalDamageThisTurn`); unset when the event carried no card.
     std::optional<quintptr> triggeredCardIdentity;
-    /// TRIG-CTX-c: the attacking creature of an attack or block trigger, read live while it is still on a
+    /// The attacking creature of an attack or block trigger, read live while it is still on a
     /// battlefield (`TriggeredAttacker$CardPower`, `CardToughness`, `CardManaCost`; TriggerEventRecord::attackerPtr());
     /// unset when the trigger has none or it has since left.
     std::optional<CardFacts> triggeredAttacker;
@@ -245,7 +245,7 @@ struct BoardView
     /// `CardManaCost`, the same for `Equipped$`; EffectPlanContext::sourcePermanent's getParentCard()); unset when
     /// the source isn't attached to anything.
     std::optional<CardFacts> attachedHostCard;
-    /// R6a: the card a granted ability was printed on (`OriginalHost$CardPower`, `$CardCounters.ALL`), read from
+    /// The card a granted ability was printed on (`OriginalHost$CardPower`, `$CardCounters.ALL`), read from
     /// the resolving ability token's grantor; unset when the ability was printed or the grantor is gone.
     std::optional<CardFacts> originalHostCard;
     /// The cards an earlier link of this resolve remembered (`Remembered$Amount`, `Remembered$CardPower`,
@@ -272,7 +272,7 @@ struct BoardView
     /// Whether the spell being resolved was cast using teamwork (`Count$Teamwork.A.B`); unset when the server did not
     /// see the cast, so the amount stays manual.
     std::optional<bool> teamwork;
-    /// COST-PAID-LKI: the cards the ability's own cost sacrificed, discarded or exiled from a graveyard
+    /// The cards the ability's own cost sacrificed, discarded or exiled from a graveyard
     /// (`Sacrificed$CardPower`, `Discarded$CardManaCost`, `Exiled$CardManaCost`), as they were when the cost was
     /// paid; unset when the server did not pay that cost.
     std::optional<QList<CardFacts>> paidSacrificed;
@@ -339,7 +339,7 @@ struct BoardView
     /// The player sets a `PlayerCount<set>$` operand names, as the server knows them: unset when it cannot say (the
     /// amount stays manual), empty when the set really is empty.
     std::optional<QList<int>> rememberedPlayerIds; ///< `Remembered`: the players an earlier link remembered
-    /// T8-610: for each remembered card that is in a hand, the player id of that hand
+    /// for each remembered card that is in a hand, the player id of that hand
     /// (`ValidHand Card.IsRemembered+RememberedPlayerCtrl`); unset when no earlier link's memory is known.
     std::optional<QList<int>> rememberedHandOwnerIds;
     /// `PlayerCountRememberedController`: the controllers of the cards an earlier link remembered; unset when unread.
@@ -541,7 +541,7 @@ public:
     /// `Number$3`), or the name of an SVar holding one. A leading `-` negates it (`NumAtt$ -X`) and a leading `+`
     /// is ignored (`+X`). Plain integers are the caller's business.
     static CountExpr parseAmount(const QString &text, const QMap<QString, QString> &svars);
-    /// CS3: `Count$AltCost.A.B`'s chosen result, A when @p altCostPaid else B. Unset when @p text is not that count.
+    /// `Count$AltCost.A.B`'s chosen result, A when @p altCostPaid else B. Unset when @p text is not that count.
     /// For callers that hold the alternative-cost fact outside a BoardView (the resolving spell's cost record).
     static std::optional<QString> altCostResult(const QString &text, bool altCostPaid);
     /// `PlayerCountOpponents$HasPropertyIsCorrupted` (CR 601.2c: the count of targets is fixed as the spell is cast):
@@ -632,7 +632,7 @@ public:
     /// The expression counts the remembered cards found in some zone (`Count$ValidGraveyard Land.IsRemembered`), so its
     /// answer changes when a remembered card moves. `Remembered$Amount` reads the list itself and is not one of these.
     [[nodiscard]] bool countsRememberedInZone() const;
-    /// UNLESS-MEMORY: the expression reads memory an earlier link of the same resolve produces (`Remembered$...`,
+    /// The expression reads memory an earlier link of the same resolve produces (`Remembered$...`,
     /// `ChosenCard$...`, `Revealed$...`, `Imprinted$...`). Its amount is known only once that link has run, so a cost
     /// reading it is planned late.
     [[nodiscard]] bool usesEarlierMemory() const;

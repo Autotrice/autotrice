@@ -1,4 +1,4 @@
-// T8-274 (part 1): card-valued references read through the one Defined$ reader.
+// Card-valued references read through the one Defined$ reader.
 // AlterAttribute reads every Defined$ form the shared reader resolves (a trigger's card, the card a
 // ChooseCard link chose...), instead of keeping its own list of spellings: the handler resolves them
 // all through definedresolver. A form the shared reader does not know stays manual.
@@ -94,7 +94,7 @@ TEST(T8_274CardValuedReferencesPart1, AlterAttributeKeepsAnUnknownFormManual)
 }
 
 // Grenzo, Dungeon Warden: "{2}: Put the bottom card of your library into your graveyard." The word and the
-// move are read (#3789); remembering the card for a later link still refuses the line.
+// move are read; remembering the card for a later link still refuses the line.
 TEST(T8_274CardValuedReferencesPart1, ChangeZoneBottomOfLibraryStopsAtRememberChanged)
 {
     const FaceSupport support = checkFace(

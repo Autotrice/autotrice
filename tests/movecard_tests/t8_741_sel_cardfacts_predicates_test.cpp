@@ -1,4 +1,4 @@
-// t8-741: `nonCopiedSpell` (the negation of `copiedSpell`; The Heron Moon's exile trigger). Made-up scripts.
+// `nonCopiedSpell` (the negation of `copiedSpell`; The Heron Moon's exile trigger). Made-up scripts.
 // `hasNonManaActivatedAbility` (Ravager Wurm) stays refused: it needs a new CardFacts field in valid_selector.h.
 
 #include "game/game_config.h"

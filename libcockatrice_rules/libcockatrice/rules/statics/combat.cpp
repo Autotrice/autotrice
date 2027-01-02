@@ -13,7 +13,7 @@ namespace rules
 namespace statics
 {
 
-/// TAP-POWER-VALUE: `Mode$ TapPowerValue | ValidSA$ Activated.Crew+Vehicle[,Activated.Saddle+Mount] | ValidCard$
+/// `Mode$ TapPowerValue | ValidSA$ Activated.Crew+Vehicle[,Activated.Saddle+Mount] | ValidCard$
 /// Card.Self | Value$ <integer>|Toughness`. A creature pays Crew and/or Saddle as though its power were Value greater,
 /// or as though its toughness were its power. The one reader both the support check (here) and the server's crew
 /// payment use (server_abilities.cpp declares it); @p kinds gets bit 1 for Crew, bit 2 for Saddle, bit 4 for Station
@@ -177,11 +177,11 @@ static bool chosenByTrigger(const CardFace &face)
     return false;
 }
 
-/// CombatRestriction (CR-S2, COMBAT-RESTRICT-2).
+/// CombatRestriction.
 bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
 {
     if (ability.api == QLatin1String("AttackRestrict")) {
-        // ATTACK-RESTRICT: "no more than N creatures can attack [you] each combat"; the server reports the excess.
+        // "no more than N creatures can attack [you] each combat"; the server reports the excess.
         for (const QString &reason : AttackRestrict::parse(ability).reasons) {
             reasons.append(QStringLiteral("static:AttackRestrict:") + reason);
         }
@@ -213,7 +213,7 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
         return true;
     }
     if (ability.api == QLatin1String("IgnoreLandWalk")) {
-        // IGNORE-LANDWALK: "creatures with <landwalk> can be blocked as though they didn't have it": the server stops
+        // "creatures with <landwalk> can be blocked as though they didn't have it": the server stops
         // reporting that landwalk as an evasion (and as unblockable for must-block). `ValidKeyword$ Landwalk:X` names
         // one landwalk, `Landwalk` every landwalk, and no ValidKeyword at all every landwalk too (Staff of the Ages).
         // `ValidBlocker$` narrows which blocking creature benefits (Street Savvy); the server judges it per block.
@@ -242,7 +242,7 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
         return true;
     }
     if (ability.api == QLatin1String("NoCleanupDamage")) {
-        // NO-CLEANUP-DAMAGE: "damage isn't removed from <ValidCard> during cleanup steps" (Ancient Adamantoise,
+        // "damage isn't removed from <ValidCard> during cleanup steps" (Ancient Adamantoise,
         // Patient Zero, Uthgardt Fury). Marked damage lives on Server_Card and is only cleared when the card
         // changes zone (resetState), so nothing removes it during cleanup already: the mode holds as written.
         // Only the shapes the server can read are vouched for (a ValidCard$ selector and a battlefield or
@@ -270,13 +270,13 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
         return true;
     }
     if (ability.api == QLatin1String("AttackRequirement")) {
-        // ATTACK-REQUIREMENT: "if a <ValidCard> creature attacks, each <ValidAttacker> creature attacks if able";
+        // "if a <ValidCard> creature attacks, each <ValidAttacker> creature attacks if able";
         // the server reports the missing attacker when attackers are declared.
         reasons.append(AttackRequirement::parse(ability).reasons);
         return true;
     }
     if (ability.api == QLatin1String("CanBlockIfShadow")) {
-        // CAN-BLOCK-SHADOW: "this creature can block creatures with shadow as though they didn't have shadow"
+        // "this creature can block creatures with shadow as though they didn't have shadow"
         // (Aetherflame Wall, Heartwood Dryad, Wall of Diffusion, Aether Web). The server reads the mode when it
         // judges shadow evasion (server_combat_restrictions.cpp); ValidAttacker$ and ValidBlocker$ name which
         // pairs it covers, so only selectors it can judge are read.
@@ -306,7 +306,7 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
         }
         return true;
     }
-    // A combat restriction the server reports as advisory issues (CR-S2): supported ones don't veto the card.
+    // A combat restriction the server reports as advisory issues: supported ones don't veto the card.
     // Conditional and unknown Target$ ones are unsupported and fall through to the veto below.
     const CombatRestriction combat = CombatRestriction::parse(ability, face.svars);
     const EtbChooseSpec directionChoice = EtbChooseSpec::parse(face);
@@ -319,10 +319,10 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
     }
     if (combat.isSupported() && combat.condition.measurable(face.svars) &&
         combat.unreadableX(face.svars).isEmpty()) {
-        // COMBAT-RESTRICT-2: the combat part is applied; the other modes of a combined Mode$ stay manual.
-        // CAST-RESTRICT: a CantBeActivated part the server enforces is no longer manual.
+        // The combat part is applied; the other modes of a combined Mode$ stay manual.
+        // A CantBeActivated part the server enforces is no longer manual.
         const bool activationRead = CastRestrictionStatic::parse(ability).isSupported();
-        // HIDDEN-KW-PT: `AddPower$` / `AddToughness$` beside a hidden keyword is read by PtStatic; the line stands
+        // `AddPower$` / `AddToughness$` beside a hidden keyword is read by PtStatic; the line stands
         // only when that reader takes it as additive P/T.
         if (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness"))) {
             const PtStatic pt = PtStatic::parse(ability, face.svars);

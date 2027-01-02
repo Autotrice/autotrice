@@ -1,4 +1,4 @@
-// D1b: Continuous AddTrigger$ with Condition$ (MaxSpeed and the other gates StaticCondition reads).
+// Continuous AddTrigger$ with Condition$ (MaxSpeed and the other gates StaticCondition reads).
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

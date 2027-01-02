@@ -16,6 +16,7 @@
 #include "../server_enter_event.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -98,8 +99,7 @@ public:
             if (onTable && tapped) {
                 // TAPPED: a conjured permanent that enters tapped. The undo step deletes it, so the tap needs no
                 // undo of its own.
-                player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrTapped,
-                                          QStringLiteral("1"));
+                mutators::setCardTapped(player, ges, card, true, false);
             }
             if (library) {
                 card->setFaceDown(false); // nobody sees a library card, so there is no flip to announce
@@ -162,7 +162,7 @@ public:
         QString name = rules::MakeCardLinkSpec(link).name().trimmed();
         bool noNameLeft = false;
         if (name == QLatin1String("ChosenName")) {
-            // Q3c: the name a NameCard link earlier in this resolve chose (kept for the resolve, not read from the
+            // The name a NameCard link earlier in this resolve chose (kept for the resolve, not read from the
             // source permanent, which may hold an older choice).
             if (!ctx.remembered || !ctx.remembered->plannedChosenName) {
                 const QString reason = QStringLiteral("no card name was chosen for this MakeCard; make it by hand");
@@ -262,7 +262,7 @@ public:
         }
         const int amount = *read;
         if (noNameLeft || amount == 0) {
-            return {}; // every name is already chosen (#2806), or no copies: there is nothing to conjure
+            return {}; // every name is already chosen, or no copies: there is nothing to conjure
         }
         if (chosenNames.size() > 1 && !rememberedNames) {
             return manual; // one effect per name is not planned yet
@@ -274,7 +274,7 @@ public:
                                    QStringLiteral("param:MakeCard.LibraryPosition"), QStringLiteral("resolve"));
             return manual;
         }
-        // MADE-CARD-ATTACKING: the made card does not exist while the chain is planned, so only the chain that
+        // The made card does not exist while the chain is planned, so only the chain that
         // reads it as a whole is run: the ChangeCombatants right after sends the card into combat (it finds this
         // effect in pendingConjure and acts on the card once it exists). Any other reader of the card stays manual.
         const bool remembersMade = rules::MakeCardLinkSpec(link).rememberMade().trimmed() == QLatin1String("True");

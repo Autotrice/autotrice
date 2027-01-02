@@ -1,5 +1,5 @@
 /** @file train_t5b_repl_dmg_redirect_test.cpp
- *  @brief t5b-repl-dmg-redirect: an Effect whose DamageDone line sends damage to the card it remembers
+ *  @brief An Effect whose DamageDone line sends damage to the card it remembers
  *         (`DB$ ReplaceEffect | VarName$ Affected | VarValue$ Remembered | VarType$ Card`) redirects that damage
  *         there, and the redirect undoes as one unit. Uses made-up scripts only.
  *  @ingroup Tests

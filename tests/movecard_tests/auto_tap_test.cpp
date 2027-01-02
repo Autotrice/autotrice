@@ -1,5 +1,5 @@
 /** @file auto_tap_test.cpp
- *  @brief End-to-end server tests for Slice 2 of the Autotrice Auto-Tap system:
+ *  @brief End-to-end server tests for the Autotrice Auto-Tap system:
  *         ManaTapper::autoTapSources, CostPayer::pay, Server_Player::cmdPayCost,
  *         Command_PayCost.excluded_source_ids, Response_PayCost.auto_tap, and Command_UndoMana.
  *  @ingroup Tests
@@ -821,6 +821,34 @@ TEST_F(AutoTapServerTest, FaceDownBasicLandAppearsInAutoTapAndExecutes)
     ASSERT_EQ(paid.code, Response::RespOk);
     EXPECT_TRUE(paid.response.paid());
     EXPECT_TRUE(hidden->getTapped());
+}
+
+TEST_F(AutoTapServerTest, FaceDownBasicLandRefusalDoesNotLeakHiddenName)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *hidden = put(p0, "Test Bear");
+    hidden->setFaceDown(true);
+    EndOfTurnBuff landBuff;
+    landBuff.targetPlayerId = p0->getPlayerId();
+    landBuff.targetCardId = hidden->getId();
+    landBuff.removeCardTypes = true;
+    landBuff.addTypes = {QStringLiteral("Land"), QStringLiteral("Forest")};
+    landBuff.duration = serverrules::Duration::permanent();
+    effecthandlers::addBuffsRecordedByCaller(game, {landBuff});
+    put(p0, "Test Unknown Ability Loss");
+
+    ManaTapper tapper(game, p0, server.library);
+    const ManaTapResult unknownLoss = tapper.check(hidden, 0, {});
+    EXPECT_EQ(unknownLoss.status, ManaTapResult::Refused);
+    EXPECT_TRUE(unknownLoss.reason.contains(QStringLiteral("a face-down permanent")))
+        << unknownLoss.reason.toStdString();
+    EXPECT_FALSE(unknownLoss.reason.contains(QStringLiteral("Test Bear"))) << unknownLoss.reason.toStdString();
+
+    hidden->setPhasedOut(true);
+    const ManaTapResult phasedOut = tapper.check(hidden, 0, {});
+    EXPECT_EQ(phasedOut.status, ManaTapResult::Refused);
+    EXPECT_TRUE(phasedOut.reason.contains(QStringLiteral("a face-down permanent"))) << phasedOut.reason.toStdString();
+    EXPECT_FALSE(phasedOut.reason.contains(QStringLiteral("Test Bear"))) << phasedOut.reason.toStdString();
 }
 
 } // namespace

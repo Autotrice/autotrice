@@ -165,7 +165,7 @@ bool InnerDecklistNode::compareName(AbstractDecklistNode *other) const
 }
 
 /**
- * DECK-FOIL: the finish named by a card's `foil` attribute. A plain flag ("1", "true") is traditional foil; a finish
+ * The finish named by a card's `foil` attribute. A plain flag ("1", "true") is traditional foil; a finish
  * name is kept as lowercase letters only (at most 32), so a client can't send arbitrary text to every player.
  */
 static QString foilFinishFromAttribute(const QString &raw)

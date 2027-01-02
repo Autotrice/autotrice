@@ -1,5 +1,5 @@
 /** @file t8_298_dealdamage_rememberamount_server_test.cpp
- *  @brief t8-298 p3: DealDamage RememberAmount$ remembers the damage really dealt (prevented damage counts 0), and a
+ *  @brief DealDamage RememberAmount$ remembers the damage really dealt (prevented damage counts 0), and a
  *         redirect body that replaces the damage refuses the link. Made-up cards.
  *  @ingroup Tests
  */

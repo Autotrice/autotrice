@@ -55,7 +55,7 @@ TEST(ProxyArt, TheSamePictureGetsTheSameId)
     EXPECT_NE(prepare(png).pictureId, prepare(encode(card(Qt::yellow), "PNG")).pictureId);
 }
 
-// #4894: an upload belongs to one account and one card, so no other upload shares its id.
+// An upload belongs to one account and one card, so no other upload shares its id.
 TEST(ProxyArt, AnUploadsIdIsItsOwn)
 {
     const QByteArray red = prepare(encode(card(Qt::red), "PNG")).jpeg;

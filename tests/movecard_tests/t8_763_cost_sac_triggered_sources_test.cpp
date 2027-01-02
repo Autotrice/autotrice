@@ -1,5 +1,5 @@
 /** @file damage_done_offers_test.cpp
- *  @brief DamageDone triggers offered when damage is dealt (TRIG-S7b): combat damage and the Damage effect.
+ *  @brief DamageDone triggers offered when damage is dealt: combat damage and the Damage effect.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

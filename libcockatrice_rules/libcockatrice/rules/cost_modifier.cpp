@@ -217,7 +217,7 @@ void parseActivator(const QString &text, CostModifier &mod)
     } else if (mod.activatorText == QLatin1String("You")) {
         mod.activator = Activator::You;
     } else if (mod.activatorText == QLatin1String("Player")) {
-        mod.activator = Activator::Any; // W23-1: every player who casts or activates
+        mod.activator = Activator::Any; // Every player who casts or activates
     } else if (PlayerSpec::parse(mod.activatorText).isOpponentsOnly()) {
         mod.activator = Activator::Opponent;
     } else if (mod.activatorText == QLatin1String("You.Active")) {
@@ -373,7 +373,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         if (activatedOnly && mod.applies == Applies::Ability) {
             // An activated-ability filter: the pricing seam reads it, and vetoes when it can't.
         } else if (spellOnly && mod.validSpellSelector.isSupported() && !xCost) {
-            // (`Spell.XCost<op><n>` stays manual, #2533: the X isn't known where a cost is priced.)
+            // (`Spell.XCost<op><n>` stays manual: the X isn't known where a cost is priced.)
             // A `Spell.<prop>` filter prices spells; the pricing seam matches it against the spell being priced.
             mod.applies = Applies::Spell;
         } else if (specialOnly && mod.validSpellSelector.isSupported()) {
@@ -466,7 +466,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         mod.reasons.append(QStringLiteral("no-amount"));
     }
 
-    // COST-COND: IsPresent$ / CheckSVar$ / named Condition$ are read by StaticCondition and measured at cast time;
+    // IsPresent$ / CheckSVar$ / named Condition$ are read by StaticCondition and measured at cast time;
     // ValidTarget$ is matched against the arrows. The rest still keeps the modifier manual.
     mod.condition = StaticCondition::parseParams(ability);
     for (const QString &why : mod.condition.reasons) {
@@ -538,7 +538,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
                                probe.contains(QLatin1String("CheckTgt"));
         }
     }
-    // CS5: "the first <kind> spell you cast each turn". The server counts the activator's earlier matching casts when
+    // "the first <kind> spell you cast each turn". The server counts the activator's earlier matching casts when
     // it prices the spell; only a spell price (`Type$ Spell`) has a cast history to read.
     const bool firstSpellOnly =
         ability.param(key("OnlyFirstSpell")).trimmed() == QLatin1String("True") && mod.applies == Applies::Spell;

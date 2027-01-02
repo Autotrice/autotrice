@@ -1,5 +1,5 @@
 /** @file spree_modecost_test.cpp
- *  @brief W22-15: Spree / Tiered ModeCost$ payment, cast-time modal selection, and undo.
+ *  @brief Spree / Tiered ModeCost$ payment, cast-time modal selection, and undo.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file t8_586_mutate_cast_cost_target_and_resolve_into_test.cpp
- *  @brief KW-MUTATE: `K:Mutate:<cost>` is an alternative cost; the spell's target is its arrow; on resolve it merges
+ *  @brief `K:Mutate:<cost>` is an alternative cost; the spell's target is its arrow; on resolve it merges
  *         into a non-Human creature its caster owns (over or under) instead of entering, or enters when the target
  *         is illegal. One undo takes the whole resolve back. Made-up scripts only.
  *  @ingroup Tests
@@ -183,7 +183,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

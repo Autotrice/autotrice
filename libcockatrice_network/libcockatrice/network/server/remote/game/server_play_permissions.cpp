@@ -34,6 +34,7 @@
 #include <libcockatrice/rules/link_specs/play_permissions_link_spec.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/rules_primitives.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
@@ -181,7 +182,7 @@ bool hasEscape(Server_Game *game, const Server_Card *card)
         rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Escape).kind != rules::AltCastSpec::None) {
         return true;
     }
-    // GRAVEYARD-KEYWORDS: an Escape a Pump granted the card in the graveyard (grantedGraveyardKeywordsOf).
+    // An Escape a Pump granted the card in the graveyard (grantedGraveyardKeywordsOf).
     return library &&
            grantedGraveyardAltOf(game, *library, card, rules::AltCastSpec::Escape).kind != rules::AltCastSpec::None;
 }
@@ -211,13 +212,9 @@ bool hostZoneMatches(const QString &effectZones, const QString &zoneName)
         if (effectZone == QLatin1String("All")) {
             return true;
         }
-        if (effectZone == QLatin1String("Battlefield") && zoneName == ZoneNames::TABLE) {
-            return true;
-        }
-        if (effectZone == QLatin1String("Graveyard") && zoneName == ZoneNames::GRAVE) {
-            return true;
-        }
-        if (effectZone == QLatin1String("Exile") && zoneName == ZoneNames::EXILE) {
+        const bool hostZone =
+            zoneName == ZoneNames::TABLE || zoneName == ZoneNames::GRAVE || zoneName == ZoneNames::EXILE;
+        if (hostZone && effectZone == rules::forgeWordOf(zoneName)) {
             return true;
         }
     }
@@ -340,7 +337,7 @@ void collectCandidates(Server_Game *game,
                 p.withFlash = spec.withFlash;
                 p.castMode = spec.castMode;
                 if (group > 0) {
-                    // LIVE-LIMIT: derived (ThisTurn, grouped), never stored in grants: the caller records the
+                    // Derived (ThisTurn, grouped), never stored in grants: the caller records the
                     // card as a member of the group and appends the offer to its answer.
                     p.duration = PlayDuration::ThisTurn;
                     p.epoch = epoch;
@@ -373,7 +370,7 @@ void addStaticPermissions(Server_Game *game,
         return;
     }
     PlayPermissionBook &book = game->getPlayBook();
-    // R6a: MayPlay statics other permanents grant (`AddStaticAbility$`), read for each receiver as its own.
+    // MayPlay statics other permanents grant (`AddStaticAbility$`), read for each receiver as its own.
     const StaticGrants playGrants(game, library, false, false, true);
     // A static grants to the controller of its host (the player whose battlefield it is on, else the owner), unless
     // `MayPlayPlayer$` names someone else: then the hosts of every player are read.
@@ -415,7 +412,7 @@ void addStaticPermissions(Server_Game *game,
                     }
                     return *board;
                 };
-                // R6a: @p svarFace holds the line's SVars (the host's own face, or the grantor's for a granted line);
+                // @p svarFace holds the line's SVars (the host's own face, or the grantor's for a granted line);
                 // @p grantSvar names the granted line, empty for a printed one.
                 auto handleStatic = [&](const rules::CardFace &svarFace, const rules::ScriptAbility &ability, int si,
                                         const QString &grantSvar) {
@@ -435,7 +432,7 @@ void addStaticPermissions(Server_Game *game,
                         return;
                     }
                     if (spec.affected.usesX()) {
-                        // VALID-TAIL: `cmcLEX` reads SVar X from the host's own script (Maralen, Fae Ascendant).
+                        // `cmcLEX` reads SVar X from the host's own script (Maralen, Fae Ascendant).
                         const rules::CountExpr expr =
                             rules::CountExpr::parseAmount(QStringLiteral("X"), svarFace.svars);
                         const std::optional<int> x = expr.isSupported() ? expr.evaluate(ensureBoard()) : std::nullopt;
@@ -449,7 +446,7 @@ void addStaticPermissions(Server_Game *game,
                         // A gated permission lists nothing while the gate fails, and nothing while it can't be told.
                         return;
                     }
-                    // LIVE-LIMIT: `MayPlayLimit$ N` shares one group id across every card this static matches, stable
+                    // `MayPlayLimit$ N` shares one group id across every card this static matches, stable
                     // for the rest of the turn (see PlayPermissionBook::liveLimitGroup); once its N plays are spent,
                     // nothing more is offered for the rest of the turn.
                     int group = 0;
@@ -474,14 +471,14 @@ void addStaticPermissions(Server_Game *game,
                         out.append(book.liveLimitOffers(group, freshForGroup));
                     }
                 };
-                // R6a: liveStaticsOf adds a Station line's grants while its threshold holds (Exploration Broodship);
+                // liveStaticsOf adds a Station line's grants while its threshold holds (Exploration Broodship);
                 // a Station permanent is on the battlefield, so the other zones keep the plain printed list.
                 const bool onTable = hostZoneName == ZoneNames::TABLE;
                 const QList<rules::ScriptAbility> live = onTable ? liveStaticsOf(source, *face) : face->statics;
                 for (int si = 0; si < live.size(); ++si) {
                     handleStatic(*face, live[si], si, {});
                 }
-                // R6a: AddStaticAbility$ MayPlay lines other permanents grant this one, and (t8-1036) the
+                // AddStaticAbility$ MayPlay lines other permanents grant this one, and the
                 // `staticAbilities$` MayPlay line an Animate gave a card kept in exile (Monk Class).
                 if ((onTable || hostZoneName == ZoneNames::EXILE) && !playGrants.empty()) {
                     for (const GrantedStatic &granted : playGrants.of(source)) {
@@ -495,7 +492,7 @@ void addStaticPermissions(Server_Game *game,
     }
 }
 
-/// MAYPLAY-LIVE: the permissions of the Effects in force whose `MayPlay$` static names a whole zone ("until end of
+/// The permissions of the Effects in force whose `MayPlay$` static names a whole zone ("until end of
 /// turn, you may play cards from your graveyard"). Judged from the board each time, like a printed static, so a card
 /// that arrives later is covered; the effect's own duration, pruning and undo end it.
 void addEffectPermissions(Server_Game *game,
@@ -571,7 +568,7 @@ void addEffectPermissions(Server_Game *game,
     }
 }
 
-/// CASTABLE-REASON: the casts from the player's own exile and graveyard that a keyword or a mark on the card allows
+/// The casts from the player's own exile and graveyard that a keyword or a mark on the card allows
 /// right now, by the same reads the payment prices them with (server_mana.cpp). Listed for the client only: they are
 /// not in playPermissionsOf, which also drives spend offers and the Aftermath check. A card that already has a
 /// permission is skipped, so its own reason stays.
@@ -782,7 +779,7 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
     const bool turnBegan = epoch != lastEpoch;
     lastEpoch = epoch;
     if (turnBegan) {
-        // LIVE-LIMIT: a per-turn budget starts over. Stored groups that outlive the turn keep their limit; the
+        // A per-turn budget starts over. Stored groups that outlive the turn keep their limit; the
         // rest are dropped with their group.
         liveGroups.clear();
         limitMembers.clear();
@@ -800,7 +797,7 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
             }
         }
     }
-    // LIVE-LIMIT: every card a group has offered is recorded (from the grant, or found by id when a restored grant
+    // Every card a group has offered is recorded (from the grant, or found by id when a restored grant
     // carries no card), so a later play, or its undo, can be seen.
     for (const PlayPermission &g : grants) {
         if (g.limitGroup <= 0) {
@@ -821,7 +818,7 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
                             g.cardZoneChanges >= 0 ? g.cardZoneChanges : card->getZoneChanges()});
         }
     }
-    // LIVE-LIMIT: a member that is on the stack or the battlefield has been played, and so has one that left the
+    // A member that is on the stack or the battlefield has been played, and so has one that left the
     // zone it was offered from and came back (a resolved spell, a destroyed permanent). A slot stays spent for the
     // turn: only a cast actually taken back (giveBackLimit) gives it back. A card that came back from the library
     // (a mill redone after its undo, or milled again) is a fresh object put into the zone, not a played card.
@@ -1321,7 +1318,7 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
                 continue;
             }
             if (spec.filtered) {
-                // PLAYED-LAND-FILTER: the forbid names only the lands its selector matches; with no land to judge,
+                // The forbid names only the lands its selector matches; with no land to judge,
                 // or an answer that isn't a plain yes, it forbids nothing.
                 if (!played) {
                     continue;
@@ -1380,7 +1377,7 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
             }
         }
     }
-    // AG3: an Animate's `staticAbilities$` AdjustLandPlays line. The buff is the grant (it ends with its duration, the
+    // An Animate's `staticAbilities$` AdjustLandPlays line. The buff is the grant (it ends with its duration, the
     // permanent leaving or the resolve being undone); the line is the animating card's SVar, held by the permanent's
     // controller. A later lose-all-abilities on the permanent drops it.
     for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
@@ -1707,7 +1704,7 @@ CastPrice castPriceThroughStatic(Server_Game *game,
             return price;
         }
     }
-    // MAYPLAY-ALT: a stored grant carries an alternative mana cost too (an airbent card exiled with {2} to cast).
+    // A stored grant carries an alternative mana cost too (an airbent card exiled with {2} to cast).
     if (price.altMana.isEmpty()) {
         price.altMana = game->getPlayBook().castAltManaOf(casterId, spell);
     }
@@ -2035,7 +2032,7 @@ void fillPlayState(Server_Game *game, int playerId, ServerInfo_PlayerProperties 
 
 namespace
 {
-/// M1-4: notes, for each card of @p move, the permanents whose permission lets @p playerId play it from where it is.
+/// Notes, for each card of @p move, the permanents whose permission lets @p playerId play it from where it is.
 void noteCastThroughSources(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             int playerId,
@@ -2086,7 +2083,7 @@ PlayCheck beginManualPlay(Server_Game *game, int playerId, const GameCommand &co
     }
     const Command_MoveCard &move = command.GetExtension(Command_MoveCard::ext);
     const int startId = move.has_start_player_id() ? move.start_player_id() : playerId;
-    // M1-4: a card put on the caster's stack from a zone it may be cast from through a permission. The permitting
+    // A card put on the caster's stack from a zone it may be cast from through a permission. The permitting
     // sources are noted now: "exiled with this" and a spent once-per-turn permission cannot be read after the move.
     if (move.target_zone() == ZoneNames::STACK && move.target_player_id() == playerId &&
         (move.start_zone() == ZoneNames::GRAVE || move.start_zone() == ZoneNames::EXILE ||
@@ -2107,7 +2104,7 @@ PlayCheck beginManualPlay(Server_Game *game, int playerId, const GameCommand &co
         }
     }
     check.startZone = QString::fromStdString(move.start_zone());
-    // CS7: a land played through a permission notes its sources like a spell cast through one (the move is one zone
+    // A land played through a permission notes its sources like a spell cast through one (the move is one zone
     // change; finishManualPlay raises LandPlayed once it has happened).
     if (move.start_zone() == ZoneNames::GRAVE || move.start_zone() == ZoneNames::EXILE ||
         move.start_zone() == ZoneNames::DECK || move.start_zone() == ZoneNames::SIDEBOARD) {
@@ -2144,11 +2141,8 @@ void finishManualPlay(Server_Game *game, int playerId, const PlayCheck &check, G
         }
         const int most = maxLandPlays(game, playerId, affectedZoneWordOf(check.startZone), card);
         if (most != kUnlimitedLandPlays && played > most) {
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::LAND_PLAY_LIMIT);
-            notice.set_value(played);
-            notice.set_card_id(card->getId());
-            notice.set_card_name(effecthandlers::nameOf(card).toStdString());
+            Event_GameLogNotice notice = effecthandlers::makeNotice(
+                Event_GameLogNotice::LAND_PLAY_LIMIT, effecthandlers::nameOf(card), {}, played, card->getId());
             ges.enqueueGameEvent(notice, playerId);
         }
     }

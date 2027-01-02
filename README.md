@@ -113,7 +113,7 @@ Docker support files live in [Dockerfile](Dockerfile) and [docker-compose.yml](d
 
 ## Contributing & License
 
-- Branch from `develop` (one slice per PR; keep [docs/proto-registry.md](docs/proto-registry.md) updated when adding protobuf fields).
+- Branch from `develop` (one slice per PR; regenerate [docs/proto-registry.md](docs/proto-registry.md) with `scripts/gen_proto_registry.py` when adding protobuf fields).
 - Rules must stay generic — never branch on card names.
 - Format modified C++ files with `./format.sh`.
 - Commits and PRs must not include AI `Co-authored-by` or `Generated with` attribution lines (enforced by [.github/workflows/no-agent-attribution.yml](.github/workflows/no-agent-attribution.yml)).

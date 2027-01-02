@@ -54,7 +54,7 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen, con
     rest.params.removeIf([](const QPair<QString, QString> &p) {
         return p.first == QLatin1String("Defined") || p.first == QLatin1String("Origin");
     });
-    // TARGETONLY-CHOICES: `Choices$ Player` next to a player target (Curious Herd: `ValidTgts$ Opponent |
+    // `Choices$ Player` next to a player target (Curious Herd: `ValidTgts$ Opponent |
     // Choices$ Player`) picks nothing the link would act on: TargetOnly only reads its targets, and the target is
     // already the player. Any other Choices value would name a card to choose that nothing here chooses, so it stays
     // manual.
@@ -64,7 +64,7 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen, con
         rest.params.removeIf([](const QPair<QString, QString> &p) { return p.first == QLatin1String("Choices"); });
     }
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
-    // GRANT-TARGETONLY: `staticAbilities$ A` gives each target the combat-mode static (MustAttack, CantBlock ...) SVar
+    // `staticAbilities$ A` gives each target the combat-mode static (MustAttack, CantBlock ...) SVar
     // A holds until end of turn (Norritt). It is the Animate reader's judgment of the same line, narrowed to statics
     // the combat readers take from the buff: no P/T, keywords or SVar-naming lines, which a target-only link has no
     // way to apply.
@@ -91,7 +91,7 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen, con
         }
     }
     if (!ability.has(QStringLiteral("ValidTgts"))) {
-        // A1: with no ValidTgts$ the link names its cards by `Defined$`, read as the server's definedresolver does:
+        // With no ValidTgts$ the link names its cards by `Defined$`, read as the server's definedresolver does:
         // Self, Targeted (an earlier link's card), Remembered or TriggeredCard. A bare `You` names a player: nothing to
         // pick or remember, so it is a no-op. Any other form stays manual.
         if (!ability.has(QStringLiteral("Defined"))) {
@@ -118,7 +118,7 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen, con
             reasons.append(QStringLiteral("targets:TargetOnly.Origin"));
         }
     }
-    // TGTZONE / S1a1: the target is chosen in the zones the shared TgtZone$ reader knows (Battlefield, Graveyard,
+    // The target is chosen in the zones the shared TgtZone$ reader knows (Battlefield, Graveyard,
     // Exile, Stack); any other zone stays manual.
     if (ability.has(QStringLiteral("TgtZone")) && !targetZonesSupported(ability)) {
         reasons.append(QStringLiteral("targets:TargetOnly.TgtZone"));
@@ -164,7 +164,7 @@ void registerTargetOnlyChecks(EffectRegistry &registry)
 {
     EffectCheck check;
     check.check = listCheck(checkTargetOnly);
-    // #2283: checkTargetOnly judges Defined$ against the forms target_only_handler reads; the rest stay manual.
+    // checkTargetOnly judges Defined$ against the forms target_only_handler reads; the rest stay manual.
     check.readsDefined = [](const ScriptAbility &, const QString &) { return false; };
     registry.add(QStringLiteral("TargetOnly"), check);
 }

@@ -1,5 +1,5 @@
 /** @file train_t8_080_static_abilities_small_single_effect_pieces_4_test.cpp
- *  @brief T8-080 (4 of 4): the restriction pieces the server now enforces: `CantSacrifice` limited to an opponent's
+ *  @brief The restriction pieces the server enforces: `CantSacrifice` limited to an opponent's
  *         spell or ability, `CantCrew`, `CantPhaseIn` / `CantPhaseOut` and `CantTransform`. Made-up cards.
  *  @ingroup Tests
  */
@@ -129,7 +129,7 @@ protected:
 
 } // namespace
 
-// The parse side: every form in the slice is read now (no reason), so the cards leave the coverage dump.
+// The parse side: every form here is read (no reason), so the cards leave the coverage dump.
 TEST_F(RestrictionPiecesTest, ParserReadsTheFormsOfTheSlice)
 {
     const rules::CantSacrificeStatic sac = rules::CantSacrificeStatic::parse(

@@ -1,4 +1,4 @@
-// t8-235 part 2: shares-with references (`ExiledWithSource`) and `LastCastThisTurn`.
+// Shares-with references (`ExiledWithSource`) and `LastCastThisTurn`.
 // Scripts are made-up cards; the CardFacts are built by hand to judge the selector itself.
 
 #include <gtest/gtest.h>

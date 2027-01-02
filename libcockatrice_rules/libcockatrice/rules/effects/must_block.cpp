@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 // MustBlock: the support side. The resolve side is game/effects/must_block_handler.cpp in the network library.
 //
-// "Target creature blocks this creature this turn if able" (COMBAT-REQS). The blockers are one targeted creature or
+// "Target creature blocks this creature this turn if able". The blockers are one targeted creature or
 // the creatures a card-valued Defined$ names; the attackers are the ability's own permanent, the parent link's target
 // (DefinedAttacker$ ParentTarget) or a card-valued DefinedAttacker$ (TriggeredAttacker, `Valid ...`). Duration$
 // UntilEndOfCombat is read as this turn: the requirement only matters while blocks are declared. A chooser picking

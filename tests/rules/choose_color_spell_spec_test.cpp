@@ -81,7 +81,7 @@ TEST(ChooseColorSpellSpecTest, OutOfScopeShapesStayRefused)
 
 TEST(ChooseColorSpellSpecTest, AChooseTypeChainReadsTheMassDestroyAndStaysRefusedForOthers)
 {
-    // J8: DestroyAll reads a chosen type (Extinction, Kindred Dominance) as well as a colour.
+    // DestroyAll reads a chosen type (Extinction, Kindred Dominance) as well as a colour.
     EXPECT_TRUE(readerReasons("ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext",
                               "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.IsNotChosenType")
                     .isEmpty());
@@ -96,7 +96,7 @@ TEST(ChooseColorSpellSpecTest, AChooseTypeChainReadsTheMassDestroyAndStaysRefuse
 
 TEST(ChooseColorSpellSpecTest, DigDigUntilDiscardAndAnimateReadTheChoice)
 {
-    // Q3a: dig / dig-until / discard pick / animate build their facts through applySpellChosenType.
+    // Dig / dig-until / discard pick / animate build their facts through applySpellChosenType.
     EXPECT_TRUE(supported("ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBDig",
                           "SVar:DBDig:DB$ Dig | DigNum$ 4 | ChangeNum$ All | ChangeValid$ Creature.ChosenType | "
                           "DestinationZone$ Hand"));

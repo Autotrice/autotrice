@@ -262,7 +262,7 @@ TEST(CombatRestriction, TargetYouAndPlaneswalkerAreSupported)
     EXPECT_EQ(perm.defenderSelectors[0].matches(creature(true)), Match::Yes);
     EXPECT_EQ(perm.defenderSelectors[0].matches(creature(false)), Match::No);
 
-    // JACE-TARGET: a planeswalker subtype selector (Forge's `Jace.YouCtrl`-style Target$) parses like any other
+    // A planeswalker subtype selector (Forge's `Jace.YouCtrl`-style Target$) parses like any other
     // permanent/planeswalker/battle ValidCard$ alternative; the server judges it against the attacked card's facts.
     const CombatRestriction jace = parse("Mode$ CantAttack | ValidCard$ Creature | Target$ Jace.YouCtrl");
     EXPECT_TRUE(jace.isSupported());
@@ -281,7 +281,7 @@ TEST(CombatRestriction, TargetYouAndPlaneswalkerAreSupported)
     EXPECT_TRUE(bad.isSupported());
 }
 
-// ---- COMBAT-RESTRICT-2: combined modes ----
+// ---- Combined modes ----
 
 TEST(CombatRestriction, CantAttackCantBlockCombined)
 {
@@ -316,7 +316,7 @@ TEST(CombatRestriction, CombinedWithConditionIsSupported)
     EXPECT_TRUE(r.condition.hasSVarCheck);
 }
 
-// HIDDEN-KW: `AddHiddenKeyword$ CARDNAME can't block.` on a Continuous static is a CantBlock restriction.
+// `AddHiddenKeyword$ CARDNAME can't block.` on a Continuous static is a CantBlock restriction.
 TEST(CombatRestriction, HiddenKeywordCantBlock)
 {
     const CombatRestriction r =
@@ -425,7 +425,7 @@ TEST(CombatRestriction, CantBlockByValidBlockerPropertiesAndAttackerRelative)
     EXPECT_FALSE(parse("Mode$ CantBlockBy | ValidAttackerRelative$ Card.Self").isSupported());
 }
 
-// COMBAT-STATICS: a Pump grants evasion keywords (Fear, Intimidate, ...); unknown keywords stay unsupported.
+// A Pump grants evasion keywords (Fear, Intimidate, ...); unknown keywords stay unsupported.
 TEST(CombatStatics, PumpGrantsEvasionKeywords)
 {
     QStringList bad;

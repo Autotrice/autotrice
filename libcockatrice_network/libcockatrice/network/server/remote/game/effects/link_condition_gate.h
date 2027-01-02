@@ -9,7 +9,7 @@
 #include <libcockatrice/rules/link_condition.h>
 
 /**
- * CONDITION-GATE: measures a chain link's `ConditionPresent$` / `ConditionDefined$` / `ConditionCompare$` gate
+ * Measures a chain link's `ConditionPresent$` / `ConditionDefined$` / `ConditionCompare$` gate
  * (rules::LinkGate) when the resolver plans the link. Planning only: it changes nothing.
  */
 namespace linkgate
@@ -20,7 +20,7 @@ const QString &skip();
 
 /// The server's zone name (ZoneNames) for a Forge `ConditionZone$` word other than Battlefield: the server keys its
 /// zones `grave`, `hand` and so on, so the Forge word itself finds no zone.
-const char *conditionZoneName(const QString &forgeZone);
+QString conditionZoneName(const QString &forgeZone);
 
 /// Measures the gate of @p links[@p index] (the resolve's supported links as written, before
 /// rules::LinkGate::without) when the resolver plans it. Returns an empty string when the link runs (or has no gate

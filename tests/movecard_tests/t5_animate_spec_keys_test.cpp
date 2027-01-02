@@ -1,5 +1,5 @@
 /** @file t5_animate_spec_keys_test.cpp
- *  @brief t5a-animate-spec-keys: every parameter reason of the Animate / Continuous-grant parsers names the API that
+ *  @brief Every parameter reason of the Animate / Continuous-grant parsers names the API that
  *         emitted it, and RemoveTypes/RemoveKeywords/HiddenKeywords/CharacteristicDefining/AddPower are read.
  *         Made-up scripts only.
  *  @ingroup Tests

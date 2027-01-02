@@ -60,7 +60,7 @@ bool AttachSpec::Enchant::allowsPlayer(int playerId, int controllerId) const
 bool AttachSpec::parseEquip(const QString &keyword, Equip &out)
 {
     const QStringList f = keyword.split(QLatin1Char(':'));
-    // KW-FORTIFY (CR 702.67): `Fortify:<cost>` is the Equip shape aimed at a land you control.
+    // CR 702.67: `Fortify:<cost>` is the Equip shape aimed at a land you control.
     const bool fortify = !f.isEmpty() && f.first() == QLatin1String("Fortify");
     if (f.size() < 2 || (f.first() != QLatin1String("Equip") && !fortify) || f.at(1).trimmed().isEmpty()) {
         return false;
@@ -272,7 +272,7 @@ bool AttachSpec::parseAbility(const CardFace *face, const ScriptAbility &line, A
         out.cost = Cost::forSpell(*face, line);
     }
     out.validTgts = line.param(QStringLiteral("ValidTgts")).trimmed();
-    // CURSE-ATTACH: a bare `Player`/`Opponent` ValidTgts (a Curse's synthetic ability) names a player, not a card
+    // A bare `Player`/`Opponent` ValidTgts (a Curse's synthetic ability) names a player, not a card
     // type; ValidSelector::parse would call it unsupported (as parseEnchant already knows for `K:Enchant:Player`).
     if (!out.validTgts.isEmpty() && ValidSelector::parsePlayerWord(out.validTgts) == ValidSelector::PlayerWord::None) {
         out.tgts = ValidSelector::parse(out.validTgts);
@@ -331,7 +331,7 @@ bool AttachSpec::activatedAbility(const CardFace &face, int index, ScriptAbility
             return true;
         }
     }
-    // KW-CREW: the Crew keywords follow the Equip ones.
+    // The Crew keywords follow the Equip ones.
     for (const QString &keyword : face.keywords) {
         int power = 0;
         int limit = 0;
@@ -340,14 +340,14 @@ bool AttachSpec::activatedAbility(const CardFace &face, int index, ScriptAbility
             return true;
         }
     }
-    // KW-STATION: the Station keywords follow the Crew ones.
+    // The Station keywords follow the Crew ones.
     for (const QString &keyword : face.keywords) {
         if (isStation(keyword) && n-- == 0) {
             out = stationAsAbility();
             return true;
         }
     }
-    // KW-SADDLE: the Saddle keywords follow the Station ones.
+    // The Saddle keywords follow the Station ones.
     for (const QString &keyword : face.keywords) {
         int power = 0;
         if (parseSaddle(keyword, power) && n-- == 0) {
@@ -355,7 +355,7 @@ bool AttachSpec::activatedAbility(const CardFace &face, int index, ScriptAbility
             return true;
         }
     }
-    // KW-CRAFT: the Craft keywords follow the Saddle ones.
+    // The Craft keywords follow the Saddle ones.
     for (const QString &keyword : face.keywords) {
         const CraftSpec craft = CraftSpec::parse(keyword);
         if (craft.present && n-- == 0) {

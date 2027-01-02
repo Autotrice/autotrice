@@ -1,4 +1,4 @@
-// t8-111: TapsForMana bonuses the mana path could not read: the trigger's intervening-if gate
+// TapsForMana bonuses the mana path could not read: the trigger's intervening-if gate
 // (`IsPresent$`, `PresentDefined$`, `CheckDefinedPlayer$`) and a counted fixed `Produced$` amount.
 // Scripts are made-up cards.
 

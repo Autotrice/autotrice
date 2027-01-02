@@ -9,7 +9,7 @@ class GameEventStorage;
 class ResponseContainer;
 class Server_AbstractParticipant;
 
-/// L1 (docs/forge-rules.md, "Shortcuts"): repeat one command from the proposer's journal a number of times. Each
+/// docs/forge-rules.md, "Shortcuts"): repeat one command from the proposer's journal a number of times. Each
 /// repeat goes through processGameCommand like a command a client sent, so every rule and refusal applies
 /// unchanged.
 namespace shortcut

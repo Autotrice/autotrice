@@ -1,5 +1,5 @@
 // Made-up Forge-syntax cards (no card names are special-cased); the shapes are the ones the
-// continuous-static lines of the slice use.
+// continuous-static lines use.
 
 #include "test_helpers.h"
 
@@ -38,7 +38,7 @@ QStringList reasonsOf(const CardFace &f)
 } // namespace
 
 // Blood Sun: lands lose all abilities except mana abilities (RemoveNonManaAbilities$). Only selectors read that
-// loss yet, so the line stays manual until #3020; this spec test only checks that it parses cleanly with that reason.
+// loss yet, so the line stays manual; this spec test only checks that it parses cleanly with that reason.
 TEST(ContinuousStaticKeys316, RemoveNonManaAbilitiesOnLands)
 {
     const CardFace f = parseFace("Name:Test Sun\n"
@@ -47,7 +47,6 @@ TEST(ContinuousStaticKeys316, RemoveNonManaAbilitiesOnLands)
                                  "S:Mode$ Continuous | Affected$ Land | RemoveNonManaAbilities$ True\n");
     const QStringList reasons = reasonsOf(f);
     // Only selectors read those facts. Activation, triggers, statics and keywords don't, so the line stays manual
-    // (#3020).
     EXPECT_TRUE(reasons.contains(QStringLiteral("static-param:Continuous.RemoveNonManaAbilities")))
         << reasons.join(",").toStdString();
 }
@@ -96,7 +95,7 @@ TEST(ContinuousStaticKeys316, SetPowerBesideAddColorTypeAndKeyword)
 
 // Spark Rupture: a card-type removal beside SetPower$ AffectedX. The Affected$ selector tests the Planeswalker card
 // type the removal takes away, so the affected set would be re-matched on the changed types: that stays manual
-// (M409), not a key this slice owns. It is recorded here as the boundary of SetPower$ AffectedX beside a type removal.
+// here. It marks the boundary of SetPower$ AffectedX beside a type removal.
 TEST(ContinuousStaticKeys316, CardTypeRemovalOnTypeTestedSelectorStaysManual)
 {
     const CardFace f =

@@ -128,7 +128,7 @@ bool setCardCounter(GameEventStorage &ges,
         }
         game->noteCardEvent(rules::TriggerSpec::Event::CounterAddedOnce, card, ownerId, nullptr, QString(), kind,
                             card->getCounter(counterId) - before); // TriggerCount$Amount
-        // TRIGGER-MODES-5: Mode$ CounterAdded fires once per counter; each carries the running count of that kind.
+        // Mode$ CounterAdded fires once per counter; each carries the running count of that kind.
         const int added = qMin(card->getCounter(counterId) - before, 50);
         for (int i = 1; i <= added; ++i) {
             game->noteCardEvent(rules::TriggerSpec::Event::CounterAdded, card, ownerId, nullptr, QString(), kind,
@@ -196,13 +196,13 @@ void changeLife(Server_Player *player,
                 QList<ResolveUndoStep> *undoSteps,
                 bool isDamage)
 {
-    // CANT-CHANGE-LIFE: forward changes only. Undo calls Server_Player::changeLife, which nothing locks.
+    // Forward changes only. Undo calls Server_Player::changeLife, which nothing locks.
     if ((delta > 0 && !serverrules::canGainLife(player)) || (delta < 0 && !serverrules::canLoseLife(player))) {
         delta = 0;
     }
-    // LIFE-GAIN-REPLACE: a gain (also SetLife / ExchangeLife upwards, CR 119.5) goes through the "plus N" and "twice"
+    // A gain (also SetLife / ExchangeLife upwards, CR 119.5) goes through the "plus N" and "twice"
     // lines; 0 and a locked gain were settled above and stay 0. The undo step keeps what really came.
-    // S5c: a loss goes through the `LifeReduced` lines that limit it (Worship and the like), when it is damage.
+    // A loss goes through the `LifeReduced` lines that limit it (Worship and the like), when it is damage.
     Server_Game *game = player->getGame();
     if (delta != 0 && game && game->getAutomateCardEffects() && game->getRoom() && game->getRoom()->getServer()) {
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
@@ -235,13 +235,11 @@ void changeLife(Server_Player *player,
                     gain ? QStringLiteral("GainLife") : QStringLiteral("LifeReduced"),
                     QStringLiteral("a life replacement the server can't apply may change this change"),
                     QStringLiteral("changeLife"));
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-                notice.set_card_id(unreadable->getId());
-                notice.set_card_name(effecthandlers::nameOf(unreadable).toStdString());
-                notice.set_reason(QStringLiteral("%1 may change the life %2 %3; adjust the life total by hand")
-                                      .arg(effecthandlers::nameOf(unreadable), player->getPlayerName(), what)
-                                      .toStdString());
+                Event_GameLogNotice notice = effecthandlers::makeNotice(
+                    Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, effecthandlers::nameOf(unreadable),
+                    QStringLiteral("%1 may change the life %2 %3; adjust the life total by hand")
+                        .arg(effecthandlers::nameOf(unreadable), player->getPlayerName(), what),
+                    std::nullopt, unreadable->getId());
                 ges.enqueueGameEvent(notice, player->getPlayerId());
             }
         }

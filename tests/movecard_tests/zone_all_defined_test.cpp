@@ -186,7 +186,7 @@ TEST_F(ZoneAllDefinedTest, SacrificeAllSupportCheck)
     }
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ Targeted | RememberSacrificed$ True")),
               QStringList{});
-    // automated by #1983: a card ValidTgts$ beside Defined$ Targeted names the same permanent, which is sacrificed.
+    // automated: a card ValidTgts$ beside Defined$ Targeted names the same permanent, which is sacrificed.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Creature")),
               QStringList{});
     // A player target (no card to sacrifice) or another RememberSacrificed$ stays manual.
@@ -197,7 +197,7 @@ TEST_F(ZoneAllDefinedTest, SacrificeAllSupportCheck)
             .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | ValidCards$ Creature | ValidTgts$ Creature"))
                      .isEmpty());
-    // automated by #1989: RememberedLKI is the remembered set the shared Defined resolver reads.
+    // automated: RememberedLKI is the remembered set the shared Defined resolver reads.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ RememberedLKI")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ Imprinted")).isEmpty());
 }

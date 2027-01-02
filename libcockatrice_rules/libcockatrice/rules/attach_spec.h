@@ -117,28 +117,28 @@ struct AttachSpec
     static bool parseEnchant(const QString &keyword, Enchant &out);
     /// One `K:` line verbatim (`Equip:2`). False when it is not an Equip line (`Equipped`, `Equip` alone).
     static bool parseEquip(const QString &keyword, Equip &out);
-    /// KW-CREW: a `K:Crew:N` line (CR 702.122), @p power its N. False when it is not a Crew line or N is not a plain
+    /// A `K:Crew:N` line (CR 702.122), @p power its N. False when it is not a Crew line or N is not a plain
     /// number (`Crew:X` stays manual); a `:ActivationLimit$ N` extra is read into @p activationLimit.
     static bool parseCrew(const QString &keyword, int &power, int &activationLimit);
-    /// KW-STATION: whether @p keyword is the bare `Station` keyword (CR 702.184).
+    /// Whether @p keyword is the bare `Station` keyword (CR 702.184).
     static bool isStation(const QString &keyword);
-    /// KW-STATION: the keyword as the activated ability it is, `AB$ Station | Cost$ 0 | SorcerySpeed$ True`.
+    /// The keyword as the activated ability it is, `AB$ Station | Cost$ 0 | SorcerySpeed$ True`.
     static ScriptAbility stationAsAbility();
-    /// KW-CREW: a Crew keyword as the activated ability it is, `AB$ Crew | Cost$ 0 | CrewPower$ N`: the controller
+    /// A Crew keyword as the activated ability it is, `AB$ Crew | Cost$ 0 | CrewPower$ N`: the controller
     /// taps untapped creatures of total power N or more and the Vehicle becomes an artifact creature until end of turn
     /// (the `Crew` effect, resolved by the Tap/Untap handler family).
     static ScriptAbility crewAsAbility(int power, int activationLimit);
-    /// KW-SADDLE: a `K:Saddle:N` line (CR 702.171), @p power its N. False when it is not a Saddle line or N is not a
+    /// A `K:Saddle:N` line (CR 702.171), @p power its N. False when it is not a Saddle line or N is not a
     /// plain number.
     static bool parseSaddle(const QString &keyword, int &power);
-    /// KW-SADDLE: a Saddle keyword as the activated ability it is, `AB$ Saddle | Cost$ 0 | SorcerySpeed$ True |
+    /// A Saddle keyword as the activated ability it is, `AB$ Saddle | Cost$ 0 | SorcerySpeed$ True |
     /// CrewPower$ N`: the controller taps other untapped creatures of total power N or more and the Mount becomes
     /// saddled until end of turn (the `Saddle` effect, resolved by the Tap/Untap handler family).
     static ScriptAbility saddleAsAbility(int power);
-    /// KW-RECONFIGURE (CR 702.151): a `K:Reconfigure:<cost>` line, @p cost its plain mana-style cost. False when it is
+    /// CR 702.151: a `K:Reconfigure:<cost>` line, @p cost its plain mana-style cost. False when it is
     /// not a Reconfigure line or the cost is empty or carries `|`, `$` or further `:` fields (those stay manual).
     static bool parseReconfigure(const QString &keyword, QString &cost);
-    /// KW-RECONFIGURE: writes each Reconfigure keyword of @p face as the lines it stands for: a sorcery-speed Attach to
+    /// Writes each Reconfigure keyword of @p face as the lines it stands for: a sorcery-speed Attach to
     /// another creature you control (only while unattached), a sorcery-speed Unattach (only while attached) and, once
     /// per face, a static that removes the Creature type while attached. Called from the per-face synthesis step.
     static void synthesizeReconfigure(CardFace &face);
@@ -149,7 +149,7 @@ struct AttachSpec
     /// An ability whose API is `Attach`; face may be null for a `DB$` SVar. False for other APIs.
     static bool parseAbility(const CardFace *face, const ScriptAbility &line, Ability &out);
 
-    /// ATT-S3: an Equip keyword read as the activated ability it is, `AB$ Attach | Cost$ <cost> |
+    /// An Equip keyword read as the activated ability it is, `AB$ Attach | Cost$ <cost> |
     /// ValidTgts$ <valid or Creature.YouCtrl> | SorcerySpeed$ True`, so the ordinary ability machinery can run it.
     /// The `AB$ Attach` line an Equip stands for; equipAsAbility parses it. A keyword granted by a buff has no face
     /// to hold it, so the server stores this text in a synthesized one.
@@ -164,7 +164,7 @@ struct AttachSpec
     static int activatedAbilityCount(const CardFace &face);
 };
 
-/// ATTACH-CHOICES: one alternative of `Choices$ Creature.sharesCardTypeWith AttachedBy Targeted.Creature,
+/// One alternative of `Choices$ Creature.sharesCardTypeWith AttachedBy Targeted.Creature,
 /// Land.sharesCardTypeWith AttachedBy Targeted.Land` (Enchantment Alteration): a permanent matching `selector`, but
 /// only while the card the moved Aura is attached to has card type `hostType`.
 struct SharesTypeWithHostChoice

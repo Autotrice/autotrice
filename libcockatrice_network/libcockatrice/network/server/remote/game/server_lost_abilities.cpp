@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
 #include <utility>
@@ -230,7 +231,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
     // While a type grant is being matched the facts carry printed types only, so an answer given then (a God that is no
     // creature now still reads as one) must not be kept for later readers, nor a kept one be used.
     const bool shareAnswers = cache && !serverrules::isGrantingTypes();
-    // #4651: taken before the walk guard below is set, so the answer is kept under the key it is looked up by.
+    // Taken before the walk guard below is set, so the answer is kept under the key it is looked up by.
     const serverrules::FactsKey key = serverrules::factsKey(card);
     const serverrules::WalkReads reads;
     if (cache) {
@@ -308,11 +309,10 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
                         collectRemovers(player, source, face);
                     }
                 }
-                const std::pair<const char *, QString> offBoard[] = {{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
-                                                                     {ZoneNames::EXILE, QStringLiteral("Exile")},
-                                                                     {ZoneNames::COMMAND, QStringLiteral("Command")},
-                                                                     {ZoneNames::STACK, QStringLiteral("Stack")}};
-                for (const auto &[zoneName, zoneWord] : offBoard) {
+                const char *const offBoard[] = {ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::COMMAND,
+                                                ZoneNames::STACK};
+                for (const char *zoneName : offBoard) {
+                    const QString zoneWord = rules::forgeWordOf(QString::fromLatin1(zoneName));
                     const Server_CardZone *zone = player->getZones().value(zoneName, nullptr);
                     if (!zone) {
                         continue;
@@ -415,7 +415,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
     } else if (anyUnknown) {
         result.kind = AbilityLossKind::Unknown;
     }
-    // #4651: not a loss judged halfway, or from greatestPower's board with a board comparison left out.
+    // Not a loss judged halfway, or from greatestPower's board with a board comparison left out.
     if (shareAnswers && onTable && !asInGraveyard && keepable.keep()) {
         cache->abilityLosses.insert(key, result, reads.bits());
     }

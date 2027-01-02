@@ -661,7 +661,7 @@ QStringList Cost::unsupportedReasons(bool allowRollDice) const
         } else if (cls.kind == CostPartKind::RevealHand) {
             add(QStringLiteral("cost:Reveal")); // nothing shows the hand to the opponents yet (CR 701.20a): manual
         } else if (p.loyaltyDelta().has_value() || p.isLoyaltyX()) {
-            continue; // PW-LOYALTY (and LOYALTY-X): CostPayer moves the loyalty counters itself
+            continue; // Loyalty (and loyalty X): CostPayer moves the loyalty counters itself
         } else if (p.isCountersAll()) {
             continue; // CostPayer removes every counter of the type from the source and records how many
         } else if (allowRollDice && p.isRollDice()) {

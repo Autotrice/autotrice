@@ -1,5 +1,5 @@
 /** @file untap_and_refusals_test.cpp
- *  @brief #2694: resolves the shapes of Animist's Awakening (the remembered lands untap when the graveyard count
+ *  @brief Resolves the shapes of Animist's Awakening (the remembered lands untap when the graveyard count
  *         holds), Shell of the Last Kappa (TargetValidTargeting$ on a move off the stack), the first loop of Killing
  *         Wave (a player with no creatures) and Mishra's War Machine (the discard is paid). Made-up card names.
  *  @ingroup Tests

@@ -1,5 +1,5 @@
 /** @file duration_duties_test.cpp
- *  @brief D4 DURATION-DUTIES: when a Token link's duty runs (end step, end of combat, your end step, your upkeep),
+ *  @brief Duration duties: when a Token link's duty runs (end step, end of combat, your end step, your upkeep),
  *         which object it follows, undo and the notices.
  *  @ingroup Tests
  */

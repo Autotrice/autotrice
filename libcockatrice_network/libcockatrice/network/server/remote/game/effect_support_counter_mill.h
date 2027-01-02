@@ -9,6 +9,7 @@
 #include <QString>
 #include <QStringList>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <optional>
 
 class GameEventStorage;
 class Server_Card;
@@ -22,7 +23,7 @@ class CardScriptLibrary;
 
 /**
  * Counter and mill replacements: counterGate, replacedCounterCount, replacedMillCount, keyword damage as counters.
- * Part of effect_support.h (#4657); include this header for these helpers alone.
+ * Part of effect_support.h; include this header for these helpers alone.
  */
 namespace effectsupport
 {
@@ -30,7 +31,7 @@ namespace effectsupport
 /// The name of the kind of counter @p id on @p card.
 QString counterKindOf(const Server_Card *card, int id);
 
-/// #4372: counters about to be put on one card or player, as the lines that change how many land (`Event$ AddCounter`)
+/// Counters about to be put on one card or player, as the lines that change how many land (`Event$ AddCounter`)
 /// see it.
 struct CounterPlacement
 {
@@ -64,6 +65,8 @@ struct CounterPlacement
     bool unnamedCounter = false; ///< a counter without a name, as a plain coloured one: not a kind a line can name
     const Server_Player *source = nullptr;
     const Server_Card *ability = nullptr;
+    /// The keyword of a triggered ability that puts them without going on the stack (renown, backup).
+    std::optional<QString> trigger;
     /// Permanents entering together: their lines do not apply yet (CR 614.12), except the card's own.
     QSet<const Server_Card *> entering;
     /// The caller puts a number fixed now, so a line the server could apply later blocks as well.
@@ -73,7 +76,7 @@ struct CounterPlacement
     bool byGameRule = false;
 };
 
-/// #4372: the card whose line keeps @p placement by hand: a counter line the server can't apply that is, or may be,
+/// The card whose line keeps @p placement by hand: a counter line the server can't apply that is, or may be,
 /// about it, or one it can apply whose filters can't be answered for it. Null when the counters may be put; how many
 /// land is then replacedCounterCount() / replacedPlayerCounterCount(). The only check for a counter placement: a line
 /// about other cards, players or counters never blocks.
@@ -90,13 +93,13 @@ EventGateResult counterGate(Server_Game *game,
                             const QString &gapApi = {},
                             const QString &gapSite = QStringLiteral("resolve"));
 
-/// COUNTER-REPLACE: how many counters of @p counterType really land when @p count are put on @p target (a permanent
+/// How many counters of @p counterType really land when @p count are put on @p target (a permanent
 /// @p targetController controls) by an effect the server automates, after every face-up battlefield line the layer
 /// reads (rules::ReplacementSpec::CounterAmount: "that many plus one", "twice that many", "one fewer"). The controller
 /// of the affected permanent orders the replacements, so the server tries every order. For counters that help
 /// (+1/+1, loyalty, energy, experience) it takes the most, for counters that hurt (-1/-1, stun, poison) the fewest;
 /// for any other kind it keeps the fixed order (plus one, doubling, minus one). @p count <= 0 comes back unchanged.
-/// Manual counter changes never pass through here. REPLACE-QW-2: @p sourceController is the player putting the counters
+/// Manual counter changes never pass through here. @p sourceController is the player putting the counters
 /// (the resolving ability's controller; for a permanent entering with counters, or one of its own keywords, its
 /// controller). `ValidSource$ You` lines apply only when that is the line's controller. @p entering: for counters a
 /// permanent enters with, the permanents entering together (enteringWith): their lines do not apply yet (CR 614.12),
@@ -115,7 +118,7 @@ int replacedCounterCount(const rules::CardScriptLibrary &library,
                          const CounterPlacement &placement,
                          int count);
 
-/// REPLACE-QW-2: the same for @p count counters called @p counterName (rules::playerCounterName) that
+/// The same for @p count counters called @p counterName (rules::playerCounterName) that
 /// @p sourceController puts on player @p target: lines about their controller as a player (`ValidPlayer$ You`,
 /// `ValidObject$ ...,You`) held by @p target.
 int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
@@ -125,7 +128,7 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
                                int count,
                                const Server_Player *sourceController);
 
-/// T8-543: what noncombat damage from a source with these keywords does to its victim. Infect deals damage to a
+/// What noncombat damage from a source with these keywords does to its victim. Infect deals damage to a
 /// creature as -1/-1 counters and to a player as poison counters (CR 120.3a, 120.3d); Wither deals damage to a
 /// creature as -1/-1 counters and leaves a player's damage alone (CR 120.3h). Anything else is ordinary damage.
 struct KeywordDamage
@@ -138,7 +141,7 @@ struct KeywordDamage
 };
 KeywordDamage keywordDamageOf(const QStringList &sourceKeywords);
 
-/// T8-543: puts @p amount -1/-1 counters on @p card on @p controller's battlefield (the caller applies the counter
+/// Puts @p amount -1/-1 counters on @p card on @p controller's battlefield (the caller applies the counter
 /// replacement lines first) and records the change as one undo step. Returns how many landed.
 int putMinusOneCounters(GameEventStorage &ges,
                         Server_Player *controller,
@@ -146,11 +149,11 @@ int putMinusOneCounters(GameEventStorage &ges,
                         int amount,
                         QList<ResolveUndoStep> &undoSteps);
 
-/// T8-543: gives @p player @p amount poison counters (the caller applies the player counter replacement lines
+/// Gives @p player @p amount poison counters (the caller applies the player counter replacement lines
 /// first) and records the change as one undo step. Returns how many landed.
 int putPoisonCounters(GameEventStorage &ges, Server_Player *player, int amount, QList<ResolveUndoStep> &undoSteps);
 
-/// MILL-REPLACE: how many cards @p miller really mills when milling @p count, after every face-up battlefield
+/// How many cards @p miller really mills when milling @p count, after every face-up battlefield
 /// line the layer reads (rules::ReplacementSpec::MillAmount: "mills twice that many", "plus four instead"). The
 /// milling player orders the lines, so the server uses the order that mills the fewest. When a line the server
 /// can't apply could apply, @p count is returned unchanged and @p unknownReplacer names the card.

@@ -4,7 +4,7 @@
 // The caster conjures Amount (default 1) copies of the card `Name$` names into their hand, graveyard, exile or
 // battlefield. The name is a literal (the server needs its script to know the card exists). `DefinedName$` (a chosen or
 // triggering card), `Spellbook$` and `Booster$` stay manual. `Name$ ChosenName` conjures the name a NameCard link of
-// the same resolve chose (Q3c; ChooseSpec::parse accepts it as the only reader of that name). `Zone$ Battlefield` puts
+// the same resolve chose (ChooseSpec::parse accepts it as the only reader of that name). `Zone$ Battlefield` puts
 // the card onto the caster's battlefield; `Zone$ Library` puts it into their library at a random place
 // (`LibraryPosition$ 0`: on top). `Tapped$ True` makes those battlefield cards enter tapped.
 
@@ -61,7 +61,7 @@ QStringList checkMakeCard(const ScriptAbility &ability,
         reasons.append(QStringLiteral("makecard:player"));
     }
     const QString name = ability.param(QStringLiteral("Name")).trimmed();
-    // Q3c: `Name$ ChosenName` conjures the name a NameCard link of the same face chose (ChooseSpec stops the name
+    // `Name$ ChosenName` conjures the name a NameCard link of the same face chose (ChooseSpec stops the name
     // being read in any other way); the server refuses at resolve when no such link ran first.
     bool namedByLink = false;
     if (name == QLatin1String("ChosenName") && svars) {
@@ -135,7 +135,7 @@ QStringList checkMakeCard(const ScriptAbility &ability,
     return reasons;
 }
 
-// DRAFT-REMEMBER: `RememberDrafted$ True` is read only in the one shape the server runs: the next link is a
+// `RememberDrafted$ True` is read only in the one shape the server runs: the next link is a
 // `ChangeZone | Origin$ Hand | Destination$ Battlefield|Exile | Defined$ Remembered` (Tapped$ True on the battlefield
 // only) and the links after it only clear the memory. The drafted card does not exist while the chain is planned, so
 // the Draft conjures it straight into that destination (the handler folds the move in). Any other later reader of
@@ -171,7 +171,7 @@ bool draftRememberedChainOk(const ScriptAbility &ability, const QMap<QString, QS
     if (move.has(QStringLiteral("SubAbility")) && !tail.isValid()) {
         return false;
     }
-    // MAY-PLAY: a drafted card exiled and then playable ("draft a card, exile it, until end of turn you may play it"):
+    // A drafted card exiled and then playable ("draft a card, exile it, until end of turn you may play it"):
     // an `Effect` that remembers that card and watches the exile, whose one static is the play permission. The server
     // binds the effect to the conjured card once it exists.
     if (tail.isValid() && tail.api == QLatin1String("Effect")) {
