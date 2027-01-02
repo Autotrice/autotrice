@@ -7,6 +7,7 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -558,6 +559,7 @@ TEST_F(CopyTest, CloneBecomesACopyReadsTheCopiedScriptAndUndoRestores)
     ASSERT_EQ(plan.effects.size(), 1);
     ASSERT_EQ(seen.options.size(), 1); // only the bear: "Other" leaves the shell out
     EXPECT_EQ(seen.options.first().label, QString("Test Bear"));
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     GameEventStorage ges;
     QList<ResolveUndoStep> steps;
     plan.effects.first()->execute(ges, steps);
@@ -573,7 +575,10 @@ TEST_F(CopyTest, CloneBecomesACopyReadsTheCopiedScriptAndUndoRestores)
 
     // A copy can't be copied again by the server, and a card with no script isn't copied at all.
     EXPECT_TRUE(handler->checkUndo(game, steps.first()).isEmpty());
-    handler->undo(game, steps.first(), ges);
+    QString reason;
+    ASSERT_TRUE(
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game)).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_TRUE(shell->getCopyOf().isEmpty());
     EXPECT_EQ(serverrules::faceOf(server.library, shell)->pt, QString("0/0"));
     EXPECT_FALSE(shell->getAnnotation().contains("Copy of"));
@@ -606,6 +611,7 @@ TEST_F(CopyTest, CloneAbilityAppliesItsExceptionsAndUndoRestoresThem)
     EffectPlan plan;
     ASSERT_EQ(handler->plan(link, ctx, plan).toStdString(), std::string());
     ASSERT_EQ(plan.effects.size(), 1);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     GameEventStorage ges;
     QList<ResolveUndoStep> steps;
     plan.effects.first()->execute(ges, steps);
@@ -616,7 +622,11 @@ TEST_F(CopyTest, CloneAbilityAppliesItsExceptionsAndUndoRestoresThem)
     EXPECT_TRUE(mods.setsPower && mods.setsToughness);
     EXPECT_EQ(mods.power, 7);
     EXPECT_EQ(mods.toughness, 6);
-    handler->undo(game, steps.first(), ges);
+    EXPECT_TRUE(handler->checkUndo(game, steps.first()).isEmpty());
+    QString reason;
+    ASSERT_TRUE(
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game)).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_TRUE(shell->getCopyMods().isEmpty());
     EXPECT_TRUE(shell->getCopyOf().isEmpty());
 }
@@ -733,6 +743,7 @@ TEST_F(CloneTargetTest, ValidMakesEachMatchingPermanentACopyOfTheTargetAndUndoRe
               std::string());
     EXPECT_EQ(plan.effects.size(), 2); // the bear and the shell; not the king (the target) or the opponent's bear
     EXPECT_TRUE(bear->getCopyOf().isEmpty()); // planning changes nothing
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     GameEventStorage ges;
     const QList<ResolveUndoStep> steps = run(plan, ges);
     EXPECT_EQ(steps.size(), 2);
@@ -743,8 +754,11 @@ TEST_F(CloneTargetTest, ValidMakesEachMatchingPermanentACopyOfTheTargetAndUndoRe
     EXPECT_TRUE(theirs->getCopyOf().isEmpty());
     for (int i = steps.size() - 1; i >= 0; --i) {
         EXPECT_TRUE(handler->checkUndo(game, steps.at(i)).isEmpty());
-        handler->undo(game, steps.at(i), ges);
     }
+    QString reason;
+    ASSERT_TRUE(
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game)).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
     EXPECT_TRUE(shell->getCopyOf().isEmpty());
     EXPECT_TRUE(bear->getCopyMods().isEmpty());
@@ -800,11 +814,16 @@ TEST_F(CloneTargetTest, ParentTargetBecomesACopyOfThisLinksTarget)
                   .toStdString(),
               std::string());
     ASSERT_EQ(plan.effects.size(), 1);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     GameEventStorage ges;
     const QList<ResolveUndoStep> steps = run(plan, ges);
     EXPECT_EQ(shell->getCopyOf(), QString("Test King"));
     EXPECT_TRUE(king->getCopyOf().isEmpty());
-    handler->undo(game, steps.first(), ges);
+    EXPECT_TRUE(handler->checkUndo(game, steps.first()).isEmpty());
+    QString reason;
+    ASSERT_TRUE(
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game)).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_TRUE(shell->getCopyOf().isEmpty());
 }
 
@@ -843,11 +862,16 @@ TEST_F(CloneTargetTest, SelfIsTheSourceBecomingACopyOfTheTarget)
     EffectPlan plan;
     ASSERT_EQ(planOf("DB$ Clone | CloneTarget$ Self | ValidTgts$ Creature.Other", plan).toStdString(), std::string());
     ASSERT_EQ(plan.effects.size(), 1);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     GameEventStorage ges;
     const QList<ResolveUndoStep> steps = run(plan, ges);
     EXPECT_EQ(shell->getCopyOf(), QString("Test King"));
     EXPECT_TRUE(king->getCopyOf().isEmpty());
-    handler->undo(game, steps.first(), ges);
+    EXPECT_TRUE(handler->checkUndo(game, steps.first()).isEmpty());
+    QString reason;
+    ASSERT_TRUE(
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game)).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_TRUE(shell->getCopyOf().isEmpty());
 }
 
@@ -871,10 +895,15 @@ TEST_F(CloneTargetTest, ChoicesReadsTheChosenType)
     EffectPlan plan;
     ASSERT_EQ(planOf("DB$ Clone | Choices$ Creature.ChosenType", plan).toStdString(), std::string());
     EXPECT_EQ(offered, 1); // the bear only, not the king
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     GameEventStorage ges;
     const QList<ResolveUndoStep> steps = run(plan, ges);
     EXPECT_EQ(shell->getCopyOf(), QString("Test Bear"));
-    handler->undo(game, steps.first(), ges);
+    EXPECT_TRUE(handler->checkUndo(game, steps.first()).isEmpty());
+    QString reason;
+    ASSERT_TRUE(
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game)).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_TRUE(shell->getCopyOf().isEmpty());
 }
 
@@ -889,11 +918,16 @@ TEST_F(CloneTargetTest, DefinedTargetedInheritsTheEarlierLinksTarget)
     EffectPlan plan;
     ASSERT_EQ(planOf("DB$ Clone | Defined$ Targeted", plan).toStdString(), std::string());
     ASSERT_EQ(plan.effects.size(), 1);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     GameEventStorage ges;
     const QList<ResolveUndoStep> steps = run(plan, ges);
     EXPECT_EQ(shell->getCopyOf(), QString("Test King"));
     EXPECT_TRUE(king->getCopyOf().isEmpty());
-    handler->undo(game, steps.first(), ges);
+    EXPECT_TRUE(handler->checkUndo(game, steps.first()).isEmpty());
+    QString reason;
+    ASSERT_TRUE(
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game)).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_TRUE(shell->getCopyOf().isEmpty());
 }
 

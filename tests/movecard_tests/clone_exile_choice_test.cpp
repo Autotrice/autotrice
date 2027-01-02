@@ -12,6 +12,7 @@
 #include "game/effect_support_offer_lifecycle.h"
 #include "game/effects/exiled_with.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_effect_statics.h"
@@ -387,12 +388,16 @@ TEST_F(CloneExileChoiceTest, SourceBecomesACopyOfACreatureCardItExiled)
     ASSERT_EQ(f.asked.size(), 1) << "Optional: the only pick is offered";
     EXPECT_TRUE(f.asked.first().contains("exile")) << f.asked.first().toStdString();
     ASSERT_EQ(plan.effects.size(), 1);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     QList<ResolveUndoStep> steps;
     run(*this, plan, steps);
     EXPECT_EQ(lazav->getCopyOf(), QString("Test Bear")) << "a copy of the exiled card, not of the giant";
     ASSERT_EQ(steps.size(), 1);
-    GameEventStorage ges;
-    EffectHandlerRegistry::instance().find("Clone")->undo(game, steps.first(), ges);
+    EXPECT_TRUE(EffectHandlerRegistry::instance().find("Clone")->checkUndo(game, steps.first()).isEmpty());
+    const gamestate::GameStateDelta delta =
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game));
+    QString reason;
+    ASSERT_TRUE(delta.reconcile(game, &reason)) << reason.toStdString();
     EXPECT_TRUE(lazav->getCopyOf().isEmpty());
 }
 
@@ -472,13 +477,17 @@ TEST_F(CloneExileChoiceTest, ACardLazavExiledItselfIsTheOneItCanCopyAndUndoResto
     ASSERT_EQ(planClone(*this, line, lazav, f, plan).toStdString(), std::string());
     ASSERT_EQ(f.asked.size(), 1) << "the one card Lazav exiled is offered; the giant is not";
     ASSERT_EQ(plan.effects.size(), 1);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     QList<ResolveUndoStep> steps;
     run(*this, plan, steps);
     EXPECT_EQ(lazav->getCopyOf(), QString("Test Bear"));
     EXPECT_EQ(lazav->getCopyMods().addColors, QStringList{"Red"});
     ASSERT_EQ(steps.size(), 1);
-    GameEventStorage ges;
-    EffectHandlerRegistry::instance().find("Clone")->undo(game, steps.first(), ges);
+    EXPECT_TRUE(EffectHandlerRegistry::instance().find("Clone")->checkUndo(game, steps.first()).isEmpty());
+    const gamestate::GameStateDelta delta =
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game));
+    QString reason;
+    ASSERT_TRUE(delta.reconcile(game, &reason)) << reason.toStdString();
     EXPECT_TRUE(lazav->getCopyOf().isEmpty());
     EXPECT_TRUE(lazav->getCopyMods().addColors.isEmpty());
 }
@@ -619,6 +628,7 @@ TEST_F(CloneExileChoiceTest, ACardExiledAsACopyIsReadByTheCopyAndNotByTheCardIts
     QList<ResolveUndoStep> copySteps;
     becomeCopy(lazav, kProwler, copySteps);
     ASSERT_EQ(copySteps.size(), 1);
+    lazav->setTempCopy(QString(), {}, QString(), serverrules::Duration{});
     ASSERT_NO_FATAL_FAILURE(resolveFully(offer(lazav, kProwler, 1)));
     ASSERT_EQ(giant->getZone()->getName(), QString(ZoneNames::EXILE));
     EXPECT_EQ(exiledByCards(lazav), QStringList{kProwler});
@@ -634,8 +644,12 @@ TEST_F(CloneExileChoiceTest, ACardExiledAsACopyIsReadByTheCopyAndNotByTheCardIts
     ASSERT_NO_FATAL_FAILURE(resolveFully(again));
     EXPECT_EQ(exiledByCards(lazav), QStringList{kProwler});
 
+    EXPECT_TRUE(EffectHandlerRegistry::instance().find("Clone")->checkUndo(game, copySteps.first()).isEmpty());
+    serverrules::DurationMoment turnEnd;
+    turnEnd.kind = serverrules::DurationMoment::TurnEnd;
+    turnEnd.activePlayer = game->turn().getActivePlayer();
     GameEventStorage ended;
-    EffectHandlerRegistry::instance().find("Clone")->undo(game, copySteps.first(), ended);
+    game->sweepDurations(turnEnd, ended);
     ASSERT_TRUE(lazav->getCopyOf().isEmpty());
     PlanFixture f;
     f.spell = offer(lazav, kLazav, 1);
