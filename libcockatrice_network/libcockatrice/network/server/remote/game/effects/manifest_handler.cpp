@@ -24,6 +24,7 @@
 #include "../effect_support_token_planner.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_etb_counters.h"
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
@@ -265,11 +266,12 @@ public:
         if (!table) {
             return;
         }
-        Server_Card *token = caster->createTokenCard(table, {look.name, QString(), kIncubatorScript, look.types}, -1,
-                                                     look.row, look.annotation, true, ges, false, look.color, look.pt);
-        if (!token) {
+        const QList<Server_Card *> made =
+            effecthandlers::createTokens(ges, caster, table, look, kIncubatorScript, 1, nullptr);
+        if (made.isEmpty()) {
             return;
         }
+        Server_Card *token = made.first();
         ResolveUndoStep tokenStep;
         tokenStep.kind = ResolveUndoStep::CreateTokens;
         tokenStep.playerId = caster->getPlayerId();
@@ -278,7 +280,8 @@ public:
         // COUNTER-WRITERS: the token enters with its counters, so the counter lines of the battlefield change them.
         // addCounters applies them; incubate 0 is the Incubator token with no counters (CR 701.53a). The counters go
         // with the token on undo.
-        effecthandlers::addCounters(ges, caster, table, token, QStringLiteral("+1/+1"), amount, nullptr, caster, false);
+        effecthandlers::addCounters(ges, caster, table, token, QStringLiteral("+1/+1"), amount, {caster, cause.ability},
+                                    nullptr, false);
     }
 
 private:
@@ -310,6 +313,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         const bool targetsPlayers = rules::ManifestLinkSpec(link).hasValidTgts();
         if ((ctx.targeted && !targetsPlayers) || !ctx.caster) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
@@ -914,6 +918,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         // ACTING-PLAYER: `Defined$` names the player who incubates (Excise the Imperfect: the exiled permanent's
         // controller). You or no Defined$ is the caster.
         Server_Player *actor = ctx.caster;

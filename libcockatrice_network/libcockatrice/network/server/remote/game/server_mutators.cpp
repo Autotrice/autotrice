@@ -235,13 +235,11 @@ void changeLife(Server_Player *player,
                     gain ? QStringLiteral("GainLife") : QStringLiteral("LifeReduced"),
                     QStringLiteral("a life replacement the server can't apply may change this change"),
                     QStringLiteral("changeLife"));
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-                notice.set_card_id(unreadable->getId());
-                notice.set_card_name(effecthandlers::nameOf(unreadable).toStdString());
-                notice.set_reason(QStringLiteral("%1 may change the life %2 %3; adjust the life total by hand")
-                                      .arg(effecthandlers::nameOf(unreadable), player->getPlayerName(), what)
-                                      .toStdString());
+                Event_GameLogNotice notice = effecthandlers::makeNotice(
+                    Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, effecthandlers::nameOf(unreadable),
+                    QStringLiteral("%1 may change the life %2 %3; adjust the life total by hand")
+                        .arg(effecthandlers::nameOf(unreadable), player->getPlayerName(), what),
+                    std::nullopt, unreadable->getId());
                 ges.enqueueGameEvent(notice, player->getPlayerId());
             }
         }

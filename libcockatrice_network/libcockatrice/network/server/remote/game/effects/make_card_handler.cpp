@@ -16,6 +16,7 @@
 #include "../server_enter_event.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -98,8 +99,7 @@ public:
             if (onTable && tapped) {
                 // TAPPED: a conjured permanent that enters tapped. The undo step deletes it, so the tap needs no
                 // undo of its own.
-                player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrTapped,
-                                          QStringLiteral("1"));
+                mutators::setCardTapped(player, ges, card, true, false);
             }
             if (library) {
                 card->setFaceDown(false); // nobody sees a library card, so there is no flip to announce

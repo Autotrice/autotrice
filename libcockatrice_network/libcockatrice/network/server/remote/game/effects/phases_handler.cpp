@@ -203,11 +203,8 @@ private:
                          const QList<Server_Card *> &cards,
                          int playerId)
     {
-        Event_GameLogNotice notice;
-        notice.set_notice_type(type);
-        notice.set_card_id(cards.first()->getId());
-        notice.set_card_name(nameOf(cards.first()).toStdString());
-        notice.set_value(static_cast<int>(cards.size()) - 1);
+        Event_GameLogNotice notice = effecthandlers::makeNotice(
+            type, nameOf(cards.first()), {}, static_cast<int>(cards.size()) - 1, cards.first()->getId());
         ges.enqueueGameEvent(notice, playerId);
     }
 

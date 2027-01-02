@@ -171,10 +171,9 @@ public:
         Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
         Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE);
         Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
-        notice.set_card_name(spellName.toStdString());
-        notice.set_zone_name(ZoneNames::DECK);
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::LIBRARY_LOOKED, spellName, {}, std::nullopt,
+                                       effecthandlers::kNoticeCardIdUnset, ZoneNames::DECK);
         bool lookedIntact = false;
         if (deck) {
             const QList<int> now = libraryIds(deck);
@@ -313,7 +312,7 @@ public:
                     // COUNTER-WRITERS: the card enters with these counters, so the board's counter lines change them.
                     // addCounters applies the board's counter lines, then puts them.
                     (void)effecthandlers::addCounters(ges, enterer, tableZone, card, result.withCountersType,
-                                                      result.withCountersAmount);
+                                                      result.withCountersAmount, {enterer, cause.ability});
                 }
             }
         }
@@ -510,6 +509,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         const QString api = link.api;
         // W22-13: DigMultiple is a Dig that takes up to one card for each kind in ChangeValid$.
         const bool multiple = api == QLatin1String("DigMultiple");

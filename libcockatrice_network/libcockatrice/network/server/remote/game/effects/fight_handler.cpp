@@ -40,8 +40,6 @@ namespace
 
 const QString kFamily = QStringLiteral("Fight");
 
-const QString kMinusCounter = QStringLiteral("M1M1");
-
 /// t8-1019: the power and toughness a card will have once the counters and pumps earlier links of this resolve plan
 /// have run (their steps come before the fight's, but the board still shows the old values).
 void plannedPt(const EffectPlanContext &ctx, const Server_Card *card, int &power, int &toughness)
@@ -104,10 +102,8 @@ public:
     {
         Server_Card *card = nullptr;
         Server_Player *controller = nullptr;
-        int damage = 0;          ///< what the other fighter deals to it
-        bool asCounters = false; ///< the other has Wither or Infect: the damage is -1/-1 counters instead
-        int counters = 0;        ///< how many, after the counter replacement lines
-        bool lifelink = false;   ///< the damage this fighter deals gains its controller that much life
+        int damage = 0;        ///< what the other fighter deals to it
+        bool lifelink = false; ///< the damage this fighter deals gains its controller that much life
         /// PHANTOM: "prevent that damage and remove a +1/+1 counter from it instead" replaced this fighter's damage.
         bool removesCounters = false;
         int countersRemoved = 0;
@@ -149,12 +145,6 @@ public:
                 }
             }
             if (fighter->damage <= 0) {
-                continue;
-            }
-            if (fighter->asCounters) {
-                if (fighter->counters > 0) {
-                    putCounters(*fighter, ges, undoSteps);
-                }
                 continue;
             }
             const int before = fighter->card->getDamage();
@@ -201,23 +191,6 @@ private:
         }
         effecthandlers::removeCounters(ges, fighter.controller, table, fighter.card, fighter.counterType,
                                        fighter.countersRemoved, &undoSteps);
-    }
-
-    static void putCounters(const Fighter &fighter, GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
-    {
-        Server_CardZone *table = fighter.controller->getZones().value(ZoneNames::TABLE);
-        if (!table || !serverrules::onBattlefield(fighter.card) || fighter.card->getZone() != table) {
-            return;
-        }
-        const int counterId = fighter.card->counterIdForType(kMinusCounter);
-        const int before = fighter.card->getCounter(counterId);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::CardCounter;
-        step.playerId = fighter.controller->getPlayerId();
-        if (mutators::setCardCounter(ges, fighter.controller->getPlayerId(), table, fighter.card, counterId,
-                                     kMinusCounter, before + fighter.counters, &step)) {
-            undoSteps.append(step);
-        }
     }
 
 private:

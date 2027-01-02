@@ -85,10 +85,8 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
     {
         for (int id : affected) {
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::GAME_END_EFFECT);
-            notice.set_card_name(source.toStdString());
-            notice.set_reason(reason.toStdString());
+            Event_GameLogNotice notice =
+                effecthandlers::makeNotice(Event_GameLogNotice::GAME_END_EFFECT, source, reason);
             ges.enqueueGameEvent(notice, id);
         }
         if (concede.isEmpty()) {

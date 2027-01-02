@@ -75,6 +75,7 @@
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/triggers/event_params.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 #include <tuple>
@@ -259,9 +260,7 @@ QList<rules::ManaAbility> manaAbilitiesOf(Server_Game *game,
 {
     const Server_CardZone *zone = card->getZone();
     const QString name = zone ? zone->getName() : QString();
-    const QString here = name == ZoneNames::HAND    ? QStringLiteral("Hand")
-                         : name == ZoneNames::GRAVE ? QStringLiteral("Graveyard")
-                                                    : QString();
+    const QString here = name == ZoneNames::HAND || name == ZoneNames::GRAVE ? rules::forgeWordOf(name) : QString();
     QList<rules::ManaAbility> result = everyManaAbilityOf(game, library, card, face, ignoreUnknownLoss);
     const auto elsewhere = [&here](const rules::ManaAbility &ability) { return ability.activationZone != here; };
     result.erase(std::remove_if(result.begin(), result.end(), elsewhere), result.end());
@@ -2321,14 +2320,7 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
     player->syncRestrictedMana(); // before the counters rise: lots a hook-less change left behind must not be revived
     // Everything checked: tap and add the mana in one batch.
     if (!checked.record.notTapped) {
-        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-        Server_Card *card = table ? table->getCard(checked.record.cardId) : nullptr;
-        if (card) {
-            mutators::setCardTapped(player, ges, card, true, true);
-        } else {
-            player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, checked.record.cardId, AttrTapped,
-                                      QStringLiteral("1"));
-        }
+        mutators::setCardTapped(player, ges, checked.record.cardId, true, true);
     }
     // MANA-Q: a `Q` cost untaps the permanent instead of tapping it.
     if (checked.record.untappedSource) {
@@ -8133,14 +8125,10 @@ void CostPayer::noticeFreeCast(const Server_Card *spell, GameEventStorage &ges) 
     if (owed <= 0) {
         return;
     }
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::COST_PAID);
-    notice.set_card_id(spell->getId());
-    notice.set_card_name(effecthandlers::nameOf(spell).toStdString());
-    notice.set_value(0);
-    notice.set_reason(QStringLiteral("no mana; another card still makes this free spell cost {%1}: pay it by hand")
-                          .arg(owed)
-                          .toStdString());
+    Event_GameLogNotice notice = effecthandlers::makeNotice(
+        Event_GameLogNotice::COST_PAID, effecthandlers::nameOf(spell),
+        QStringLiteral("no mana; another card still makes this free spell cost {%1}: pay it by hand").arg(owed), 0,
+        spell->getId());
     ges.enqueueGameEvent(notice, player->getPlayerId());
 }
 

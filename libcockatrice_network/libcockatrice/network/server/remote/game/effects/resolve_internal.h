@@ -655,13 +655,11 @@ private:
         gaplog::noteResolveGap(game, QStringLiteral("partial:step-skipped"), cardName, {},
                                kind == SacrificeSelf ? QStringLiteral("Sacrifice") : QStringLiteral("Discard"), why,
                                QStringLiteral("resolve"));
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-        notice.set_card_name(cardName.toStdString());
-        notice.set_value(0);
-        notice.set_reason(QStringLiteral("the %1 step was skipped: %2; do it by hand")
-                              .arg(kind == SacrificeSelf ? QStringLiteral("sacrifice") : QStringLiteral("discard"), why)
-                              .toStdString());
+        Event_GameLogNotice notice = effecthandlers::makeNotice(
+            Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, cardName,
+            QStringLiteral("the %1 step was skipped: %2; do it by hand")
+                .arg(kind == SacrificeSelf ? QStringLiteral("sacrifice") : QStringLiteral("discard"), why),
+            0);
         ges.enqueueGameEvent(notice, noticePlayerId);
     }
 

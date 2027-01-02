@@ -633,7 +633,8 @@ public:
                 mutators::setCardTapped(caster, ges, token->getId(), true, false);
             }
             if (game && library && !countersType.isEmpty() && countersAmount > 0) {
-                (void)effecthandlers::addCounters(ges, caster, table, token, countersType, countersAmount);
+                (void)effecthandlers::addCounters(ges, caster, table, token, countersType, countersAmount,
+                                                  {caster, cause.ability});
             }
             undoStep.createdTokenIds.append(token->getId());
             made.append(token);
@@ -2409,6 +2410,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         const qsizetype before = out.effects.size();
         QString reason = planLink(link, ctx, out);
         if (reason.isEmpty()) {

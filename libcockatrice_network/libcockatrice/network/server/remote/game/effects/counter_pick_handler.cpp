@@ -19,11 +19,9 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
-#include "server_response_containers.h"
 
 #include <QMap>
 #include <algorithm>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_limits.h>
@@ -79,6 +77,7 @@ bool changeCounter(Server_AbstractPlayer *controller,
                    int delta,
                    GameEventStorage &ges,
                    QList<ResolveUndoStep> &undoSteps,
+                   const CounterCause &cause,
                    const QString &zoneName = QString(ZoneNames::TABLE))
 {
     Server_CardZone *table = controller->getZones().value(zoneName);
@@ -95,25 +94,14 @@ bool changeCounter(Server_AbstractPlayer *controller,
         if (auto *putter = qobject_cast<Server_Player *>(controller)) {
             // The plan already ran the counter replacements on @p delta (the amount it shows, remembers and takes off
             // the other permanent), so addCounters must not apply them again.
-            effecthandlers::addCounters(ges, putter, table, card, type, delta, &undoSteps, nullptr, false, false, true);
+            effecthandlers::addCounters(ges, putter, table, card, type, delta, cause, &undoSteps, false, false, true);
             return true;
         }
     }
     const int counterId = card->counterIdForType(type);
     const int before = card->getCounter(counterId);
-    if (zoneName != QLatin1String(ZoneNames::TABLE)) {
-        // A card in exile has no coordinates, so no client command: set the counter directly.
-        (void)mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, type,
-                                             qMax(0, before + delta));
-    } else {
-        Command_SetCardCounter cmd;
-        cmd.set_zone(zoneName.toStdString());
-        cmd.set_card_id(card->getId());
-        cmd.set_counter_type(type.toStdString());
-        cmd.set_counter_value(qMax(0, before + delta));
-        ResponseContainer rc(0);
-        controller->cmdSetCardCounter(cmd, rc, ges);
-    }
+    // A card in exile (a battlefield permanent was handled above).
+    (void)mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, type, qMax(0, before + delta));
     const int change = card->getCounter(counterId) - before;
     if (change != 0) {
         ResolveUndoStep undoStep;
@@ -171,16 +159,16 @@ public:
                 // P1c: "remove all" counts what is there when the step runs (an earlier link may have added some)
                 const int now = from->getCounter(from->counterIdForType(it.key()));
                 if (now > 0) {
-                    changeCounter(fromController, from, it.key(), -now, ges, undoSteps, fromZone);
+                    changeCounter(fromController, from, it.key(), -now, ges, undoSteps, cause, fromZone);
                 }
                 continue;
             }
-            if (!changeCounter(fromController, from, it.key(), -it.value(), ges, undoSteps, fromZone)) {
+            if (!changeCounter(fromController, from, it.key(), -it.value(), ges, undoSteps, cause, fromZone)) {
                 return;
             }
             if (to) {
                 // What lands is what the replacement layer left of the amount taken off (a move can double it).
-                changeCounter(toController, to, it.key(), landing.value(it.key(), it.value()), ges, undoSteps);
+                changeCounter(toController, to, it.key(), landing.value(it.key(), it.value()), ges, undoSteps, cause);
             }
         }
     }
@@ -787,6 +775,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         if (effecthandlers::plainCounterForm(link)) {
             return effecthandlers::planPlainCounter(link, ctx, out);
         }

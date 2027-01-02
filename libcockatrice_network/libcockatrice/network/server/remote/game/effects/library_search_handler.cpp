@@ -52,6 +52,7 @@
 #include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -91,14 +92,6 @@ ResolveUndoStep shuffleUndoStep(Server_Player *player, const Server_CardZone *de
 /// The most cards one search lists in its prompt (design approach, principle 8). A library is bounded, so this is
 /// above any real deck; a larger list is left to the players.
 constexpr int kMaxSearchOptions = 150;
-
-/// ORIGIN-ALT: the caster's zone an `OriginAlternative$` entry names.
-QString alternativeZoneName(const QString &forge)
-{
-    return forge == QLatin1String("Graveyard") ? QString(ZoneNames::GRAVE)
-           : forge == QLatin1String("Hand")    ? QString(ZoneNames::HAND)
-                                               : QString(ZoneNames::SIDEBOARD);
-}
 
 /// Whether @p card has the keyword "While you're searching your library, you may cast CARDNAME from your library."
 bool cardMayBeCastWhileSearching(const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -289,7 +282,7 @@ public:
                     // and that clears the counters, so the step needs no counter undo of its own.
                     for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
                         effecthandlers::addCounters(ges, receiver, to, const_cast<Server_Card *>(entered), eachType,
-                                                    counterAmount);
+                                                    counterAmount, {receiver, cause.ability});
                     }
                 }
                 if (entered && attachHost) {
@@ -307,11 +300,9 @@ public:
                     attach.set_card_id(pickedId);
                     attach.set_target_player_id(attachPlayer->getPlayerId());
                     ges.enqueueGameEvent(attach, receiver->getPlayerId());
-                    Event_GameLogNotice attached;
-                    attached.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
-                    attached.set_card_id(pickedId);
-                    attached.set_card_name(nameOf(entered).toStdString());
-                    attached.set_reason(attachPlayer->getPlayerName().toStdString());
+                    Event_GameLogNotice attached =
+                        effecthandlers::makeNotice(Event_GameLogNotice::AURA_ATTACHED, nameOf(entered),
+                                                   attachPlayer->getPlayerName(), std::nullopt, pickedId);
                     ges.enqueueGameEvent(attached, receiver->getPlayerId());
                 }
                 if (entered) {
@@ -359,9 +350,7 @@ public:
         const bool movesOut = mode == SearchMode::Move;
         const bool isPublic =
             found && !faceDown && (movesOut ? (destination != QLatin1String(ZoneNames::HAND) || reveal) : reveal);
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::LIBRARY_SEARCHED);
-        notice.set_card_name(source.toStdString());
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::LIBRARY_SEARCHED, source);
         notice.set_zone_name(destination.toStdString());
         notice.set_value(foundCount);
         notice.set_card_id(movesOut && isPublic && foundCount == 1 ? foundId : -1);
@@ -782,7 +771,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     QStringList alsoFrom;
     QString searched = QStringLiteral("library");
     for (const QString &name : spec.originAlternatives) {
-        Server_CardZone *zone = searcher->getZones().value(alternativeZoneName(name));
+        Server_CardZone *zone = searcher->getZones().value(rules::serverZoneOfForgeWord(name));
         if (!zone) {
             return QStringLiteral("a zone to search is unavailable");
         }
@@ -1737,6 +1726,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         if (!ctx.caster) {
             return QStringLiteral("this Shuffle has no caster to shuffle for; resolve it by hand");
         }

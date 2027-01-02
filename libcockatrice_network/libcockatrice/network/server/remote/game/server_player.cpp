@@ -557,11 +557,9 @@ void Server_Player::noticeCommanderPairing(const Server_Card *first, const Serve
         return; // no script for one of them, so there is nothing to judge from
     }
     const rules::CommanderPairResult result = rules::checkCommanderPair(a, b);
-    Event_GameLogNotice event;
-    event.set_notice_type(Event_GameLogNotice::COMMANDER_PAIRING);
-    event.set_card_name(effecthandlers::nameOf(second).toStdString());
-    event.set_value(result.ok ? 1 : 0);
-    event.set_reason((result.ok ? result.rule : result.reason).toStdString());
+    Event_GameLogNotice event =
+        effecthandlers::makeNotice(Event_GameLogNotice::COMMANDER_PAIRING, effecthandlers::nameOf(second),
+                                   result.ok ? result.rule : result.reason, result.ok ? 1 : 0);
     ges.enqueueGameEvent(event, playerId);
 }
 
@@ -955,9 +953,8 @@ void Server_Player::notifyCommanderZoneChange(const Server_Card *card,
                                               Server_CardZone *targetzone,
                                               GameEventStorage &ges) const
 {
-    Event_GameLogNotice event;
-    event.set_notice_type(Event_GameLogNotice::COMMANDER_ZONE_CHANGE);
-    event.set_card_name(effecthandlers::nameOf(card).toStdString());
+    Event_GameLogNotice event =
+        effecthandlers::makeNotice(Event_GameLogNotice::COMMANDER_ZONE_CHANGE, effecthandlers::nameOf(card));
     event.set_zone_name(targetzone->getName().toStdString());
     const int position = static_cast<int>(targetzone->getCards().indexOf(const_cast<Server_Card *>(card)));
     if (targetzone->getType() == ServerInfo_Zone::PublicZone) {
@@ -1567,9 +1564,8 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                 if (const QString why = serverrules::castRestriction(game, *library, getPlayerId(), card, origin);
                     !why.isEmpty()) {
                     // CAST-RESTRICT: advisory (manual play always works); the spell stays on the stack.
-                    Event_GameLogNotice notice;
-                    notice.set_notice_type(Event_GameLogNotice::CAST_RESTRICTED);
-                    notice.set_card_id(card->getId());
+                    Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::CAST_RESTRICTED,
+                                                                            QString(), {}, std::nullopt, card->getId());
                     if (!card->getFaceDown()) { // #1986: a face-down spell's name stays hidden
                         notice.set_card_name(effecthandlers::nameOf(card).toStdString());
                     }
@@ -2725,8 +2721,7 @@ Server_Player::cmdUndoDraw(const Command_UndoDraw & /*cmd*/, ResponseContainer &
     }
 
     if (lastDrawList.isEmpty()) {
-        Event_GameLogNotice event;
-        event.set_notice_type(Event_GameLogNotice::UNDO_DRAW_FAILED);
+        Event_GameLogNotice event = effecthandlers::makeNotice(Event_GameLogNotice::UNDO_DRAW_FAILED, QString());
         ges.enqueueGameEvent(event, playerId);
         return Response::RespContextError;
     }
@@ -2947,9 +2942,8 @@ Server_Player::cmdNextTurn(const Command_NextTurn &cmd, ResponseContainer & /*rc
                 game->setProperty(prop.constData(), QString());
             } else {
                 game->setProperty(prop.constData(), token);
-                Event_GameLogNotice event;
-                event.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
-                event.set_reason(reason.toStdString());
+                Event_GameLogNotice event =
+                    effecthandlers::makeNotice(Event_GameLogNotice::COMBAT_REFUSED, QString(), reason);
                 ges.enqueueGameEvent(event, playerId);
                 return Response::RespContextError;
             }
@@ -3006,9 +3000,8 @@ Server_Player::cmdSetActivePhase(const Command_SetActivePhase &cmd, ResponseCont
                 game->setProperty(prop.constData(), QString());
             } else {
                 game->setProperty(prop.constData(), token);
-                Event_GameLogNotice event;
-                event.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
-                event.set_reason(reason.toStdString());
+                Event_GameLogNotice event =
+                    effecthandlers::makeNotice(Event_GameLogNotice::COMBAT_REFUSED, QString(), reason);
                 ges.enqueueGameEvent(event, playerId);
                 return Response::RespContextError;
             }
@@ -3497,11 +3490,8 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
     const Server_Card *left = stack->getCard(tokenId);
     const int remaining = left ? left->getOfferCount() : 0;
     if (remaining > 0 && !stopReason.isEmpty()) {
-        Event_GameLogNotice event;
-        event.set_notice_type(Event_GameLogNotice::OFFER_GROUP_STOPPED);
-        event.set_card_id(tokenId);
-        event.set_card_name(tokenName.toStdString());
-        event.set_value(resolved);
+        Event_GameLogNotice event =
+            effecthandlers::makeNotice(Event_GameLogNotice::OFFER_GROUP_STOPPED, tokenName, {}, resolved, tokenId);
         event.set_remaining(remaining);
         event.set_reason(stopReason.toStdString());
         ges.enqueueGameEvent(event, playerId);
@@ -3582,11 +3572,8 @@ Server_Player::mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary
                           ? QStringLiteral("there is no other offer of this trigger next to it on the stack to merge")
                           : heldReason);
     }
-    Event_GameLogNotice event;
-    event.set_notice_type(Event_GameLogNotice::OFFERS_MERGED);
-    event.set_card_id(tokenId);
-    event.set_card_name(name.toStdString());
-    event.set_value(merged);
+    Event_GameLogNotice event =
+        effecthandlers::makeNotice(Event_GameLogNotice::OFFERS_MERGED, name, {}, merged, tokenId);
     event.set_remaining(card->getOfferCount());
     ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
@@ -4183,11 +4170,8 @@ void Server_Player::drawThenManual(const PendingResolve &pending, const QString 
         pending,
         QStringLiteral("%1 (the question was not answered: %2); the spell stays on the stack").arg(warning, why),
         [&](const QString &cardName, const QString &reasonText) {
-            Event_GameLogNotice event;
-            event.set_card_name(cardName.toStdString());
-            event.set_card_id(card->getId());
-            event.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-            event.set_reason(reasonText.toStdString());
+            Event_GameLogNotice event = effecthandlers::makeNotice(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED,
+                                                                   cardName, reasonText, std::nullopt, card->getId());
             return event;
         },
         ges);
@@ -4515,8 +4499,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         return Response::RespContextError;
     }
     const auto fail = [&](const QString &spellName, const QString &why) {
-        Event_GameLogNotice event;
-        event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
+        Event_GameLogNotice event = effecthandlers::makeNotice(Event_GameLogNotice::UNDO_RESOLVE_FAILED, QString());
         if (!spellName.isEmpty()) {
             event.set_card_name(spellName.toStdString());
         }
@@ -4595,9 +4578,8 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         // A long rewind over Snapshot entries only: the keyframe taken before the oldest one is the state to go back
         // to.
         if (onlySnapshots && count > 1 && undoentries::restoreKeyframeBefore(game, game->resolveRecordAt(index).id)) {
-            Event_GameLogNotice event;
-            event.set_notice_type(Event_GameLogNotice::RESOLVE_UNDONE);
-            event.set_card_name(game->resolveRecordAt(index).spellName.toStdString());
+            Event_GameLogNotice event =
+                effecthandlers::makeNotice(Event_GameLogNotice::RESOLVE_UNDONE, game->resolveRecordAt(index).spellName);
             for (int done = 0; done < count; ++done) {
                 game->popResolveRecord();
             }
@@ -5189,11 +5171,8 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
     QStringList issues;
     if (const QString why = serverrules::castTimingRefusal(game, *library, playerId, copy); !why.isEmpty()) {
         // FLASH-TIMING: advisory, as for any cast (manual play always works); the spell stays on the stack.
-        Event_GameLogNotice advice;
-        advice.set_notice_type(Event_GameLogNotice::CAST_RESTRICTED);
-        advice.set_card_id(copyId);
-        advice.set_card_name(spellName.toStdString());
-        advice.set_reason(why.toStdString());
+        Event_GameLogNotice advice =
+            effecthandlers::makeNotice(Event_GameLogNotice::CAST_RESTRICTED, spellName, why, std::nullopt, copyId);
         ges.enqueueGameEvent(advice, playerId);
     }
 
@@ -5557,10 +5536,8 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
     if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, nullptr);
         !forbidden.isEmpty()) {
         // CAST-RESTRICT: CantBeActivated reaches mana abilities too (ValidSA$ Activated).
-        Event_GameLogNotice refusal;
-        refusal.set_card_name(serverrules::publicIdentityOf(card).name.toStdString());
-        refusal.set_notice_type(Event_GameLogNotice::MANA_REFUSED);
-        refusal.set_reason(forbidden.toStdString());
+        Event_GameLogNotice refusal = effecthandlers::makeNotice(Event_GameLogNotice::MANA_REFUSED,
+                                                                 serverrules::publicIdentityOf(card).name, forbidden);
         game->enqueueRefusal(refusal, playerId, card, ges);
         return Response::RespContextError;
     }
@@ -5891,9 +5868,8 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             }
         }
         if (!why.isEmpty()) {
-            Event_GameLogNotice refusal;
-            refusal.set_notice_type(Event_GameLogNotice::CAST_RESTRICTED);
-            refusal.set_card_id(spell->getId());
+            Event_GameLogNotice refusal = effecthandlers::makeNotice(Event_GameLogNotice::CAST_RESTRICTED, QString(),
+                                                                     {}, std::nullopt, spell->getId());
             if (!spell->getFaceDown()) { // #1986: a face-down spell's name stays hidden
                 refusal.set_card_name(effecthandlers::nameOf(spell).toStdString());
             }
@@ -6368,13 +6344,10 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
     // The Vehicle remembers how many crewed it, for the BecomesCrewed trigger when the crew ability resolves.
     vehicle->setPendingCrewCount(int(crew.size()));
     recordManaAction(record);
-    Event_GameLogNotice event;
-    event.set_notice_type(Event_GameLogNotice::COST_PAID);
-    event.set_card_id(token->getId());
-    event.set_card_name(effecthandlers::nameOf(vehicle).toStdString());
-    event.set_zone_name(ZoneNames::STACK);
-    event.set_value(int(total));
-    event.set_reason(QStringLiteral("crewed with %1").arg(names.join(QStringLiteral(", "))).toStdString());
+    Event_GameLogNotice event =
+        effecthandlers::makeNotice(Event_GameLogNotice::COST_PAID, effecthandlers::nameOf(vehicle),
+                                   QStringLiteral("crewed with %1").arg(names.join(QStringLiteral(", "))), int(total),
+                                   token->getId(), ZoneNames::STACK);
     ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
 }
@@ -6483,22 +6456,15 @@ void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &resul
     if (!result.issues.isEmpty()) {
         spent += QStringLiteral("; ") + texts(result.issues).join(QStringLiteral("; "));
     }
-    Event_GameLogNotice event;
-    event.set_notice_type(Event_GameLogNotice::COST_PAID);
-    event.set_card_id(spell->getId());
-    event.set_card_name(result.cardName.toStdString());
-    event.set_zone_name(ZoneNames::STACK);
-    event.set_value(result.spend.spend.total());
-    event.set_reason(spent.toStdString());
+    Event_GameLogNotice event =
+        effecthandlers::makeNotice(Event_GameLogNotice::COST_PAID, result.cardName, spent, result.spend.spend.total(),
+                                   spell->getId(), ZoneNames::STACK);
     ges.enqueueGameEvent(event, playerId);
     if (result.altCharged) {
         // ALT-COST-ADVERTISE: say in the log that the spell was cast for its alternative cost, not its mana cost.
-        Event_GameLogNotice alt;
-        alt.set_notice_type(Event_GameLogNotice::ALT_COST_PAID);
-        alt.set_card_id(spell->getId());
-        alt.set_card_name(result.cardName.toStdString());
-        alt.set_zone_name(ZoneNames::STACK);
-        alt.set_reason(result.altCostText.left(MAX_TEXT_LENGTH).toStdString());
+        Event_GameLogNotice alt = effecthandlers::makeNotice(Event_GameLogNotice::ALT_COST_PAID, result.cardName,
+                                                             result.altCostText.left(MAX_TEXT_LENGTH), std::nullopt,
+                                                             spell->getId(), ZoneNames::STACK);
         ges.enqueueGameEvent(alt, playerId);
     }
     askNextMadness(ges); // B6: a card with madness discarded to pay the cost waits in exile for its owner's answer
@@ -6595,10 +6561,7 @@ Server_Player::cmdDeclareAttacker(const Command_DeclareAttacker &cmd, ResponseCo
     if (reason.isEmpty()) {
         return Response::RespOk;
     }
-    Event_GameLogNotice event;
-    event.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
-    event.set_card_name(cardName.toStdString());
-    event.set_reason(reason.toStdString());
+    Event_GameLogNotice event = effecthandlers::makeNotice(Event_GameLogNotice::COMBAT_REFUSED, cardName, reason);
     ges.enqueueGameEvent(event, playerId);
     return Response::RespContextError;
 }
@@ -6624,10 +6587,7 @@ Server_Player::cmdDeclareBlocker(const Command_DeclareBlocker &cmd, ResponseCont
     if (reason.isEmpty()) {
         return Response::RespOk;
     }
-    Event_GameLogNotice event;
-    event.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
-    event.set_card_name(cardName.toStdString());
-    event.set_reason(reason.toStdString());
+    Event_GameLogNotice event = effecthandlers::makeNotice(Event_GameLogNotice::COMBAT_REFUSED, cardName, reason);
     ges.enqueueGameEvent(event, playerId);
     return Response::RespContextError;
 }
@@ -6652,9 +6612,7 @@ Server_Player::cmdConfirmCombat(const Command_ConfirmCombat &cmd, ResponseContai
     if (reason.isEmpty()) {
         return Response::RespOk;
     }
-    Event_GameLogNotice event;
-    event.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
-    event.set_reason(reason.toStdString());
+    Event_GameLogNotice event = effecthandlers::makeNotice(Event_GameLogNotice::COMBAT_REFUSED, QString(), reason);
     ges.enqueueGameEvent(event, playerId);
     return Response::RespContextError;
 }

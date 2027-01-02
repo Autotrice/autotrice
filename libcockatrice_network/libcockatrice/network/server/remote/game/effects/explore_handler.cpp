@@ -79,11 +79,8 @@ public:
         // CR 701.44: the revealed card is public, so unlike a private library look (Scry/Dig), card_id/card_name
         // name the actual card revealed (not the exploring creature) once we know it; every recipient gets the
         // same notice (enqueueGameEvent's default sends to both the private player and everyone else).
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
-        notice.set_card_name(kFamily.toStdString());
-        notice.set_card_id(-1);
-        notice.set_zone_name(ZoneNames::DECK);
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::LIBRARY_LOOKED, kFamily, {},
+                                                                std::nullopt, -1, ZoneNames::DECK);
         if (!deck || !hand || !grave) {
             return;
         }
@@ -140,8 +137,8 @@ public:
         const bool onTable = subject && table && table->getCard(subject->getId()) == subject;
         if (destination != Hand && counters > 0 && onTable) {
             // addCounters applies the counter replacements (CR 614.1) to the one counter.
-            if (effecthandlers::addCounters(ges, controller, table, subject, kPlusCounter, counters, &undoSteps,
-                                            controller, false) > 0) {
+            if (effecthandlers::addCounters(ges, controller, table, subject, kPlusCounter, counters,
+                                            {controller, cause.ability}, &undoSteps, false) > 0) {
                 what += QStringLiteral(", +1/+1 counter");
             }
         }
@@ -205,6 +202,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         if (!ctx.library) {
             return QStringLiteral("Explore needs the card scripts; resolve it by hand");
         }

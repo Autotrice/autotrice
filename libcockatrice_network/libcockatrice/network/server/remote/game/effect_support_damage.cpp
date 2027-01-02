@@ -184,16 +184,14 @@ int usePreventShields(Server_Game *game,
                     gaplog::noteResolveGap(game, QStringLiteral("partial:reflected-damage"), buff.sourceName, {},
                                            QStringLiteral("PreventDamage"), reason,
                                            QStringLiteral("usePreventShields"));
-                    Event_GameLogNotice notice;
-                    notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-                    notice.set_card_name(buff.sourceName.toStdString());
-                    notice.set_reason((unreadShield ? QStringLiteral("a shield may prevent the damage dealt to %1; "
-                                                                     "adjust life by hand")
-                                                    : QStringLiteral("the source's keywords (lifelink, infect, wither, "
-                                                                     "toxic) may change the damage dealt to %1; "
-                                                                     "adjust by hand"))
-                                          .arg(reflected->getPlayerName())
-                                          .toStdString());
+                    Event_GameLogNotice notice = effecthandlers::makeNotice(
+                        Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, buff.sourceName,
+                        (unreadShield ? QStringLiteral("a shield may prevent the damage dealt to %1; "
+                                                       "adjust life by hand")
+                                      : QStringLiteral("the source's keywords (lifelink, infect, wither, "
+                                                       "toxic) may change the damage dealt to %1; "
+                                                       "adjust by hand"))
+                            .arg(reflected->getPlayerName()));
                     ges.enqueueGameEvent(notice, noticePlayerId);
                 }
                 if (dealt > 0) {
@@ -216,7 +214,7 @@ int usePreventShields(Server_Game *game,
                 if (battlefield && table->getName() == QLatin1String(ZoneNames::TABLE)) {
                     // COUNTER-REPLACE (CR 614.5): "that many plus one" and kin apply to these counters too.
                     effecthandlers::addCounters(ges, battlefield, table, target, buff.preventFollowUpCounterType, taken,
-                                                &record.steps, controller, false);
+                                                {controller}, &record.steps, false);
                 }
             }
         }
@@ -238,12 +236,9 @@ int usePreventShields(Server_Game *game,
     }
     const int prevented = amount - remaining;
     if (prevented > 0) {
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::DAMAGE_PREVENTED);
-        notice.set_card_id(cardId);
-        notice.set_card_name(card ? nameOf(card).toStdString() : controller->getPlayerName().toStdString());
-        notice.set_value(prevented);
-        notice.set_reason(sources.join(QStringLiteral(", ")).toStdString());
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::DAMAGE_PREVENTED,
+                                                                card ? nameOf(card) : controller->getPlayerName(),
+                                                                sources.join(QStringLiteral(", ")), prevented, cardId);
         ges.enqueueGameEvent(notice, noticePlayerId);
     }
     return prevented;

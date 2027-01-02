@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
 #include <utility>
@@ -308,11 +309,10 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
                         collectRemovers(player, source, face);
                     }
                 }
-                const std::pair<const char *, QString> offBoard[] = {{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
-                                                                     {ZoneNames::EXILE, QStringLiteral("Exile")},
-                                                                     {ZoneNames::COMMAND, QStringLiteral("Command")},
-                                                                     {ZoneNames::STACK, QStringLiteral("Stack")}};
-                for (const auto &[zoneName, zoneWord] : offBoard) {
+                const char *const offBoard[] = {ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::COMMAND,
+                                                ZoneNames::STACK};
+                for (const char *zoneName : offBoard) {
+                    const QString zoneWord = rules::forgeWordOf(QString::fromLatin1(zoneName));
                     const Server_CardZone *zone = player->getZones().value(zoneName, nullptr);
                     if (!zone) {
                         continue;

@@ -199,10 +199,8 @@ public:
                 gaplog::noteResolveGap(player->getGame(), QStringLiteral("refused:learn-draw"),
                                        drawPlan.refusedBy->getName(), {}, drawPlan.gapApi, drawPlan.refusalReason,
                                        QStringLiteral("learn"));
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-                notice.set_card_name("Learn");
-                notice.set_reason(drawPlan.refusalReason.toStdString());
+                Event_GameLogNotice notice = effecthandlers::makeNotice(
+                    Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, QStringLiteral("Learn"), drawPlan.refusalReason);
                 ges.enqueueGameEvent(notice, player->getPlayerId());
                 return;
             }

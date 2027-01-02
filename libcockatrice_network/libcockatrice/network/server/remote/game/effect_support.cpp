@@ -31,6 +31,7 @@
 #include <QScopeGuard>
 #include <QSet>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_zone.pb.h>
@@ -405,8 +406,8 @@ int addCounters(GameEventStorage &ges,
                 Server_Card *card,
                 const QString &counterType,
                 int delta,
+                const CounterCause &cause,
                 QList<ResolveUndoStep> *undoSteps,
-                const Server_Player *source,
                 bool asItEnters,
                 bool byGameRule,
                 bool amountReplaced)
@@ -419,12 +420,13 @@ int addCounters(GameEventStorage &ges,
     if (Server_Game *game = controller->getGame()) {
         Server_Room *room = game->getRoom();
         if (const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr) {
-            effectsupport::CounterPlacement placement =
-                effectsupport::CounterPlacement::onCard(card, controller, counterType, source ? source : controller);
+            effectsupport::CounterPlacement placement = effectsupport::CounterPlacement::onCard(
+                card, controller, counterType, cause.placer ? cause.placer : controller, cause.ability);
             if (asItEnters) {
                 placement.entering = enteringWith(game, card);
             }
             placement.byGameRule = byGameRule;
+            placement.trigger = cause.trigger;
             const effectsupport::EventGateResult gate =
                 effectsupport::counterGate(game, *library, serverrules::livePlayers(game), placement, card->getName(),
                                            {}, QStringLiteral("enter"));
@@ -466,6 +468,54 @@ int addCounters(GameEventStorage &ges,
         serverrules::invalidateActiveEvalCache(controller->getGame());
     }
     return changed ? delta : 0;
+}
+
+int addCountersById(GameEventStorage &ges,
+                    Server_Player *controller,
+                    Server_Card *card,
+                    int counterId,
+                    int delta,
+                    const CounterCause &cause)
+{
+    if (delta <= 0) {
+        return 0;
+    }
+    if (Server_Game *game = controller->getGame()) {
+        Server_Room *room = game->getRoom();
+        if (const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr) {
+            effectsupport::CounterPlacement placement = effectsupport::CounterPlacement::moreOf(
+                card, controller, counterId, cause.placer ? cause.placer : controller, cause.ability);
+            placement.trigger = cause.trigger;
+            const effectsupport::EventGateResult gate =
+                effectsupport::counterGate(game, *library, serverrules::livePlayers(game), placement, card->getName(),
+                                           {}, QStringLiteral("resolve"));
+            if (!gate.allowed()) {
+                const QString kind = effectsupport::counterKindOf(card, counterId);
+                notice(ges, controller->getPlayerId(), Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, nameOf(card),
+                       QStringLiteral("%1 changes how counters are put; put %2 more of the %3 counter on %4 by hand")
+                           .arg(nameOf(gate.blockedBy))
+                           .arg(delta)
+                           .arg(kind.isEmpty() ? QStringLiteral("unnamed") : kind, nameOf(card)),
+                       0, card->getId(), ZoneNames::TABLE);
+                return 0;
+            }
+            if (game->getAutomateCardEffects()) {
+                delta = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), placement, delta);
+            }
+        }
+    }
+    if (delta <= 0) {
+        return 0;
+    }
+    const int before = card->getCounter(counterId);
+    Command_SetCardCounter cmd;
+    cmd.set_zone(ZoneNames::TABLE);
+    cmd.set_card_id(card->getId());
+    cmd.set_counter_id(counterId);
+    cmd.set_counter_value(before + delta);
+    ResponseContainer rc(0);
+    controller->cmdSetCardCounter(cmd, rc, ges);
+    return card->getCounter(counterId) - before;
 }
 
 int removeCounters(GameEventStorage &ges,

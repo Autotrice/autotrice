@@ -114,8 +114,8 @@ public:
             } else if (total.zoneName == QLatin1String(ZoneNames::TABLE)) {
                 // The plan already ran the counter replacements on the delta (a put it shows and nets against the
                 // removals), so addCounters must not apply them again.
-                (void)effecthandlers::addCounters(ges, total.holder, zone, card, kTime, after - before, nullptr, caster,
-                                                  false, false, true);
+                (void)effecthandlers::addCounters(ges, total.holder, zone, card, kTime, after - before,
+                                                  {caster, cause.ability}, nullptr, false, false, true);
             } else {
                 // A suspended card is not a permanent: the counter lines do not read it (CR 614.1), so it gets one.
                 (void)mutators::setCardCounterByType(ges, total.holder->getPlayerId(), zone, card, kTime, after);
@@ -154,6 +154,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         const auto refuse = [&](const QString &reason) {
             gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                                    QStringLiteral("resolve"));
