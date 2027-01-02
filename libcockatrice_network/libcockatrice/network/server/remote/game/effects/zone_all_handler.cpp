@@ -465,7 +465,7 @@ public:
         rules::ScriptAbility link = linkArg;
         // A plain several-zone list shuffled into a library moves from every zone like UseAllOriginZones$ True (the
         // support check accepts the same shape: distinct Hand/Graveyard/Battlefield, no target, no library position).
-        const auto linkSpec = rules::ZoneAllSpec::cached(link);
+        auto linkSpec = rules::ZoneAllSpec::cached(link);
         if (link.api == QLatin1String("ChangeZoneAll") && !linkSpec->hasUseAllOriginZones &&
             linkSpec->destination == QLatin1String("Library") && linkSpec->shuffleTrue && !linkSpec->hasValidTgts &&
             !linkSpec->hasLibraryPosition && !linkSpec->hasRandomOrder) {
@@ -485,6 +485,7 @@ public:
             }
             if (shape) {
                 link.params.append({QStringLiteral("UseAllOriginZones"), QStringLiteral("True")});
+                linkSpec = rules::ZoneAllSpec::cached(link);
             }
         }
         auto recordRefusal = [&](const QString &why) -> QString {

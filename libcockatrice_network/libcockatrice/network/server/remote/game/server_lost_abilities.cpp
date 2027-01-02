@@ -141,7 +141,7 @@ rules::Match evalRemoverOn(const Remover &r,
     }
     if (r.spec.supported() && !r.effect && r.source) {
         // An Aura's or Equipment's line, or one about its own permanent, is about that one permanent.
-        const QString &defined = rules::LostAbilitiesSpec::cached(*r.ability)->affectedDefined;
+        const QString defined = rules::LostAbilitiesSpec::cached(*r.ability)->affectedDefined;
         if ((defined == QLatin1String("Self") && r.source != target) ||
             ((defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")) &&
              r.source->getParentCard() != target)) {

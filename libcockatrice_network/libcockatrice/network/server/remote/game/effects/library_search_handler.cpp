@@ -1727,7 +1727,7 @@ public:
             }
             shuffler = ctx.targetPlayer;
         } else {
-            const QString &who = rules::LibrarySearchSpec::cached(link)->definedOrYou;
+            const QString who = rules::LibrarySearchSpec::cached(link)->definedOrYou;
             QList<Server_Player *> named;
             QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
             if (!reason.isEmpty() &&
