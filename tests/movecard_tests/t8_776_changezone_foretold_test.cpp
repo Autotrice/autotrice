@@ -1,5 +1,5 @@
 /** @file changezone_v4_test.cpp
- *  @brief CHANGEZONE-V4: `Tapped$ True` and `Shuffle$ True` on targeted ChangeZone links, with the real Helping Hand
+ *  @brief `Tapped$ True` and `Shuffle$ True` on targeted ChangeZone links, with the real Helping Hand
  * and Deglamer scripts: the tapped return, the owner's shuffle, undo of each, and the support check.
  *  @ingroup Tests
  */

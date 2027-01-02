@@ -7,9 +7,9 @@ class EffectHandler;
 
 namespace effecthandlers
 {
-/// CHOICE-APIS (effects/peek_reveal_handler.cpp): PeekAndReveal.
+/// effects/peek_reveal_handler.cpp: PeekAndReveal.
 std::shared_ptr<const EffectHandler> makePeekRevealHandler();
-/// REVEAL-LOOK (effects/reveal_look_handler.cpp): RearrangeTopOfLibrary and RevealHand.
+/// effects/reveal_look_handler.cpp: RearrangeTopOfLibrary and RevealHand.
 std::shared_ptr<const EffectHandler> makeRevealLookHandler();
 } // namespace effecthandlers
 

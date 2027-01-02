@@ -1,5 +1,5 @@
 /** @file lose_abilities_test.cpp
- *  @brief F3 PR 5: LOSE-ABILITIES (`RemoveAllAbilities$ True` on Mode$ Continuous statics).
+ *  @brief `RemoveAllAbilities$ True` on Mode$ Continuous statics.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -96,7 +96,7 @@ TEST(LoseAbilitiesTest, UnsupportedValuesZonesAndCombinationsStayManual)
         QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True | EffectZone$ Hand");
     EXPECT_FALSE(reasonsFor(badZone).isEmpty());
 
-    // t8-614a: the graveyard is read (Yixlid Jailer); every other zone stays manual.
+    // The graveyard is read (Yixlid Jailer); every other zone stays manual.
     const QString graveyardZone =
         QStringLiteral("Mode$ Continuous | AffectedZone$ Graveyard | Affected$ Card | RemoveAllAbilities$ True");
     EXPECT_TRUE(reasonsFor(graveyardZone).isEmpty()) << reasonsFor(graveyardZone).join(',').toStdString();

@@ -1,5 +1,5 @@
 /** @file t8_676_readers_of_remembered_and_sacrificed_objects_test.cpp
- *  @brief Readers of sacrificed, remembered and collected objects (t8-676): the real Forge scripts parse fully.
+ *  @brief Readers of sacrificed, remembered and collected objects: the real Forge scripts parse fully.
  *  @ingroup Tests
  */
 
@@ -173,7 +173,7 @@ QStringList reasonsOf(const QString &file)
     return out;
 }
 
-/// A target card of the slice and the reasons that still keep it manual ("" once it parses fully).
+/// A target card and the reasons that still keep it manual ("" once it parses fully).
 struct SliceCard
 {
     const char *file;

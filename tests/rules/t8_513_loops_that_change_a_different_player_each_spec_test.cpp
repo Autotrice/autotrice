@@ -1,5 +1,5 @@
 /** @file t8_513_loops_that_change_a_different_player_each_spec_test.cpp
- *  @brief T8-513: a RepeatEach over players with a Sacrifice whose Amount$ counts the iteration player's own cards
+ *  @brief A RepeatEach over players with a Sacrifice whose Amount$ counts the iteration player's own cards
  *         is supported; one that counts something else stays refused.
  *  @ingroup Tests
  */

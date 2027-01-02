@@ -1,5 +1,5 @@
 /** @file t8_811_changezone_origin_zone_words_test.cpp
- *  @brief T8-811: ChangeZone / ChangeZoneAll origin zone words the zone reader refused. Scripts are the Forge
+ *  @brief ChangeZone / ChangeZoneAll origin zone words the zone reader refused. Scripts are the Forge
  *         card files read from FORGE_CARDSFOLDER (skipped when absent).
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file triggered_blocker_record_test.cpp
- *  @brief TRIGGERED-BLOCKER: an AttackerBlockedByCreature offer records its own blocker, the blocker's zone count and
+ *  @brief An AttackerBlockedByCreature offer records its own blocker, the blocker's zone count and
  * its controller; copies and undo keep them, and no other mode records one. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -271,7 +271,7 @@ protected:
         return found;
     }
 
-    /// G1a: identical triggers share one token, so the records are per member: each token's current member, then the
+    /// Identical triggers share one token, so the records are per member: each token's current member, then the
     /// ones queued behind it, in the order they resolve.
     static QList<const TriggerEventRecord *> memberRecords(Server_Player *player)
     {
@@ -313,7 +313,7 @@ TEST_F(TriggeredBlockerRecordTest, EachOfTwoBlockersHasItsOwnTrigger)
     Server_Card *first = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *biter = blockedAttack("Test Biter", {first, second});
-    // G1a: the two triggers share one token with two members, each recording its own blocker.
+    // The two triggers share one token with two members, each recording its own blocker.
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(offers(players[0]).first()->getOfferCount(), 2);
     for (Server_Card *blocker : {first, second}) {
@@ -334,7 +334,7 @@ TEST_F(TriggeredBlockerRecordTest, ABlockerThatLeftAndReturnedIsAnotherObject)
     Server_Card *first = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = place(players[1], "Test Bear", ZoneNames::TABLE);
     blockedAttack("Test Biter", {first, second});
-    // G1a: one token, two members; the records are the members' (they stay put while the blockers move).
+    // One token, two members; the records are the members' (they stay put while the blockers move).
     ASSERT_EQ(offers(players[0]).size(), 1);
     const TriggerEventRecord *offer = recordAbout(players[0], first);
     const TriggerEventRecord *other = recordAbout(players[0], second);
@@ -369,7 +369,7 @@ TEST_F(TriggeredBlockerRecordTest, UndoKeepsEachTriggersOwnBlocker)
     Server_Card *first = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = place(players[1], "Test Bear", ZoneNames::TABLE);
     blockedAttack("Test Biter", {first, second});
-    // G1a: one token, two members; a Resolve takes the current member and the other becomes current.
+    // One token, two members; a Resolve takes the current member and the other becomes current.
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(offers(players[0]).first()->getOfferCount(), 2);
     const TriggerEventRecord &head = offers(players[0]).first()->getOfferedEvent();
@@ -400,7 +400,7 @@ TEST_F(TriggeredBlockerRecordTest, ACopiedTriggerKeepsTheOriginalsBlocker)
     Server_Card *first = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = place(players[1], "Test Bear", ZoneNames::TABLE);
     blockedAttack("Test Biter", {first, second});
-    // G1a: one token for both triggers; its current member is the one that gets copied.
+    // One token for both triggers; its current member is the one that gets copied.
     ASSERT_EQ(offers(players[0]).size(), 1);
     Server_Card *original = offers(players[0]).first();
     Server_Card *copied = static_cast<Server_Card *>(original->getOfferedEvent().blocker.data());
@@ -462,7 +462,7 @@ TEST_F(TriggeredBlockerRecordTest, OtherCombatModesRecordNoBlockerButBlocksRecor
     for (Server_Card *offer : offers(players[0])) {
         expectNoBlocker(offer->getOfferedEvent());
     }
-    // automated by #1958: a Blocks event's subject is the blocker, so its record names the blocker and its controller.
+    // automated: a Blocks event's subject is the blocker, so its record names the blocker and its controller.
     const TriggerEventRecord &blocks = offers(players[1]).first()->getOfferedEvent();
     EXPECT_EQ(blocks.attackerPtr(), snarler);
     EXPECT_EQ(blocks.blockerPtr(), wall);
@@ -474,7 +474,7 @@ TEST(TriggeredBlockerScope, OnlyTheModesNamingOneBlockerHaveTheFlag)
     using Event = rules::TriggerSpec::Event;
     EXPECT_FALSE(rules::TriggerScope().hasTriggeredBlocker);
     EXPECT_TRUE(rules::triggerScopeFor(Event::AttackerBlockedByCreature).hasTriggeredBlocker);
-    // automated by #1958: a Blocks event's subject is the blocker, so it has the flag too.
+    // automated: a Blocks event's subject is the blocker, so it has the flag too.
     EXPECT_TRUE(rules::triggerScopeFor(Event::Blocks).hasTriggeredBlocker);
     for (const Event event : {Event::AttackerBlocked, Event::AttackerUnblocked, Event::Attacks,
                               Event::AttackersDeclared, Event::DamageDone, Event::Entered, Event::Dies}) {

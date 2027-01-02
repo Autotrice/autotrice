@@ -1,4 +1,4 @@
-// t8-115 Effect options, small single-effect pieces 5: SetState `NewState$ FaceDown` (in place of Mode$) and
+// Effect options, small single-effect pieces 5: SetState `NewState$ FaceDown` (in place of Mode$) and
 // `Mandatory$ True` on a picked SetState. Scripts are made-up cards in the shapes the coverage dump listed.
 
 #include <gtest/gtest.h>

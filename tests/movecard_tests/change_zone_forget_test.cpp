@@ -400,7 +400,7 @@ TEST_F(ChangeZoneForgetTest, ExilePickOutsideTheRememberedCardsIsAutomated)
 {
     const char *base = "DB$ ChangeZone | Hidden$ True | Origin$ Exile | Destination$ Hand | ChangeType$ ";
     EXPECT_EQ(reasonsFor((std::string(base) + "Bear.IsRemembered | ForgetChanged$ True").c_str()), QStringList{});
-    // The exile pick is not limited to the remembered cards (automated by #1366).
+    // The exile pick is not limited to the remembered cards.
     EXPECT_EQ(reasonsFor((std::string(base) + "Bear.YouOwn").c_str()), QStringList{});
     EXPECT_EQ(reasonsFor((std::string(base) + "Bear.IsRemembered,Land.YouOwn").c_str()), QStringList{});
     // An exile pick into the library still stays manual.

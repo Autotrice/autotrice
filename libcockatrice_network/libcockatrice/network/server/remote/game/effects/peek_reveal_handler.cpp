@@ -70,7 +70,7 @@ public:
         return {QStringLiteral("PeekAndReveal")};
     }
 
-    /// T8-474: plan() looks at or reveals from every arrowed player's library ("two target players each reveal
+    /// plan() looks at or reveals from every arrowed player's library ("two target players each reveal
     /// the top card of their library").
     bool multipleTargets() const override
     {
@@ -103,7 +103,7 @@ public:
             return QStringLiteral("the caster's library is unavailable");
         }
         // Defined$ names the players whose libraries are looked at; without it, the target is the one player
-        // (several arrows name several players). ACTING-PLAYER: Defined$ wins over the arrow when it names players
+        // (several arrows name several players). Defined$ wins over the arrow when it names players
         // (Phyrexian Portal looks at the caster's library, the target only looks; Keen Duelist names the target
         // and the caster).
         const bool hasTarget = rules::PeekRevealLinkSpec(link).hasValidTgts();

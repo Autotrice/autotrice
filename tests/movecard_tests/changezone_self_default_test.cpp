@@ -1,5 +1,5 @@
 /** @file changezone_self_default_test.cpp
- *  @brief ZONE-SELF: a ChangeZone without Defined$ or a target moves its own card: a self exile whose card a later
+ *  @brief A ChangeZone without Defined$ or a target moves its own card: a self exile whose card a later
  * link returns, and a return of the card from exile.
  *  @ingroup Tests
  */

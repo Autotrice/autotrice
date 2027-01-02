@@ -1,4 +1,4 @@
-// t8-015: card and player filter pieces read at the rules level. Facts are made up; no card names are branched on.
+// Card and player filter pieces read at the rules level. Facts are made up; no card names are branched on.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/count_expr.h>

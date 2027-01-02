@@ -1,5 +1,5 @@
 /** @file train_t8_654_dig_face_down_characteristics_test.cpp
- *  @brief t8-654: `FaceDown$` / `FaceDownSetType$` / `FaceDownPower$` / `FaceDownToughness$` / `GainControl$` on a
+ *  @brief `FaceDown$` / `FaceDownSetType$` / `FaceDownPower$` / `FaceDownToughness$` / `GainControl$` on a
  *         Dig to the battlefield (Cybership): face-down entry under the caster, hidden names, types, and undo.
  *  @ingroup Tests
  */

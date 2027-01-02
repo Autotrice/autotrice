@@ -1,5 +1,5 @@
 /** @file t8_306_static_jump_start_outlives_its_source_test.cpp
- *  @brief t8-306 p2: a Jump-start a battlefield static (Niv-Mizzet, Supreme) grants to cards in a graveyard keeps
+ *  @brief A Jump-start a battlefield static (Niv-Mizzet, Supreme) grants to cards in a graveyard keeps
  *         exiling the spell cast from it when the static's source leaves the battlefield while the spell is on the
  *         stack (CR 702.133a). Made-up scripts only.
  *  @ingroup Tests

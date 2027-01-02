@@ -1,5 +1,5 @@
 /** @file movecounter_extra_test.cpp
- *  @brief W23-4 MoveCounter extras: TargetUnique$, RememberAmount$, omitted CounterNum$=1, Source$ Self with Defined$
+ *  @brief MoveCounter extras: TargetUnique$, RememberAmount$, omitted CounterNum$=1, Source$ Self with Defined$
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

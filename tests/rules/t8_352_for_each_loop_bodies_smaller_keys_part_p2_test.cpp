@@ -1,5 +1,5 @@
 /** @file t8_352_for_each_loop_bodies_smaller_keys_part_p2_test.cpp
- *  @brief T8-352 (part 2): RepeatEach bodies read the smaller keys. A condition gate on the iteration card is left
+ *  @brief RepeatEach bodies read the smaller keys. A condition gate on the iteration card is left
  *         to the link's own check, `DefinedCards$ Imprinted` is the imprinted pass's card, and a player-stat amount
  *         on a later link is read when no earlier link of the pass writes that stat. Scripts are made-up cards
  *         shaped like the real ones.
@@ -63,7 +63,7 @@ TEST(T8_352ForEachLoopBodiesSmallerKeysPartP2, DefinedCardsImprintedIsTheIterati
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_TRUE(support.abilities[0].supported) << reasonsOf(support).toStdString();
     // Sirocco's own pool is the revealed cards. The resolver picks the pool before the reveal has remembered them and
-    // refuses (#2586), so the loop stays manual, for that reason alone.
+    // refuses, so the loop stays manual, for that reason alone.
     const FaceSupport onMemory = check(repeat.arg(QStringLiteral("Card.IsRemembered+Instant+Blue")), body);
     ASSERT_EQ(onMemory.abilities.size(), 1);
     EXPECT_FALSE(onMemory.abilities[0].supported);
@@ -112,7 +112,7 @@ TEST(T8_352ForEachLoopBodiesSmallerKeysPartP2, UnlessPayerTargetedReadsTheChains
         {QStringLiteral("DBA"), QStringLiteral("DB$ Discard | DefinedCards$ Imprinted | Mode$ Defined | "
                                                "UnlessCost$ PayLife<4> | UnlessPayer$ Targeted")}};
     // Over a pool the loop can read: the body's links are only checked once the loop itself is supported, and Sirocco's
-    // own pool (the revealed cards) is not (#2586).
+    // own pool (the revealed cards) is not.
     const ScriptAbility repeat =
         ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | UseImprinted$ True | RepeatCards$ Card.Instant+Blue | "
                                             "Zone$ Hand | RepeatSubAbility$ DBA"));

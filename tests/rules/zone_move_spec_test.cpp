@@ -186,7 +186,7 @@ QStringList zoneReasons(const char *ability)
 const QString kDefinedPlayer = QStringLiteral("param:ChangeZone.DefinedPlayer");
 } // namespace
 
-// J4c: "search target player's library for a card and exile it" already worked (J4a); kept as a positive control.
+// "search target player's library for a card and exile it" is a positive control.
 TEST(ZoneMoveSupport, TargetPlayerLibrarySearchToExileStaysAutomated)
 {
     EXPECT_TRUE(zoneReasons("Origin$ Library | Destination$ Exile | ValidTgts$ Player | ChangeType$ Card | "
@@ -194,7 +194,7 @@ TEST(ZoneMoveSupport, TargetPlayerLibrarySearchToExileStaysAutomated)
                     .isEmpty());
 }
 
-// J4c: `DefinedPlayer$ Targeted`: each target player searches their own library and puts the card on top.
+// `DefinedPlayer$ Targeted`: each target player searches their own library and puts the card on top.
 TEST(ZoneMoveSupport, EachTargetedPlayerSearchesTheirOwnLibrary)
 {
     EXPECT_TRUE(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | TargetMin$ 2 | TargetMax$ 2 | "
@@ -208,7 +208,7 @@ TEST(ZoneMoveSupport, EachTargetedPlayerSearchesTheirOwnLibrary)
 
 TEST(ZoneMoveSupport, EachTargetedPlayerSearchShapesStayManual)
 {
-    // Another chooser is read since #3084; imprinted picks and other forms keep the refusal.
+    // Another chooser is read; imprinted picks and other forms keep the refusal.
     EXPECT_EQ(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
                           "ChangeType$ Card | Chooser$ Opponent"),
               QStringList{});
@@ -251,7 +251,7 @@ QStringList eachCard(const char *put)
 }
 } // namespace
 
-// J4c: inside a RepeatEach over players the remembered player is the iteration's player: each of them picks from their
+// Inside a RepeatEach over players the remembered player is the iteration's player: each of them picks from their
 // own hand or library.
 TEST(ZoneMoveSupport, EachPlayerPutsFromTheirOwnHand)
 {
@@ -290,7 +290,7 @@ TEST(ZoneMoveSupport, RememberedPlayerOutsideARepeatStaysManual)
                     .isEmpty());
 }
 
-// J4c: `DefinedPlayer$ ChosenPlayer` names the player an earlier ChoosePlayer link picked.
+// `DefinedPlayer$ ChosenPlayer` names the player an earlier ChoosePlayer link picked.
 TEST(ZoneMoveSupport, ChosenPlayerPicksFromTheirOwnGraveyard)
 {
     const char *choose = "A:SP$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ Put\n";
@@ -302,7 +302,7 @@ TEST(ZoneMoveSupport, ChosenPlayerPicksFromTheirOwnGraveyard)
                     .contains(kDefinedPlayer));
 }
 
-// J4d: ChangeZone conditions on a library search, counters on an Origin$ All return, and what stays manual.
+// ChangeZone conditions on a library search, counters on an Origin$ All return, and what stays manual.
 namespace
 {
 struct J4dCase
@@ -331,22 +331,22 @@ TEST(ZoneMoveJ4d, ConditionedSearchAndAllOriginCountersAreAutomated)
          "Destination$ Battlefield | WithCountersType$ P1P1 | SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ "
          "True\n",
          ""},
-        // #2612: a library search places the counters on the card it puts onto the battlefield
+        // A library search places the counters on the card it puts onto the battlefield
         {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | Tapped$ True | "
          "WithCountersType$ STUN\n",
          ""},
-        // #3216: the found card enters under the targeted player's control
+        // The found card enters under the targeted player's control
         {"A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ D\nSVar:D:DB$ ChangeZone | Origin$ Library | "
          "Destination$ Battlefield | ChangeType$ Forest | ChangeNum$ 1 | GainControl$ Targeted | Tapped$ True\n",
          ""},
-        // already worked before J4d: the other condition readers and the commander moves
+        // handled elsewhere: the other condition readers and the commander moves
         {"A:SP$ ChangeZone | ValidTgts$ Permanent | Origin$ Battlefield | Destination$ Hand | ConditionDefined$ "
          "Targeted | ConditionPresent$ Card.Green,Card.Red | ConditionCompare$ EQ0\n",
          ""},
         {"A:AB$ ChangeZone | Cost$ 1 | ChangeType$ Card.IsCommander+YouOwn | ChangeNum$ 1 | Mandatory$ True | "
          "Origin$ Command | Destination$ Battlefield | Hidden$ True | RememberChanged$ True\n",
          ""},
-        // #4050: exiling the Effects a permanent imprinted ends them (Furious Rise)
+        // Exiling the Effects a permanent imprinted ends them (Furious Rise)
         {"A:AB$ ChangeZone | Cost$ T | Defined$ Imprinted | Origin$ Command | Destination$ Exile\n", ""},
     };
     for (const auto &c : supported) {
@@ -358,13 +358,13 @@ TEST(ZoneMoveJ4d, ConditionedSearchAndAllOriginCountersAreAutomated)
 TEST(ZoneMoveJ4d, FormsThatStayManualKeepTheirReason)
 {
     const J4dCase refused[] = {
-        // a library search reads counters only onto the battlefield (#2612), and never a keyword it doesn't run
+        // a library search reads counters only onto the battlefield, and never a keyword it doesn't run
         {"A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.Basic | WithCountersType$ STUN\n",
          "ChangeZone.WithCounters"},
         {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Creature | "
          "WithCountersType$ Decayed\n",
          "ChangeZone.WithCounters"},
-        // the steal-from-hand pick onto the battlefield is automated by #1813; to another zone it stays manual
+        // the steal-from-hand pick onto the battlefield is automated; to another zone it stays manual
         {"A:SP$ ChangeZone | Origin$ Hand | Destination$ Exile | ValidTgts$ Opponent | ChangeType$ Creature | "
          "GainControl$ True | RememberChanged$ True\n",
          "GainControl"},
@@ -393,10 +393,10 @@ TEST(ZoneMoveJ4d, HandPickNoRevealAndExiledWithGainControlAreAutomated)
         {"A:SP$ ChangeZone | Origin$ Exile | Destination$ Battlefield | Hidden$ True | ChangeType$ "
          "Creature.ExiledWithSource | GainControl$ True | Mandatory$ True | ChangeNum$ 1\n",
          ""},
-        // T5A-REVEAL-VISIBILITY: a pick from a graveyard shows nothing to the table either, so NoReveal$ True is
+        // A pick from a graveyard shows nothing to the table either, so NoReveal$ True is
         // already what happens.
         {"A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Card | NoReveal$ True\n", ""},
-        // automated by #1813: a creature from the targeted opponent's hand onto the battlefield under your control
+        // automated: a creature from the targeted opponent's hand onto the battlefield under your control
         {"A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ValidTgts$ Opponent | ChangeType$ Creature | "
          "GainControl$ True | RememberChanged$ True\n",
          ""},
@@ -421,7 +421,7 @@ TEST(ZoneMoveJ4d, HandPickNoRevealAndExiledWithGainControlAreAutomated)
     }
 }
 
-// R1b: `Duration$ UntilHostLeavesPlay` beyond the targeted battlefield-to-exile move. Faces below are made up.
+// `Duration$ UntilHostLeavesPlay` beyond the targeted battlefield-to-exile move. Faces below are made up.
 namespace
 {
 QStringList linkReasons(const char *text)

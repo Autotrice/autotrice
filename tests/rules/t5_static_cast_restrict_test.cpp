@@ -1,5 +1,5 @@
 /** @file t5_static_cast_restrict_test.cpp
- *  @brief t5b-static-cast-restrict: the Caster$ / Activator$ suffixes that name a player relative to the static's
+ *  @brief The Caster$ / Activator$ suffixes that name a player relative to the static's
  *         source (`Player.EnchantedBy`, `Player.EnchantedController`, `Player.attackedBySourceThisCombat`).
  *         Made-up cards in Forge syntax.
  *  @ingroup Tests
@@ -53,7 +53,7 @@ TEST(T5StaticCastRestrict, CasterSuffixFormsAreRead)
 
 TEST(T5StaticCastRestrict, CasterSuffixNeedsThePlainPlayerWordAlone)
 {
-    // Activations read only `EnchantedBy` (#3031), the base word must be `Player`, and a further property is not
+    // Activations read only `EnchantedBy`, the base word must be `Player`, and a further property is not
     // enforced.
     EXPECT_TRUE(reasons("Mode$ CantBeActivated | ValidCard$ Card | Activator$ Player.EnchantedBy").isEmpty());
     EXPECT_FALSE(reasons("Mode$ CantBeActivated | ValidCard$ Card | Activator$ Player.EnchantedController").isEmpty());

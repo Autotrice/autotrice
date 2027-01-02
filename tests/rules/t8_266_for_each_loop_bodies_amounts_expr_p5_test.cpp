@@ -1,4 +1,4 @@
-// T8-266 (part 5): a loop body's amount, gate or pile branch that reads the chain's remembered set. The scripts are
+// A loop body's amount, gate or pile branch that reads the chain's remembered set. The scripts are
 // the real card texts, trimmed to the lines the rules reader needs.
 
 #include <QMap>
@@ -144,7 +144,7 @@ const QString kPox = QStringLiteral(
 
 TEST(T8_266ForEachExpr, KamahlsSummonsRememberedHandCountIsLeftToTheResolver)
 {
-    // T8-610: the count is worked out as each Token link is planned, after the Reveals filled the remembered set.
+    // The count is worked out as each Token link is planned, after the Reveals filled the remembered set.
     EXPECT_FALSE(reasonsOf(kKamahl).contains(QStringLiteral("repeat:Token.TokenAmount.expr")));
 }
 

@@ -1,6 +1,6 @@
 /**
  * @file fix_4646_planning_guard_test.cpp
- * @brief #4646: planning a resolve must not note trigger events, send events or chat, or write the card's cost answers.
+ * @brief Planning a resolve must not note trigger events, send events or chat, or write the card's cost answers.
  *        A resolve is planned again on every answer and may still pause, refuse or be cancelled, so anything planning
  *        records happens once per question or after a cancel. Such work is queued (`deferredNotes`) or runs in a
  *        planned effect's commit closure. This scan reads every plan*, planned*, preview* and expand* body under

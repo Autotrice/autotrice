@@ -228,7 +228,7 @@ TEST_F(SeekMakeCardTest, SupportChecks)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Seek | Type$ Dragon")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Seek | Types$ Card.Land,Card.nonLand")), QStringList{});
-    // The top cards of the library are read since #3094; another set is not.
+    // The top cards of the library are read; another set is not.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Seek | DefinedCards$ Top_10_OfLibrary | Type$ Creature")),
               QStringList{});
     EXPECT_FALSE(

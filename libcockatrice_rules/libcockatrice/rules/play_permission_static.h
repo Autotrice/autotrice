@@ -24,7 +24,7 @@ namespace rules
  * are not this static (kind None).
  *
  * `MayPlayLimit$ N` ("play N of them each turn") is read into `limit`; the server tracks the per-turn count itself,
- * keyed by the host card and which static line this is (LIVE-LIMIT), whether the selector remembers specific cards
+ * keyed by the host card and which static line this is, whether the selector remembers specific cards
  * (`IsRemembered`, `ExiledWithSource`) or just names every matching card in the zone (Muldrotha, Karador). A value
  * that is not a positive whole number keeps the `mayplay:limit` reason.
  * `AffectedZone$ Exile,Stack` is the Exile permission: the Stack half only keeps Forge's effect on the cast spell.
@@ -76,10 +76,10 @@ struct PlayPermissionStatic
     /// `MayPlayDontGrantZonePermissions$ True`: the line only changes a price, it grants no play-from-zone right. It is
     /// read cleanly (no reasons) but lists no permission, so `isSupported()` stays false for the server.
     bool costOnly = false;
-    /// FLASHBACK-GRANT: a spell cast with this permission is exiled instead of going to the graveyard
+    /// A spell cast with this permission is exiled instead of going to the graveyard
     /// (`ReplaceGraveyard$ Exile`, or a granted Flashback).
     bool exileAfter = false;
-    /// FLASHBACK-GRANT: the line gives cards in a graveyard Flashback for their mana cost (`AddKeyword$ Flashback`). A
+    /// The line gives cards in a graveyard Flashback for their mana cost (`AddKeyword$ Flashback`). A
     /// card without a mana cost can't be cast this way (CR 118.6).
     bool flashback = false;
     /// `ValidSA$ Spell.<mode>`: the permission is only for casting the card through that cast mode (Blitz, Surge,
@@ -97,12 +97,12 @@ struct PlayPermissionStatic
     static PlayPermissionStatic parse(const ScriptAbility &ability);
 };
 
-/// FLASHBACK-GRANT: true for the Pump / PumpAll form that gives cards in a graveyard Flashback until end of turn:
+/// True for the Pump / PumpAll form that gives cards in a graveyard Flashback until end of turn:
 /// `PumpZone$ Graveyard | KW$ Flashback` (for the card's mana cost) or `KW$ Flashback:<plain mana>` (for that cost),
 /// and no other pump. A cost with anything but plain mana is not this form.
 [[nodiscard]] bool isFlashbackPump(const ScriptAbility &ability);
 
-/// FLASHBACK-GRANT: whether @p manaCost (a face's ManaCost line) is a cost that can be paid: false for `no cost` and
+/// Whether @p manaCost (a face's ManaCost line) is a cost that can be paid: false for `no cost` and
 /// for a missing line.
 [[nodiscard]] bool hasPayableManaCost(const QString &manaCost);
 
@@ -171,9 +171,9 @@ struct LookTopStatic
 };
 
 /**
- * PLOT-ZONE (CR 702.170): `Mode$ PlotZone | ValidCard$ Card.TopLibrary+YouCtrl[+nonLand]` lets its controller plot
- * the top card of their library (Fblthp, Lost on the Range); the plot cost comes from the `AddKeyword$ Plot:CardManaCost`
- * line of the same card (LibraryPlotGrant). Any other card selector is a reason.
+ * CR 702.170: `Mode$ PlotZone | ValidCard$ Card.TopLibrary+YouCtrl[+nonLand]` lets its controller plot
+ * the top card of their library (Fblthp, Lost on the Range); the plot cost comes from the `AddKeyword$
+ * Plot:CardManaCost` line of the same card (LibraryPlotGrant). Any other card selector is a reason.
  */
 struct PlotZoneStatic
 {
@@ -188,7 +188,7 @@ struct PlotZoneStatic
     static PlotZoneStatic parse(const ScriptAbility &ability);
 };
 
-/// PLOT-ZONE: `Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | AffectedZone$ Library | AddKeyword$ Plot:CardManaCost`
+/// `Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | AffectedZone$ Library | AddKeyword$ Plot:CardManaCost`
 /// gives the top card of the controller's library Plot at its own mana cost. Read by the plot special action.
 struct LibraryPlotGrant
 {

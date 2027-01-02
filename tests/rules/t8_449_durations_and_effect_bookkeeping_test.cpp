@@ -1,4 +1,4 @@
-// t8-449: re-bucketed leftovers: durations and effect bookkeeping. An Effect's `SetChosenNumber$` number read by a
+// Re-bucketed leftovers: durations and effect bookkeeping. An Effect's `SetChosenNumber$` number read by a
 // selector the static appliers evaluate (`Creature.cmcEQChosen`, `Creature.powerLEX` with `X:Count$ChosenNumber`),
 // and a combat restriction whose X is that number. Scripts are made-up cards unless a test names a real one.
 
@@ -50,7 +50,7 @@ TEST(T8_449DurationsAndEffectBookkeeping, ChosenNumberXSelectorIsAReader)
 
 TEST(T8_449DurationsAndEffectBookkeeping, LandPlayAmountIsAReader)
 {
-    // Nahiri's Lithoforming: the extra land plays are the number the Effect stamped, read since #4093.
+    // Nahiri's Lithoforming: the extra land plays are the number the Effect stamped, read.
     const QMap<QString, QString> svars = {
         {QStringLiteral("PlayMoreLand"), QStringLiteral("Mode$ Continuous | Affected$ You | AdjustLandPlays$ Z")},
         {QStringLiteral("Z"), QStringLiteral("Count$ChosenNumber")},

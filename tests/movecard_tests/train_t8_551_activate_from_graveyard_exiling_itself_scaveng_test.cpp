@@ -1,6 +1,6 @@
 /** @file train_t8_551_activate_from_graveyard_exiling_itself_scaveng_test.cpp
  *  @brief Scavenge expands into an ability activated from the graveyard that exiles the card itself
- * (KW-GRAVE-SELF-EXILE). Made-up scripts in Forge syntax.
+ *. Made-up scripts in Forge syntax.
  *  @ingroup Tests
  */
 

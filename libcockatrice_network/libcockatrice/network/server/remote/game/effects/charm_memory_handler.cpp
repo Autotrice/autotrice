@@ -1,4 +1,4 @@
-// CHARM-CHOICE-TAIL: Charm's `ChoiceRestriction$` ("choose one that hasn't been chosen [this turn / during your last
+// Charm's `ChoiceRestriction$` ("choose one that hasn't been chosen [this turn / during your last
 // combat]"). The source permanent remembers the modes each of its restricted Charm abilities chose and the combat each
 // pick was made in (CardRulesState::charmPicks, cleared when it changes zone: a new object remembers nothing). The
 // Charm prompt drops the modes the restriction bars (charmModeBarred), and once the answer is in the resolver splices a
@@ -103,7 +103,7 @@ private:
 
 const QString kModeFamily = QStringLiteral("ChosenModeRecord");
 
-/// E3: sets the source's chosen mode; undo puts the old one back.
+/// Sets the source's chosen mode; undo puts the old one back.
 class ChosenModeEffect : public PlannedEffect
 {
 public:
@@ -235,11 +235,13 @@ bool effecthandlers::charmModeBarred(const Server_Card *source,
 
 rules::ScriptAbility effecthandlers::charmMemoryLink(const rules::ScriptAbility &charm, const QStringList &picked)
 {
-    return rules::LinkBuilder::db("CharmMemory")
-        .param("Ability", rules::CharmMemoryLinkSpec(charm).choices())
-        .param("Restriction", rules::CharmMemoryLinkSpec(charm).choiceRestriction().trimmed())
-        .param("Modes", picked.join(QLatin1Char(',')))
-        .build();
+    const rules::CharmMemoryLinkSpec spec(charm);
+    return rules::CharmMemoryLink{
+        .ability = spec.choices(),
+        .restriction = spec.choiceRestriction().trimmed(),
+        .modes = picked,
+    }
+        .toAbility();
 }
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeCharmMemoryHandler()

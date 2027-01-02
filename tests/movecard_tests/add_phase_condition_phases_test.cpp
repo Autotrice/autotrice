@@ -178,7 +178,7 @@ TEST_F(ConditionPhasesTest, SupportCheck)
     const QStringList unknown =
         checkAbilityLink(ScriptAbility::parse("SP$ AddPhase | ExtraPhase$ Combat | ConditionPhases$ Main1,Bogus"));
     EXPECT_TRUE(unknown.contains("param:AddPhase.ConditionPhases"));
-    // Plain "Main" means both main phases (automated by #1757).
+    // Plain "Main" means both main phases.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ AddPhase | ExtraPhase$ Combat | ConditionPhases$ Main")),
               QStringList{});
 }
@@ -239,7 +239,7 @@ TEST_F(ConditionPhasesTest, UnknownPhaseNameStaysManual)
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
 }
 
-// Plain "Main" holds in either main phase (automated by #1757).
+// Plain "Main" holds in either main phase.
 TEST_F(ConditionPhasesTest, PlainMainHoldsInBothMainPhases)
 {
     startGame();

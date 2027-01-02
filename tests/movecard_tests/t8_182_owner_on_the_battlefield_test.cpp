@@ -1,5 +1,5 @@
 /** @file t8_182_owner_on_the_battlefield_test.cpp
- *  @brief t8-182: the owner of a permanent is recorded on the battlefield, so owner counts
+ *  @brief The owner of a permanent is recorded on the battlefield, so owner counts
  *         (`Permanent.YouDontOwn+YouCtrl`) measure instead of staying manual, and an unknown owner
  *         still keeps the trigger offered. Uses made-up scripts only.
  *  @ingroup Tests
@@ -217,7 +217,7 @@ TEST_F(OwnerOnBattlefieldTest, UnknownOwnerStaysOpen)
         ASSERT_NE(bear, nullptr);
         steal(players[1], bear, players[0]);
         if (i == 0) {
-            bear->setOwnerPlayerId(-1); // a card the server didn't create, as before this slice
+            bear->setOwnerPlayerId(-1); // a card the server didn't create
         }
     }
     EXPECT_EQ(endStepOffers().size(), 1) << "an unknown owner keeps the gate open, as before the change";

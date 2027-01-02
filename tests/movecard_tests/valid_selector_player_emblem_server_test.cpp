@@ -1,5 +1,5 @@
 /** @file valid_selector_player_emblem_server_test.cpp
- *  @brief W21-16: Card,Emblem valid selector on Counter (normal resolve, undoResolve, automation off).
+ *  @brief Card,Emblem valid selector on Counter (normal resolve, undoResolve, automation off).
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

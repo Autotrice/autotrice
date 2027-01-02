@@ -1,5 +1,5 @@
 /** @file targets_none_rearrange_test.cpp
- *  @brief A1: targets:none in rearrange_top.cpp: A1: targets:none in rearrange_top.cpp
+ *  @brief Targets:none in rearrange_top.cpp
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

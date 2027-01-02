@@ -1,5 +1,5 @@
 /** @file mana_eachcolor_test.cpp
- *  @brief Tests for `Produced$ Special EachColorAmong_Valid <selector>` (MANA-EACHCOLOR): one mana of each colour among
+ *  @brief Tests for `Produced$ Special EachColorAmong_Valid <selector>`: one mana of each colour among
  *         the matching permanents, worked out when the ability is tapped; colourless does not count; undo restores.
  *  @ingroup Tests
  */
@@ -277,7 +277,7 @@ TEST_F(ManaTest, UnsupportedSpecialFormStaysManual)
 }
 } // namespace
 
-/// COLORS-AMONG: `Count$Valid <sel>$Colors` (how many colours the matching permanents have) feeds a P/T static, and the
+/// `Count$Valid <sel>$Colors` (how many colours the matching permanents have) feeds a P/T static, and the
 /// tap adds exactly those colours with no choice to make (the client must not offer a wheel of all five).
 TEST_F(ManaTest, ColorsAmongPermanentsFeedsThePtStaticAndTheTapAddsOnlyThoseColours)
 {

@@ -1,4 +1,4 @@
-// Token planning (plannedTokenFacts, planTokens), split out of effect_support.cpp (#4657).
+// Token planning (plannedTokenFacts, planTokens), split out of effect_support.cpp.
 
 #include "effect_support_token_planner.h"
 
@@ -124,7 +124,7 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.rememberExiled = effect.rememberExiled;
     plan.pumpKeywords = effect.pumpKeywords;
     plan.pumpUntilEndOfTurn = effect.pumpUntilEndOfTurn;
-    // TOKEN-COUNTERS: only the resolver's own Token step puts counters on the tokens it makes; every other maker
+    // Only the resolver's own Token step puts counters on the tokens it makes; every other maker
     // refuses rather than dropping them.
     if (!effect.counterType.isEmpty()) {
         if (!countersHandled) {
@@ -155,7 +155,7 @@ QString planTokens(const rules::CardScriptLibrary &library,
         effect.amount = qMax(0, computed); // a count below one makes no tokens
     }
     if (!effect.powerExpr.isEmpty() || !effect.toughnessExpr.isEmpty()) {
-        // EXPR-COUNT-2: an X/X token. Worked out once, now, for every token this link makes (undo removes them).
+        // An X/X token. Worked out once, now, for every token this link makes (undo removes them).
         auto amount = [&](const QString &key, const QString &text, int *out) {
             bool ok = false;
             *out = text.trimmed().toInt(&ok);

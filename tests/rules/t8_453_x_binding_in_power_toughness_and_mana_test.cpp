@@ -1,4 +1,4 @@
-// t8-453: X, Y and named-value binding in power, toughness and mana-value tests. A selector that compares
+// X, Y and named-value binding in power, toughness and mana-value tests. A selector that compares
 // one of those stats with an SVar (`Creature.powerLTZ`, `Card.cmcLEX`) is readable when the SVar map it is
 // read against can be counted, and the value is bound by the caller that evaluates it (never at parse time).
 // The scripts are made-up cards shaped like the Forge ones; the CardFacts are built by hand.

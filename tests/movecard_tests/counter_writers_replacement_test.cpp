@@ -1,5 +1,5 @@
 /** @file counter_writers_replacement_test.cpp
- *  @brief COUNTER-WRITERS: Incubate, Dig with counters, Amass and Blight respect counter replacement effects. Scripts
+ *  @brief Incubate, Dig with counters, Amass and Blight respect counter replacement effects. Scripts
  *         are made-up cards.
  *  @ingroup Tests
  */

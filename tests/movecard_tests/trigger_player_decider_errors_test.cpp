@@ -1,5 +1,5 @@
 /** @file trigger_player_decider_errors_test.cpp
- *  @brief Game-level tests for #2600: Scourge of the Throne's player-attack gate and resolve-time
+ *  @brief Game-level tests: Scourge of the Throne's player-attack gate and resolve-time
  *         "if", Thoughtbound Primoc's Changeling gate/effect agreement, and OptionalDecider$ keeping
  *         the real controller for targeting and APNAP order while the decider holds the offer.
  *  @ingroup Tests

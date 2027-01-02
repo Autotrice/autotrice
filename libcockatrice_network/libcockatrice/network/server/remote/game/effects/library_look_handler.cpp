@@ -123,13 +123,13 @@ struct LookResult
     QString api;                ///< Scry, Surveil or Dig
     QString what;               ///< "scry 2" for the notice
     QStringList announced;      ///< names of the cards the script shows to everyone (a Dig that doesn't say NoReveal)
-    bool tapped = false;        ///< DIG-PARAMS: Tapped$, the cards put onto the battlefield enter tapped
+    bool tapped = false;        ///< Tapped$, the cards put onto the battlefield enter tapped
     int defenderPlayerId = -1;  ///< Attacking$: defending player joined in combat (-1: none)
-    bool exileFaceDown = false; ///< DIG-PARAMS: ExileFaceDown$, the exiled cards go face down
+    bool exileFaceDown = false; ///< ExileFaceDown$, the exiled cards go face down
     QString withCountersType;   ///< normalized counter type (e.g. "P1P1") for Dig | DestinationZone$ Battlefield
     int withCountersAmount = 0;
     QHash<int, QString> manualTableReasons; ///< card id -> manual follow-up notice after entering the battlefield
-    /// DIG-WITHMAYLOOK: the player who may look at the face-down exiled cards (the activator), -1 without
+    /// the player who may look at the face-down exiled cards (the activator), -1 without
     /// WithMayLook$.
     int mayLookPlayerId = -1;
     /// DefinedExiler$: the player recorded as having exiled the cards, -1 to keep the move's own record.
@@ -139,7 +139,7 @@ struct LookResult
     QList<int> privateRevealTo;
     bool fromBottom = false;   ///< FromBottom$: the bottom cards of the library are looked at, in library order
     QString exileCountersType; ///< ExileWithCounters$: the counter put on each exiled card
-    /// DIG-FACEDOWN: `FaceDown$ True`, the cards put onto the battlefield enter face down; `FaceDownPower$` /
+    /// `FaceDown$ True`, the cards put onto the battlefield enter face down; `FaceDownPower$` /
     /// `FaceDownToughness$` give them a P/T other than 2/2.
     bool faceDown = false;
     bool hasFaceDownPT = false;
@@ -183,7 +183,7 @@ public:
             lookedIntact = expected == result.looked;
         }
         if (!deck || !grave || !hand || !lookedIntact) {
-            rules::reportGap(QStringLiteral("manual:library-changed"), spellName); // GAP-LOG-2
+            rules::reportGap(QStringLiteral("manual:library-changed"), spellName);
             notice.set_value(0);
             notice.set_reason(QStringLiteral("%1 was skipped because the looked-at cards of %2's library changed; do "
                                              "it by hand")
@@ -249,7 +249,7 @@ public:
                 }
             }
         }
-        // DIG-PARAMS: ExileWithCounters$ marks each exiled card with a counter of that type (the permission a later
+        // ExileWithCounters$ marks each exiled card with a counter of that type (the permission a later
         // "cards exiled with a X counter" line reads).
         if (!result.exileCountersType.isEmpty() && exileZone) {
             for (int id : movedExile) {
@@ -259,7 +259,7 @@ public:
                 }
             }
         }
-        // DIG-WITHMAYLOOK: the activator may look at the exiled face-down cards. The permission lives on the card (so
+        // The activator may look at the exiled face-down cards. The permission lives on the card (so
         // their zone view keeps showing it), and they are sent the faces now since the move event hides them.
         if (result.mayLookPlayerId >= 0 && exileZone && !movedExile.isEmpty()) {
             Event_RevealCards reveal;
@@ -283,7 +283,7 @@ public:
                 continue;
             }
             if (result.faceDown || enterer != player) {
-                // DIG-FACEDOWN / GainControl$: the card keeps its object but may get a new id on the other
+                // GainControl$: the card keeps its object but may get a new id on the other
                 // battlefield, so it is followed by pointer.
                 const int libPos = positionOf(deck, id);
                 Server_Card *card = libPos >= 0 ? deck->getCards().value(libPos, nullptr) : nullptr;
@@ -309,7 +309,7 @@ public:
         if (result.withCountersAmount > 0 && !result.withCountersType.isEmpty() && tableZone) {
             for (int id : movedTable) {
                 if (Server_Card *card = tableZone->getCard(id)) {
-                    // COUNTER-WRITERS: the card enters with these counters, so the board's counter lines change them.
+                    // The card enters with these counters, so the board's counter lines change them.
                     // addCounters applies the board's counter lines, then puts them.
                     (void)effecthandlers::addCounters(ges, enterer, tableZone, card, result.withCountersType,
                                                       result.withCountersAmount, {enterer, cause.ability});
@@ -475,7 +475,7 @@ QString digChooser(const rules::ScriptAbility &link,
     pending = false;
     const QString who = linkSpec.choser().trimmed();
     if (who.isEmpty()) {
-        // T6-VALIDTGTS: a Scry's target player orders their own top cards; a targeted Dig's caster picks unless
+        // A Scry's target player orders their own top cards; a targeted Dig's caster picks unless
         // Choser$ Targeted asks the target.
         const bool scries = link.api == QLatin1String("Scry") || link.api == QLatin1String("Surveil");
         out = ctx.targeted ? (scries ? owner : ctx.caster) : owner;
@@ -511,7 +511,7 @@ public:
     {
         const CauseScope causeScope(ctx, out);
         const QString api = link.api;
-        // W22-13: DigMultiple is a Dig that takes up to one card for each kind in ChangeValid$.
+        // DigMultiple is a Dig that takes up to one card for each kind in ChangeValid$.
         const bool multiple = api == QLatin1String("DigMultiple");
         const bool isDig = api == QLatin1String("Dig") || multiple;
         const QString countKey =
@@ -581,7 +581,7 @@ public:
         if (multiple) {
             change = int(kinds.size()); // at most one card for each kind
         }
-        // VALID-SELECTOR-EXT: cmcLEX style tests read their SVar (X, Y or a named one); one value is bound for the
+        // cmcLEX style tests read their SVar (X, Y or a named one); one value is bound for the
         // whole selector, so every kind must name the same one.
         std::optional<int> selectorX;
         if (!xVars.isEmpty()) {
@@ -612,7 +612,7 @@ public:
             libraryPosition(multiple ? QStringLiteral("LibraryPosition") : QStringLiteral("LibraryPosition2"));
         const bool restOnTop = restPos == 0;
         const bool revealAll = rules::LibraryLookLinkSpec(link).reveal().trimmed() == QLatin1String("True");
-        // MEMORY-REFS: RevealOptional$ asks the digger whether to show the looked cards. With RememberRevealed$
+        // RevealOptional$ asks the digger whether to show the looked cards. With RememberRevealed$
         // and DigNum$ 1 (the parser accepts only that), the one card is remembered exactly when they say yes, so
         // ChangeValid$ ...IsRemembered reads "the revealed card".
         const bool revealOptional =
@@ -627,7 +627,7 @@ public:
         const bool imprint = rules::LibraryLookLinkSpec(link).imprint().trimmed() == QLatin1String("True") ||
                              rules::LibraryLookLinkSpec(link).imprintRevealed().trimmed() == QLatin1String("True");
         QList<Server_Card *> imprintCards;
-        // T8-778: `ChangeLater$ True` only picks: every looked card stays where it is for a later link to move;
+        // `ChangeLater$ True` only picks: every looked card stays where it is for a later link to move;
         // `ImprintRest$ True` keeps the unpicked ones for it.
         const bool changeLater = rules::LibraryLookLinkSpec(link).changeLater().trimmed() == QLatin1String("True");
         const bool imprintRest = rules::LibraryLookLinkSpec(link).imprintRest().trimmed() == QLatin1String("True");
@@ -648,7 +648,7 @@ public:
         const bool optional = rules::LibraryLookLinkSpec(link).optional().trimmed() == QLatin1String("True");
         const QString defined = rules::LibraryLookLinkSpec(link).defined(QStringLiteral("You")).trimmed();
         const QString spellName = nameOf(ctx.spell);
-        // DIG-PARAMS: a targeted Dig looks at the target player's library and the caster chooses (Forge's default).
+        // A targeted Dig looks at the target player's library and the caster chooses (Forge's default).
         QList<Server_Player *> lookers;
         // Defined$ beside a target may name another library (`ValidTgts$ Opponent | Defined$ You`).
         const QString definedWord = rules::LibraryLookLinkSpec(link).defined().trimmed();
@@ -706,7 +706,7 @@ public:
         }
         const bool tapped = rules::LibraryLookLinkSpec(link).tapped().trimmed() == QLatin1String("True");
         const bool hasAttacking = rules::LibraryLookLinkSpec(link).hasAttacking();
-        // DIG-ATTACKING-DEFENDER: the creature attacks the player the trigger's event defended (Hans Eriksson).
+        // The creature attacks the player the trigger's event defended (Hans Eriksson).
         const bool attackingDefender = isDig && rules::LibraryLookLinkSpec(link).attacking().trimmed() ==
                                                     rules::attackingDefenderOrPlaneswalkerForm();
         const bool attacking = attackingDefender || (isDig && rules::LibraryLookLinkSpec(link).attacking().trimmed() ==
@@ -759,7 +759,7 @@ public:
             }
         }
         const bool exileFaceDown = rules::LibraryLookLinkSpec(link).exileFaceDown().trimmed() == QLatin1String("True");
-        // DIG-FACEDOWN: the picked cards enter the battlefield face down (the support check allows it for a Dig that
+        // The picked cards enter the battlefield face down (the support check allows it for a Dig that
         // ends on the battlefield only); GainControl$ True puts them under the caster's control.
         const bool faceDown = isDig && rules::LibraryLookLinkSpec(link).faceDown().trimmed() == QLatin1String("True");
         const bool gainControl =
@@ -780,12 +780,12 @@ public:
             }
             hasFaceDownPT = true;
         }
-        // DIG-PARAMS: FromBottom$ looks at the bottom cards of the library; ExileWithCounters$ marks the exiled ones.
+        // FromBottom$ looks at the bottom cards of the library; ExileWithCounters$ marks the exiled ones.
         const bool fromBottom =
             isDig && rules::LibraryLookLinkSpec(link).fromBottom().trimmed() == QLatin1String("True");
         const QString exileCountersType =
             isDig ? rules::LibraryLookLinkSpec(link).exileWithCounters().trimmed() : QString();
-        // DIG-WITHMAYLOOK: the activator may look at the face-down exiled cards, whoever's library they came from
+        // The activator may look at the face-down exiled cards, whoever's library they came from
         // (the permission is kept per card). ForceRevealToController$ / ForceRevealToChoser$ show the looked cards to
         // them privately.
         const bool withMayLook = isDig && exileFaceDown && pickedZone == QLatin1String(ZoneNames::EXILE) &&
@@ -835,7 +835,7 @@ public:
             if (chooserPending) {
                 return {};
             }
-            // M374: "each opponent / each player may scry N" - the "may" is each scrying player's own, so the
+            // "each opponent / each player may scry N" - the "may" is each scrying player's own, so the
             // generic caster prompt is skipped for this link (library_look::asksEachPlayer) and asked of p here.
             if (optional && !isDig && !ctx.targeted && rules::scryAsksEachPlayer(link)) {
                 const PromptSpec may =
@@ -918,7 +918,7 @@ public:
                 byKey.insert(keyOf(looked[i]), looked[i]);
                 positionById.insert(looked[i]->getId(), positions[i]);
             }
-            // MEMORY-REFS: the optional reveal. A yes shows the looked cards to everyone and remembers them (so
+            // The optional reveal. A yes shows the looked cards to everyone and remembers them (so
             // ChangeValid$ ...IsRemembered matches them); a no shows and remembers nothing.
             bool revealAnswered = false;
             if (revealOptional) {
@@ -927,7 +927,7 @@ public:
                     confirmPrompt(chooser->getPlayerId(),
                                   looked.size() == 1 ? QStringLiteral("Reveal %1?").arg(looked[0]->getName())
                                                      : QStringLiteral("Reveal these %1 cards?").arg(looked.size()));
-                confirm.hidesAmounts = true; // the looked-at card is named only to the player who looks (#3761)
+                confirm.hidesAmounts = true; // the looked-at card is named only to the player who looks
                 QStringList reply;
                 if (!ctx.ask(confirm, reply)) {
                     return {};
@@ -974,7 +974,7 @@ public:
                 }
                 return list;
             };
-            // WITH-TOTAL-CMC: the taken cards' mana values may add up to this at most (Dig only).
+            // The taken cards' mana values may add up to this at most (Dig only).
             bool hasCmcLimit = false;
             int cmcLimit = 0;
             if (isDig && !effectsupport::totalCmcLimit(link, ctx, &hasCmcLimit, &cmcLimit)) {
@@ -1014,7 +1014,7 @@ public:
                 // Per eligible card, the kinds it surely fits and the kinds it may fit (a DigMultiple's matching).
                 QList<QList<bool>> surelyFits;
                 QList<QList<bool>> mayFit;
-                // SHARES-VALID-REF: a ChangeValid$ that shares with a nested `Valid <selector>` reads that reference
+                // A ChangeValid$ that shares with a nested `Valid <selector>` reads that reference
                 // from the board once, not once per looked card.
                 rules::CardFacts selectorRefs;
                 for (const rules::ValidSelector &kind : kinds) {
@@ -1028,8 +1028,8 @@ public:
                     facts.youOwn = mine;
                     facts.xValue = selectorX;
                     facts.selectorRefs = selectorRefs.selectorRefs;
-                    effectsupport::applySpellChosenType(facts, ctx.remembered); // Q3a: spell's chosen type/colour/name
-                    // MEMORY-REFS: the resolve's remembered set, as every other zone reader hands it to a
+                    effectsupport::applySpellChosenType(facts, ctx.remembered); // spell's chosen type/colour/name
+                    // the resolve's remembered set, as every other zone reader hands it to a
                     // selector (`IsRemembered`).
                     if (ctx.remembered && ctx.remembered->produced) {
                         facts.rememberedKnown = true;
@@ -1208,7 +1208,7 @@ public:
                     rest.append(c);
                 }
             }
-            // DIG-PARAMS: DestZone2Optional$ asks whether the rest goes to DestinationZone2$; declined, it stays
+            // DestZone2Optional$ asks whether the rest goes to DestinationZone2$; declined, it stays
             // where the look found it (the top, or the bottom with FromBottom$), in the order it was looked at.
             if (isDig && !rest.isEmpty() &&
                 rules::LibraryLookLinkSpec(link).destZone2Optional().trimmed() == QLatin1String("True")) {
@@ -1408,7 +1408,7 @@ public:
                         ctx.remembered->exiledFaceDown.insert(c);
                     }
                 }
-                // SURVEIL-REMEMBER: the cards the surveil put into the graveyard (`RememberMoved`) or left on top
+                // The cards the surveil put into the graveyard (`RememberMoved`) or left on top
                 // (`RememberKept`), for the next links of this resolve.
                 if (api == QLatin1String("Surveil")) {
                     const bool moved =
@@ -1444,7 +1444,7 @@ public:
             const auto planLook = [&]() -> QString {
                 out.effects.append(std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game,
                                                                        ctx.library, ctx.players));
-                // DIG-STATIC: the picked cards that enter the battlefield get the lasting change a `StaticEffect$`
+                // The picked cards that enter the battlefield get the lasting change a `StaticEffect$`
                 // SVar names. The buff sits right after the look, so one undo takes back both; it skips a card that
                 // is not on the battlefield when it runs.
                 if (isDig && rules::LibraryLookLinkSpec(link).hasStaticEffect() &&
@@ -1456,7 +1456,7 @@ public:
                 }
                 return {};
             };
-            // EXILED-WITH: a Dig whose picks go to exile records them as exiled with the source, so the source's own
+            // A Dig whose picks go to exile records them as exiled with the source, so the source's own
             // `Defined$ ExiledWith` lines (Hideaway's play line) find them. The snapshot and record effects run around
             // the look, and the records' undo steps belong to the same resolve.
             if (isDig && pickedZone == QLatin1String(ZoneNames::EXILE)) {
@@ -1485,7 +1485,7 @@ public:
                     return reason;
                 }
             }
-            // T8-467: `StaticEffect$ <SVar>` on a Dig to the battlefield: the picked cards get the permanent change
+            // `StaticEffect$ <SVar>` on a Dig to the battlefield: the picked cards get the permanent change
             // once they are on it (ChangeZone's buff, in the same resolve so one undo takes both back). A card that
             // was declined or did not reach the battlefield gets nothing.
             if (isDig && pickedZone == QLatin1String(ZoneNames::TABLE) &&
@@ -1504,7 +1504,7 @@ public:
                 imprintCards.append(chosen);
             }
         }
-        // CHOSEN-STATE: Imprint$ True keeps the picked cards on the source permanent (Defined$ Imprinted later), or
+        // Imprint$ True keeps the picked cards on the source permanent (Defined$ Imprinted later), or
         // in this resolve's memory when the source is a spell (no permanent to keep them on).
         if (isDig && imprint) {
             // ImprintRevealed$ is only read for a Dig that takes every looked card to exile with Reveal$ True.
@@ -1621,7 +1621,7 @@ public:
                 }
             }
             moveToLibrary(p, ges, exile, exiled[i], 0);
-            // DIG-PARAMS: a card exiled face down came back with a new id; it gets its library id again.
+            // A card exiled face down came back with a new id; it gets its library id again.
             const int pos = deck ? positionOf(deck, exiled[i]) : -1;
             Server_Card *card = pos >= 0 ? deck->getCards().at(pos) : nullptr;
             if (card && i < exiledFrom.size() && exiledFrom[i] != exiled[i]) {

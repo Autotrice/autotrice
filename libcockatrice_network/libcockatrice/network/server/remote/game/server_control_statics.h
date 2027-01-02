@@ -10,7 +10,7 @@ class CardScriptLibrary;
 }
 
 /**
- * CONT-GRANTS-3: `S:Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ You` (Control Magic and its kin).
+ * `S:Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ You` (Control Magic and its kin).
  * Run from recomputeStatics. When such a static starts to apply to a permanent (the aura attaches, or its controller
  * changes) the permanent moves to the static controller's battlefield; when it stops (aura gone, detached) the
  * permanent returns to whoever held it before, unless a player has since moved it by hand.

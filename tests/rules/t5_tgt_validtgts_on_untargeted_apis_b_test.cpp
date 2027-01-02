@@ -1,4 +1,4 @@
-// T5A-VALIDTGTS-ON-UNTARGETED-B: a link whose API acts on nothing itself may still take an arrow when the parts of
+// A link whose API acts on nothing itself may still take an arrow when the parts of
 // its script read that target: a Clash's win/lose branches ("that creature"), a DelayedTrigger's remembered set
 // ("that player draws at the beginning of the next turn's upkeep"), a StoreSVar's `Targeted` expression and a Play of
 // a card in a graveyard. The selector is judged by the shared target reader like any other link's; a target nothing
@@ -77,7 +77,7 @@ TEST(CarriedValidTgts, ClashHandsItsTargetToTheWinBranch)
                           QStringLiteral("SVar:DBPump:DB$ Pump | Defined$ Targeted | NumAtt$ +1")));
 }
 
-// #2170 prefixes a refused card-selector reason with the parameter that sent it (`ValidTgts.`).
+// A refused card-selector reason is prefixed with the parameter that sent it (`ValidTgts.`).
 TEST(CarriedValidTgts, ClashStillJudgesTheSelector)
 {
     EXPECT_TRUE(named(reasonsOf(QStringLiteral("Clash | ValidTgts$ Creature.Unreadable")),

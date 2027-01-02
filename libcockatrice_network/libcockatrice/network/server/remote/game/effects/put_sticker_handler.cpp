@@ -19,7 +19,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
-#include <libcockatrice/rules/link_specs/put_sticker_link_spec.h>
+#include <libcockatrice/rules/effects/put_sticker_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -116,8 +116,9 @@ public:
         if (target->getOwnerPlayerId() != ctx.caster->getPlayerId()) {
             return QStringLiteral("you don't own the permanent to put the sticker on; put it on by hand");
         }
-        const QString kind = rules::PutStickerLinkSpec(link).kind().trimmed();
-        const bool optional = rules::PutStickerLinkSpec(link).optional().trimmed() == QLatin1String("True");
+        const std::shared_ptr<const rules::PutStickerSpec> stickerSpec = rules::PutStickerSpec::cached(link);
+        const QLatin1String kind = rules::PutStickerSpec::kindName(stickerSpec->kind);
+        const bool optional = stickerSpec->isOptional();
         // Earlier PutSticker links of this resolve have not run yet: count their tickets and chosen stickers.
         const int tickets =
             ticketsOf(ctx.caster) +

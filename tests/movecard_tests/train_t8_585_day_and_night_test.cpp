@@ -300,7 +300,7 @@ TEST_F(DayAndNightTest, ADayboundPermanentEnteringAtNightReadsItsNightFaceForEnt
     EXPECT_EQ(howler->getCounter(howler->counterIdForType("P1P1")), 2);
 }
 
-// #4649: a phased-out permanent is treated as though it does not exist (CR 702.26b), so it does not transform as it
+// A phased-out permanent is treated as though it does not exist (CR 702.26b), so it does not transform as it
 // becomes night. It phases in still on its day face while it is night, and transforms then: a daybound permanent
 // transforms any time it is night (CR 702.145c).
 TEST_F(DayAndNightTest, APhasedOutDayboundPermanentTransformsWhenItPhasesIn)
@@ -324,7 +324,7 @@ TEST_F(DayAndNightTest, APhasedOutDayboundPermanentTransformsWhenItPhasesIn)
     EXPECT_EQ(faceName(cathar), "Test Brute") << "it transforms as it phases in at night";
 }
 
-// #4649: a new game has no last turn. The turn history of the game before must not carry over, or the new game's
+// A new game has no last turn. The turn history of the game before must not carry over, or the new game's
 // first turn reads the old game's casts (CR 730.2 reads the previous turn's spells). A guard: the first nextTurn()
 // also replaces the last turn, so this passes without resetRulesForNewGame clearing it too.
 TEST_F(DayAndNightTest, ANewGameForgetsTheLastTurnOfTheGameBefore)

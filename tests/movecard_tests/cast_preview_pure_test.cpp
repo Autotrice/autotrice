@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
-// #4657 D.4: leaving a CastPreviewOverlay puts the spell back, and only what was not kept.
+// Leaving a CastPreviewOverlay puts the spell back, and only what was not kept.
 #include "game/server_card.h"
 #include "game/server_cast_preview.h"
 

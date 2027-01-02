@@ -1,5 +1,5 @@
 /** @file may_look_at_test.cpp
- *  @brief MAYLOOKAT-TOPLIB: `MayLookAt$` statics on the top card of a library (Oracle of Mul Daya, Traveling Chocobo,
+ *  @brief `MayLookAt$` statics on the top card of a library (Oracle of Mul Daya, Traveling Chocobo,
  *         Realmwalker). Real Forge scripts when FORGE_CARDSFOLDER is set.
  *  @ingroup Tests
  */

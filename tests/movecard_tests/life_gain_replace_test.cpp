@@ -1,5 +1,5 @@
 /** @file life_gain_replace_test.cpp
- *  @brief LIFE-GAIN-REPLACE: "plus N" and "twice" life gain replacements apply to GainLife, lifelink, SetLife,
+ *  @brief "plus N" and "twice" life gain replacements apply to GainLife, lifelink, SetLife,
  * ExchangeLife and an alternative cost, in the order that gives the most life, and undo takes back what really came.
  *  @ingroup Tests
  */

@@ -36,7 +36,7 @@ TEST(ChangezoneChecksvarSpecTest, ActivatedSearchWithMeasurableGateIsSupported)
 
 TEST(ChangezoneChecksvarSpecTest, UnmeasurableOrIncompleteGateStaysManual)
 {
-    // Count$YourSpeed is read since the Speed work (#1349).
+    // Count$YourSpeed is read since the Speed work.
     EXPECT_TRUE(supported("AB", line(kSearch, "CheckSVar$ X | SVarCompare$ GE7").toLatin1().constData(),
                            "SVar:X:Count$YourSpeed\n"));
     EXPECT_FALSE(supported("AB", line(kSearch, "CheckSVar$ Missing | SVarCompare$ GE7").toLatin1().constData(), kXY));

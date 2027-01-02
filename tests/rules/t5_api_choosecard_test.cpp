@@ -1,4 +1,4 @@
-// Focused rules-level tests for the ChooseCard shapes of t5a-api-choosecard: a lone card target that IS the choice,
+// Focused rules-level tests for the ChooseCard shapes: a lone card target that IS the choice,
 // a remembered DefinedCards pool, ForgetChosen, the ChooseEach amount shape and a targeted chooser reading the
 // caster's remembered library. Scripts are made-up cards written in Forge's syntax.
 

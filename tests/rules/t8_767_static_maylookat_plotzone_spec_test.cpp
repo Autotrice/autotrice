@@ -52,7 +52,7 @@ TEST(T8StaticMayLookAtHandOwn, UnreadableFormsStayManual)
 
 TEST(T8StaticPlotZone, OnlyTheTopCardOfTheOwnLibraryIsRead)
 {
-    // Fblthp, Lost on the Range, read since #4309.
+    // Fblthp, Lost on the Range, read.
     EXPECT_FALSE(vetoed("Mode$ PlotZone | ValidCard$ Card.TopLibrary+YouCtrl+nonLand"));
     EXPECT_TRUE(vetoed("Mode$ PlotZone | ValidCard$ Card.TopLibrary+nonLand"));
     EXPECT_TRUE(vetoed("Mode$ PlotZone | ValidCard$ Card.YouCtrl+nonLand"));

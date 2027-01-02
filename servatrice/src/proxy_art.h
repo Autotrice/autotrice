@@ -5,7 +5,7 @@
 #include <QString>
 
 /**
- * @brief Player-uploaded card art ("proxy art", DanFLewis/webatrice#277).
+ * @brief Player-uploaded card art ("proxy art").
  *
  * An upload is checked (PNG or JPEG by its magic bytes, exactly 745x1040, at most 2 MB), decoded and re-encoded as a
  * JPEG, so only clean pixels are ever stored or served: no metadata, no trailing data, nothing a crafted file could
@@ -35,7 +35,7 @@ struct Prepared
 {
     Rejection rejection = Rejection::None;
     QByteArray jpeg; ///< the re-encoded image, set when accepted
-    /// The id of the picture alone, set when accepted. Uploads from before #4894 are stored under it.
+    /// The id of the picture alone, set when accepted. Older uploads are stored under it.
     QString pictureId;
 };
 

@@ -1,7 +1,7 @@
 /** @file t6u_choice_apis_b_test.cpp
  *  @brief Choice APIs, part B: TwoPiles' defaults (remembered cards, activator separator) and its remembered Zone$,
  *         and Vote's `VoteMessage$`, `EachVote$` and `VoteSubAbility$`. Made-up cards drive the mechanics; EachVote$
- *         also runs on the real Expropriate (#2255).
+ *         also runs on the real Expropriate.
  *  @ingroup Tests
  */
 
@@ -299,7 +299,7 @@ TEST_F(ChoiceApisBTest, VoteMessageIsThePromptText)
     EXPECT_EQ(players[0]->getLifeTotal(), 42) << "the most-voted choice ran once";
 }
 
-// EachVote$ runs a choice once for each vote cast for it (#2255), not once per voted choice.
+// EachVote$ runs a choice once for each vote cast for it, not once per voted choice.
 TEST_F(ChoiceApisBTest, EachVoteRunsEveryVotedChoice)
 {
     startGame();
@@ -312,7 +312,7 @@ TEST_F(ChoiceApisBTest, EachVoteRunsEveryVotedChoice)
     EXPECT_EQ(players[0]->getLifeTotal(), 44) << "Gain ran twice (1 + 1) and Lose once (2)";
 }
 
-// Expropriate's money vote (#2255) takes "a permanent owned by the voter". The owner is recorded on the
+// Expropriate's money vote takes "a permanent owned by the voter". The owner is recorded on the
 // battlefield now, so the vote is asked and the chosen permanent changes controller.
 TEST_F(ChoiceApisBTest, ExpropriateMoneyVoteTakesAnOwnedPermanent)
 {
@@ -332,7 +332,7 @@ TEST_F(ChoiceApisBTest, ExpropriateMoneyVoteTakesAnOwnedPermanent)
 }
 
 // EachVote$ with a creature each voter controls: every take vote has its own voter choose one of their creatures, and
-// every life vote gains its voter (the remembered player) 1 life (#2255).
+// every life vote gains its voter (the remembered player) 1 life.
 TEST_F(ChoiceApisBTest, EachVoteRemembersTheVoterOfEachVote)
 {
     startGame();

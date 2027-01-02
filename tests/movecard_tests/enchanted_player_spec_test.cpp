@@ -1,7 +1,7 @@
 /** @file enchanted_player_spec_test.cpp
- *  @brief PLAYER-SUBJECTS S3 (player-spec-enchanted): the player-valued Defined$ forms an Aura/Curse/Equipment names
+ *  @brief The player-valued Defined$ forms an Aura/Curse/Equipment names
  *         through its own attachment (defined_resolver.cpp's resolvePlayers): `EnchantedPlayer` (a Curse's own
- *         enchantedPlayerId, PR #665), `EnchantedController`/`EnchantedOwner` (the host permanent an Aura is
+ *         enchantedPlayerId), `EnchantedController`/`EnchantedOwner` (the host permanent an Aura is
  *         attached to) and the symmetric `EquippedController`/`EquippedOwner` for Equipment. Unattached names
  *         nobody rather than refusing. Scripts are made-up cards.
  *  @ingroup Tests
@@ -147,7 +147,7 @@ TEST_F(EnchantedPlayerSpecTest, EnchantedPlayerReadsTheCursesOwnFieldDirectly)
     ctx.players = {players[0], players[1]};
     ctx.sourcePermanent = curse;
     QList<Server_Player *> out;
-    // Before AttachToPlayerEffect sets it (W14-CURSE-ATTACH), the Curse names nobody, not a refusal.
+    // Before AttachToPlayerEffect sets it, the Curse names nobody, not a refusal.
     EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse("EnchantedPlayer"), ctx, out).isEmpty());
     EXPECT_TRUE(out.isEmpty());
     curse->setEnchantedPlayerId(players[1]->getPlayerId());

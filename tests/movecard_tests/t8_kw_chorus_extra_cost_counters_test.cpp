@@ -1,5 +1,5 @@
 /** @file t8_kw_chorus_extra_cost_counters_test.cpp
- *  @brief KW-CHORUS: a battlefield static "as an additional cost to cast creature spells, you may pay any amount of
+ *  @brief A battlefield static "as an additional cost to cast creature spells, you may pay any amount of
  *         mana; that creature enters with that many +1/+1 counters". Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -125,7 +125,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

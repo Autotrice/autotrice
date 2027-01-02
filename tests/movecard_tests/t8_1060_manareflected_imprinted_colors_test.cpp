@@ -1,6 +1,5 @@
 /** @file t8_1060_manareflected_imprinted_colors_test.cpp
- *  @brief t8-1060: ManaReflected api reading Valid$ Defined.Imprinted (Omnath, Locus of All): t8-1060: ManaReflected
- * api reading Valid$ Defined.Imprinted (Omnath, Locus of All) Uses made-up scripts only.
+ *  @brief ManaReflected api reading Valid$ Defined.Imprinted (Omnath, Locus of All). Uses made-up scripts only.
  *  @ingroup Tests
  */
 

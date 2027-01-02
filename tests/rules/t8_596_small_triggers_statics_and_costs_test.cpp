@@ -1,4 +1,4 @@
-// t8-596: small triggers, statics and costs. Each test runs a script through checkSupport and states whether the
+// Small triggers, statics and costs. Each test runs a script through checkSupport and states whether the
 // card is playable; the scripts are copies of the Forge ones for the cards named in each test.
 
 #include <gtest/gtest.h>

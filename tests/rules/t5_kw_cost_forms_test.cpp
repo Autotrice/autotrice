@@ -1,4 +1,4 @@
-// KW-COST-FORMS: the cost-bearing keyword lines read by checkKeywords - Equip (selector, flavour, non-mana cost,
+// The cost-bearing keyword lines read by checkKeywords - Equip (selector, flavour, non-mana cost,
 // ReduceCost, XAlternative), Crew X, Saddle X, Outlast, Cumulative upkeep non-mana, Ward non-mana, Morph/Disguise/
 // Megamorph non-mana and Mobilize X. A `K:` line is reported only (KCOV): reading its shape does not automate the
 // mechanic behind it. Scripts are made-up cards shaped like the Forge corpus.

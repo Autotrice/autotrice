@@ -133,7 +133,7 @@ Server_Card *effectsupport::scriptSourceOf(const EffectPlanContext &ctx)
     if (Server_Card *departed = departedOfferedSource(ctx.spell)) {
         return departed;
     }
-    // DELAYED-REFS: a "when this dies" offer names no source permanent: its source is the event's own card.
+    // A "when this dies" offer names no source permanent: its source is the event's own card.
     const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
     if (!event.cardIsSource && offeredSourceState(ctx.spell) == ObjectState::Gone) {
         return nullptr; // the event is about another card, which may only share the source's name
@@ -289,7 +289,7 @@ QList<Server_Card *> cardsFromRefs(Server_Game *game, const QStringList &refs)
         Server_CardZone *zone = p ? p->getZones().value(parts.value(1)) : nullptr;
         Server_Card *card = nullptr;
         if (zone && zone->getType() == ServerInfo_Zone::HiddenZone) {
-            // Q3b1: a library is a hidden zone, where getCard() takes a position, not an id.
+            // A library is a hidden zone, where getCard() takes a position, not an id.
             for (Server_Card *candidate : zone->getCards()) {
                 if (candidate->getId() == parts.value(2).toInt()) {
                     card = candidate;
@@ -441,7 +441,7 @@ int addCounters(GameEventStorage &ges,
                        0, card->getId(), ZoneNames::TABLE);
                 return 0;
             }
-            // COUNTER-REPLACE (CR 614.1, 122.6): Hardened Scales, Doubling Season, a Solemnity stop. The one place a
+            // CR 614.1, 122.6: Hardened Scales, Doubling Season, a Solemnity stop. The one place a
             // put of counters is replaced.
             if (!amountReplaced && game->getAutomateCardEffects()) {
                 delta = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), placement, delta);

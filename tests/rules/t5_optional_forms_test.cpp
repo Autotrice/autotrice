@@ -1,4 +1,4 @@
-// t5a-optional-forms: the Optional$/Mandatory$ forms around effect links: a handler's own optional pick
+// The Optional$/Mandatory$ forms around effect links: a handler's own optional pick
 // (`ChangeZone` reads Optional$ You/Targeted), `Mandatory$ True` as the default (no "may" question), a Draw's
 // OptionalDecider naming the drawer, and PromptToSkipOptionalAbility moving an Optional$ Dig's question.
 // Scripts are made-up cards.

@@ -17,7 +17,7 @@
 #include "../server_rules_support.h"
 
 #include <libcockatrice/rules/card_script.h>
-#include <libcockatrice/rules/link_specs/soulbond_link_spec.h>
+#include <libcockatrice/rules/effects/soulbond_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -95,15 +95,15 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const QString mode = rules::SoulbondLinkSpec(link).pair().trimmed();
+        const std::shared_ptr<const rules::SoulbondSpec> soulbondSpec = rules::SoulbondSpec::cached(link);
+        const rules::SoulbondSpec::Pair mode = soulbondSpec->pair;
         Server_Card *source = ctx.sourcePermanent;
         const auto refuse = [&](const QString &reason) {
             gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                                    QStringLiteral("resolve"));
             return reason;
         };
-        if (!ctx.game || !ctx.library || !ctx.caster ||
-            (mode != QLatin1String("Pick") && mode != QLatin1String("Entering"))) {
+        if (!ctx.game || !ctx.library || !ctx.caster || !soulbondSpec->isValidPair()) {
             return refuse(QStringLiteral("this Soulbond can't be done by the server; pair by hand"));
         }
         if (!serverrules::onBattlefield(source)) {
@@ -121,7 +121,7 @@ public:
             return {}; // already paired, or no longer a creature
         }
         Server_Card *partner = nullptr;
-        if (mode == QLatin1String("Entering")) {
+        if (mode == rules::SoulbondSpec::Pair::Entering) {
             partner = ctx.triggeredCard;
             if (!partner) {
                 return refuse(QStringLiteral("the creature that entered is unknown; pair by hand"));

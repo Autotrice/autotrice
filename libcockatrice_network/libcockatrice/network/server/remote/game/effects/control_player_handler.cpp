@@ -79,7 +79,7 @@ public:
         if (!ctx.caster) {
             return QStringLiteral("%1 needs a player target").arg(link.api);
         }
-        // T8-724b: the controlled player is the target or `Defined$`; `Controller$` names who plays its turn (the
+        // The controlled player is the target or `Defined$`; `Controller$` names who plays its turn (the
         // caster when absent). Both are read now, so a later link's `ParentTarget` / `Player.Chosen` is this one's.
         QList<Server_Player *> subjects;
         if (rules::ControlPlayerLinkSpec(link).hasDefined()) {

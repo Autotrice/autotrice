@@ -233,7 +233,7 @@ TEST(RestrictedMana, RemoveUndoesATapAndRefusesWhenGone)
     EXPECT_EQ(r.total(4), 0);
 }
 
-// ---- MANA-FACTS: the kick, X, the zone a spell came from, and a few cost words ----
+// ---- The kick, X, the zone a spell came from, and a few cost words ----
 
 namespace
 {
@@ -403,7 +403,7 @@ TEST(RestrictedManaFacts, LeftUnreadable)
     }
 }
 
-// CS8: mana provenance.
+// Mana provenance.
 namespace
 {
 ProvenanceLot lotOf(int type, int count, int facts, int id)

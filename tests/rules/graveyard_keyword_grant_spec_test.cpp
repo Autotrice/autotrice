@@ -1,4 +1,4 @@
-// D5: Keywords granted to cards in graveyards: D5: Keywords granted to cards in graveyards
+// Keywords granted to cards in graveyards
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -69,7 +69,7 @@ TEST(GraveyardKeywordGrantSpecTest, OtherKeywordsStayManualWithAReason)
 
 TEST(GraveyardKeywordGrantSpecTest, AReadableGateIsReadAndOtherHostZonesStayManual)
 {
-    // The gate is measured where the grant is collected (#3756); one that can't be read stays manual.
+    // The gate is measured where the grant is collected; one that can't be read stays manual.
     EXPECT_TRUE(
         grant("Mode$ Continuous | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | AddKeyword$ Unearth:2 | "
               "Condition$ PlayerTurn")

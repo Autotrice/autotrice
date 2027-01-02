@@ -1,4 +1,4 @@
-// D3: Continuous AddKeyword on AffectedZone$ Stack: Affinity:<Valid>, Cascade and Lifelink are read; Replicate and the
+// Continuous AddKeyword on AffectedZone$ Stack: Affinity:<Valid>, Cascade and Lifelink are read; Replicate and the
 // Graveyard zone stay manual with a coverage reason. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -143,7 +143,7 @@ TEST(ContinuousKeywordZonesSpecTest, GraveyardKeywordRefusalIsAttributedToTheKey
         << reasons.join(',').toStdString();
 }
 
-// R2a2: Continuous AddKeyword on AffectedDefined$ Self / Enchanted / Equipped. A keyword the server reads is granted
+// Continuous AddKeyword on AffectedDefined$ Self / Enchanted / Equipped. A keyword the server reads is granted
 // with no reason; one it cannot run is refused by its own `keyword:` reason, not by the generic AffectedDefined /
 // AddKeyword tags.
 namespace

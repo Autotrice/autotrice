@@ -1,5 +1,5 @@
 /** @file t8_777_changezone_return_until_test.cpp
- *  @brief t8-777: `ReturnAbility$` / `ReturnValid$` on a `Duration$ UntilHostLeavesPlay` exile (Lagrella, the Magpie):
+ *  @brief `ReturnAbility$` / `ReturnValid$` on a `Duration$ UntilHostLeavesPlay` exile (Lagrella, the Magpie):
  * each returning card the selector names raises a "when it enters" trigger for the player who exiled it.
  *  @ingroup Tests
  */

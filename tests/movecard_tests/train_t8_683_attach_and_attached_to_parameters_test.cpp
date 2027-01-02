@@ -1,4 +1,4 @@
-// t8-683: attach and attached-to parameters: a Curse token attached to the defending player (Celestine Cave Witch),
+// Attach and attached-to parameters: a Curse token attached to the defending player (Celestine Cave Witch),
 // plus the ChangeZone / Attach forms that already read. Made-up scripts in Forge syntax.
 
 #include <gtest/gtest.h>

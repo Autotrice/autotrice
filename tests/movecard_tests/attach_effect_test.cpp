@@ -1,5 +1,5 @@
 /** @file attach_effect_test.cpp
- *  @brief Tests for resolving an Aura spell (ATT-S2): it enters the battlefield attached to its target, undo
+ *  @brief Tests for resolving an Aura spell: it enters the battlefield attached to its target, undo
  *         returns it to the stack, and Curses and other attaches stay manual. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -162,11 +162,11 @@ TEST_F(AttachEffectTest, RegisteredAndSupported)
 
 TEST_F(AttachEffectTest, ManualCasesStayManualWithAReason)
 {
-    // IsCurse$ and a zone other than the battlefield are not automated. A plain player target is since
-    // CURSE-ATTACH (aura_enchant_only_test), so it no longer adds attach:player.
+    // IsCurse$ and a zone other than the battlefield are not automated. A plain player target is automated as an
+    // Aura attachment (aura_enchant_only_test), so it does not add attach:player.
     EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Attach | ValidTgts$ Player | IsCurse$ True")),
               QStringList{QStringLiteral("attach:curse")});
-    // An activated attach is automated since ATT-S3 (equip_effect_test); a sub-ability since ATTACH-NONSPELL.
+    // An activated attach is automated (equip_effect_test); so is a sub-ability.
     EXPECT_TRUE(
         rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | ValidTgts$ Creature")).isEmpty());
     EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Attach | ValidTgts$ Creature")).isEmpty());
@@ -178,7 +178,7 @@ TEST_F(AttachEffectTest, ManualCasesStayManualWithAReason)
 
 TEST_F(AttachEffectTest, ASelfHostWithoutAnotherObjectStaysManual)
 {
-    // ATTACH-SELF (#2285): the host is Self and Object$ is absent (the handler defaults it to Self) or Self, so the
+    // The host is Self and Object$ is absent (the handler defaults it to Self) or Self, so the
     // same permanent would be attached to itself; the handler can only refuse that.
     EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Attach | Defined$ Self")),
               QStringList{QStringLiteral("defined:Attach.Self")});

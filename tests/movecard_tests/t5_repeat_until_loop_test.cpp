@@ -1,5 +1,5 @@
 /** @file t5_repeat_until_loop_test.cpp
- *  @brief t5a-repeat-until-loop: Repeat (until) loops: spliced-pass, check shapes, MaxRepeat, RepeatOptional
+ *  @brief Repeat (until) loops: spliced-pass, check shapes, MaxRepeat, RepeatOptional
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

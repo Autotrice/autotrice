@@ -61,7 +61,7 @@ PromptOption cardOption(const Server_Card *card, int playerId, const QString &zo
 
 const QString kReturned = QStringLiteral("returned");
 
-/// t8-638c: what the learn replacement lines in play say about @p player's learn. `returners` are the cards in
+/// What the learn replacement lines in play say about @p player's learn. `returners` are the cards in
 /// @p player's own graveyard whose `LearnReturnLine` offers to return them instead (Retriever Phoenix); `unknown`
 /// names a holder of any other line for the Learn event (battlefield or graveyard, or an Effect's), which keeps the
 /// learn manual.
@@ -115,7 +115,7 @@ LearnLines learnLinesOf(const EffectPlanContext &ctx, const Server_Player *playe
     return out;
 }
 
-/// t8-638c: the replaced learn: the holder returns from the graveyard to the battlefield instead.
+/// The replaced learn: the holder returns from the graveyard to the battlefield instead.
 class LearnReturnEffect : public PlannedEffect
 {
 public:
@@ -187,7 +187,7 @@ public:
         discarding.discarded = {discard};
         resolvearms::executeDiscardStep(player->getGame(), discarding, ges, undoSteps);
         if (drawPlanned) {
-            return; // C1-10: a body replaced the draw; plan() queued the draws and the body as separate effects
+            return; // A body replaced the draw; plan() queued the draws and the body as separate effects
         }
 
         int draws = 1;
@@ -223,7 +223,7 @@ private:
     bool drawPlanned;
 };
 
-/// C1-10: one planned piece of a replaced rummage draw: draw cards, then lose life, with the resolver's own undo
+/// One planned piece of a replaced rummage draw: draw cards, then lose life, with the resolver's own undo
 /// steps.
 class RummageDrawEffect : public PlannedEffect
 {
@@ -377,7 +377,7 @@ public:
                 return drawPlan.refusalReason;
             }
             if (!drawPlan.outcomes.isEmpty()) {
-                // C1-10: the discard, then each replaced draw as its own effect (a body after the draws before it).
+                // The discard, then each replaced draw as its own effect (a body after the draws before it).
                 out.effects.append(std::make_shared<LearnEffect>(ctx.library, player, nullptr, chosen, true));
                 if (const QString reason = effecthandlers::planDrawOutcomes(
                         ctx, player, drawPlan,

@@ -1,5 +1,5 @@
 /** @file grant_static_test.cpp
- *  @brief GRANT-STATIC: `AddStaticAbility$` lines that give other permanents a keyword or P/T static run; every other
+ *  @brief `AddStaticAbility$` lines that give other permanents a keyword or P/T static run; every other
  *         shape stays manual with its reason.
  *  @ingroup Tests
  */

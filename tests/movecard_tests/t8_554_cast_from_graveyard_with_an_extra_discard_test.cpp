@@ -1,5 +1,5 @@
 /** @file t8_554_cast_from_graveyard_with_an_extra_discard_test.cpp
- *  @brief t8-554 (block 12a): Retrace and Jump-start. A card is cast from the graveyard for its own cost plus one
+ *  @brief Retrace and Jump-start. A card is cast from the graveyard for its own cost plus one
  *         discard (a land for Retrace, any card for Jump-start); the discard is picked, recorded and undone with the
  *         payment, Jump-start exiles the spell instead of returning it to the graveyard, and Retrace does not.
  *         Scripts are made-up cards.

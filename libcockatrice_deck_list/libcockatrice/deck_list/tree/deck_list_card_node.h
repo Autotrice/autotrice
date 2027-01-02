@@ -56,7 +56,7 @@ class DecklistCardNode : public AbstractDecklistCardNode
     PrintingRef printing; ///< The card's printing.
     bool formatLegal;     ///< Format legality
     bool commander = false; ///< Marked as a commander (seeds the command zone)
-    QString foil;           ///< DECK-FOIL: the foil finish, empty for non-foil
+    QString foil;           ///< The foil finish, empty for non-foil
 
 public:
     /**

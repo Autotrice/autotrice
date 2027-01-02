@@ -1,4 +1,4 @@
-// W22-12 COPY-EXCEPTIONS: Clone NewName$ (also on an enters-as-a-copy line) and CopyPermanent RememberTokens$.
+// Clone NewName$ (also on an enters-as-a-copy line) and CopyPermanent RememberTokens$.
 // GainThisAbility$ and a Clone Duration$ stay manual. Made-up lines.
 
 #include <gtest/gtest.h>
@@ -45,9 +45,9 @@ TEST(CopyNewName, NearMissesStayManual)
               (QStringList{"param:Clone.GainThisAbility"}));
     EXPECT_FALSE(checkLine("DB$ Clone | ValidTgts$ Creature | NewName$ Foo | GainThisAbility$ True").isEmpty());
     // A Clone that ends later than this turn must go back to what it was: a Duration$ the server can't end stays
-    // manual with a reason (UntilEndOfTurn reverts at cleanup since #1160; UntilYourNextTurn is automated by #1550).
+    // manual with a reason (UntilEndOfTurn reverts at cleanup; UntilYourNextTurn is automated).
     EXPECT_TRUE(checkLine("DB$ Clone | ValidTgts$ Creature | NewName$ Foo | Duration$ UntilYourNextTurn").isEmpty());
-    // #3682: UntilHostLeavesPlay is tied to the source.
+    // UntilHostLeavesPlay is tied to the source.
     EXPECT_TRUE(checkLine("DB$ Clone | ValidTgts$ Creature | NewName$ Foo | Duration$ UntilHostLeavesPlay").isEmpty());
     EXPECT_FALSE(checkLine("DB$ Clone | ValidTgts$ Creature | NewName$ Foo | Duration$ UntilTargetedUntaps").isEmpty());
     // CopyPermanent keeps a literal NewName$ as a copy exception too.
@@ -94,12 +94,12 @@ TEST(CopyRememberTokens, ALaterLinkThatReadsThemStaysManual)
                                                         "CounterNum$ 2 | SubAbility$ DBCleanup"},
                                           {"DBCleanup", "DB$ Cleanup | ClearRemembered$ True"}};
     const QString head = "SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBCounter";
-    // Counters put on the remembered tokens are read through a token group (automated by #1654).
+    // Counters put on the remembered tokens are read through a token group.
     const CopySpec countersRead = parseLine(head, counters);
     EXPECT_TRUE(countersRead.unsupported.isEmpty()) << countersRead.unsupported.join(",").toStdString();
     EXPECT_TRUE(countersRead.tokensReadLater);
     EXPECT_TRUE(checkLine(head, counters).isEmpty());
-    // So is a goad on them (#3035).
+    // So is a goad on them.
     const QMap<QString, QString> goad{{"DBGoad", "DB$ Goad | Defined$ Remembered"}};
     const QString goadHead = "SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBGoad";
     EXPECT_TRUE(parseLine(goadHead, goad).tokensReadLater);

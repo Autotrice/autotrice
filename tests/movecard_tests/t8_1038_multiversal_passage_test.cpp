@@ -1,5 +1,5 @@
 /** @file t8_1038_multiversal_passage_test.cpp
- *  @brief t8-1038: Multiversal Passage, a ChooseType ETB replacement with a Tap UnlessCost PayLife follow-up.
+ *  @brief Multiversal Passage, a ChooseType ETB replacement with a Tap UnlessCost PayLife follow-up.
  *         The support check reads the real Forge script; the runtime tests use a made-up copy.
  *  @ingroup Tests
  */

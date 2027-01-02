@@ -1,6 +1,6 @@
 /**
  * @file t6_trig_modes_handler_events_test.cpp
- * @brief T6 handler events: Destroyed, ManifestDread and SearchedLibrary are noted by the handler that already
+ * @brief Handler events: Destroyed, ManifestDread and SearchedLibrary are noted by the handler that already
  *        performs the action, so the mode is offered when it happens. Made-up cards in Forge syntax.
  * @ingroup Tests
  */
@@ -55,13 +55,13 @@ const char *kScripts[][2] = {
     // The ability destroys a target creature.
     {"ruin", "Name:Test Ruin\nManaCost:2\nTypes:Artifact\n"
              "A:AB$ Destroy | Cost$ 0 | ValidTgts$ Creature | TgtPrompt$ Select target creature\n"},
-    // #2269: the ability deals 2 damage to a target creature (lethal to a 2/2: destroyed, CR 704.5g).
+    // The ability deals 2 damage to a target creature (lethal to a 2/2: destroyed, CR 704.5g).
     {"zapper", "Name:Test Zapper\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ DealDamage | Cost$ 0 | ValidTgts$ Creature | NumDmg$ 2\n"},
-    // #2269: the ability makes you sacrifice a creature (not a destruction, CR 701.21).
+    // The ability makes you sacrifice a creature (not a destruction, CR 701.21).
     {"sacker", "Name:Test Sacker\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ Sacrifice | Cost$ 0 | Defined$ You | SacValid$ Creature | Amount$ 1\n"},
-    // #2269: a 0/0 is put into its owner's graveyard by the zero-toughness check (CR 704.5f), not destroyed.
+    // A 0/0 is put into its owner's graveyard by the zero-toughness check (CR 704.5f), not destroyed.
     {"zero", "Name:Test Zero\nManaCost:0\nTypes:Creature Spirit\nPT:0/0\n"},
     // ManifestDread: the ability manifests dread; the trigger watches the manifesting player.
     {"dreader", "Name:Test Dreader\nManaCost:2\nTypes:Artifact\n"
@@ -260,7 +260,7 @@ TEST_F(TrigModesHandlerEventsTest, DestroyedDoesNotOfferForABounceOrAnExile)
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "a creature exiled from the battlefield was not destroyed";
 }
 
-// #2269: lethal damage destroys (CR 704.5g), so Mode$ Destroyed is offered.
+// Lethal damage destroys (CR 704.5g), so Mode$ Destroyed is offered.
 TEST_F(TrigModesHandlerEventsTest, DestroyedOffersForLethalDamage)
 {
     startGame();
@@ -274,7 +274,7 @@ TEST_F(TrigModesHandlerEventsTest, DestroyedOffersForLethalDamage)
     EXPECT_EQ(offers(players[0]).size(), 1);
 }
 
-// #2269: a sacrifice is not a destruction (CR 701.21), so Mode$ Destroyed is not offered.
+// A sacrifice is not a destruction (CR 701.21), so Mode$ Destroyed is not offered.
 TEST_F(TrigModesHandlerEventsTest, DestroyedDoesNotOfferForASacrifice)
 {
     startGame();
@@ -291,7 +291,7 @@ TEST_F(TrigModesHandlerEventsTest, DestroyedDoesNotOfferForASacrifice)
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "a sacrificed creature was not destroyed";
 }
 
-// #2269: zero toughness puts a creature into the graveyard without destroying it (CR 704.5f).
+// Zero toughness puts a creature into the graveyard without destroying it (CR 704.5f).
 TEST_F(TrigModesHandlerEventsTest, DestroyedDoesNotOfferForZeroToughness)
 {
     startGame();
@@ -303,7 +303,7 @@ TEST_F(TrigModesHandlerEventsTest, DestroyedDoesNotOfferForZeroToughness)
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "a creature with zero toughness was not destroyed";
 }
 
-// #2269: a permanent put into the graveyard by hand (as the server leaves the legend rule, CR 704.5j, to the player)
+// A permanent put into the graveyard by hand (as the server leaves the legend rule, CR 704.5j, to the player)
 // is not known to be destroyed.
 TEST_F(TrigModesHandlerEventsTest, DestroyedDoesNotOfferForAPutIntoTheGraveyardByHand)
 {

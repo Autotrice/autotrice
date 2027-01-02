@@ -1,5 +1,5 @@
 /** @file keyword_damage_guard_test.cpp
- *  @brief #4404: damage paths read Lifelink and Deathtouch through effectsupport::keywordDamageOf instead of
+ *  @brief Damage paths read Lifelink and Deathtouch through effectsupport::keywordDamageOf instead of
  *         matching the keyword text themselves. The guard scans the server game sources for direct keyword text
  *         reads and allowlists only the shared helper and the keyword mapping table.
  *  @ingroup Tests
@@ -66,7 +66,7 @@ TEST(KeywordDamageGuardTest, HelperReadsAllDamageKeywordsAndCostedForms)
 
 TEST(KeywordDamageGuardTest, DamagePathsReadKeywordTextOnlyThroughHelper)
 {
-    // #4404: a damage path asks effectsupport::keywordDamageOf what a source's keywords do. Only the helper itself and
+    // A damage path asks effectsupport::keywordDamageOf what a source's keywords do. Only the helper itself and
     // the keyword-name mapping table may spell the keyword text out in the server game sources.
     const QMap<QString, int> allowed = {
         {QStringLiteral("effect_support_counter_mill.cpp"), 2}, // effectsupport::keywordDamageOf itself
@@ -118,7 +118,7 @@ TEST(KeywordDamageGuardTest, DamagePathsReadKeywordTextOnlyThroughHelper)
                                  << hits.join(QLatin1Char('\n')).toStdString();
 }
 
-// #4840: a step that deals damage names its source and controller to DamageDone triggers. DamagePlanner::appendDamage
+// A step that deals damage names its source and controller to DamageDone triggers. DamagePlanner::appendDamage
 // does both, so it is the only place that may mark a step as damage.
 TEST(KeywordDamageGuardTest, OnlyAppendDamageMarksAStepAsDamage)
 {

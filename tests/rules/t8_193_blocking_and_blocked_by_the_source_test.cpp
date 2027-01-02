@@ -1,4 +1,4 @@
-// T8-193 selector terms follow-up: blocking and blocked-by the source.
+// Blocking and blocked-by the source.
 // The battlefield keyword walk carries the source's combat relations, so an AddKeyword$ static may name
 // `Creature.blockingSource` / `Creature.blockedBySource` in its Affected$. A target that sacrifices its own
 // source still has no combat entry at resolve and keeps the manual reason. Scripts are made-up cards.
@@ -110,7 +110,7 @@ TEST(T8_193BlockingAndBlockedByTheSource, BlockingSourceEffectsAndTriggersAreSup
 }
 
 // Tinder Wall / Urborg Panther / Wall of Corpses: the cost sacrifices the source, but the ability token carries its
-// block relations, copied before the payment, so the last-known-information forms are read (COMBAT-SAC-SOURCE).
+// block relations, copied before the payment, so the last-known-information forms are read.
 TEST(T8_193BlockingAndBlockedByTheSource, SacrificingTheSourceReadsTheCopiedCombatRelations)
 {
     EXPECT_TRUE(

@@ -1,5 +1,5 @@
 /** @file automated_move_guard_test.cpp
- *  @brief #4353: no automated move calls moveVerdict without the shared automatedMove step, and effect handlers do
+ *  @brief No automated move calls moveVerdict without the shared automatedMove step, and effect handlers do
  *         not call canExile/canSacrifice directly. Allowed exceptions are listed with their reason.
  *  @ingroup Tests
  */

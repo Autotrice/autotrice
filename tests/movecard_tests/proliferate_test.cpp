@@ -1,5 +1,5 @@
 /** @file proliferate_test.cpp
- *  @brief Tests for Proliferate (MASS-S3): the support check, the pick prompt over permanents and players,
+ *  @brief Tests for Proliferate: the support check, the pick prompt over permanents and players,
  *         one more of each counter kind, who gets asked, and undo. Scripts are made-up cards.
  *  @ingroup Tests
  */

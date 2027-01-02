@@ -1,4 +1,4 @@
-// t8-190: X binding in power and toughness tests. A count selector that compares a card's power or toughness
+// X binding in power and toughness tests. A count selector that compares a card's power or toughness
 // against an SVar (`Creature.powerLEY`, `Creature.toughnessLTX`) is readable when the count that names it can read
 // the SVar, and the value is bound when the count is evaluated (never at parse time). Scripts are made-up cards
 // shaped like the Forge ones; the CardFacts are built by hand.
@@ -163,7 +163,7 @@ TEST(T8_190XBindingPowerToughness, TwoVariablesInOneSelectorStayManual)
 // Grenzo, Dungeon Warden: `ConditionPresent$ Card.Creature+powerLEY` with `Y: Count$CardPower`. The link gate
 // reads Y and the count is the source's own power, which stays the same after the earlier library move, so the
 // stat test is no longer the blocker (Grenzo stays manual for its ChangeZone from the library, outside this
-// slice).
+// test's scope).
 TEST(T8_190XBindingPowerToughness, GrenzoConditionPresentReadsY)
 {
     const QStringList reasons =

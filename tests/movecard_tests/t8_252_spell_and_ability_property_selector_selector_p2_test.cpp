@@ -1,5 +1,5 @@
 /** @file t8_252_spell_and_ability_property_selector_selector_p2_test.cpp
- *  @brief t8-252: spell and ability property selector (part 2): the cast modes a cost can run
+ *  @brief Spell and ability property selector: the cast modes a cost can run
  *         (`Spell.Flashback`, `Spell.Bargain`, `Spell.Buyback`) and the special action `Static.MorphUp`, read by the
  *         cost modifiers. Uses made-up scripts only.
  *  @ingroup Tests
@@ -126,13 +126,13 @@ TEST(T8252SpellAndAbilityPropertySelectorSelectorP2Test, FormsTheServerCannotRun
         EXPECT_TRUE(reasons(line.constData()).contains(QStringLiteral("validSpell:") + word)) << mode;
         EXPECT_FALSE(mod(line.constData()).isSupported()) << mode;
     }
-    // Blitz is offered since #2978, so its word is read. A price naming it is not applied yet (#2983;
+    // Blitz is offered, so its word is read. A price naming it is not applied yet (
     // CostChangeTest.ADashOrBlitzDiscountDoesNotApplyToAnOrdinaryCast covers it). Dash is offered and read the same
     // way.
     EXPECT_TRUE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.Blitz")).isSupported());
     EXPECT_TRUE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.Dash")).isSupported());
     // A union of a spell and an ability filter is priced for a spell only; its ability half is paid by hand, so the
-    // static stays manual (#2598).
+    // static stays manual.
     const rules::CostModifier unionMod =
         mod("Mode$ RaiseCost | ValidCard$ Card | Activator$ Opponent | ValidSpell$ Spell,Activated.!ManaAbility | "
             "Amount$ 1");

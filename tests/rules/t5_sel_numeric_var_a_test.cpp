@@ -1,4 +1,4 @@
-// t5a-sel-numeric-var-a: cmc/power/toughness compared to X/Y/Z.
+// Cmc/power/toughness compared to X/Y/Z.
 // The parser already reads a stat test against an SVar behind allowX / allowY / allowNamedVar; these tests pin the
 // SVar scope (parseWithSVars) and the callers that now pass it instead of parsing without X.
 // Scripts are made-up cards.
@@ -102,8 +102,8 @@ TEST(T5SelNumericVarA, SacValidReadsTheSVarScope)
 
 TEST(T5SelNumericVarA, GroupValidCardsStaysManualWithoutABinding)
 {
-    // #2390 made PumpAll (and TapAll / UntapAll / DamageAll / PutCounterAll) bind the selector's SVar at resolve, so
-    // it now accepts the filter. ProtectionAll still parses its selector without X and never binds it, so an
+    // PumpAll (and TapAll / UntapAll / DamageAll / PutCounterAll) binds the selector's SVar at resolve, so
+    // it accepts the filter. ProtectionAll still parses its selector without X and never binds it, so an
     // SVar-valued filter there is still reported manual even when the SVar is readable.
     const char *pump = "A:SP$ PumpAll | ValidCards$ Creature.YouCtrl+powerLTX | NumAtt$ +1";
     EXPECT_TRUE(supported(pump, "SVar:X:Count$ChosenNumber"));

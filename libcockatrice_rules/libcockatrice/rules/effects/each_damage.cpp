@@ -24,7 +24,7 @@ namespace rules
 namespace
 {
 
-/// t8-844 (Sarkhan the Mad): `ValidTgts$ Player,Planeswalker` (or Battle): a player or one of those permanents, which
+/// Sarkhan the Mad: `ValidTgts$ Player,Planeswalker` (or Battle): a player or one of those permanents, which
 /// the handler splits into a life loss and a counter loss. Any other mix of players and cards stays manual.
 bool playerOrWalkerTargets(const TargetSpec &spec)
 {
@@ -86,7 +86,7 @@ QStringList checkEachDamage(const ScriptAbility &ability, bool playerChosen, con
             reasons.append(QStringLiteral("param:EachDamage.EachToItself"));
         }
     } else if (ability.has(QStringLiteral("ValidTgts"))) {
-        // t8-023: `Defined$ Targeted` names the very card the arrow chose (each_damage_handler reads ctx.targets);
+        // `Defined$ Targeted` names the very card the arrow chose (each_damage_handler reads ctx.targets);
         // any other Defined$ beside ValidTgts$ names a second subject the handler would ignore.
         if (ability.has(QStringLiteral("Defined")) &&
             ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Targeted")) {

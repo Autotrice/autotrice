@@ -1,5 +1,5 @@
 /** @file library_look_test.cpp
- *  @brief Tests for Scry, Surveil and Dig (PROMPT-S3): the support check, the pick and order prompts, who sees the
+ *  @brief Tests for Scry, Surveil and Dig: the support check, the pick and order prompts, who sees the
  *         cards, stale answers and undo. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -71,7 +71,7 @@ const char *kScripts[][2] = {
      "Battlefield | DestinationZone2$ Graveyard | Reveal$ True\nSVar:X:Count$ValidHand Card.YouCtrl\n"},
     {"digx", "Name:Test Dig X\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ X | ChangeNum$ 1 | NoReveal$ "
              "True\nSVar:X:Number$3/Plus.1\n"},
-    // DIG-PARAMS: Gonti-shaped (target opponent, exile one face down) and Tapped onto the
+    // Gonti-shaped (target opponent, exile one face down) and Tapped onto the
     // battlefield.
     {"gonti", "Name:Test Gonti Dig\nManaCost:2 B\nTypes:Sorcery\nA:SP$ Dig | ValidTgts$ Opponent | DigNum$ 4 | "
               "ChangeNum$ 1 | DestinationZone$ Exile | "
@@ -335,7 +335,7 @@ TEST_F(LibraryLookTest, SupportCheck)
                     .contains(QStringLiteral("dig:destination2")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | LibraryPosition$ 99"))
                     .contains(QStringLiteral("dig:library-position")));
-    // DIG-PARAMS: face down only into exile, Tapped only onto the battlefield, player targets
+    // Face down only into exile, Tapped only onto the battlefield, player targets
     // only.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ExileFaceDown$ True"))
                     .contains(QStringLiteral("param:Dig.ExileFaceDown")));
@@ -343,7 +343,7 @@ TEST_F(LibraryLookTest, SupportCheck)
                   "SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ Exile | ExileFaceDown$ True | "
                   "NoReveal$ True | ValidTgts$ Opponent")),
               QStringList{});
-    // DIG-WITHMAYLOOK: the look permission is per card and player, so another player's library (a targeted or
+    // The look permission is per card and player, so another player's library (a targeted or
     // Defined$ dig) is fine too.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | "
                                                     "ExileFaceDown$ True | WithMayLook$ True")),
@@ -564,7 +564,7 @@ TEST_F(LibraryLookTest, DigImprintIsAcceptedOnAPermanentAbilityAndASpell)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "DB$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | Imprint$ True")),
               QStringList{});
-    // a spell keeps the picked cards in the resolve's memory (CHOSEN-STATE)
+    // a spell keeps the picked cards in the resolve's memory
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | Imprint$ True")),
               QStringList{});

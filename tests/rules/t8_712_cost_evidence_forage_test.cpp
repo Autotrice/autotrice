@@ -1,4 +1,4 @@
-// t8-712: a trigger's `CollectEvidence<N>` cost is paid as a graveyard exile pick whose mana values total at least N.
+// A trigger's `CollectEvidence<N>` cost is paid as a graveyard exile pick whose mana values total at least N.
 // Forage (a choice of two payments) and an X amount stay manual. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -71,7 +71,7 @@ TEST(T8CostEvidenceForage, AnXAmountStaysManual)
 
 TEST(T8CostEvidenceForage, ForageIsReadAsATriggersOwnCost)
 {
-    // Since #3896 the payer picks one of forage's two payments.
+    // The payer picks one of forage's two payments.
     const UnlessSpec spec = specOf("Forage");
     EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(',').toStdString();
     EXPECT_TRUE(spec.hasForage());
@@ -94,7 +94,7 @@ TEST(T8CostEvidenceForage, NothingAndImmediateTriggerCarryTheCostAndXStaysManual
     EXPECT_EQ(joined(reasonsOf(kEnters, "AB$ ImmediateTrigger | Cost$ CollectEvidence<3> | Execute$ TrigGo",
                                "SVar:TrigGo:DB$ Draw\n")),
               "");
-    // t8-967: an X amount the payer announces (`X:Count$xPaid`) is read as a trigger's own cost ...
+    // An X amount the payer announces (`X:Count$xPaid`) is read as a trigger's own cost ...
     EXPECT_TRUE(reasonsOf(kEnters, "AB$ Pump | Cost$ CollectEvidence<X>", "SVar:X:Count$xPaid\n").isEmpty());
     // ... but one no SVar defines stays manual.
     EXPECT_FALSE(reasonsOf(kEnters, "AB$ Pump | Cost$ CollectEvidence<X>").isEmpty());

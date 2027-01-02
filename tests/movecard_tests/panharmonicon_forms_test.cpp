@@ -173,7 +173,7 @@ int offerCount(Server_Player *player)
 {
     int count = 0;
     for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
-        // G1a: identical offers from one event share a token; count the triggers it stands for.
+        // Identical offers from one event share a token; count the triggers it stands for.
         count += card->isOfferedTrigger() ? card->getOfferCount() : 0;
     }
     return count;

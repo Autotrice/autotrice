@@ -1,4 +1,4 @@
-// t8-824: ChoosePlayer / TwoPiles readers of a chosen player or card (Dawnbreak Reclaimer, Bend or Break shapes).
+// ChoosePlayer / TwoPiles readers of a chosen player or card (Dawnbreak Reclaimer, Bend or Break shapes).
 // Support-level checks on made-up scripts.
 
 #include <gtest/gtest.h>

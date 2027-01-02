@@ -1,5 +1,5 @@
 /** @file t8_1043_immediate_trigger_controlled_by_parent_target_test.cpp
- *  @brief t8-1043: ImmediateTrigger gated on `Card.ControlledBy ParentTarget` after a GainControl link (Yes Man,
+ *  @brief ImmediateTrigger gated on `Card.ControlledBy ParentTarget` after a GainControl link (Yes Man,
  *         Personal Securitron). Uses made-up scripts only.
  *  @ingroup Tests
  */

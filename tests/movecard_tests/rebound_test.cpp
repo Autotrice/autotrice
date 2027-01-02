@@ -1,5 +1,5 @@
 /** @file rebound_test.cpp
- *  @brief Rebound keyword: Rebound keyword
+ *  @brief Rebound keyword
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

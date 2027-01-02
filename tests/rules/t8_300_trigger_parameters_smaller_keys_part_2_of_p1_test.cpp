@@ -1,4 +1,4 @@
-// t8-300 (part 1): trigger parameters, smaller keys (part 2): SpellCast/SpellAbilityCast ValidSA cost and target
+// Trigger parameters, smaller keys (part 2): SpellCast/SpellAbilityCast ValidSA cost and target
 // props, SpellCast/Taps ValidActivatingPlayer through the shared player filter, Taps Teamwork$ and Scry ToBottom$.
 // Scripts are made-up cards in Forge syntax; no card names are branched on.
 
@@ -136,7 +136,7 @@ TEST(T8300TriggerParameters, SpellCastValidActivatingPlayerUsesTheSharedPlayerFi
 
     const TriggerSpec chosen =
         parseTrigger("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Chosen | Execute$ X");
-    // #3870: the caster is compared with the player the watcher chose.
+    // The caster is compared with the player the watcher chose.
     EXPECT_TRUE(chosen.supported()) << joined(chosen.unsupported).toStdString();
     EXPECT_EQ(chosen.activator, TriggerSpec::PlayerFilter::Chosen);
 

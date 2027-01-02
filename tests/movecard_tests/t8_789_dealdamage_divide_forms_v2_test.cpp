@@ -1,5 +1,5 @@
 /** @file t8_789_dealdamage_divide_forms_v2_test.cpp
- *  @brief T8-789: `DivideEvenly$ RoundedDown` (Fireball) and `RelativeTarget$ True` with `DamageSource$ Valid`
+ *  @brief `DivideEvenly$ RoundedDown` (Fireball) and `RelativeTarget$ True` with `DamageSource$ Valid`
  *         (Aura Barbs), played from the real Forge scripts.
  *  @ingroup Tests
  */

@@ -1,4 +1,4 @@
-// A1: PutCounter/RemoveCounter with no ValidTgts$ (missing Defined$, Targeted, Remembered).
+// PutCounter/RemoveCounter with no ValidTgts$ (missing Defined$, Targeted, Remembered).
 // Scripts are made-up cards.
 
 #include "test_helpers.h"
@@ -71,7 +71,8 @@ TEST(TargetsNoneCoreSpecTest, DealDamageStillNeedsItsAmount)
 
 TEST(TargetsNoneCoreSpecTest, CounterWithoutSubjectStaysManual)
 {
-    // Counter.Defined is slice A2; ChangeZone with no subject is a pick the zone handler owns, not a Self default.
+    // Counter.Defined is covered elsewhere; ChangeZone with no subject is a pick the zone handler owns, not a Self
+    // default.
     EXPECT_FALSE(supported("Counter"));
 }
 

@@ -1,5 +1,5 @@
 /** @file server_prerelease_deck_validation.h
- *  @brief Checks a prerelease deck against the player's event pool (cockatrice-commander#722).
+ *  @brief Checks a prerelease deck against the player's event pool.
  *  @ingroup Server
  */
 #ifndef SERVER_PRERELEASE_DECK_VALIDATION_H
@@ -25,7 +25,7 @@
  * singleton is on, and the commander itself from the pool. The commander's legendary-creature restriction, the
  * Limited Partner pairing and colour identity are the client's checks: the server has no card data to compute them
  * from, so it only refuses a basic land as commander.
- * A player with no pool yet whose deck was built outside the event (webatrice#290) has that deck, main deck and
+ * A player with no pool yet whose deck was built outside the event has that deck, main deck and
  * sideboard, submitted as their pool when it passes the checks above against itself: it is locked for later rounds
  * like any submitted pool, and only the host can clear it.
  * A refusal answers Response_DeckValidation with one line per problem, naming the cards.

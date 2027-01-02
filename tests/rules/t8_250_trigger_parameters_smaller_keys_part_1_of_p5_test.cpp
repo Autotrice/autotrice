@@ -1,4 +1,4 @@
-// t8-250 (part 5 of 5): trigger parameters, smaller keys. A Phase trigger reads `NotPlayerTurn$` as the shared
+// Trigger parameters, smaller keys. A Phase trigger reads `NotPlayerTurn$` as the shared
 // named condition, printed or granted by a Continuous static. The keys this part cannot judge (Always'
 // remembered-player gate, an AttackersDeclared gate over a runtime-stored SVar, the attacked player's land count and
 // life comparison) keep their reasons. Scripts are made-up cards in Forge syntax; no card names are branched on.
@@ -84,7 +84,7 @@ TEST(T8250TriggerParameters, PhaseNotPlayerTurnReadsOnlyTrue)
 }
 
 // The attacked player's land count (`Player.controlsLand_GE8`) needs facts of the attacked player's board the offer
-// does not fill yet, so it stays manual; the life comparison (`lifeGTX`) is filled since t8-947 (#4342).
+// does not fill yet, so it stays manual; the life comparison (`lifeGTX`) is filled.
 TEST(T8250TriggerParameters, AttackedCountStaysManualAndLifeFormIsRead)
 {
     const TriggerSpec lands =
@@ -95,7 +95,7 @@ TEST(T8250TriggerParameters, AttackedCountStaysManualAndLifeFormIsRead)
     EXPECT_TRUE(life.attacks.unsupported.isEmpty());
 }
 
-// Miss Highwater: an Always state trigger gated on a remembered player's counters. The gate is read (t8-771);
+// Miss Highwater: an Always state trigger gated on a remembered player's counters. The gate is read;
 // whether the line may run is judged with the Effect that hosts it, not by the parser.
 TEST(T8250TriggerParameters, AlwaysRememberedPlayerGateIsRead)
 {

@@ -1,4 +1,4 @@
-// t8-448: references to sacrificed, returned or chosen cards.
+// References to sacrificed, returned or chosen cards.
 //
 // Hold for Ransom's shape: a granted activated ability sacrifices the Aura that granted it and draws for that
 // Aura's controller. Made-up Forge-syntax cards; no card name is special-cased.

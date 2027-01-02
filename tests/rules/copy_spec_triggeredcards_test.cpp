@@ -34,7 +34,7 @@ TEST(CopyTriggeredCards, ControllerIsRefused)
     EXPECT_TRUE(s.unsupported.contains("param:CopyPermanent.Controller")) << s.unsupported.join(",").toStdString();
 }
 
-// TRIG-CTX: script_support's checkSupport chain gates CopyPermanent.TriggeredCards on the trigger actually
+// script_support's checkSupport chain gates CopyPermanent.TriggeredCards on the trigger actually
 // supplying a ChangesZoneAll batch (TriggerScope::hasTriggeredCards); any other event leaves it manual.
 TEST(CopyTriggeredCards, RequiresChangesZoneAllTrigger)
 {
@@ -64,15 +64,16 @@ TEST(CopyTriggeredCards, RequiresChangesZoneAllTrigger)
     }
     EXPECT_TRUE(foundMatching);
 
-    const CardFace mismatched = CardScript::parse("Name:Not Kambal\n"
-                                                   "ManaCost:1 W B\n"
-                                                   "Types:Creature Human\n"
-                                                   "PT:2/4\n"
-                                                   "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
-                                                   "ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigCopy\n"
-                                                   "SVar:TrigCopy:DB$ CopyPermanent | Defined$ TriggeredCards | "
-                                                   "TokenTapped$ True\n")
-                                        .faces.value(0);
+    const CardFace mismatched =
+        CardScript::parse("Name:Not Kambal\n"
+                          "ManaCost:1 W B\n"
+                          "Types:Creature Human\n"
+                          "PT:2/4\n"
+                          "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
+                          "ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigCopy\n"
+                          "SVar:TrigCopy:DB$ CopyPermanent | Defined$ TriggeredCards | "
+                          "TokenTapped$ True\n")
+            .faces.value(0);
     const FaceSupport mismatchedSupport = checkSupport(mismatched);
     bool foundMismatchedReason = false;
     for (const AbilitySupport &a : mismatchedSupport.abilities) {

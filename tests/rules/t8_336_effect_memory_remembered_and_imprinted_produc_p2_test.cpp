@@ -1,4 +1,4 @@
-// T8-336 (part 2 of 4): Effect memory, Remembered and Imprinted, producer and value forms.
+// Effect memory, Remembered and Imprinted, producer and value forms.
 // Animate RememberAnimated$ / RememberTargets$, ChangeZone ImprintLast$, ChoosePlayer RememberChosen$ and
 // Clone ImprintRememberedNoCleanup$. Scripts are made-up cards shaped like the ones the coverage dump reports;
 // the reasons are what the dump names.

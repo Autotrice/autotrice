@@ -103,13 +103,13 @@ public:
     {
     }
 
-    /** @return DECK-FOIL: the foil finish of these copies ("traditional", "galaxy", ...); empty for non-foil. */
+    /** @return The foil finish of these copies ("traditional", "galaxy", ...); empty for non-foil. */
     [[nodiscard]] virtual QString getFoil() const
     {
         return {};
     }
 
-    /** @param _foil DECK-FOIL: the foil finish, or empty for non-foil. */
+    /** @param _foil The foil finish, or empty for non-foil. */
     virtual void setFoil(const QString & /*_foil*/)
     {
     }

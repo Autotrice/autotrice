@@ -1,5 +1,5 @@
 /** @file t8_417_zone_moves_that_leave_a_static_effect_test.cpp
- *  @brief T8-417: zone moves that leave a static effect or counters. A library search that puts the found card onto
+ *  @brief Zone moves that leave a static effect or counters. A library search that puts the found card onto
  *  the battlefield with counters (`WithCountersType$` / `WithCountersAmount$`), and a ChangeZoneAll whose moved cards
  *  get a permanent animation (`StaticEffect$`), undone as one unit with the move.
  *  @ingroup Tests
@@ -300,7 +300,7 @@ TEST_F(T8ZoneMovesStaticTest, MassMoveGivesTheAnimationAndUndoTakesBothBack)
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
-// #4451: the cards enter with counters like any other permanent does, so the lines on the board change how many.
+// The cards enter with counters like any other permanent does, so the lines on the board change how many.
 TEST_F(T8ZoneMovesStaticTest, CounterLinesChangeTheCountersOfAMassMove)
 {
     struct Case

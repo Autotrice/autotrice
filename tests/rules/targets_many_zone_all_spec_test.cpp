@@ -30,7 +30,7 @@ TEST(TargetsManyZoneAllSpecTest, SingleTargetStillSupported)
                           "Destination$ Exile"));
 }
 
-// #2395 judges ChangeZoneAll's bounds by the shared target planner: a count the server works out from the board is
+// ChangeZoneAll's bounds are judged by the shared target planner: a count the server works out from the board is
 // read, while a bound that reads the target it bounds (or an unreadable count) stays manual.
 TEST(TargetsManyZoneAllSpecTest, ComputedBoundStaysManual)
 {

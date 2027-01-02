@@ -15,7 +15,7 @@ namespace rules
 {
 
 /**
- * LOSE-ABILITIES: `S:Mode$ Continuous | RemoveAllAbilities$ True` ("loses all abilities").
+ * `S:Mode$ Continuous | RemoveAllAbilities$ True` ("loses all abilities").
  *
  * Layer 6: removes all printed abilities (keywords, activated, triggered, static, replacement) of each
  * affected battlefield permanent, and removes granted abilities/keywords whose timestamp is not strictly

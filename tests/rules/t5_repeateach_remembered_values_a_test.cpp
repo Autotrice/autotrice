@@ -1,4 +1,4 @@
-// t5a-repeateach-remembered-values-a: an inner link of a RepeatEach over cards whose Defined/ValidCards/Choices/
+// An inner link of a RepeatEach over cards whose Defined/ValidCards/Choices/
 // ChangeType read Remembered reads the iteration card (the pass frames it as the remembered one). Made-up scripts.
 
 #include "test_helpers.h"
@@ -55,7 +55,7 @@ TEST(T5RepeateachRememberedValuesA, ValidCardsAndChangeTypeReadRemembered)
 
 TEST(T5RepeateachRememberedValuesA, AnAmountOfTheFramedCardIsLeftToTheResolver)
 {
-    // #2545 (T8-439): the count reads the pass's card as the remembered one, so the resolver reads it while it plans
+    // The count reads the pass's card as the remembered one, so the resolver reads it while it plans
     // that pass (one creature: draw 1). The Draw changes nothing it counts.
     CHECK_SUPPORTED("SVar:DBA:DB$ Draw | NumCards$ X\nSVar:X:Count$ValidBattlefield Creature.IsRemembered\n");
 }

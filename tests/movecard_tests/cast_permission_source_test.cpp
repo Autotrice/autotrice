@@ -1,5 +1,5 @@
 /** @file cast_permission_source_test.cpp
- *  @brief CS7: permission used by a cast (27 cards): CS7: permission used by a cast (27 cards)
+ *  @brief Permission used by a cast (27 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -68,7 +68,7 @@ public:
     }
 
     /// Whether @p name was sent in anything but a record of an ability of that card resolving: the log line, and
-    /// (since #2012) the resolve history entry. Both name the ability on the stack, which everyone saw being activated
+    /// the resolve history entry. Both name the ability on the stack, which everyone saw being activated
     /// while its source was face up; neither has a card id, so neither points at the face-down permanent.
     [[nodiscard]] bool wasTold(const std::string &name) const
     {
@@ -191,7 +191,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -402,7 +402,7 @@ TEST_F(TurnFaceDownTest, AlreadyFaceDownIsLeftAlone)
     EXPECT_FALSE(wall->getFaceDown());
 }
 
-// Since #2131 every command is its own undo entry, so the turn-up is taken back before the Slide can be: the first
+// Every command is its own undo entry, so the turn-up is taken back before the Slide can be: the first
 // undo turns the Brute face down again and the second undoes the Slide. Undo never skips past the turn-up.
 TEST_F(TurnFaceDownTest, UndoTakesBackTheTurnUpBeforeTheSlide)
 {
@@ -462,7 +462,7 @@ TEST_F(TurnFaceDownTest, APTSetByHandGivesWayToTheTwoTwoAndComesBackOnUndo)
     EXPECT_TRUE(brute->getPtOverride());
 }
 
-// #1212: a hand adjustment belongs to the face that showed it: turning down drops it, undo brings it back.
+// A hand adjustment belongs to the face that showed it: turning down drops it, undo brings it back.
 TEST_F(TurnFaceDownTest, AHandAdjustmentGivesWayToTheTwoTwoAndComesBackOnUndo)
 {
     Server_Player *p = players[0];

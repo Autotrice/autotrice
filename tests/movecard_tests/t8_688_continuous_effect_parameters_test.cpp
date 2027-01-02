@@ -224,7 +224,7 @@ TEST_F(ContinuousEffectParametersTest, GrantedSporeCostRemovesTheCountersAndUndo
         Server_Card *bear = put(players[0], "Test Bear");
         const int spore = bear->counterIdForType(QStringLiteral("SPORE"));
         bear->setCounter(spore, 3);
-        // A cost with nothing to choose is paid with or without pay_cost, so the ability is never free (#3026).
+        // A cost with nothing to choose is paid with or without pay_cost, so the ability is never free.
         ASSERT_EQ(activate(bear, grantor, "Make", pay), Response::RespOk);
         EXPECT_EQ(bear->getCounter(spore), 1);
         EXPECT_FALSE(stackEmpty(players[0]));

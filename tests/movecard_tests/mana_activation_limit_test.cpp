@@ -1,5 +1,5 @@
 /** @file mana_activation_limit_test.cpp
- *  @brief MANA-ACTIVATION-LIMIT: a mana ability with an integer `ActivationLimit$ N` is activated N times a turn at
+ *  @brief A mana ability with an integer `ActivationLimit$ N` is activated N times a turn at
  * most by the server; the count is given back by an undo, starts over each turn and with each new object, and the
  *         auto-payer never spends it. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
@@ -253,7 +253,7 @@ TEST_F(LimitTest, OnlyAnIntegerLimitIsRead)
     startGame();
     Server_Card *words = put(players[0], QStringLiteral("Test Words"));
     floatMana(1);
-    // MANA-ACTIVATION-GATES: a `PlayerTurn$ True` beside the limit is read now (t8-129), so index 1 is offered
+    // A `PlayerTurn$ True` beside the limit is read now, so index 1 is offered
     // and taps on the active player's turn; the zone gate (index 2) still keeps the card manual.
     const char *expected[] = {"ActivationLimit", "ActivationZone", "ActivationLimit"};
     for (int i = 0; i < 3; ++i) {
@@ -275,7 +275,7 @@ TEST_F(LimitTest, LimitedAndRestrictedSourceIsSupported)
     Server_Card *words = put(players[0], QStringLiteral("Test Words"));
     floatMana(1);
     GameEventStorage ges;
-    // F4-S2: the restriction is read, so a limited ability that adds restricted mana is no longer manual.
+    // The restriction is read, so a limited ability that adds restricted mana is no longer manual.
     EXPECT_EQ(tap(players[0], words, ges, 4, {QStringLiteral("G")}).code, Response::RespOk);
     GameEventStorage again;
     EXPECT_NE(tap(players[0], words, again, 4, {QStringLiteral("G")}).code, Response::RespOk);

@@ -15,7 +15,7 @@ namespace rules
 {
 
 /**
- * What a card says about changing a card's face or state (XFORM-S1a). Parsing only: nothing here
+ * What a card says about changing a card's face or state. Parsing only: nothing here
  * transforms, flips or melds a card. It reads the `SetState` ability API (`A:AB$ / SP$ SetState`,
  * and `DB$ SetState` SVars), the `Meld` API, and the `Daybound` / `Nightbound` keywords. Faces come
  * from the existing CardScript model (`ALTERNATE` splits faces, `AlternateMode:` names the kind).

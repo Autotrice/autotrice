@@ -1,4 +1,4 @@
-// t8-282 trigger matching small single-effect pieces (part 2): trigger modes whose event the server raises for a
+// Trigger modes whose event the server raises for a
 // single small effect. Part 2 reads CollectEvidence; the modes the rest of the split owns stay refused with their
 // own reason until their part lands. Scripts are made-up cards.
 

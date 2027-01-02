@@ -1,8 +1,8 @@
-// UMBRA-ARMOR (CR 702.89a): an Aura with umbra armor replaces the destruction of the permanent it enchants:
+// CR 702.89a: an Aura with umbra armor replaces the destruction of the permanent it enchants:
 // all damage is removed from it and the Aura is destroyed instead. It is not regeneration (nothing taps and a
 // "can't be regenerated" destruction still saves), sacrifice and zero toughness are not destruction, and two
 // replacements for one destruction are the controller's choice, so the server refuses instead of picking.
-// #2836: a sweep that destroys the permanent and the Aura moves the Aura once, together with everything else.
+// A sweep that destroys the permanent and the Aura moves the Aura once, together with everything else.
 // Made-up cards.
 
 #include "game/effect_handler.h"
@@ -357,7 +357,7 @@ TEST_F(UmbraArmorTest, ASacrificeIsNotDestructionSoTheAuraDoesNotSave)
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
 }
 
-// --- #2836: sweeps ---
+// --- Sweeps ---
 
 class UmbraSweepTest : public UmbraArmorTest
 {
@@ -644,7 +644,7 @@ TEST_F(UmbraSweepTest, AnUmbraDestroyedByAnEarlierStepIsRefused)
     EXPECT_EQ(snapshot(), before);
 }
 
-// --- #4859: a later destroy skips what an earlier link of the same resolve already removes (CR 608.2c) ---
+// --- A later destroy skips what an earlier link of the same resolve already removes (CR 608.2c) ---
 
 TEST_F(UmbraSweepTest, ASecondSweepSkipsWhatTheFirstDestroysAndCountsItOnce)
 {

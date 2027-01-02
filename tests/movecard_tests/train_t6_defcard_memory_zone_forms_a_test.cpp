@@ -1,5 +1,5 @@
 /** @file train_t6_defcard_memory_zone_forms_a_test.cpp
- *  @brief t6-defcard-memory-zone-forms-a: filtered/compound Defined forms read by the effects that act on them.
+ *  @brief filtered/compound Defined forms read by the effects that act on them.
  *         `DealDamage` reads a `Valid <sel>` subject through the shared Defined reader, and `Attach` reads a
  *         `Valid <sel>` host (the one card the selector names is attached to). Made-up scripts only.
  *  @ingroup Tests

@@ -1,4 +1,4 @@
-// T8-262 (part 1): the amount planner behind the `repeat:<api>.<key>.expr` tags. A per-iteration amount may name
+// The amount planner behind the `repeat:<api>.<key>.expr` tags. A per-iteration amount may name
 // the iteration player and a library, may round a third, and its math may name another per-iteration count. Scripts
 // are made-up card shapes, not card names.
 

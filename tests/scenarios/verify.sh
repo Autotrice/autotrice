@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # Runs the scenario files against the real game code and Forge scripts. Output: failures only, at most 15 lines.
-#   verify.sh server <worktree>      build scenario_runner in <worktree>/build (through build-slot.sh), then run
+#   verify.sh server <worktree>      build scenario_runner in <worktree>/build (through BUILD_SLOT_SCRIPT if set), then run
 #   verify.sh scenarios <worktree>   run the already built scenario_runner on <worktree>/tests/scenarios (no build)
-# Env: FORGE_CARDSFOLDER (default C:/Users/Dan/projects/forge-cards/forge-gui/res/cardsfolder).
+# Env: FORGE_CARDSFOLDER (required): Forge's forge-gui/res/cardsfolder.
+#      BUILD_SLOT_SCRIPT (optional): a wrapper that `server` mode runs the build through, to limit parallel builds.
 # A missing cards folder is a failure here (VERIFY_STRICT=1), so a skip is never reported as a pass.
 # Prints one line for the PR body:  verify: scenarios 7/9 @<sha> (2 expected-fail) forge-cards@<sha>
 set -u
 mode=${1:-}
 wt=${2:-$PWD}
-cards=${FORGE_CARDSFOLDER:-C:/Users/Dan/projects/forge-cards/forge-gui/res/cardsfolder}
-plans=C:/Users/Dan/projects/cockatrice-plans
+cards=${FORGE_CARDSFOLDER:-}
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT
 
-[ -d "$cards" ] || { echo "verify: FAILED, no cards folder at $cards"; exit 2; }
+[ -d "$cards" ] || { echo "verify: FAILED, set FORGE_CARDSFOLDER to Forge's cardsfolder (got '$cards')"; exit 2; }
 case "$mode" in
 server)
   cmdfile="$wt/build/verify-build.cmd"
@@ -25,7 +25,7 @@ set PATH=C:\Qt\6.10.3\msvc2022_64\bin;%PATH%
 cd /d "$(cygpath -w "$wt")" || exit /b 1
 cmake --build build -j 4 --target scenario_runner
 CMD
-  if ! bash "$plans/build-slot.sh" cmd //c "$(cygpath -w "$cmdfile")" > "$out" 2>&1; then
+  if ! ${BUILD_SLOT_SCRIPT:+bash "$BUILD_SLOT_SCRIPT"} cmd //c "$(cygpath -w "$cmdfile")" > "$out" 2>&1; then
     echo "verify: FAILED, scenario_runner did not build"
     grep -E "error|FAILED" "$out" | head -12
     exit 2

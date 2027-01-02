@@ -1,5 +1,5 @@
 /** @file train_t8_695_doubled_triggers_test.cpp
- *  @brief Tests for Venture (RING-VENTURE): the support check, entering a dungeon (a token in the command zone with a
+ *  @brief Tests for Venture: the support check, entering a dungeon (a token in the command zone with a
  *         room counter), the room trigger on the stack, branching rooms, completing a dungeon, and undo. The card and
  *         the dungeons are made-up scripts.
  *  @ingroup Tests

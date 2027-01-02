@@ -1,5 +1,5 @@
 /** @file reveal_hand_params_test.cpp
- *  @brief RevealHand Optional and remember params: RevealHand Optional and remember params
+ *  @brief RevealHand Optional and remember params
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

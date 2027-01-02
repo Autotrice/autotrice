@@ -1,4 +1,4 @@
-// T8-192 selector terms follow-up: attacking a named player. The attacking forms read the attack's recorded
+// Attacking a named player. The attacking forms read the attack's recorded
 // defender: against the resolving player when one is passed, else against the source's controller (a static's
 // keyword walk). A cost that sacrifices the source keeps the forms that do not need the source's own combat entry.
 // Scripts are made-up cards.
@@ -52,7 +52,7 @@ bool has(const QStringList &reasons, const char *reason)
 
 } // namespace
 
-// COMBAT-REFS: a static's keyword walk passes the source but not the resolving player, so You / Opponents fall
+// A static's keyword walk passes the source but not the resolving player, so You / Opponents fall
 // back to the attack's recorded defender against the source's controller.
 TEST(T8_192AttackingANamedPlayer, OpponentFallsBackToTheRecordedDefender)
 {
@@ -88,7 +88,7 @@ TEST(T8_192AttackingANamedPlayer, IdleCreatureIsNotAttackingAnyPlayer)
     }
 }
 
-// COMBAT-REFS: attackingYouOrYourPW reads the attack's player, not the source's entry.
+// attackingYouOrYourPW reads the attack's player, not the source's entry.
 TEST(T8_192AttackingANamedPlayer, AttackingYouOrYourPWNeedsOnlyTheAttackingForms)
 {
     const QString text = QStringLiteral("Creature.attackingYouOrYourPW");
@@ -102,7 +102,7 @@ TEST(T8_192AttackingANamedPlayer, AttackingYouOrYourPWNeedsOnlyTheAttackingForms
     EXPECT_FALSE(attackingOnly(QStringLiteral("Creature.blockedBySource")).isSupported());
 }
 
-// TGT-SAC-SOURCE: a cost that sacrifices the source leaves no combat entry to read at resolve, but the attacking
+// A cost that sacrifices the source leaves no combat entry to read at resolve, but the attacking
 // forms read the target's attack: they stay accepted.
 TEST(T8_192AttackingANamedPlayer, SacSourceTargetStillReadsTheAttackingForms)
 {

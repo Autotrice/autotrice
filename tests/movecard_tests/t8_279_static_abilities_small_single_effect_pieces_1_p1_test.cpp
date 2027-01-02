@@ -165,7 +165,7 @@ TEST(EffectMayLookParser, ReadsAPrivateLookAndAHandRevealToEveryone)
     const rules::EffectStaticSpec look = specOf(QStringLiteral("DBEffect"));
     EXPECT_TRUE(look.statics.contains(QStringLiteral("STLook")));
     EXPECT_TRUE(look.reasons.isEmpty()) << look.reasons.join(',').toStdString();
-    // A hand shown to every player is read since #3221.
+    // A hand shown to every player is read.
     const rules::EffectStaticSpec reveal = specOf(QStringLiteral("DBReveal"));
     EXPECT_TRUE(reveal.statics.contains(QStringLiteral("STReveal")));
     EXPECT_TRUE(reveal.reasons.isEmpty()) << reveal.reasons.join(',').toStdString();

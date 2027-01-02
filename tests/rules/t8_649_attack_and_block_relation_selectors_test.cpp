@@ -1,4 +1,4 @@
-// t8-649: attack and block relation selectors. An ExchangePower target `Creature.blockedBySource`. Scripts are made-up
+// Attack and block relation selectors. An ExchangePower target `Creature.blockedBySource`. Scripts are made-up
 // copies of the Forge shapes.
 
 #include <gtest/gtest.h>

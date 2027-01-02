@@ -1,5 +1,5 @@
 /** @file g6_l4_late_unless_pause_test.cpp
- *  @brief review-G6-L4: a chain holding a late unless (an UnlessCost$ that prices a card an earlier link picked) may
+ *  @brief A chain holding a late unless (an UnlessCost$ that prices a card an earlier link picked) may
  * pause for a later question, and a pause taken before the late unless carries it into the resumed segment. Made-up
  *         scripts only.
  *  @ingroup Tests

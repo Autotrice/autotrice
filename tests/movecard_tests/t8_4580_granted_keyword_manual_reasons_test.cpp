@@ -1,5 +1,5 @@
 /** @file t8_4580_granted_keyword_manual_reasons_test.cpp
- *  @brief #4580 regressions: manual granted-keyword reasons stay support-only. Eldrazi Conscription still grants
+ *  @brief Regressions: manual granted-keyword reasons stay support-only. Eldrazi Conscription still grants
  *         trample beside manual annihilator, Afterlife Insurance still draws, Captain Rex Nebula still animates,
  *         and Sensei Golden-Tail still makes its target a Samurai and grants bushido.
  *  @ingroup Tests

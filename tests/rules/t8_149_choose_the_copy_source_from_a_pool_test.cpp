@@ -1,4 +1,4 @@
-// t8-149: choose the copy source from a pool. A CopyPermanent naming `ValidSupportedCopy$ <selector>` with
+// Choose the copy source from a pool. A CopyPermanent naming `ValidSupportedCopy$ <selector>` with
 // `RandomCopied$ True` copies a random card of the scripts passing the selector (Momir, Pool of Vigorous Growth).
 // Scripts are made-up cards; no card names are branched on.
 

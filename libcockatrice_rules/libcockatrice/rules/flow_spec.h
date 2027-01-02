@@ -18,7 +18,7 @@ namespace rules
 constexpr int kImmediateTriggerOffer = 92000;
 
 /**
- * What a control-flow ability says (FLOW-S0a). Parsing only: nothing here runs anything. It reads the
+ * What a control-flow ability says. Parsing only: nothing here runs anything. It reads the
  * Forge APIs that decide which other ability runs: `DelayedTrigger`, `ImmediateTrigger`, `RepeatEach`,
  * `Branch`, `GenericChoice`, `FlipCoin` and `RollDice` (`A:` lines and `DB$` SVars). Sub-ability names are
  * resolved one level deep against the face's SVars; a name with no SVar leaves the spec unsupported with

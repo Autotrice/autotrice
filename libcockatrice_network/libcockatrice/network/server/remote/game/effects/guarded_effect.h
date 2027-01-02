@@ -33,7 +33,7 @@
 #include <optional>
 
 /**
- * F1-3: a step's condition is measured when that step runs, not when the chain is planned.
+ * A step's condition is measured when that step runs, not when the chain is planned.
  *
  * A link whose `ConditionCheckSVar$` or `ConditionPresent$` family reads something an earlier link of the same resolve
  * changes is planned in full, and its effects are wrapped in a GuardedEffect. The guard reads the board at that moment
@@ -88,7 +88,7 @@ inline bool hasHandler(const rules::ScriptAbility &link)
     return handler && handler->handles(link);
 }
 
-/// F1-5: true for the plain built-in forms a guard can wrap (docs/forge-rules.md, "Guarded effects": the subject is
+/// True for the plain built-in forms a guard can wrap (docs/forge-rules.md, "Guarded effects": the subject is
 /// fixed or an existing target, nothing is asked, now or when the step runs, and no earlier answer is read). The
 /// parser's builtInGuardable (script_support.cpp) must say the same.
 /// @p remembering: a "sacrifice this" may remember what it sacrificed (`RememberSacrificed$ True`). Only the resolver's
@@ -117,13 +117,13 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
         return pair.first.startsWith(QLatin1String("Remember")) || pair.first.startsWith(QLatin1String("Imprint"));
     });
     for (const auto &pair : link.params) {
-        // H6: `ConditionDefined$ Remembered` after a move onto the battlefield is read where the move left the cards
+        // `ConditionDefined$ Remembered` after a move onto the battlefield is read where the move left the cards
         if (rememberedGate && pair.first == QLatin1String("ConditionDefined") &&
             pair.second.trimmed() == QLatin1String("Remembered")) {
             continue;
         }
         // A SubAbility$ is the next link, judged on its own, so a Cleanup that clears the remembered cards does not
-        // make this link read them. A link that records memory itself keeps the text check, except: REFLEX-BOUND: the
+        // make this link read them. A link that records memory itself keeps the text check, except: the
         // link after a remembering sacrifice reads its memory; laterLinksAgree holds that link to the guard
         // (rememberedReadersBound), so its text is not something this step reads. This relies on every caller that
         // passes remembering=true also requiring laterLinksAgree for the link.
@@ -147,7 +147,7 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
         return !kind.isEmpty() && kind != QLatin1String("Any");
     }
     if (link.api == QLatin1String("Sacrifice")) {
-        // P6a: "sacrifice this" asks nobody (the parser's unpromptedPick says the same), so the guard can re-read its
+        // "sacrifice this" asks nobody (the parser's unpromptedPick says the same), so the guard can re-read its
         // gate when the step is reached.
         for (const auto &pair : rules::LinkGate::without(link).params) {
             const QString value = pair.second.trimmed();
@@ -169,7 +169,7 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
     return true;
 }
 
-/// P1c: true for the few plain forms a Branch arm may hold beyond canGuardBuiltIn: they act on the source itself or
+/// True for the few plain forms a Branch arm may hold beyond canGuardBuiltIn: they act on the source itself or
 /// on a player, and what they do is worked out when the step runs (all counters of one kind, a literal damage amount).
 /// Mirrors armGuardable in script_support.cpp.
 inline bool canGuardArmForm(const rules::ScriptAbility &link)
@@ -206,7 +206,7 @@ inline bool canGuardArmForm(const rules::ScriptAbility &link)
     return false;
 }
 
-/// T8-384: what a registered family's Branch arm must satisfy besides having no target and no Optional: nothing asked
+/// What a registered family's Branch arm must satisfy besides having no target and no Optional: nothing asked
 /// or remembered, no Imprinted or ChosenCard read, a Remembered read only when the plan hands it over, a player choice
 /// (`Mode$ TgtChoose`) refused, and a move only from the battlefield without a search. Mirrors handlerArmPlain in
 /// script_support.cpp.
@@ -232,7 +232,7 @@ canGuardHandlerArm(const rules::ScriptAbility &link, const QMap<QString, QString
         }
     }
     if (memoryReadable && rules::linkfacts::Writes::isRememberedFromLibrary(link)) {
-        return true; // T8-816: the remembered found card, taken from the library
+        return true; // The remembered found card, taken from the library
     }
     if (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) {
         // a ChangeZoneAll may also start in the library: it takes every matching card there, asking nobody, so a
@@ -253,7 +253,7 @@ canGuardHandlerArm(const rules::ScriptAbility &link, const QMap<QString, QString
 }
 
 /// True when a Branch arm may hold @p link: a plain built-in form, or one of the arm forms above.
-/// T8-384: a Cleanup plans nothing, and a registered family's link is wrapped by the guard like the built-in forms
+/// A Cleanup plans nothing, and a registered family's link is wrapped by the guard like the built-in forms
 /// unless it asks or takes a target of its own. @p memoryReadable: the plan hands the guard the cards an earlier link
 /// remembered, so an arm may read them. Mirrors branchGuardable in script_support.cpp.
 inline bool canGuardArm(const rules::ScriptAbility &link,
@@ -337,7 +337,7 @@ inline bool rememberedSizeGate(const rules::ScriptAbility &link, const QMap<QStr
     }
     return true;
 }
-/// REFLEX-BOUND: a reflexive "when you do" trigger gated only on there being a card in what the resolve remembered
+/// A reflexive "when you do" trigger gated only on there being a card in what the resolve remembered
 /// (`ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card`, compare absent or GE1), carrying at
 /// most that memory and reading no remembered number. When the only writer of the memory is a guarded step before it,
 /// the condition holds exactly when that step ran and remembered something: the resolver plans the trigger as if the
@@ -355,7 +355,7 @@ inline bool reflexiveRememberedGate(const rules::ScriptAbility &link, const QMap
         .reasons.isEmpty();
 }
 
-/// REFLEX-BOUND: a name or copy step gated only on there being a card in what the resolve remembered, bound to the
+/// A name or copy step gated only on there being a card in what the resolve remembered, bound to the
 /// guarded step like reflexiveRememberedGate's trigger. It is planned as if the step ran, so only forms that ask nobody
 /// are bound: a `NameCard` from a one name list, and a mandatory `Play` of a copy of the chosen name.
 inline bool boundRememberedStep(const rules::ScriptAbility &link)
@@ -387,7 +387,7 @@ inline bool boundRememberedStep(const rules::ScriptAbility &link)
     return true;
 }
 
-/// T8-667: true when the link at @p tail only moves what the link at @p guarded remembered, and no other link before it
+/// True when the link at @p tail only moves what the link at @p guarded remembered, and no other link before it
 /// remembers cards too. The resolver runs such a tail under the guard's own verdict (server_card_effects.cpp).
 inline bool rememberedTailOf(const QList<rules::ScriptAbility> &links,
                              int guarded,
@@ -418,7 +418,7 @@ inline bool rememberedTailOf(const QList<rules::ScriptAbility> &links,
     return rules::linkfacts::Writes::rememberedTail(links.at(guarded), links.at(tail), elsewhere);
 }
 
-/// REFLEX-BOUND: true when the remembering guarded step @p links[@p index] may be followed by what comes after it.
+/// True when the remembering guarded step @p links[@p index] may be followed by what comes after it.
 /// Every later link is neutral, takes nothing from the chain (independentTail), or is a reflexive trigger bound to the
 /// step (reflexiveRememberedGate) before any Cleanup$ empties the memory. A bound trigger also needs the step to be the
 /// only writer of the memory, so that a skipped step leaves it empty.
@@ -440,7 +440,7 @@ inline bool rememberedReadersBound(const QList<rules::ScriptAbility> &links,
             return false; // a second writer: a skipped step would not leave the memory empty
         }
         if (rememberedTailOf(links, index, later, svars)) {
-            continue; // T8-667: run under the step's own verdict
+            continue; // Run under the step's own verdict
         }
         if (rules::linkfacts::Writes::tailNeutral(next) ||
             rules::linkfacts::Writes::independentTail(links.at(index), next)) {
@@ -493,7 +493,7 @@ inline QString conditionOf(const rules::ScriptAbility &link)
     return parts.join(QLatin1Char('|'));
 }
 
-/// H8: true when @p link has a gate of its own and every amount it names is a literal, so it stands on its own whether
+/// True when @p link has a gate of its own and every amount it names is a literal, so it stands on its own whether
 /// or not an earlier link ran: its gate is measured fresh and nothing it adds up was planned from the skipped step.
 inline bool standsAlone(const rules::ScriptAbility &link)
 {
@@ -513,8 +513,8 @@ inline bool standsAlone(const rules::ScriptAbility &link)
 }
 
 /// True when every link after @p index is either one that changes nothing a condition can read, a guarded link with
-/// the very same condition, or a guarded link with a gate and literal amounts of its own (H8), so that skipping this
-/// step cannot leave a later step working from a result that never happened (rule 4 of the design).
+/// the very same condition, or a guarded link with a gate and literal amounts of its own, so that skipping this
+/// step cannot leave a later step working from a result that never happened.
 inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links,
                             int index,
                             const QMap<QString, QString> *svars = nullptr,
@@ -527,7 +527,7 @@ inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links,
          std::any_of(links.cbegin() + index + 1, links.cend(), [svars](const rules::ScriptAbility &next) {
              return reflexiveRememberedGate(next, svars) || boundRememberedStep(next);
          }))) {
-        // REFLEX-BOUND: a skipped step remembers nothing, so a later reader planned from its memory would work from a
+        // A skipped step remembers nothing, so a later reader planned from its memory would work from a
         // result that never happened; only bound reflexive triggers may read it.
         return rememberedReadersBound(links, index, svars);
     }
@@ -569,7 +569,7 @@ inline bool earlierLinkWrites(const QList<rules::ScriptAbility> &links, int inde
     return false;
 }
 
-/// REFLEX-BOUND: what a guarded step found when it was reached; empty until then.
+/// What a guarded step found when it was reached; empty until then.
 using VerdictCell = std::shared_ptr<std::optional<Verdict>>;
 
 /// @p reader, also noting into @p cell any verdict that stops the step (Run is noted by RanMarker, once every guard
@@ -601,7 +601,7 @@ private:
     VerdictCell cell;
 };
 
-/// REFLEX-BOUND: the guard of a reflexive trigger bound to an earlier guarded step: it runs when the step ran, is
+/// The guard of a reflexive trigger bound to an earlier guarded step: it runs when the step ran, is
 /// skipped when the step was, and is reported (do it by hand) when the step could not be checked or was never reached.
 inline Reader boundReader(VerdictCell cell)
 {
@@ -613,7 +613,7 @@ inline Reader boundReader(VerdictCell cell)
     };
 }
 
-/// F1-5: one Branch's condition, read once when the first step of either arm is reached and shared by every step the
+/// One Branch's condition, read once when the first step of either arm is reached and shared by every step the
 /// two arms make. The true arm runs on Run, the false arm on Skip, and neither on Unreadable, so an arm that changes
 /// the board can never flip the answer for the other (CR 608.2c reads the condition once).
 struct BranchGate
@@ -732,7 +732,7 @@ inline bool readsPowerOrToughness(const QString &text, const QMap<QString, QStri
 }
 
 /// The count a `ConditionCheckSVar$` gate names. Cost-paid facts the BoardView does not carry are read from the
-/// resolving spell's record: a `Count$AltCost.A.B` condition is answered from `altCostPaid` (CS3).
+/// resolving spell's record: a `Count$AltCost.A.B` condition is answered from `altCostPaid`.
 inline bool conditionAmount(const rules::ScriptAbility &link, const EffectPlanContext &ctx, int *out)
 {
     const rules::GuardedEffectLinkSpec linkSpec{link};
@@ -814,7 +814,7 @@ inline bool countSettled(const QString &text, const QList<rules::ScriptAbility> 
            !(reads.facts.types && serverrules::anyTypeChangingStatic(ctx.players, *ctx.library));
 }
 
-/// #2744: true when the condition of @p link is known to fail before anything of the resolve has happened, so its "you
+/// True when the condition of @p link is known to fail before anything of the resolve has happened, so its "you
 /// may" need not be asked. @p earlier are the chain's links in front of it. False when the condition holds, can't be
 /// read yet (targets and remembered or chosen cards aren't known while the chain is expanded), or may be changed by an
 /// earlier link.
@@ -991,7 +991,7 @@ inline Reader gateReader(const QList<rules::ScriptAbility> &links, int index, co
 {
     auto copy = std::make_shared<QList<rules::ScriptAbility>>(links);
     auto svars = std::make_shared<QMap<QString, QString>>(planning.svars ? *planning.svars : QMap<QString, QString>());
-    // H6: the cards an earlier link remembered, as planned. The planning record is gone when the step runs; the cards
+    // The cards an earlier link remembered, as planned. The planning record is gone when the step runs; the cards
     // are read where the move left them.
     auto remembered = planning.remembered ? std::make_shared<RememberedCards>(*planning.remembered)
                                           : std::shared_ptr<RememberedCards>();
@@ -1022,7 +1022,7 @@ inline Reader gateReader(const QList<rules::ScriptAbility> &links, int index, co
     };
 }
 
-/// F1-5: a reader for the amount parameter @p key of @p link (default @p fallback), worked out against the live board
+/// A reader for the amount parameter @p key of @p link (default @p fallback), worked out against the live board
 /// when the step runs and multiplied by @p sign (an amount below zero counts as zero).
 inline AmountReader amountReader(const rules::ScriptAbility &link,
                                  const QString &key,

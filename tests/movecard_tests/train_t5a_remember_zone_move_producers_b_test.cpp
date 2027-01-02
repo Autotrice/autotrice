@@ -1,5 +1,5 @@
 /** @file train_t5a_remember_zone_move_producers_b_test.cpp
- *  @brief t5a-remember-zone-move-producers-b: link-memory producers on the draw, counter, destroy and dig APIs
+ *  @brief Link-memory producers on the draw, counter, destroy and dig APIs
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

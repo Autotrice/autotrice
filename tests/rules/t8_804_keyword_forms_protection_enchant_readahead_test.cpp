@@ -1,4 +1,4 @@
-// t8-804: Animate Dead (stays manual), a granted Read ahead (Barbara Wright) and a
+// Animate Dead (stays manual), a granted Read ahead (Barbara Wright) and a
 // granted Protection from NotCommanderColorID (Commander's Plate). Scripts are made-up cards with the same shapes.
 
 #include <gtest/gtest.h>
@@ -58,7 +58,7 @@ TEST(T8804, ProtectionFromNotCommanderColorIDGrantIsSupported)
 
 TEST(T8804, AnimateDeadShapeIsSupported)
 {
-    // t8-950b: the Animate that swaps `Enchant:Creature.inZoneGraveyard` for `Enchant:Creature.IsRemembered` is read
+    // The Animate that swaps `Enchant:Creature.inZoneGraveyard` for `Enchant:Creature.IsRemembered` is read
     // (the removal is kept as an enchant removal, judged by effectiveEnchantKeywords), so nothing is refused.
     EXPECT_TRUE(
         refusals(QStringLiteral(

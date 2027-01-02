@@ -3,7 +3,7 @@
 #ifndef SERVER_DAMAGE_PLANNER_H
 #define SERVER_DAMAGE_PLANNER_H
 
-// RESOLVER-SPLIT B6: the damage planning of CardEffectResolver::resolve(): the refusals, prevention and replacement
+// The damage planning of CardEffectResolver::resolve(): the refusals, prevention and replacement
 // lines, redirects, excess damage and the Steps a DealDamage / DamageAll link appends. It is the resolver's own code
 // moved out as is, its captured locals now members. The resolver keeps references to the state it reads afterwards.
 // The batch entry point takes (source, target, amount) hits so combat can use the planner too.
@@ -36,7 +36,7 @@ namespace damageplanner
 using resolvearms::Step;
 using resolvearms::Target;
 
-/// RX1: a once-only Effect line prevented this damage, so its Effect is used up with the rest of the resolve; undo puts
+/// A once-only Effect line prevented this damage, so its Effect is used up with the rest of the resolve; undo puts
 /// it back where it was.
 class RetireEffectEffect : public PlannedEffect
 {
@@ -52,7 +52,7 @@ private:
     int effectId;
 };
 
-/// RX2: "you gain life equal to the damage prevented this way", for a once-only Effect line. Undone as a life step.
+/// "you gain life equal to the damage prevented this way", for a once-only Effect line. Undone as a life step.
 class GainPreventedLifeEffect : public PlannedEffect
 {
 public:
@@ -80,7 +80,7 @@ struct DamageHit
     int amount = 0;
 };
 
-/// RESOLVER-SPLIT 19a: one assignment of a combat damage step, as the checks below read it. @p index is the position in
+/// One assignment of a combat damage step, as the checks below read it. @p index is the position in
 /// the step's plan; the victim card is null for damage to a player.
 struct CombatHit
 {
@@ -113,7 +113,7 @@ struct DamageEventHit
     bool asCounters = false;
     bool commander = false;
     bool redirected = false; ///< the hit was sent to a different victim by a redirect
-    int retireEffectId = -1; ///< RX3: once-only Effect used up by the redirect that produced this hit
+    int retireEffectId = -1; ///< Once-only Effect used up by the redirect that produced this hit
 };
 
 /// What applying one hit of a damage event did.
@@ -135,7 +135,7 @@ struct DamageEventResult
 /// State the caller lends to an immediate damage event. @p record is the combat record the undo steps go into;
 /// without it @p undoSteps receives them. @p damageEvents, when given, collects the DamageDone events for the
 /// caller to offer once all the damage is dealt; otherwise each event is noted now. The callbacks connect the
-/// combat plan's pre-made choices (F2-7 counter removal, PREVENT-TOKEN) and its lethal-damage pass.
+/// combat plan's pre-made choices (counter removal) and its lethal-damage pass.
 struct DamageEventOptions
 {
     GameEventStorage *ges = nullptr;
@@ -238,12 +238,12 @@ planCombatRedirects(Server_Game *game,
                     const std::function<QString(const CombatHit &, const effectsupport::DamageRedirect &)> &onRedirect,
                     QMap<int, effectsupport::DamageRedirect> &redirects);
 
-/// #2837: refuses when a "put counters instead" line's result on one of @p hits depends on the order a player picks, or
+/// Refuses when a "put counters instead" line's result on one of @p hits depends on the order a player picks, or
 /// a line changes how the counters are put. Empty when the step can be planned.
 QString
 planCombatCountersInstead(Server_Game *game, const rules::CardScriptLibrary &library, const QList<CombatHit> &hits);
 
-/// RX1: refuses when a once-only Effect line would stop the damage of more than one of @p hits, or competes with
+/// Refuses when a once-only Effect line would stop the damage of more than one of @p hits, or competes with
 /// another prevention. Empty when the step can be planned.
 QString planCombatOnceOnly(Server_Game *game, const rules::CardScriptLibrary &library, const QList<CombatHit> &hits);
 
@@ -297,13 +297,13 @@ public:
     int effectDamageSourceController;
     QMap<Server_Card *, int> plannedDamage;
     QMap<Server_Card *, int> plannedMaxSingle; ///< the most one damage hit (one source) puts on a creature in this plan
-    QMap<Server_Card *, int> plannedPrevented; ///< REPL-S4: damage the shields already stop in this plan
+    QMap<Server_Card *, int> plannedPrevented; ///< Damage the shields already stop in this plan
     QMap<Server_Player *, int> plannedPlayerPrevented; ///< the same for shields on players (card id -1)
-    QMap<Server_Card *, int> plannedCounterLoss;       ///< F2-7: +1/+1 counters lost to prevented damage in this plan
+    QMap<Server_Card *, int> plannedCounterLoss;       ///< +1/+1 counters lost to prevented damage in this plan
     QSet<Server_Card *> damageCounterCards;            ///< damage replaced by -1/-1 counters this plan (lethal check)
     QList<Server_Card *> damageOrder;
     QMap<Server_Card *, Server_Player *> damageController;
-    // T8-543: the source's keywords, as the damageRefusal read them, so the planned damage applies Infect and Wither.
+    // The source's keywords, as the damageRefusal read them, so the planned damage applies Infect and Wither.
     QStringList damageKeywords;
     /// Creatures a planned damage hit with Deathtouch dealt damage to (the lethal pass sees them as lethal, CR 702.2b).
     QSet<Server_Card *> deathtouchDamaged;
@@ -324,15 +324,15 @@ public:
     bool eventSourceNamed = false;
     // The victim player's id is set when the damage was to a player (Mode$ DamagePreventedOnce), else -1.
     QList<std::tuple<Server_Card *, int, QString, int>> effectPrevented;
-    // RX1: a once-only Effect line is used up by the damage it prevents, in this resolve's steps; the Effects used up
+    // A once-only Effect line is used up by the damage it prevents, in this resolve's steps; the Effects used up
     // already are not asked again, and a competing prevention is refused (the order is the player's to choose).
     QList<int> retiredEffects;
-    // #3166: one DealDamage/DamageAll link snapshots the retired list once, so every creature and player it hits sees
+    // One DealDamage/DamageAll link snapshots the retired list once, so every creature and player it hits sees
     // the same once-only doublers and preventions. Empty outside a damage link.
     std::optional<QList<int>> damageLinkRetired;
     QString effectRefusal;
     // One dealBatch is one simultaneous damage event (CR 120.2, 510.2): what a card takes from several sources of
-    // it is judged once. The "prevent that damage and remove a counter" outcome of each such card (F2-7), taken by its
+    // it is judged once. The "prevent that damage and remove a counter" outcome of each such card, taken by its
     // first hit; the cards a shield counter (CR 122.1c) covers once for the event and the Prevent step that counter's
     // removal is merged into.
     QHash<Server_Card *, damagecounters::Outcome> eventRemoval;
@@ -345,19 +345,19 @@ public:
     // The current DealDamage / DamageAll link says `NoPrevention$ True`: its damage is dealt in full (CR 615.12),
     // whatever shields or prevention lines would stop it.
     bool damageUnpreventable = false;
-    // DAMAGE-AMOUNT: what is left of @p amount after face-up permanents' doubling and "prevent N" lines and the
+    // What is left of @p amount after face-up permanents' doubling and "prevent N" lines and the
     // victim's prevention shield. A prevented part gets its notice like an Effect's prevention; the doubling needs
-    // none (the Step carries the final amount). F2-2: the shield is ordered with the other lines (it comes off before
+    // none (the Step carries the final amount). The shield is ordered with the other lines (it comes off before
     // any doubling), so the Prevent step for what it stops is planned here, not by the caller.
-    // F2-7: @p keepShield leaves the shield out of it (the victim's controller chose to lose counters instead).
-    // #2837: set when the order of the lines on this damage is a player's choice; the callers that damage a card
+    // @p keepShield leaves the shield out of it (the victim's controller chose to lose counters instead).
+    // Set when the order of the lines on this damage is a player's choice; the callers that damage a card
     // refuse.
     QString replacedRefusal;
-    QList<Server_Card *> damagedByLink; ///< DR2g: the permanents the current DealDamage / DamageAll link really damages
+    QList<Server_Card *> damagedByLink; ///< The permanents the current DealDamage / DamageAll link really damages
     QList<Server_Player *> damagedPlayersByLink; ///< the players the same link really damages (RememberDamaged)
     int damageDealtByLink = 0;       ///< the damage the same link really deals, after prevention (RememberAmount)
     bool rememberAmountLink = false; ///< the current link has RememberAmount$: a redirect body's damage is not counted
-    // EXCESS-DAMAGE: the current DealDamage / DamageAll link's excess settings (CR 120.4a). `excessSVar` stores the
+    // the current DealDamage / DamageAll link's excess settings (CR 120.4a). `excessSVar` stores the
     // damage beyond lethal for later links, `excessDamageTo` sends it to the damaged permanent's controller instead,
     // and the totals are written once the link's targets are dealt with.
     QString excessSVar;

@@ -1,5 +1,5 @@
 /** @file t8_514_loops_that_stop_to_ask_between_passes_test.cpp
- *  @brief T8-514, #2900: a Repeat with RepeatOptional$ runs a pass, shows what it did, then asks whether to run
+ *  @brief A Repeat with RepeatOptional$ runs a pass, shows what it did, then asks whether to run
  *         another ("you may repeat this process"). Everything stays one undo unit. Scripts are made-up cards in Forge
  *         syntax, shaped like Ad Nauseam, Kindle the Carnage and a MaxRepeat-capped loop.
  *  @ingroup Tests

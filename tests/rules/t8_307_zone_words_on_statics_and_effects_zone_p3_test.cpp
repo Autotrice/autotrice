@@ -1,4 +1,4 @@
-// t8-307 (part 3): zone words on effects. A spell that moves itself from the stack into the library with
+// Zone words on effects. A spell that moves itself from the stack into the library with
 // `Defined$ Self` (Serene Remembrance). Summary Dismissal (stack-wide exile) stays manual.
 
 #include <gtest/gtest.h>

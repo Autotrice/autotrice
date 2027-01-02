@@ -1,5 +1,5 @@
 /** @file train_t8_457_choice_zones_and_choice_lists_test.cpp
- *  @brief Rules-level checks for the choice-zone and choice-list forms of T8-457: `CopyPermanent | Choices$`
+ *  @brief Rules-level checks for the choice-zone and choice-list forms: `CopyPermanent | Choices$`
  *         (with a Defined$ set or a SaddledThisTurn pick), `Manifest | Choices$ | ChoiceZone$ Hand` and
  *         `Cloak | Choices$`. Scripts are in Forge syntax.
  *  @ingroup Tests

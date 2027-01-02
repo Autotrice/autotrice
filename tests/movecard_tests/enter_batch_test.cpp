@@ -1,5 +1,5 @@
 /** @file enter_batch_test.cpp
- *  @brief S4-1: cards entering the battlefield together are one batch. None of them changes how another enters
+ *  @brief Cards entering the battlefield together are one batch. None of them changes how another enters
  *         (CR 614.12), none can be copied or devoured by another, their enters triggers see the statics and counters
  *         they entered with (CR 603.6), and one undo takes the whole batch back. Scripts are made-up cards.
  *  @ingroup Tests
@@ -246,7 +246,7 @@ protected:
         return found;
     }
 
-    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    /// How many triggers @p player's offers stand for (identical ones from one event share a token).
     static int memberCount(Server_Player *player)
     {
         int members = 0;

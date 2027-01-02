@@ -1,4 +1,4 @@
-// T8-412: `Event$ TurnFaceUp` replacements. A `Layer$ CantHappen` line keeps a matching permanent face down
+// `Event$ TurnFaceUp` replacements. A `Layer$ CantHappen` line keeps a matching permanent face down
 // (Karlov Watchdog, Unable to Scream), and a `Card.Self` line with a PutCounter body puts counters on it as it is
 // turned face up (Bubble Smuggler, Hooded Hydra, Crowd-Control Warden). Scripts are made-up cards.
 
@@ -71,7 +71,7 @@ TEST(TurnFaceUpReplacements, ComputedCounterAmountIsRead)
 
 TEST(TurnFaceUpReplacements, OtherBodiesStayManual)
 {
-    // T8-511: a morph choice is now read as a turn-up question (the server asks and applies it).
+    // A morph choice is now read as a turn-up question (the server asks and applies it).
     EXPECT_EQ(parseLine("R:Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ MorphChoice | Layer$ Copy | "
                         "Secondary$ True",
                         "SVar:MorphChoice:DB$ GenericChoice | Defined$ You | Choices$ BigTough,BigPower\n"

@@ -1,5 +1,5 @@
 /** @file aura_enchant_only_test.cpp
- *  @brief W10-AURA-ATTACH: an Aura whose script has only `K:Enchant:` (no `SP$ Attach`, as in nearly every Forge Aura)
+ *  @brief An Aura whose script has only `K:Enchant:` (no `SP$ Attach`, as in nearly every Forge Aura)
  *         attaches to its target on Resolve; a target that left or can't be enchanted (CantAttach) fizzles it to the
  *         graveyard; undo, reconnect and automation off. Scripts are made-up cards.
  *  @ingroup Tests
@@ -291,7 +291,7 @@ TEST_F(AuraEnchantOnlyTest, AnIllegalDrawnTargetIsTheUsualRefusalAndTheAuraStays
 
 TEST_F(AuraEnchantOnlyTest, NoArrowAsksForTheTargetThenAttachesAndUndoPutsItBack)
 {
-    // 303.4a: an Aura spell has a target; with none drawn, resolving asks for it (#637).
+    // 303.4a: an Aura spell has a target; with none drawn, resolving asks for it.
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *aura = put(players[0], "Test Aura", ZoneNames::STACK);
@@ -383,7 +383,7 @@ TEST_F(AuraEnchantOnlyTest, AnArrowAtACreatureCardInAGraveyardIsAcceptedOnCast)
 
 TEST_F(AuraEnchantOnlyTest, AnAuraResolvesOntoTheBattlefieldAttachedToAGraveyardCard)
 {
-    // GRAVE-HOST: Animate Dead / Dance of the Dead enter attached to a card in a graveyard.
+    // Animate Dead / Dance of the Dead enter attached to a card in a graveyard.
     startGame();
     Server_Card *dead = put(players[1], "Test Bear", ZoneNames::GRAVE);
     Server_Card *aura = put(players[0], "Test Grave Aura", ZoneNames::STACK);
@@ -452,7 +452,7 @@ TEST_F(AuraEnchantOnlyTest, AnAuraOnAHostThatHasProtectionFromItIsBinnedByTheSta
 
 TEST_F(AuraEnchantOnlyTest, AnAuraAttachedByHandToAHostItCantEnchantStays)
 {
-    // #4185: the players may treat the land as a creature, so the Aura is only reported.
+    // The players may treat the land as a creature, so the Aura is only reported.
     startGame();
     Server_Card *forest = put(players[1], "Forest", ZoneNames::TABLE);
     Server_Card *aura = put(players[0], "Test Aura", ZoneNames::TABLE);
@@ -467,7 +467,7 @@ TEST_F(AuraEnchantOnlyTest, AnAuraAttachedByHandToAHostItCantEnchantStays)
 
 TEST_F(AuraEnchantOnlyTest, ResolvingACurseAttachesToTheTargetedPlayerAndUndoPutsItBack)
 {
-    // W14-CURSE-ATTACH: `K:Enchant:Player`/`Enchant:Opponent` (a Curse) attaches to a player directly, not a card.
+    // `K:Enchant:Player`/`Enchant:Opponent` (a Curse) attaches to a player directly, not a card.
     startGame();
     Server_Card *curse = put(players[0], "Test Player Aura", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], curse, players[1]), Response::RespOk);
@@ -488,7 +488,7 @@ TEST_F(AuraEnchantOnlyTest, ResolvingACurseAttachesToTheTargetedPlayerAndUndoPut
 
 TEST_F(AuraEnchantOnlyTest, TheStateBasedActionReadsACurseAsAttachedToItsPlayer)
 {
-    // AURA-SBA: a Curse on a player is attached through enchantedPlayerId; one on nothing is not.
+    // A Curse on a player is attached through enchantedPlayerId; one on nothing is not.
     startGame();
     Server_Card *curse = put(players[0], "Test Player Aura", ZoneNames::TABLE);
     ASSERT_NE(curse, nullptr);

@@ -11,7 +11,7 @@ namespace rules
 {
 
 /**
- * PREPARED-2 (CR 723.2, 614.12): a creature that enters prepared, `K:ETBReplacement:Other:<SVar>` where the SVar is a
+ * CR 723.2, 614.12: a creature that enters prepared, `K:ETBReplacement:Other:<SVar>` where the SVar is a
  * plain `DB$ AlterAttribute | Attributes$ Prepared` (a `SpellDescription$` is only text). The server gives the
  * permanent the designation as it enters (server_etb_counters.cpp), when it has a prepare spell. Any other param
  * (`Condition*`, `Defined$`, `SubAbility$`, ...) is listed in `unsupported` as

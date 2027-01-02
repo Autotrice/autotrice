@@ -22,7 +22,7 @@ TEST(TurnFaceDownSpec, TheSourceOrATargetIsSupported)
     EXPECT_EQ(check("SP$ SetState | ValidTgts$ Creature.withMorph,Creature.withMegamorph | Mode$ TurnFaceDown"),
               QStringList{});
     EXPECT_EQ(check("SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceUp"), QStringList{});
-    // #2775: every targeted permanent is turned over.
+    // Every targeted permanent is turned over.
     EXPECT_EQ(check("DB$ SetState | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 3 | Mode$ TurnFaceDown"),
               QStringList{});
 }

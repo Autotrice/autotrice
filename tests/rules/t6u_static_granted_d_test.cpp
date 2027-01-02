@@ -1,6 +1,6 @@
 /**
  * @file t6u_static_granted_d_test.cpp
- * @brief u-static-granted-d: static modes and parameters from the ungrouped bucket that a shared reader now reads
+ * @brief Static modes and parameters a shared reader reads
  *        (ManaConvert hosted from the command zone, NumLoyaltyAct naming its own Effect source).
  * Scripts are made-up cards; lines are `S:` values as they appear in Forge scripts.
  */

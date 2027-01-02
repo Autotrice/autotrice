@@ -1,5 +1,5 @@
 /** @file t6_api_look_zone_small_test.cpp
- *  @brief Tests for the LookAt effect (second pass of t5b-api-look-zone-small): the named cards are shown to the
+ *  @brief Tests for the LookAt effect (small zone forms): the named cards are shown to the
  *         caster alone in a private reveal, a face-down card with its face, and nothing moves or can be undone.
  *         Scripts are made-up cards.
  *  @ingroup Tests

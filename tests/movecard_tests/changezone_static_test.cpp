@@ -1,5 +1,5 @@
 /** @file changezone_static_test.cpp
- *  @brief CHANGEZONE-STATIC: `StaticEffect$` on a ChangeZone: the support check (a permanent Animate-like SVar on a
+ *  @brief `StaticEffect$` on a ChangeZone: the support check (a permanent Animate-like SVar on a
  * move onto the battlefield, with the real Enduring Vitality script) and a targeted return that gives the card its
  * permanent type change, undone with the resolve.
  *  @ingroup Tests
@@ -109,7 +109,7 @@ const char *kScripts[][2] = {
                "SVar:Hit:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
                "Execute$ Gain | TriggerZones$ Battlefield\n"
                "SVar:Gain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
-    // #2268: a StaticEffect$ on a move of the chosen, imprinted or remembered card (Drana, Ghouls' Night Out).
+    // A StaticEffect$ on a move of the chosen, imprinted or remembered card (Drana, Ghouls' Night Out).
     {"chosenraise",
      "Name:Test Chosen Raise\nManaCost:1 B\nTypes:Sorcery\n"
      "A:SP$ ChooseCard | Defined$ You | Choices$ Creature.YouOwn | ChoiceZone$ Graveyard | Mandatory$ True | "
@@ -117,13 +117,14 @@ const char *kScripts[][2] = {
      "SVar:DBReturn:DB$ ChangeZone | Defined$ ChosenCard | Origin$ Graveyard | Destination$ Battlefield | "
      "StaticEffect$ Animate\n"
      "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Vampire\n"},
-    {"imprintraise", "Name:Test Imprint Raise\nManaCost:1 B\nTypes:Artifact\n"
-                     "A:AB$ ChooseCard | Cost$ T | Defined$ You | Choices$ Creature | ChoiceZone$ Graveyard | Mandatory$ True | "
-                     "ImprintChosen$ True | SubAbility$ DBReturn\n"
-                     "SVar:DBReturn:DB$ ChangeZone | Defined$ Imprinted | GainControl$ True | Origin$ Graveyard | "
-                     "Destination$ Battlefield | StaticEffect$ Animate | SubAbility$ DBCleanup\n"
-                     "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Zombie | AddColor$ Black\n"
-                     "SVar:DBCleanup:DB$ Cleanup | ClearChosenCard$ True | ClearImprinted$ True\n"},
+    {"imprintraise",
+     "Name:Test Imprint Raise\nManaCost:1 B\nTypes:Artifact\n"
+     "A:AB$ ChooseCard | Cost$ T | Defined$ You | Choices$ Creature | ChoiceZone$ Graveyard | Mandatory$ True | "
+     "ImprintChosen$ True | SubAbility$ DBReturn\n"
+     "SVar:DBReturn:DB$ ChangeZone | Defined$ Imprinted | GainControl$ True | Origin$ Graveyard | "
+     "Destination$ Battlefield | StaticEffect$ Animate | SubAbility$ DBCleanup\n"
+     "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Zombie | AddColor$ Black\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearChosenCard$ True | ClearImprinted$ True\n"},
     {"rememberraise",
      "Name:Test Remember Raise\nManaCost:1 B\nTypes:Sorcery\n"
      "A:SP$ ChooseCard | Defined$ You | Choices$ Creature.YouOwn | ChoiceZone$ Graveyard | Mandatory$ True | "
@@ -532,7 +533,7 @@ TEST_F(ChangeZoneStaticTest, GrantsAbilitiesAndTriggers)
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
-/// #2268: the support check and the server agree on a StaticEffect$ for the chosen, imprinted or remembered card.
+/// The support check and the server agree on a StaticEffect$ for the chosen, imprinted or remembered card.
 TEST_F(ChangeZoneStaticTest, NamedCardFormsAreSupportedOnlyFromAGraveyard)
 {
     using rules::checkSupport;

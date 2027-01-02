@@ -15,7 +15,7 @@ class CardScriptLibrary;
 }
 
 /**
- * CANT-TARGET: the `Mode$ CantTarget` statics (rules::CantTargetStatic) read from the live board on every targeting
+ * The `Mode$ CantTarget` statics (rules::CantTargetStatic) read from the live board on every targeting
  * check. Nothing is stored, so nothing to clear on a zone change, undo or reconnect, and a restriction ends the moment
  * its static's source leaves the battlefield. Answers empty with automation off; a static whose selector, condition or
  * source can't be answered restricts nothing.
@@ -31,7 +31,7 @@ QString cantTargetCardRefusal(Server_Game *game,
                               const Server_Card *targeting,
                               const Server_Card *card);
 
-/// IGNORE-PROTECTION: whether an Effect's `Mode$ IgnoreHexproof` (@p hexproof) or `IgnoreShroud` static lets @p caster
+/// Whether an Effect's `Mode$ IgnoreHexproof` (@p hexproof) or `IgnoreShroud` static lets @p caster
 /// target @p card, or @p player when @p card is null, as though it didn't have that keyword.
 bool ignoresTargetProtection(Server_Game *game,
                              const rules::CardScriptLibrary &library,
@@ -40,7 +40,7 @@ bool ignoresTargetProtection(Server_Game *game,
                              const Server_Player *player,
                              bool hexproof);
 
-/// PLAYER-PROTECTION: whether a permanent's static or a resolved effect gives @p player protection from a quality
+/// Whether a permanent's static or a resolved effect gives @p player protection from a quality
 /// @p source, controlled by @p sourceControllerId, has. No when the player has no such protection; Unknown when the
 /// source is missing or its colours can't be told. Protection from everything is read by the callers themselves.
 rules::Match playerProtectedFrom(Server_Game *game,
@@ -56,7 +56,7 @@ QString cantTargetPlayerRefusal(Server_Game *game,
                                 const Server_Card *targeting,
                                 const Server_Player *player);
 
-/// SEARCH-RESTRICT: what the live statics say about one library search.
+/// What the live statics say about one library search.
 struct SearchRestriction
 {
     const Server_Card *cantSearch = nullptr; ///< a source forbidding the search; null when it is allowed
@@ -72,7 +72,7 @@ SearchRestriction librarySearchRestriction(Server_Game *game,
                                            const Server_Player *owner,
                                            int causeControllerId);
 
-/// MUST-TARGET: one `Mode$ MustTarget` static that binds @p caster's targets for the spell or ability @p targeting.
+/// One `Mode$ MustTarget` static that binds @p caster's targets for the spell or ability @p targeting.
 struct MustTargetRule
 {
     rules::ValidSelector selector;

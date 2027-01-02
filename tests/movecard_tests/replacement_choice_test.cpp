@@ -1,5 +1,5 @@
 /** @file replacement_choice_test.cpp
- *  @brief F2-5: when several replacement effects apply to one event and the order changes the result, the affected
+ *  @brief When several replacement effects apply to one event and the order changes the result, the affected
  *         player is asked (CR 616.1) before anything changes.
  *  @ingroup Tests
  */

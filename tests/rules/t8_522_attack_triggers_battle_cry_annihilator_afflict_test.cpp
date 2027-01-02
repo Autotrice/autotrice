@@ -1,4 +1,4 @@
-// t8-522: attack triggers written from keywords. `K:Battle cry`, `K:Annihilator:N`, `K:Afflict:N`, `K:Mentor`,
+// Attack triggers written from keywords. `K:Battle cry`, `K:Annihilator:N`, `K:Afflict:N`, `K:Mentor`,
 // `K:Training` and `K:Dethrone` each expand to the trigger (and effect SVars) Forge scripts, so the generic
 // Attacks / AttackerBlocked trigger paths and the effects they run play them. Scripts are made-up cards.
 

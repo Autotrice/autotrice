@@ -11,7 +11,7 @@
 /// The game-level values (turn, phase, pending trigger events) and the game-wide rules state (stack order, prompts,
 /// effects, turn structure, turn history) ride in the same snapshot and delta, see game_state_rules.h.
 /// Not wired into command processing yet.
-/// Not wired into command processing yet; the game-level RulesState is a later slice.
+/// Not wired into command processing yet; the game-level RulesState does not exist yet.
 
 #include "server_abstract_player.h"
 #include "server_arrow.h"
@@ -135,7 +135,7 @@ struct AbstractPlayerScalars
 struct PlayerScalars
 {
     QList<int> lastDrawList;
-    QList<quintptr> commanders; // by Server_Card::getSerial() (#4660)
+    QList<quintptr> commanders; // by Server_Card::getSerial()
     QMap<quintptr, int> commanderTaxCounters;
     QMap<quintptr, int> commanderDamageCounters;
     QMap<QPair<int, QString>, int> detachedCommanderDamage;
@@ -185,7 +185,7 @@ struct PlayerDelta
     std::optional<QList<ArrowValue>> arrows;
     std::optional<PlayerScalars> ps;
     /// Only the counters that changed or went away: the mana pool is made of counters too, and mana makes no entry, so
-    /// the others can have moved on since (#3849). All of them when the mana history comes back too, which fits only
+    /// the others can have moved on since. All of them when the mana history comes back too, which fits only
     /// the old values, and for a whole player (GameStateSnapshot::restore).
     std::optional<QList<CounterValue>> counters;
     /// What the changed and new counters were in the after state, by id. The new ones go; the changed ones move by the

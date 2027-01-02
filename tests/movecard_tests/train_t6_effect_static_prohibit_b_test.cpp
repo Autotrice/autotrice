@@ -1,5 +1,5 @@
 /** @file train_t6_effect_static_prohibit_b_test.cpp
- *  @brief T6 Effect-hosted restriction statics, second pass: `Mode$ CantPlayLand | Player$ Player.IsRemembered` is
+ *  @brief Effect-hosted restriction statics: `Mode$ CantPlayLand | Player$ Player.IsRemembered` is
  *         read from the players the Effect remembered (and only from an Effect that remembered one). Made-up cards.
  *  @ingroup Tests
  */
@@ -54,7 +54,7 @@ const char *kScripts[][2] = {
     {"nolandheld", "Name:Test No Land Held\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Player | "
                    "StaticAbilities$ NoLand\n"
                    "SVar:NoLand:Mode$ CantPlayLand | Player$ Player.IsRemembered\n"},
-    // T8-331: the player-valued RememberObjects$ forms. The Effect remembers its controller (`You`).
+    // The player-valued RememberObjects$ forms. The Effect remembers its controller (`You`).
     {"nolandyou", "Name:Test No Land You\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | RememberObjects$ You | "
                   "StaticAbilities$ NoLand\n"
                   "SVar:NoLand:Mode$ CantPlayLand | Player$ Player.IsRemembered\n"},
@@ -228,7 +228,7 @@ TEST_F(EffectStaticProhibitBTest, CantPlayLandWithoutARememberedSetStaysManual)
     EXPECT_EQ(serverrules::maxLandPlays(game, 0), 1);
 }
 
-// T8-331: `RememberObjects$ You` remembers the Effect's controller, and only that player is held.
+// `RememberObjects$ You` remembers the Effect's controller, and only that player is held.
 TEST_F(EffectStaticProhibitBTest, EffectRememberingYouStopsOnlyTheControllersLandPlays)
 {
     startGame();
@@ -244,7 +244,7 @@ TEST_F(EffectStaticProhibitBTest, EffectRememberingYouStopsOnlyTheControllersLan
     EXPECT_EQ(serverrules::maxLandPlays(game, players[0]->getPlayerId()), 1) << "the undo takes the restriction back";
 }
 
-// T8-331: TargetOnly `RememberObjects$ Targeted` on a player target remembers that player, and a later Effect's
+// TargetOnly `RememberObjects$ Targeted` on a player target remembers that player, and a later Effect's
 // `RememberObjects$ Player.IsRemembered` carries it.
 TEST_F(EffectStaticProhibitBTest, TargetOnlyRememberedPlayerIsCarriedIntoTheEffect)
 {
@@ -258,7 +258,7 @@ TEST_F(EffectStaticProhibitBTest, TargetOnlyRememberedPlayerIsCarriedIntoTheEffe
     EXPECT_EQ(serverrules::maxLandPlays(game, players[1]->getPlayerId()), 1);
 }
 
-// T8-331: TargetOnly `RememberObjects$ TargetedController` remembers the controller of the targeted creature, not the
+// TargetOnly `RememberObjects$ TargetedController` remembers the controller of the targeted creature, not the
 // creature (and not the caster).
 TEST_F(EffectStaticProhibitBTest, TargetOnlyRememberedControllerIsCarriedIntoTheEffect)
 {

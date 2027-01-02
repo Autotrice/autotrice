@@ -149,7 +149,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
     // (shown and reported) only say what clients were told, and a card that differs in nothing else must not become
     // part of an undo entry. Stamps and caches are left out too: controlStamp and stackStamp only order timestamps,
     // spendMatchesPrintedCost is a cached payment fact, and combatBlockSnapshot is a cached snapshot of a cost check.
-    if (!same(a.chosenNames, b.chosenNames)) { // EXCLUDE-CHOSEN: the names a permanent has chosen
+    if (!same(a.chosenNames, b.chosenNames)) { // The names a permanent has chosen
         return false;
     }
     return same(a.activeFace, b.activeFace) && same(a.summoningSick, b.summoningSick) &&

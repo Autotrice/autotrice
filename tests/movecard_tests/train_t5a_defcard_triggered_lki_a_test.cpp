@@ -1,5 +1,5 @@
 /** @file train_t5a_defcard_triggered_lki_a_test.cpp
- *  @brief LKI-TRIGGERED: the Triggered<Card/Attacker/Blocker>[LKICopy] forms name the event's object for every
+ *  @brief The Triggered<Card/Attacker/Blocker>[LKICopy] forms name the event's object for every
  *         reader: a filtered card form keeps only matching cards, a Blocks trigger hands its blocker over, and a
  *         spell-cast trigger hands its spell over to a ChangeZone from the stack. Scripts are made-up cards.
  *  @ingroup Tests

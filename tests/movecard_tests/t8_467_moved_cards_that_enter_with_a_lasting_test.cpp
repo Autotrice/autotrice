@@ -1,5 +1,5 @@
 /** @file t8_467_moved_cards_that_enter_with_a_lasting_test.cpp
- *  @brief T8-467: a ChangeZone `Defined$ ValidGraveyard` move and a Dig to the battlefield carry `StaticEffect$`.
+ *  @brief A ChangeZone `Defined$ ValidGraveyard` move and a Dig to the battlefield carry `StaticEffect$`.
  *  Uses made-up scripts only.
  *  @ingroup Tests
  */

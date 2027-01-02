@@ -1,5 +1,5 @@
 /** @file t8_687d2_garland_monarch_control_test.cpp
- *  @brief t8-687d2: Garland, Royal Kidnapper: an Effect-hosted `GainControl$ You` on the imprinted creature, held
+ *  @brief Garland, Royal Kidnapper: an Effect-hosted `GainControl$ You` on the imprinted creature, held
  *         while the remembered player is the monarch.
  *  @ingroup Tests
  */

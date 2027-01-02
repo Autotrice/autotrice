@@ -1,6 +1,6 @@
 /** @file t8_1032_goblin_welder_branch_condition_test.cpp
- *  @brief t8-1032: Goblin Welder, Branch condition SVar summing Remembered/Imprinted sharesControllerWith counts:
- * t8-1032: Goblin Welder, Branch condition SVar summing Remembered/Imprinted sharesControllerWith counts The support
+ *  @brief Goblin Welder, Branch condition SVar summing Remembered/Imprinted sharesControllerWith counts:
+ * Goblin Welder, Branch condition SVar summing Remembered/Imprinted sharesControllerWith counts The support
  * test reads the real Forge script; the game tests use it with made-up artifacts.
  *  @ingroup Tests
  */

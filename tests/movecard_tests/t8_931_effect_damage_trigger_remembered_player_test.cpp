@@ -1,5 +1,5 @@
 /** @file t8_931_effect_damage_trigger_remembered_player_test.cpp
- *  @brief t8-931: an Effect's combat DamageDone trigger on `Player.IsRemembered` with a targeted remembered player
+ *  @brief An Effect's combat DamageDone trigger on `Player.IsRemembered` with a targeted remembered player
  *         (Great Train Heist's Treasure mode). Made-up cards in Forge syntax.
  *  @ingroup Tests
  */

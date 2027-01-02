@@ -1,5 +1,5 @@
 /** @file top_card_prompt_privacy_test.cpp
- *  @brief #3761: a "you may" question about a card only one player has looked at (the top of their library) names the
+ *  @brief A "you may" question about a card only one player has looked at (the top of their library) names the
  *         card to that player alone. An opponent, a spectator and anyone who reconnects or joins while it is open get
  *         the neutral text. Made-up cards.
  *  @ingroup Tests

@@ -17,7 +17,7 @@ namespace rules
 {
 
 /**
- * REPEAT-PLAN: where one planned pass of a `Repeat` leaves its Remembered and Imprinted sets, as far as its links (and
+ * Where one planned pass of a `Repeat` leaves its Remembered and Imprinted sets, as far as its links (and
  * the chains nested in them) say. Shared by the support check (effects/repeat.cpp) and the resolver's expand step
  * (game/effects/repeat_expand.cpp) so the two cannot drift.
  *

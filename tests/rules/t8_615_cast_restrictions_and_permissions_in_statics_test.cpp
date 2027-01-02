@@ -1,4 +1,4 @@
-// t8-615: cast permissions and restrictions in statics: MayPlay with a ValidSA cast mode from the graveyard, CantBeCast
+// Cast permissions and restrictions in statics: MayPlay with a ValidSA cast mode from the graveyard, CantBeCast
 // from the command zone, CastWithFlash from the command zone.
 
 #include <gtest/gtest.h>

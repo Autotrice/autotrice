@@ -1,4 +1,4 @@
-// t8-672: MakeCard `DefinedName$ TriggeredCard` is also read in a SpellCast trigger (Scalesoul Gnome): the spell that
+// MakeCard `DefinedName$ TriggeredCard` is also read in a SpellCast trigger (Scalesoul Gnome): the spell that
 // was cast is the card the duplicate copies. Other card references and a remembered made card stay manual.
 
 #include <gtest/gtest.h>

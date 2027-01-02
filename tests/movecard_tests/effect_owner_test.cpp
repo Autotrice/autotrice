@@ -1,5 +1,5 @@
 /** @file effect_owner_test.cpp
- *  @brief CE7: EffectOwner read as a player reference (26 cards)
+ *  @brief EffectOwner read as a player reference (26 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

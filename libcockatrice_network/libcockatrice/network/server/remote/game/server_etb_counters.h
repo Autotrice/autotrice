@@ -21,7 +21,7 @@ class CardScriptLibrary;
 } // namespace rules
 
 /**
- * "Enters with N counters" (ETB-COUNTERS): the card's `K:etbCounter:TYPE:COUNT[:CONDITION]` keywords
+ * "Enters with N counters": the card's `K:etbCounter:TYPE:COUNT[:CONDITION]` keywords
  * (rules::EtbCounter). Called from Server_Game::applyEnterReplacements for a card that just entered the battlefield
  * by any path, so the counters are on it before its enters triggers are offered (a replacement, not a trigger).
  * COUNT and a `CheckSVar$` condition are evaluated with the existing CountExpr; a value the server can't know (a
@@ -97,7 +97,7 @@ void applyBackupCounters(Server_Game *game,
 
 namespace effecthandlers
 {
-/// B7: creates @p count tokens of @p script, looking like @p look, on @p table (@p owner's battlefield), each in the
+/// Creates @p count tokens of @p script, looking like @p look, on @p table (@p owner's battlefield), each in the
 /// next free grid column of its row, and returns them. All of them are recorded as one CreateTokens step in
 /// @p undoSteps when given (none when no token was made), the step the resolver undoes by removing them. @p color and
 /// @p pt override the look's when not empty (a token whose size the effect sets). Nothing happens for @p count <= 0
