@@ -1367,6 +1367,7 @@ struct ReplacementSpec
         std::optional<RememberedCounters> rememberedCounters;
         std::shared_ptr<const RunChain> runChain;
         std::optional<EnterRedirect> enterRedirect;
+        std::optional<CounterAmount> counterAmount;
     };
 
     /// What the line is about (zone, cards or players, counter type, source, cause), parsed ahead of every non-inert,
@@ -1544,7 +1545,7 @@ QMap<QString, QString> replacementBodySvars(QMap<QString, QString> svars);
 /// One SVar text rewritten the way replacementBodySvars does (the single place the two renames live).
 QString replacementBodyText(QString text);
 
-// Exact size is 512 bytes on MSVC x64 (down from 15,904 bytes before converting to std::variant).
+// Exact size is 528 bytes on MSVC x64 (down from 15,904 bytes before converting to std::variant).
 static_assert(sizeof(ReplacementSpec) <= 576,
               "ReplacementSpec grew; box large payload alternatives instead of flattening them");
 

@@ -1579,4 +1579,19 @@ TEST(ReplacementSpec, FiltersArePopulatedForAppliedKinds)
         parseFace(QStringLiteral("Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | Layer$ CantHappen"));
     EXPECT_EQ(winShield.kind, ReplacementSpec::GameLossShieldLine);
     EXPECT_TRUE(winShield.filters().zones.isEmpty());
+
+    // Unsupported AddCounter lines keep EffectOnly$ so game-rule placements ignore them.
+    const ReplacementSpec oddSeason = parseFace(
+        QStringLiteral("Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield "
+                       "| EffectOnly$ True | ReplaceWith$ Odd"),
+        {{QStringLiteral("Odd"), QStringLiteral("DB$ Draw | NumCards$ 1")}});
+    EXPECT_EQ(oddSeason.kind, ReplacementSpec::Unsupported);
+    EXPECT_TRUE(oddSeason.counterAmount().effectOnly);
+
+    const ReplacementSpec oddTide = parseFace(
+        QStringLiteral("Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield "
+                       "| ReplaceWith$ Odd"),
+        {{QStringLiteral("Odd"), QStringLiteral("DB$ Draw | NumCards$ 1")}});
+    EXPECT_EQ(oddTide.kind, ReplacementSpec::Unsupported);
+    EXPECT_FALSE(oddTide.counterAmount().effectOnly);
 }

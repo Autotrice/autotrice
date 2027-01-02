@@ -5762,7 +5762,13 @@ const ReplacementSpec::MovePrevention &ReplacementSpec::movePrevention() const
 
 const ReplacementSpec::CounterAmount &ReplacementSpec::counterAmount() const
 {
-    return variantValue<CounterAmount>(payload);
+    if (const auto *value = std::get_if<CounterAmount>(&payload)) {
+        return *value;
+    }
+    if (const auto *data = unsupportedOf(payload); data && data->counterAmount) {
+        return *data->counterAmount;
+    }
+    return emptyValue<CounterAmount>();
 }
 
 const LineFilters &ReplacementSpec::filters() const
@@ -6215,6 +6221,10 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         spec.kind = CounterAmountLine;
         spec.payload = counterAmount;
         return spec;
+    }
+    // Preserve EffectOnly$ on unsupported AddCounter lines so game-rule placements ignore them.
+    if (counterAmount.effectOnly) {
+        unsupported.counterAmount = counterAmount;
     }
 
     if (const ExtraTurnSkip turnSkip = ExtraTurnSkip::parse(line); turnSkip.present) {
