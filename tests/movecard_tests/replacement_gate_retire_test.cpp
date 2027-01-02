@@ -992,6 +992,7 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
         {"replacement_body.cpp|execute", {1, "part of a move to exile"}},
         {"ring_tempts_handler.cpp|execute", {1, marker}},
         {"time_travel_handler.cpp|execute", {1, planned}},
+        {"time_travel_handler.cpp|undo", {1, undo}},
         {"zone_handler.cpp|execute", {1, "for a card in exile"}},
         {"zone_handler.cpp|putZoneCounters", {1, offBoard}},
         {"server_abstract_player.cpp|Server_AbstractPlayer::cmdCreateToken", {1, byHand}},

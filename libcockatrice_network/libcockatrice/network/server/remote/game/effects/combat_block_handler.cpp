@@ -12,7 +12,7 @@
 // the other was blocking. The exchange only happens when each could block all of the other's attackers (the
 // card's own condition, judged by blockVerdict): a known-illegal one does nothing, an unreadable one stays manual.
 //
-// Combat state and turn history are restored by the resolve's state delta on undo.
+// Each edit is one undo unit: the combat state is snapshotted and put back on undo.
 
 #include "../../server.h"
 #include "../../server_room.h"
@@ -74,8 +74,9 @@ public:
         second.append(blockerB);
     }
 
-    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        const auto snapshot = std::make_shared<CombatState>(game->getCombat());
         CombatState &state = game->getCombat();
         bool changed = false;
         QList<combat::BlockChange> blockChanges; // what the offer helper raises triggers for
@@ -167,12 +168,15 @@ public:
             return; // nothing happened: no event, nothing for undo
         }
         combat::sendChanged(game, ges);
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, -1, -1);
+        undoStep.combatBefore = snapshot;
         // BLOCK-PARTNERS: a block an effect makes counts for "blocked this turn" like a declared one. Before the
         // blocks are confirmed, confirming them records it.
         if (state.getBlockersConfirmed()) {
-            (void)game->noteEffectBlocks();
+            undoStep.blocksAdded = game->noteEffectBlocks();
         }
-        // The triggers of the change are offered after the combat update: they are not part of what undo puts back.
+        undoSteps.append(undoStep);
+        // The triggers of the change are offered after the undo unit: they are not part of what undo puts back.
         if (!blockChanges.isEmpty()) {
             const rules::CardScriptLibrary *library =
                 game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
@@ -220,6 +224,18 @@ public:
             return planSwitchBlock(link, ctx, out);
         }
         return QStringLiteral("%1 is not resolved by the server").arg(link.api);
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        if (!step.combatBefore) {
+            return;
+        }
+        game->getCombat() = *step.combatBefore;
+        if (step.blocksAdded) {
+            game->forgetEffectBlocks(*step.blocksAdded);
+        }
+        combat::sendChanged(game, ges);
     }
 
 private:

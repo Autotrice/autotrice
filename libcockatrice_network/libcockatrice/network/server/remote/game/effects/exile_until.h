@@ -9,7 +9,6 @@
 
 #include "../effect_handler.h"
 #include "../effect_support_card_snapshot.h"
-#include "../effect_support_offer_lifecycle.h"
 #include "../effect_support_replacement_gates.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -87,16 +86,14 @@ inline void bottomRestRandomly(Server_Player *player,
 }
 
 /// Moves @p foundId from @p exile to @p foundTo at @p x. When @p cast it was cast for free, so the paid event fires
-/// with zero mana and its cast triggers are raised in @p castOffers (to be withdrawn on undo). Returns true when the
-/// card was in exile.
+/// with zero mana and its cast triggers are raised. Returns true when the card was in exile.
 inline bool placeFoundCard(Server_Player *player,
                            GameEventStorage &ges,
                            Server_CardZone *exile,
                            Server_CardZone *foundTo,
                            int foundId,
                            bool cast,
-                           int x,
-                           QList<QPair<int, int>> &castOffers)
+                           int x)
 {
     Server_Card *card = exile->getCard(foundId);
     if (!card) {
@@ -114,8 +111,8 @@ inline bool placeFoundCard(Server_Player *player,
             game->noteSpellCostPaid(card, &ges);
             // The free cast is a cast like any other, but the prompt answer that finishes this
             // resolve offers only the automated-command events, so its "whenever a spell is cast" triggers are
-            // raised here and kept with the undo below.
-            castOffers = game->offerCastTriggers(ges, card->getId());
+            // raised here (the state delta withdraws them on undo).
+            (void)game->offerCastTriggers(ges, card->getId());
         }
     }
     return true;
