@@ -12,8 +12,8 @@
 #include <QRegularExpression>
 #include <algorithm>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effects/repeat_line_spec.h>
 #include <libcockatrice/rules/link_builder.h>
-#include <libcockatrice/rules/link_specs/repeat_link_spec.h>
 #include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/planned_set_zones.h>
 #include <libcockatrice/rules/repeat_each.h>
@@ -33,7 +33,7 @@ void repeatPasses(const rules::ScriptAbility &link,
                   const std::function<void(const rules::ScriptAbility &pass)> &pass,
                   bool *lazy)
 {
-    const rules::RepeatLinkSpec linkSpec{link};
+    const auto linkSpec = rules::RepeatLineSpec::cached(link);
     ctx.players = players;
     // An optional Repeat ("you may repeat this process") plans its first pass only, like a stop form. The
     // resolver runs it and asks at the marker, once the players have seen what the pass did.
@@ -43,33 +43,35 @@ void repeatPasses(const rules::ScriptAbility &link,
     if (lazy) {
         *lazy = stops;
     }
-    const QString head = linkSpec.repeatSubAbility().trimmed();
+    const QString head = linkSpec->repeatSubAbility;
     const rules::ScriptAbility first =
         ctx.svars ? rules::ScriptAbility::parse(ctx.svars->value(head)) : rules::ScriptAbility();
     int times = 0;
-    if (stops && first.isValid() && !linkSpec.hasMaxRepeat()) {
+    if (stops && first.isValid() && !linkSpec->hasMaxRepeat) {
         times = 1; // Do-while, the first pass always runs; the marker measures whether another follows
     } else if (!first.isValid() || !amountOf(link, QStringLiteral("MaxRepeat"), ctx, &times)) {
         *halted = true;
         *refusal = QStringLiteral("can't work out how many times to repeat (MaxRepeat$ %1); resolve it by hand")
-                       .arg(linkSpec.maxRepeat().trimmed());
+                       .arg(linkSpec->maxRepeat);
         return;
     }
     int passLinks = 0;
     for (QString key = head; !key.isEmpty() && passLinks <= 8; ++passLinks) {
-        key = rules::RepeatLinkSpec(rules::ScriptAbility::parse(ctx.svars->value(key))).subAbility().trimmed();
+        key = rules::RepeatLineSpec::cached(rules::ScriptAbility::parse(ctx.svars->value(key)))->subAbility;
     }
     if ((optional ? qMin(times, 1) : times) * passLinks > 64) { // an optional Repeat plans one pass at a time
         *halted = true;
         *refusal = QStringLiteral("this repeats too many effects to plan; resolve it by hand");
         return;
     }
-    if (linkSpec.hasValidTgts()) {
+    if (linkSpec->hasValidTgts) {
         // the Repeat's own targets are picked once, ahead of every pass
         rules::TargetOnlyLink carrier;
         const auto opt = [&](const char *key) -> std::optional<QString> {
             const QString name = QString::fromLatin1(key);
-            return linkSpec.hasNamed(name) ? std::optional<QString>(linkSpec.named(name)) : std::nullopt;
+            return rules::RepeatLineSpec::hasNamed(link, name)
+                       ? std::optional<QString>(rules::RepeatLineSpec::named(link, name))
+                       : std::nullopt;
         };
         carrier.validTgts = opt("ValidTgts");
         carrier.targetMin = opt("TargetMin");
@@ -89,8 +91,8 @@ void repeatPasses(const rules::ScriptAbility &link,
 
 bool hasRepeatStop(const rules::ScriptAbility &link)
 {
-    const rules::RepeatLinkSpec linkSpec{link};
-    return linkSpec.hasRepeatCheckSVar() || linkSpec.hasRepeatDefined() || linkSpec.hasRepeatPresent();
+    const auto linkSpec = rules::RepeatLineSpec::cached(link);
+    return linkSpec->hasRepeatCheckSVar || linkSpec->hasRepeatDefined || linkSpec->hasRepeatPresent;
 }
 
 namespace
@@ -178,7 +180,8 @@ bool imprintedMatching(const QString &present, const EffectPlanContext &ctx, int
 RepeatVerdict
 repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int passes, QString *why, bool live)
 {
-    const QString head = rules::RepeatLinkSpec(marker).repeatSubAbility().trimmed();
+    const auto markerSpec = rules::RepeatLineSpec::cached(marker);
+    const QString head = markerSpec->repeatSubAbility;
     if (!ctx.svars || !rules::ScriptAbility::parse(ctx.svars->value(head)).isValid()) {
         *why = QStringLiteral("repeat:Repeat.unspliced");
         return RepeatVerdict::Refuse;
@@ -190,9 +193,9 @@ repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int pas
             break;
         }
         passLinks.append(one);
-        key = rules::RepeatLinkSpec(one).subAbility().trimmed();
+        key = rules::RepeatLineSpec::cached(one)->subAbility;
     }
-    if (rules::RepeatLinkSpec(marker).hasMaxRepeat()) {
+    if (markerSpec->hasMaxRepeat) {
         int max = 0;
         if (!amountOf(marker, QStringLiteral("MaxRepeat"), ctx, &max)) {
             *why = QStringLiteral("repeat:Repeat.MaxRepeat");
@@ -205,9 +208,9 @@ repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int pas
     if (!hasRepeatStop(marker)) {
         return RepeatVerdict::Again; // an optional Repeat with no stop condition: only the players' answer ends it
     }
-    const QString svarKey = rules::RepeatLinkSpec(marker).repeatCheckSVar().trimmed();
-    const QString defined = rules::RepeatLinkSpec(marker).repeatDefined().trimmed();
-    const QString present = rules::RepeatLinkSpec(marker).repeatPresent().trimmed();
+    const QString svarKey = markerSpec->repeatCheckSVar;
+    const QString defined = markerSpec->repeatDefined;
+    const QString present = markerSpec->repeatPresent;
     // Forge reads only RepeatCompare$ for RepeatDefined/RepeatPresent, and RepeatSVarCompare$ for RepeatCheckSVar.
     // With both given, each check is tested on its own and the loop goes on only while every one holds.
     auto test = [&](const QString &compareKey, bool svarCheck, bool *again) {

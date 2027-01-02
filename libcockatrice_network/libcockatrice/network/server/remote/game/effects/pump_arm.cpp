@@ -20,8 +20,8 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/pump_spec.h>
+#include <libcockatrice/rules/effects/resolve_segment_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
-#include <libcockatrice/rules/link_specs/resolve_segment_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
@@ -861,8 +861,9 @@ public:
     }
     [[nodiscard]] bool claims(const rules::ScriptAbility &link, const ArmLink &at) const override
     {
-        return at.api == QLatin1String("PumpAll") || at.targeted || rules::ResolveSegmentLinkSpec(link).hasDefined() ||
-               !rules::ResolveSegmentLinkSpec(link).hasValidCard();
+        return at.api == QLatin1String("PumpAll") || at.targeted ||
+               rules::ResolveSegmentSpec::cached(link)->hasDefined ||
+               !rules::ResolveSegmentSpec::cached(link)->hasValidCard;
     }
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
@@ -871,13 +872,13 @@ public:
         // is read before that step has run: the players do it.
         for (int before = at.startLinkIndex; before < at.linkIndex; ++before) {
             const rules::ScriptAbility &gives = at.supportedLinks.at(before);
-            const QString kind = rules::ResolveSegmentLinkSpec(gives).counterType().trimmed();
+            const QString kind = rules::ResolveSegmentSpec::cached(gives)->counterType;
             if (gives.api != QLatin1String("PutCounter") || kind.isEmpty()) {
                 continue;
             }
             static const QRegularExpression ownCounters(QStringLiteral("YourCounters([A-Za-z]+)"));
             for (const char *key : {"NumAtt", "NumDef"}) {
-                QString amount = rules::ResolveSegmentLinkSpec(link).named(QString::fromLatin1(key)).trimmed();
+                QString amount = rules::ResolveSegmentSpec::named(link, QString::fromLatin1(key)).trimmed();
                 amount.remove(QLatin1Char('+'));
                 const QRegularExpressionMatch counted = ownCounters.match(at.svars.value(amount));
                 if (counted.hasMatch() &&

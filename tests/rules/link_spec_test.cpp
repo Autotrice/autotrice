@@ -3,6 +3,7 @@
 #include <QByteArray>
 #include <array>
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/effects/abilities_spec.h>
 #include <libcockatrice/rules/effects/add_phase_spec.h>
 #include <libcockatrice/rules/effects/airbend_spec.h>
 #include <libcockatrice/rules/effects/alter_attribute_spec.h>
@@ -13,11 +14,13 @@
 #include <libcockatrice/rules/effects/bid_life_spec.h>
 #include <libcockatrice/rules/effects/cant_actions_spec.h>
 #include <libcockatrice/rules/effects/cant_target_line_spec.h>
+#include <libcockatrice/rules/effects/card_effects_spec.h>
 #include <libcockatrice/rules/effects/cast_restrictions_spec.h>
 #include <libcockatrice/rules/effects/change_speed_spec.h>
 #include <libcockatrice/rules/effects/change_text_spec.h>
 #include <libcockatrice/rules/effects/change_x_spec.h>
 #include <libcockatrice/rules/effects/charm_memory_spec.h>
+#include <libcockatrice/rules/effects/choose_line_spec.h>
 #include <libcockatrice/rules/effects/combat_block_spec.h>
 #include <libcockatrice/rules/effects/combat_line_spec.h>
 #include <libcockatrice/rules/effects/combat_restrictions_spec.h>
@@ -26,6 +29,7 @@
 #include <libcockatrice/rules/effects/control_statics_spec.h>
 #include <libcockatrice/rules/effects/copy_permanent_spec.h>
 #include <libcockatrice/rules/effects/copy_spell_spec.h>
+#include <libcockatrice/rules/effects/counter_defined_spec.h>
 #include <libcockatrice/rules/effects/counter_pick_spec.h>
 #include <libcockatrice/rules/effects/counter_spell_spec.h>
 #include <libcockatrice/rules/effects/creature_damage_spec.h>
@@ -44,6 +48,7 @@
 #include <libcockatrice/rules/effects/discover_spec.h>
 #include <libcockatrice/rules/effects/draw_spec.h>
 #include <libcockatrice/rules/effects/each_damage_spec.h>
+#include <libcockatrice/rules/effects/effect_static_line_spec.h>
 #include <libcockatrice/rules/effects/effect_statics_spec.h>
 #include <libcockatrice/rules/effects/effect_support_board_eval_spec.h>
 #include <libcockatrice/rules/effects/effect_support_counter_mill_spec.h>
@@ -61,20 +66,27 @@
 #include <libcockatrice/rules/effects/exchange_text_box_spec.h>
 #include <libcockatrice/rules/effects/explore_spec.h>
 #include <libcockatrice/rules/effects/extra_turn_spec.h>
+#include <libcockatrice/rules/effects/fight_spec.h>
 #include <libcockatrice/rules/effects/fixed_tokens_spec.h>
+#include <libcockatrice/rules/effects/game_line_spec.h>
 #include <libcockatrice/rules/effects/goad_spec.h>
 #include <libcockatrice/rules/effects/granted_abilities_spec.h>
+#include <libcockatrice/rules/effects/guarded_effect_spec.h>
 #include <libcockatrice/rules/effects/immediate_trigger_spec.h>
 #include <libcockatrice/rules/effects/keyword_statics_spec.h>
 #include <libcockatrice/rules/effects/late_repeat_spec.h>
+#include <libcockatrice/rules/effects/library_look_spec.h>
 #include <libcockatrice/rules/effects/library_search_spec.h>
 #include <libcockatrice/rules/effects/life_replace_spec.h>
 #include <libcockatrice/rules/effects/life_spec.h>
 #include <libcockatrice/rules/effects/link_condition_gate_spec.h>
+#include <libcockatrice/rules/effects/link_expand_spec.h>
 #include <libcockatrice/rules/effects/lost_abilities_spec.h>
 #include <libcockatrice/rules/effects/make_card_spec.h>
+#include <libcockatrice/rules/effects/mana_spec.h>
 #include <libcockatrice/rules/effects/manifest_spec.h>
 #include <libcockatrice/rules/effects/mill_spec.h>
+#include <libcockatrice/rules/effects/minigame_spec.h>
 #include <libcockatrice/rules/effects/multiply_counter_spec.h>
 #include <libcockatrice/rules/effects/must_block_spec.h>
 #include <libcockatrice/rules/effects/offer_lifecycle_spec.h>
@@ -92,7 +104,11 @@
 #include <libcockatrice/rules/effects/put_sticker_spec.h>
 #include <libcockatrice/rules/effects/regenerate_spec.h>
 #include <libcockatrice/rules/effects/remove_from_combat_spec.h>
+#include <libcockatrice/rules/effects/repeat_line_spec.h>
 #include <libcockatrice/rules/effects/replacement_body_spec.h>
+#include <libcockatrice/rules/effects/resolve_segment_spec.h>
+#include <libcockatrice/rules/effects/resolve_segment_support_spec.h>
+#include <libcockatrice/rules/effects/resolve_targets_spec.h>
 #include <libcockatrice/rules/effects/restart_game_spec.h>
 #include <libcockatrice/rules/effects/reveal_look_spec.h>
 #include <libcockatrice/rules/effects/ring_tempts_spec.h>
@@ -114,7 +130,7 @@
 #include <libcockatrice/rules/effects/vote_done_spec.h>
 #include <libcockatrice/rules/effects/vote_spec.h>
 #include <libcockatrice/rules/effects/zone_all_spec.h>
-#include <libcockatrice/rules/link_specs/zone_link_spec.h>
+#include <libcockatrice/rules/effects/zone_line_spec.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -133,30 +149,31 @@ bool isSupportedSpell(const QString &abilityLine, const QString &extra = {})
 TEST(LinkSpec, AbsentKeysReadAsDefaults)
 {
     const ScriptAbility link = ScriptAbility::parse(QStringLiteral("DB$ ChangeZone"));
-    const ZoneLinkSpec spec(link);
-    EXPECT_FALSE(spec.hasDefined());
-    EXPECT_EQ(spec.defined(), QString());
-    EXPECT_EQ(spec.origin(QStringLiteral("Library")), "Library");
-    EXPECT_EQ(spec.named(QStringLiteral("NoSuchKey")), QString());
-    EXPECT_FALSE(spec.hasNamed(QStringLiteral("NoSuchKey")));
+    const auto spec = ZoneLineSpec::cached(link);
+    EXPECT_FALSE(spec->hasDefined);
+    EXPECT_EQ(spec->defined, QString());
+    EXPECT_EQ(spec->origin, QString());
+    EXPECT_FALSE(ZoneLineSpec::hasNamed(link, QStringLiteral("NoSuchKey")));
 }
 
 TEST(LinkSpec, PresentKeysReadTheirOwnValue)
 {
     const ScriptAbility link = ScriptAbility::parse(QStringLiteral("DB$ ChangeZone | Defined$ Self | Origin$ Hand"));
-    const ZoneLinkSpec spec(link);
-    EXPECT_TRUE(spec.hasDefined());
-    EXPECT_EQ(spec.defined(), "Self");
-    EXPECT_EQ(spec.origin(), "Hand");
+    const auto spec = ZoneLineSpec::cached(link);
+    EXPECT_TRUE(spec->hasDefined);
+    EXPECT_EQ(spec->defined, "Self");
+    EXPECT_EQ(spec->origin, "Hand");
 }
 
-TEST(LinkSpec, IsAViewOfTheLink)
+TEST(LinkSpec, ReParsesAfterLinkChanges)
 {
     ScriptAbility link = ScriptAbility::parse(QStringLiteral("DB$ ChangeZone | Origin$ Hand"));
-    const ZoneLinkSpec spec(link);
-    EXPECT_EQ(spec.origin(), "Hand");
+    const auto first = ZoneLineSpec::cached(link);
+    EXPECT_EQ(first->origin, "Hand");
     link = ScriptAbility::parse(QStringLiteral("DB$ ChangeZone | Origin$ Library"));
-    EXPECT_EQ(spec.origin(), "Library");
+    const auto second = ZoneLineSpec::cached(link);
+    EXPECT_NE(first.get(), second.get());
+    EXPECT_EQ(second->origin, "Library");
 }
 
 TEST(TypedLinkSpecs, RippleSpecParsesCachesAndMatchesSupport)
@@ -1334,4 +1351,144 @@ TEST(TypedLinkSpecsBatch5a2, ParsesAndCachesConvertedSpecs)
     EXPECT_TRUE(goad->rememberGoaded);
     EXPECT_TRUE(goad->hasValidTgts);
     EXPECT_EQ(goad->validTgtsRaw, "Creature");
+}
+
+TEST(TypedLinkSpecsBatch5a3, ParsesAndCachesConvertedSpecs)
+{
+    const ScriptAbility abLink = ScriptAbility::parse(QStringLiteral(
+        "AB$ Pump | ActivationZone$ Hand | AdditionalActivationZone$ Graveyard | CrewPower$ 3 | SpellDescription$ Go"));
+    const auto ab = AbilitiesSpec::cached(abLink);
+    EXPECT_EQ(ab.get(), AbilitiesSpec::cached(abLink).get());
+    EXPECT_EQ(ab->activationZone, "Hand");
+    EXPECT_EQ(ab->additionalActivationZone, "Graveyard");
+    EXPECT_TRUE(ab->crewPowerOk);
+    EXPECT_EQ(ab->crewPower, 3);
+    EXPECT_EQ(ab->spellDescription, "Go");
+
+    const auto ce = CardEffectsSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ DealDamage | CanRepeatModes$ true | Choices$ A,B | RememberTargets$ "
+                                            "True | __RepeatLinks$ 2 | Radiance$ True")));
+    EXPECT_TRUE(ce->canRepeatModes);
+    EXPECT_EQ(ce->choices, (QStringList{QStringLiteral("A"), QStringLiteral("B")}));
+    EXPECT_TRUE(ce->rememberTargets);
+    EXPECT_EQ(ce->repeatLinks, 2);
+    EXPECT_TRUE(ce->radiance);
+
+    const auto ch = ChooseLineSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ ChooseCard | ChoiceTitle$ Pick | ChoiceZone$ Hand | Mandatory$ True | RememberChosen$ True")));
+    EXPECT_EQ(ch->choiceTitle, "Pick");
+    EXPECT_EQ(ch->choiceZoneOr(QStringLiteral("Library")), "Hand");
+    EXPECT_TRUE(ch->mandatory);
+    EXPECT_TRUE(ch->rememberChosen);
+    EXPECT_EQ(ch->definedOr(QStringLiteral("You")), "You");
+
+    const auto cd = CounterDefinedSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ PutCounter | CounterNum$ 3 | CounterType$ P1P1 | RememberPut$ True | Subtract$ True")));
+    EXPECT_TRUE(cd->hasCounterNum);
+    EXPECT_TRUE(cd->counterNumOk);
+    EXPECT_EQ(cd->counterNum, 3);
+    EXPECT_EQ(cd->counterType, "P1P1");
+    EXPECT_TRUE(cd->rememberPut);
+    EXPECT_TRUE(cd->subtract);
+
+    const auto es = EffectStaticLineSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ Effect | Duration$ Permanent | ImprintOnHost$ True | __StartsOnTurnOf$ 1 | Name$ EffectTest")));
+    EXPECT_EQ(es->duration, "Permanent");
+    EXPECT_TRUE(es->imprintOnHost);
+    EXPECT_TRUE(es->hasStartsOnTurnOf);
+    EXPECT_EQ(es->startsOnTurnOfRaw, "1");
+    EXPECT_EQ(es->name, "EffectTest");
+
+    const auto fight = FightSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ Fight | Defined$ Self | ExcessSVar$ X | TargetMin$ 0")));
+    EXPECT_TRUE(fight->hasDefined);
+    EXPECT_EQ(fight->defined, "Self");
+    EXPECT_EQ(fight->excessSVar, "X");
+    EXPECT_EQ(fight->targetMin, "0");
+
+    const auto gl = GameLineSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "Mode$ Continuous | ActiveZones$ Battlefield | CounterNum$ 2 | Mandatory$ True | ValidPlayer$ You")));
+    EXPECT_EQ(gl->activeZones, "Battlefield");
+    EXPECT_TRUE(gl->counterNumOk);
+    EXPECT_EQ(gl->counterNum, 2);
+    EXPECT_TRUE(gl->mandatory);
+    EXPECT_EQ(gl->validPlayer, "You");
+
+    const auto ge = GuardedEffectSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ DealDamage | NumDmg$ 4 | ClearRemembered$ True | Shuffle$ True")));
+    EXPECT_TRUE(ge->numDmgIsInt);
+    EXPECT_TRUE(ge->clearRemembered);
+    EXPECT_TRUE(ge->shuffle);
+
+    const auto ll = LibraryLookSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ Dig | FaceDown$ True | FaceDownPower$ 2 | FaceDownToughness$ 3 | "
+                                            "WithCountersAmount$ 2 | FromBottom$ True")));
+    EXPECT_TRUE(ll->faceDown);
+    EXPECT_TRUE(ll->faceDownPowerOk);
+    EXPECT_EQ(ll->faceDownPower, 2);
+    EXPECT_TRUE(ll->faceDownToughnessOk);
+    EXPECT_EQ(ll->faceDownToughness, 3);
+    EXPECT_TRUE(ll->withCountersAmountOk);
+    EXPECT_EQ(ll->withCountersAmount, 2);
+    EXPECT_TRUE(ll->fromBottom);
+
+    const auto le = LinkExpandSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ Charm | Pawprint$ 5 | ConditionPresent$ Card | Subtract$ True | CanRepeatModes$ TRUE | Choices$ M1,M2")));
+    EXPECT_EQ(le->pawprint, 5);
+    EXPECT_EQ(le->conditionPresent, "Card");
+    EXPECT_TRUE(le->subtract);
+    EXPECT_TRUE(le->canRepeatModes);
+    EXPECT_EQ(le->choicesComma, (QStringList{QStringLiteral("M1"), QStringLiteral("M2")}));
+    EXPECT_EQ(le->branchConditionSVarCompareOr(QStringLiteral("GE1")), "GE1");
+
+    const auto mana = ManaSpec::cached(
+        ScriptAbility::parse(QStringLiteral("AB$ Mana | ManaAbility$ True | NumDmg$ 2 | PowerUp$ true | Produced$ G")));
+    EXPECT_TRUE(mana->manaAbility);
+    EXPECT_TRUE(mana->numDmgOk);
+    EXPECT_EQ(mana->numDmg, 2);
+    EXPECT_TRUE(mana->powerUp);
+    EXPECT_EQ(mana->produced, "G");
+
+    const auto mg = MinigameSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ Clash | NumCards$ 3 | RememberClasher$ True | Zone$ Library")));
+    EXPECT_TRUE(mg->numCardsOk);
+    EXPECT_EQ(mg->numCards, 3);
+    EXPECT_TRUE(mg->rememberClasher);
+    EXPECT_EQ(mg->zone, "Library");
+
+    const auto rep = RepeatLineSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ Repeat | MaxRepeat$ 4 | RepeatCheckSVar$ X | SubAbility$ Next")));
+    EXPECT_EQ(rep->maxRepeat, "4");
+    EXPECT_EQ(rep->repeatCheckSVar, "X");
+    EXPECT_EQ(rep->subAbility, "Next");
+
+    const auto rs = ResolveSegmentSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ ChooseCard | ChoiceZone$ Graveyard | NumCards$ 3 | EmptyRemembered$ True | ClearRemembered$ True")));
+    EXPECT_TRUE(rs->choosesFromGraveyard);
+    EXPECT_EQ(rs->numCards, 3);
+    EXPECT_TRUE(rs->emptyRememberedRaw);
+    EXPECT_TRUE(rs->clearRemembered);
+
+    const auto rss = ResolveSegmentSupportSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ ChangeZone | Destination$ Hand | NoShuffle$ True | CharacteristicDefining$ True")));
+    EXPECT_EQ(rss->destination, "Hand");
+    EXPECT_TRUE(rss->noShuffle);
+    EXPECT_TRUE(rss->characteristicDefining);
+
+    const auto rt = ResolveTargetsSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Pump | TargetMin$ 0 | TargetMax$ 3 | TargetUnique$ True | CanRepeatModes$ true")));
+    EXPECT_TRUE(rt->targetMinOk);
+    EXPECT_EQ(rt->targetMin, 0);
+    EXPECT_EQ(rt->targetMinRaw, "0");
+    EXPECT_TRUE(rt->targetMaxOk);
+    EXPECT_EQ(rt->targetMax, 3);
+    EXPECT_TRUE(rt->targetUnique);
+    EXPECT_TRUE(rt->canRepeatModes);
+
+    const auto zl = ZoneLineSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ ChangeZone | AnyNumber$ True | WithTotalCardTypes$ 4 | Origin$ Hand | Destination$ Battlefield")));
+    EXPECT_TRUE(zl->anyNumber);
+    EXPECT_EQ(zl->withTotalCardTypes, 4);
+    EXPECT_EQ(zl->origin, "Hand");
+    EXPECT_EQ(zl->destination, "Battlefield");
 }

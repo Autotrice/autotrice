@@ -10,7 +10,7 @@
 #include "resolve_internal.h"
 
 #include <libcockatrice/rules/effect_limits.h>
-#include <libcockatrice/rules/link_specs/resolve_segment_support_link_spec.h>
+#include <libcockatrice/rules/effects/resolve_segment_support_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 
 using namespace resolveinternal;
@@ -87,7 +87,7 @@ bool basicLandMoveTouches(Server_Game *game,
                           const QString &selector)
 {
     const rules::ValidSelector moved =
-        rules::ValidSelector::parse(rules::ResolveSegmentSupportLinkSpec(move).changeType());
+        rules::ValidSelector::parse(rules::ResolveSegmentSupportSpec::cached(move)->changeTypeRaw);
     const rules::ValidSelector read = rules::ValidSelector::parse(selectorWithoutControllers(selector));
     if (!moved.isSupported() || !read.isSupported()) {
         return true;
@@ -111,15 +111,15 @@ bool linkTouchesLibrary(const rules::ScriptAbility &other)
                                               "Surveil",       "Shuffle",       "RearrangeTopOfLibrary",
                                               "ChangeZoneAll", "PeekAndReveal", "RevealHand"};
     return libraryApis.contains(other.api) ||
-           rules::ResolveSegmentSupportLinkSpec(other).origin().contains(QLatin1String("Library")) ||
-           rules::ResolveSegmentSupportLinkSpec(other).destination().contains(QLatin1String("Library"));
+           rules::ResolveSegmentSupportSpec::cached(other)->originRaw.contains(QLatin1String("Library")) ||
+           rules::ResolveSegmentSupportSpec::cached(other)->destinationRaw.contains(QLatin1String("Library"));
 }
 
 /// Whether another card, named by this resolve's memory, deals @p link's damage.
 bool readsCardDamageSource(const rules::ScriptAbility &link)
 {
-    const rules::ResolveSegmentSupportLinkSpec linkSpec{link};
-    const QString source = linkSpec.damageSource().trimmed();
+    const auto linkSpec = rules::ResolveSegmentSupportSpec::cached(link);
+    const QString source = linkSpec->damageSource;
     return (link.api == QLatin1String("DealDamage") || link.api == QLatin1String("DamageAll")) &&
            (source == QLatin1String("Remembered") || source == QLatin1String("ChosenCard") ||
             source == QLatin1String("Imprinted"));
@@ -129,54 +129,52 @@ bool readsCardDamageSource(const rules::ScriptAbility &link)
 /// may put the spell into a library, but it reads no card there.
 bool linkMovesOwnSpell(const rules::ScriptAbility &link)
 {
-    const rules::ResolveSegmentSupportLinkSpec linkSpec{link};
-    const QString defined = linkSpec.defined().trimmed();
-    return link.api == QLatin1String("ChangeZone") && !linkSpec.hasValidTgts() && !linkSpec.hasChangeType() &&
-           linkSpec.origin().trimmed() == QLatin1String("Stack") &&
-           (defined.isEmpty() || defined == QLatin1String("Parent"));
+    const auto linkSpec = rules::ResolveSegmentSupportSpec::cached(link);
+    const QString defined = linkSpec->defined;
+    return link.api == QLatin1String("ChangeZone") && !linkSpec->hasValidTgts && !linkSpec->hasChangeType &&
+           linkSpec->origin == QLatin1String("Stack") && (defined.isEmpty() || defined == QLatin1String("Parent"));
 }
 
 /// Whether @p link moves whole graveyards, picked by what is in them when it runs. A selector that reads the
 /// remembered cards is left out: the handler already adds a milled card it names.
 bool linkSweepsGraveyard(const rules::ScriptAbility &link)
 {
-    const rules::ResolveSegmentSupportLinkSpec linkSpec{link};
-    return link.api == QLatin1String("ChangeZoneAll") && linkSpec.origin().contains(QLatin1String("Graveyard")) &&
-           !linkSpec.changeType().contains(QLatin1String("IsRemembered"));
+    const auto linkSpec = rules::ResolveSegmentSupportSpec::cached(link);
+    return link.api == QLatin1String("ChangeZoneAll") && linkSpec->originRaw.contains(QLatin1String("Graveyard")) &&
+           !linkSpec->changeTypeRaw.contains(QLatin1String("IsRemembered"));
 }
 
 /// Whether @p link sweeps whole hands, picked by what is in them when it runs.
 bool linkSweepsHand(const rules::ScriptAbility &link)
 {
-    const rules::ResolveSegmentSupportLinkSpec linkSpec{link};
-    return link.api == QLatin1String("ChangeZoneAll") && linkSpec.origin().contains(QLatin1String("Hand"));
+    const auto linkSpec = rules::ResolveSegmentSupportSpec::cached(link);
+    return link.api == QLatin1String("ChangeZoneAll") && linkSpec->originRaw.contains(QLatin1String("Hand"));
 }
 
 /// Whether @p link puts cards into a hand when it runs (a bounce).
 bool linkFillsHand(const rules::ScriptAbility &link)
 {
-    const rules::ResolveSegmentSupportLinkSpec linkSpec{link};
+    const auto linkSpec = rules::ResolveSegmentSupportSpec::cached(link);
     return (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
-           linkSpec.destination().trimmed() == QLatin1String("Hand");
+           linkSpec->destination == QLatin1String("Hand");
 }
 
 /// Whether @p link shuffles a library when it runs: an explicit Shuffle, a move into or out of a library
 /// that shuffles, or a plain library search (it shuffles unless it says not to).
 bool linkShufflesLibrary(const rules::ScriptAbility &link)
 {
-    const rules::ResolveSegmentSupportLinkSpec linkSpec{link};
+    const auto linkSpec = rules::ResolveSegmentSupportSpec::cached(link);
     if (link.api == QLatin1String("Shuffle")) {
         return true;
     }
-    const QString origin = linkSpec.origin().trimmed();
-    const QString destination = linkSpec.destination().trimmed();
-    if (link.api == QLatin1String("ChangeZone") && origin == QLatin1String("Library") && !linkSpec.hasDefined() &&
-        !linkSpec.hasReorder() && linkSpec.shuffle().trimmed() != QLatin1String("False") &&
-        linkSpec.noShuffle().trimmed() != QLatin1String("True")) {
+    const QString origin = linkSpec->origin;
+    const QString destination = linkSpec->destination;
+    if (link.api == QLatin1String("ChangeZone") && origin == QLatin1String("Library") && !linkSpec->hasDefined &&
+        !linkSpec->hasReorder && linkSpec->shuffle != QLatin1String("False") && !linkSpec->noShuffle) {
         return true;
     }
     return (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
-           linkSpec.shuffle().trimmed() == QLatin1String("True") &&
+           linkSpec->shuffle == QLatin1String("True") &&
            (destination == QLatin1String("Library") || origin == QLatin1String("Library"));
 }
 
@@ -213,20 +211,19 @@ int tokenCopyPassLinks(const rules::CardFace &face,
                        int at)
 {
     int length = 0;
-    for (QString key = rules::ResolveSegmentSupportLinkSpec(loop).repeatSubAbility().trimmed(); !key.isEmpty();
-         ++length) {
+    for (QString key = rules::ResolveSegmentSupportSpec::cached(loop)->repeatSubAbility; !key.isEmpty(); ++length) {
         const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
         if (!inPass.isValid() || inPass.api != QLatin1String("CopyPermanent") || length >= links.size()) {
             return 0;
         }
-        key = rules::ResolveSegmentSupportLinkSpec(inPass).subAbility().trimmed();
+        key = rules::ResolveSegmentSupportSpec::cached(inPass)->subAbility;
     }
     int taken = 0;
     while (length > 0 && at + taken + length <= links.size()) {
         for (int i = 0; i < length; ++i) {
             const rules::ScriptAbility &link = links.at(at + taken + i);
-            if (link.api != QLatin1String("CopyPermanent") || !rules::ResolveSegmentSupportLinkSpec(link).hasNamed(
-                                                                  QString::fromLatin1(rules::kTokensReadAfterLoop))) {
+            if (link.api != QLatin1String("CopyPermanent") ||
+                !rules::ResolveSegmentSupportSpec::hasNamed(link, QString::fromLatin1(rules::kTokensReadAfterLoop))) {
                 return taken;
             }
         }
@@ -242,18 +239,18 @@ int tokenCopyPassLinks(const rules::CardFace &face,
 QStringList playerPassBody(const rules::CardFace &face, const rules::ScriptAbility &loop)
 {
     QStringList body;
-    if (!rules::ResolveSegmentSupportLinkSpec(loop).hasRepeatPlayers()) {
+    if (!rules::ResolveSegmentSupportSpec::cached(loop)->hasRepeatPlayers) {
         return body;
     }
     static const QSet<QString> mayPause = {"Discard", "Sacrifice", "Scry", "Surveil"};
-    for (QString key = rules::ResolveSegmentSupportLinkSpec(loop).repeatSubAbility().trimmed(); !key.isEmpty();) {
+    for (QString key = rules::ResolveSegmentSupportSpec::cached(loop)->repeatSubAbility; !key.isEmpty();) {
         const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
         if (!inPass.isValid() || !rules::plainBeforePause(inPass.api) || mayPause.contains(inPass.api) ||
             rules::asksExiledCardMove(inPass)) {
             return {};
         }
         body.append(inPass.api);
-        key = rules::ResolveSegmentSupportLinkSpec(inPass).subAbility().trimmed();
+        key = rules::ResolveSegmentSupportSpec::cached(inPass)->subAbility;
     }
     return body;
 }
@@ -291,14 +288,14 @@ bool branchPausableAt(const rules::CardFace &face,
                       int at)
 {
     QList<rules::ScriptAbility> after;
-    QString next = rules::ResolveSegmentSupportLinkSpec(branch).subAbility().trimmed();
+    QString next = rules::ResolveSegmentSupportSpec::cached(branch)->subAbility;
     for (int hops = 0; hops < rules::kMaxSubAbilityHops && !next.isEmpty(); ++hops) {
         const rules::ScriptAbility later = rules::ScriptAbility::parse(face.svars.value(next));
         if (!later.isValid()) {
             break;
         }
         after.append(later);
-        next = rules::ResolveSegmentSupportLinkSpec(later).subAbility().trimmed();
+        next = rules::ResolveSegmentSupportSpec::cached(later)->subAbility;
     }
     return rules::branchPausable(branch, links.mid(0, at), face.svars, after);
 }
@@ -306,8 +303,8 @@ bool branchPausableAt(const rules::CardFace &face,
 /// The marker of a `RepeatTypesFrom$` loop over this resolve's imprinted cards.
 bool isTypesMarker(const rules::ScriptAbility &link)
 {
-    const rules::ResolveSegmentSupportLinkSpec linkSpec{link};
-    return link.api == QLatin1String("RepeatEach") && linkSpec.hasRepeatTypesFrom();
+    const auto linkSpec = rules::ResolveSegmentSupportSpec::cached(link);
+    return link.api == QLatin1String("RepeatEach") && linkSpec->hasRepeatTypesFrom;
 }
 
 } // namespace
@@ -329,7 +326,7 @@ bool pausableChain(const rules::CardFace &face,
     QList<rules::ScriptAbility> links;
     QList<bool> voteLate; // Per link of links, a vote that waits for an earlier question
     for (int at = 0; at < allLinks.size(); ++at) {
-        if (!rules::ResolveSegmentSupportLinkSpec(allLinks.at(at)).hasConniveStage()) {
+        if (!rules::ResolveSegmentSupportSpec::cached(allLinks.at(at))->hasConniveStage) {
             links.append(allLinks.at(at));
             voteLate.append(
                 resolvesegment::lateLinkIs(lateLinks, at, resolvesegment::LateLink::Why::VoteAfterQuestion));
@@ -339,7 +336,7 @@ bool pausableChain(const rules::CardFace &face,
     // after that payment's ChangeZone link, which runs straight through ahead of it, so it is not part of the chain
     // read here.
     if (first.api == QLatin1String("Token") &&
-        rules::ResolveSegmentSupportLinkSpec(first).tokenRemembered().trimmed() == QLatin1String("ExiledCards") &&
+        rules::ResolveSegmentSupportSpec::cached(first)->tokenRemembered == QLatin1String("ExiledCards") &&
         links.size() > 1 && links.first().api == QLatin1String("ChangeZone")) {
         links.removeFirst();
         voteLate.removeFirst();
@@ -386,10 +383,10 @@ bool pausableChain(const rules::CardFace &face,
             // The caster's choice was asked while the chain was planned and the branch picked is spliced in
             // its place; an optional Repeat heading it runs as if it stood in the chain, so the walk goes on there.
             for (const QString &choice :
-                 rules::splitTrimmed(rules::ResolveSegmentSupportLinkSpec(step).choices(), ',')) {
+                 rules::splitTrimmed(rules::ResolveSegmentSupportSpec::cached(step)->choicesRaw, ',')) {
                 const rules::ScriptAbility branch = rules::ScriptAbility::parse(face.svars.value(choice));
                 const rules::ScriptAbility pass = rules::ScriptAbility::parse(
-                    face.svars.value(rules::ResolveSegmentSupportLinkSpec(branch).repeatSubAbility().trimmed()));
+                    face.svars.value(rules::ResolveSegmentSupportSpec::cached(branch)->repeatSubAbility));
                 if (rules::isOptionalRepeat(branch) && pass.isValid() && pass.api == links.at(i).api) {
                     step = branch;
                     break;
@@ -398,30 +395,28 @@ bool pausableChain(const rules::CardFace &face,
         }
         bool asksInPass = false; // a stop-checked Repeat whose pass asks: planned and run like an optional one
         if (step.api == QLatin1String("Repeat")) {
-            for (QString key = rules::ResolveSegmentSupportLinkSpec(step).repeatSubAbility().trimmed();
-                 !key.isEmpty();) {
+            for (QString key = rules::ResolveSegmentSupportSpec::cached(step)->repeatSubAbility; !key.isEmpty();) {
                 const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
                 asksInPass = asksInPass || rules::asksExiledCardMove(inPass);
-                key = rules::ResolveSegmentSupportLinkSpec(inPass).subAbility().trimmed();
+                key = rules::ResolveSegmentSupportSpec::cached(inPass)->subAbility;
             }
             asksInPass = asksInPass || rules::passAsks(step, face.svars);
         }
         if (rules::isOptionalRepeat(step) || asksInPass) {
             // Its own targets, one pass as written, then the marker that asks for the next pass
-            if (rules::ResolveSegmentSupportLinkSpec(step).hasValidTgts() &&
+            if (rules::ResolveSegmentSupportSpec::cached(step)->hasValidTgts &&
                 links.at(i++).api != QLatin1String("TargetOnly")) {
                 return false;
             }
             // A pass with a coin, die or choice was rewritten by its expansion; what it made must all run
             // straight through, up to the marker.
             bool lateExpanded = false;
-            for (QString key = rules::ResolveSegmentSupportLinkSpec(step).repeatSubAbility().trimmed();
-                 !key.isEmpty();) {
+            for (QString key = rules::ResolveSegmentSupportSpec::cached(step)->repeatSubAbility; !key.isEmpty();) {
                 const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
                 lateExpanded = lateExpanded || (inPass.isValid() && (inPass.api == QLatin1String("RollDice") ||
                                                                      inPass.api == QLatin1String("FlipCoin") ||
                                                                      inPass.api == QLatin1String("GenericChoice")));
-                key = rules::ResolveSegmentSupportLinkSpec(inPass).subAbility().trimmed();
+                key = rules::ResolveSegmentSupportSpec::cached(inPass)->subAbility;
             }
             if (lateExpanded) {
                 for (; i < links.size() && links.at(i).api != QLatin1String("Repeat"); ++i) {
@@ -434,7 +429,7 @@ bool pausableChain(const rules::CardFace &face,
                 }
             }
             for (QString key = lateExpanded ? QString()
-                                            : rules::ResolveSegmentSupportLinkSpec(step).repeatSubAbility().trimmed();
+                                            : rules::ResolveSegmentSupportSpec::cached(step)->repeatSubAbility;
                  !key.isEmpty(); ++i) {
                 const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
                 if (!inPass.isValid() || i >= links.size() || inPass.api != links.at(i).api ||
@@ -445,7 +440,7 @@ bool pausableChain(const rules::CardFace &face,
                        (inPass.api == QLatin1String("Bookkeeping") || inPass.api == QLatin1String("StoreSVar"))))) {
                     return false;
                 }
-                key = rules::ResolveSegmentSupportLinkSpec(inPass).subAbility().trimmed();
+                key = rules::ResolveSegmentSupportSpec::cached(inPass)->subAbility;
             }
             if (i >= links.size() || links.at(i).api != QLatin1String("Repeat")) {
                 return false;
@@ -459,7 +454,7 @@ bool pausableChain(const rules::CardFace &face,
             i += passes - 1; // the loop's passes stand where its own link was
         } else if (step.isValid() && step.api == QLatin1String("RepeatEach") &&
                    links.at(i).api == QLatin1String("RepeatEach") &&
-                   rules::ResolveSegmentSupportLinkSpec(links.at(i)).hasRepeatPlayers() &&
+                   rules::ResolveSegmentSupportSpec::cached(links.at(i))->hasRepeatPlayers &&
                    !playerPassBody(face, step).isEmpty()) {
             // A deferred loop over players is spliced by the planning loop; its plain passes count as pausable.
         } else if (step.isValid() && step.api == QLatin1String("Branch") && i > 0 &&
@@ -506,7 +501,7 @@ bool pausableChain(const rules::CardFace &face,
                     }))) {
             return false;
         }
-        const QString sub = rules::ResolveSegmentSupportLinkSpec(step).subAbility().trimmed();
+        const QString sub = rules::ResolveSegmentSupportSpec::cached(step)->subAbility;
         step = sub.isEmpty() ? rules::ScriptAbility() : rules::ScriptAbility::parse(face.svars.value(sub));
     }
     return !step.isValid();
@@ -1104,7 +1099,7 @@ rules::ScriptAbility offeredRoot(Server_Game *game,
     }
     const int index = card->getOfferedTrigger();
     const auto chainOf = [&face](const rules::ScriptAbility &triggerLine) {
-        const QString execute = rules::ResolveSegmentSupportLinkSpec(triggerLine).execute().trimmed();
+        const QString execute = rules::ResolveSegmentSupportSpec::cached(triggerLine)->execute;
         return face.svars.contains(execute) ? rules::ScriptAbility::parse(face.svars.value(execute))
                                             : rules::ScriptAbility();
     };
@@ -1180,7 +1175,7 @@ QList<QPointer<Server_Card>> serverrules::memoryKeepersOf(Server_Game *game,
     const bool granted = !card->isOfferedAbility() && card->getOfferedTrigger() == rules::kGrantedTriggerOffer;
     const rules::ScriptAbility line =
         granted ? grantedTriggerLineOf(*face, card->getOfferedTriggerSvar().trimmed()) : root;
-    if (takenOff && rules::ResolveSegmentSupportLinkSpec(line).hasOptionalDecider()) {
+    if (takenOff && rules::ResolveSegmentSupportSpec::cached(line)->hasOptionalDecider) {
         return {};
     }
     QList<QPointer<Server_Card>> keepers{card->getOfferedTriggerSource()};
@@ -1227,7 +1222,7 @@ int serverrules::opponentWhoMayResolve(Server_Game *game,
     constexpr int maxLinks = 32; // a script whose links form a loop
     rules::ScriptAbility link = first;
     for (int i = 0; link.isValid(); ++i) {
-        if (i == maxLinks || rules::ResolveSegmentSupportLinkSpec(link).hasValidTgts()) {
+        if (i == maxLinks || rules::ResolveSegmentSupportSpec::cached(link)->hasValidTgts) {
             return -1;
         }
         link = linkAt(link, QStringLiteral("SubAbility"));
@@ -1240,14 +1235,14 @@ int serverrules::opponentWhoMayResolve(Server_Game *game,
         }
     };
     addWord(trigger, QStringLiteral("OptionalDecider"));
-    if (rules::ResolveSegmentSupportLinkSpec(first).hasUnlessCost()) {
-        words.append(
-            rules::ResolveSegmentSupportLinkSpec(first).unlessPayer().trimmed()); // none written: nobody we can name
+    if (rules::ResolveSegmentSupportSpec::cached(first)->hasUnlessCost) {
+        words.append(rules::ResolveSegmentSupportSpec::cached(first)->unlessPayer); // none written: nobody we can name
     }
     addWord(first, QStringLiteral("Chooser"));
     if (words.isEmpty()) {
-        addWord(first, rules::ResolveSegmentSupportLinkSpec(first).hasDefinedPlayer() ? QStringLiteral("DefinedPlayer")
-                                                                                      : QStringLiteral("Defined"));
+        addWord(first, rules::ResolveSegmentSupportSpec::cached(first)->hasDefinedPlayer
+                           ? QStringLiteral("DefinedPlayer")
+                           : QStringLiteral("Defined"));
     }
     EffectPlanContext ctx;
     ctx.game = game;
@@ -1317,11 +1312,10 @@ bool staticMaySetBasePt(const QList<Server_Player *> &players,
             const rules::CardFace *held = serverrules::faceOf(library, permanent);
             for (const rules::ScriptAbility &line : held ? held->statics : QList<rules::ScriptAbility>()) {
                 const bool ownOnly =
-                    rules::ResolveSegmentSupportLinkSpec(line).affected().trimmed() == QLatin1String("Card.Self") ||
-                    rules::ResolveSegmentSupportLinkSpec(line).characteristicDefining().trimmed() ==
-                        QLatin1String("True");
-                if ((rules::ResolveSegmentSupportLinkSpec(line).hasSetPower() ||
-                     rules::ResolveSegmentSupportLinkSpec(line).hasSetToughness()) &&
+                    rules::ResolveSegmentSupportSpec::cached(line)->affected == QLatin1String("Card.Self") ||
+                    rules::ResolveSegmentSupportSpec::cached(line)->characteristicDefining;
+                if ((rules::ResolveSegmentSupportSpec::cached(line)->hasSetPower ||
+                     rules::ResolveSegmentSupportSpec::cached(line)->hasSetToughness) &&
                     (permanent == subject || !ownOnly)) {
                     return true;
                 }

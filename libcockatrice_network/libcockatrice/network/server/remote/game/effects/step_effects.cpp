@@ -17,8 +17,6 @@
 #include "../server_mutators.h"
 #include "resolve_internal.h"
 
-#include <libcockatrice/rules/link_specs/fight_link_spec.h>
-#include <libcockatrice/rules/link_specs/resolve_segment_link_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 
 using namespace resolveinternal;

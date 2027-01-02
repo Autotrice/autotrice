@@ -17,9 +17,9 @@
 
 #include <QScopeGuard>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/rules/effects/fight_spec.h>
+#include <libcockatrice/rules/effects/resolve_segment_spec.h>
 #include <libcockatrice/rules/link_builder.h>
-#include <libcockatrice/rules/link_specs/fight_link_spec.h>
-#include <libcockatrice/rules/link_specs/resolve_segment_link_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 
 using namespace resolveinternal;
@@ -614,8 +614,8 @@ QString executeFightDamageBatch(damageplanner::DamagePlanner &damage,
                                 bool &asking)
 {
     damage.beginLink(link);
-    damage.excessSVar = rules::FightLinkSpec(link).excessSVar().trimmed();
-    damage.excessSVarCondition = rules::FightLinkSpec(link).excessSVarCondition().trimmed();
+    damage.excessSVar = rules::FightSpec::cached(link)->excessSVar;
+    damage.excessSVarCondition = rules::FightSpec::cached(link)->excessSVarCondition;
     damage.excessDamageTo.clear();
     damage.excessDamageCondition.clear();
     damage.dealExcessToPlayer = nullptr;
@@ -705,7 +705,7 @@ QSet<int> collectDeferTokenFightGroups(const SegmentContext &seg,
         if (candidate.api != QLatin1String("Fight")) {
             return false;
         }
-        QStringList pieces = rules::splitTrimmed(rules::ResolveSegmentLinkSpec(candidate).defined(),
+        QStringList pieces = rules::splitTrimmed(rules::ResolveSegmentSpec::cached(candidate)->definedRaw,
                                                  QStringLiteral(" & "), Qt::KeepEmptyParts);
         pieces.sort();
         return pieces == QStringList{QStringLiteral("Imprinted"), QStringLiteral("Remembered")};
@@ -724,13 +724,12 @@ QSet<int> collectDeferTokenFightGroups(const SegmentContext &seg,
                 if (one.api == QLatin1String("Cleanup")) {
                     continue;
                 }
-                if (rules::ResolveSegmentLinkSpec(one).hasConditionCheckSVar() ||
-                    rules::ResolveSegmentLinkSpec(one).hasConditionDefined()) {
+                if (rules::ResolveSegmentSpec::cached(one)->hasConditionCheckSVar ||
+                    rules::ResolveSegmentSpec::cached(one)->hasConditionDefined) {
                     tokenFight = false;
                     break;
                 }
-                if (one.api == QLatin1String("Token") &&
-                    rules::ResolveSegmentLinkSpec(one).rememberTokens().trimmed() == QLatin1String("True")) {
+                if (one.api == QLatin1String("Token") && rules::ResolveSegmentSpec::cached(one)->rememberTokens) {
                     ++tokens;
                 } else if (isImprintedRememberedFight(one)) {
                     ++fights;
@@ -813,11 +812,10 @@ void applyCleanupLink(const rules::ScriptAbility &cleanup,
                       int &supportedEffects)
 {
     // A spell has no stored memory, so what nothing remembered is known to be empty (Whirlpool Whelm).
-    if (rules::ResolveSegmentLinkSpec(cleanup).emptyRemembered() == QLatin1String("True") && !sourcePermanent &&
-        !remembered.produced) {
+    if (rules::ResolveSegmentSpec::cached(cleanup)->emptyRememberedRaw && !sourcePermanent && !remembered.produced) {
         remembered.cleared = true;
     }
-    if (rules::ResolveSegmentLinkSpec(cleanup).clearRemembered().trimmed() == QLatin1String("True")) {
+    if (rules::ResolveSegmentSpec::cached(cleanup)->clearRemembered) {
         remembered.cleared = true;
         remembered.cards.clear();
         remembered.lkiFacts.clear();
@@ -832,15 +830,15 @@ void applyCleanupLink(const rules::ScriptAbility &cleanup,
         remembered.playersProduced = false;
         remembered.damageSkipped = false;
     }
-    if (rules::ResolveSegmentLinkSpec(cleanup).clearNamedCard().trimmed() == QLatin1String("True") && sourcePermanent &&
-        sourcePermanent->getZone() && sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+    if (rules::ResolveSegmentSpec::cached(cleanup)->clearNamedCard && sourcePermanent && sourcePermanent->getZone() &&
+        sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
         // The name a permanent chose ends with the resolve: forget it (and its annotation line) for the next one.
         Step step{stepkind::Handler, {}, 0};
         step.effect = effecthandlers::makeClearNameEffect(sourcePermanent);
         steps.append(step);
         ++supportedEffects;
     }
-    if (rules::ResolveSegmentLinkSpec(cleanup).clearImprinted().trimmed() == QLatin1String("True")) {
+    if (rules::ResolveSegmentSpec::cached(cleanup)->clearImprinted) {
         // The source permanent keeps what earlier activations imprinted (and this resolve's dig adds more
         // when the plan runs), so a clear drops those too: a later activation must not offer them again.
         QList<Server_Card *> forgetImprint = remembered.imprinted;
@@ -1213,9 +1211,9 @@ struct SegmentPlanner
         // A trigger cost that picks which source to sacrifice makes that card the `Sacrificed` one.
         const bool picksPayment =
             std::any_of(supportedLinks.cbegin(), supportedLinks.cend(), [](const rules::ScriptAbility &link) {
-                const rules::ResolveSegmentLinkSpec linkSpec{link};
-                const rules::DefinedSpec defined = rules::DefinedSpec::parse(linkSpec.defined());
-                return link.api == QLatin1String("Sacrifice") && linkSpec.hasAmount() &&
+                const auto linkSpec = rules::ResolveSegmentSpec::cached(link);
+                const rules::DefinedSpec defined = rules::DefinedSpec::parse(linkSpec->definedRaw);
+                return link.api == QLatin1String("Sacrifice") && linkSpec->hasAmount &&
                        defined.kind == rules::DefinedSpec::Kind::TriggeredSource && defined.plural;
             });
         if (paidSacrificed || paidDiscarded || usesResolveRefs(face, supportedLinks)) {
@@ -1530,7 +1528,7 @@ struct SegmentPlanner
         // seeks into the hand isn't there yet and would stay behind.
         if (const rules::ScriptAbility &sweep = supportedLinks.at(linkIndex);
             sweep.api == QLatin1String("ChangeZoneAll") &&
-            rules::ResolveSegmentLinkSpec(sweep).origin().contains(QLatin1String("Hand"))) {
+            rules::ResolveSegmentSpec::cached(sweep)->originRaw.contains(QLatin1String("Hand"))) {
             for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
                 const QString &added = supportedLinks.at(earlier).api;
                 if (added == QLatin1String("Seek") || added == QLatin1String("MakeCard")) {
@@ -1637,7 +1635,7 @@ struct SegmentPlanner
                     return std::nullopt;
                 }
                 QList<Target> found = linkTargets.value(linkIndex);
-                if (found.isEmpty() && !rules::ResolveSegmentLinkSpec(lateLink).hasValidTgts()) {
+                if (found.isEmpty() && !rules::ResolveSegmentSpec::cached(lateLink)->hasValidTgts) {
                     found = latestTargets;
                 }
                 if (found.size() == 1) {
@@ -1768,7 +1766,7 @@ struct SegmentPlanner
         // destroyed cards to be in it (Glyph of Reincarnation), so a destroy is a move for it too.
         handlerContext.rememberedMoved = false;
         if (!steps.isEmpty()) {
-            const bool picksFromGraveyard = rules::ResolveSegmentLinkSpec(link).choosesFromGraveyard();
+            const bool picksFromGraveyard = rules::ResolveSegmentSpec::cached(link)->choosesFromGraveyard;
             bool moves = false;
             for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
                 const rules::ScriptAbility &before = supportedLinks.at(earlier);
@@ -1795,7 +1793,7 @@ struct SegmentPlanner
         // changes what the Branch counts. Planned now it would read the count from before that link (a silent wrong
         // arm), so the plan pauses here; where it can't (no pausing allowed, a repeat pass, a no-op link), the
         // Branch stays manual with the old reason.
-        if (!steps.isEmpty() && rules::ResolveSegmentLinkSpec(link).hasNamed(rules::BranchPlan::sideKey()) &&
+        if (!steps.isEmpty() && rules::ResolveSegmentSpec::hasNamed(link, rules::BranchPlan::sideKey()) &&
             !branchTags.contains(linkIndex)) {
             bool armsBefore = false;
             rules::linkfacts::Writes written;
@@ -1811,7 +1809,7 @@ struct SegmentPlanner
             if (!armsBefore && written.any) {
                 const rules::ScriptAbility probe =
                     rules::BranchProbeLink{
-                        .branchConditionSVar = rules::ResolveSegmentLinkSpec(link).conditionCheckSVar().trimmed(),
+                        .branchConditionSVar = rules::ResolveSegmentSpec::cached(link)->conditionCheckSVar,
                     }
                         .toAbility();
                 // liveSvars, not face.svars: a value an earlier link stored (ExcessSVar$, StoreSVar$) is worked out
@@ -1851,10 +1849,10 @@ struct SegmentPlanner
             return true;
         }
         if (!steps.isEmpty() && allowPause && !isNoOpLink) {
-            const QString definedParam = rules::ResolveSegmentLinkSpec(link).defined(QStringLiteral("You")).trimmed();
-            const bool targetedLink = rules::ResolveSegmentLinkSpec(link).hasValidTgts();
-            const bool hasGate = rules::ResolveSegmentLinkSpec(link).hasConditionCheckSVar() ||
-                                 rules::ResolveSegmentLinkSpec(link).hasOrOtherConditionSVarCompare() ||
+            const QString definedParam = rules::ResolveSegmentSpec::cached(link)->definedOr(QStringLiteral("You"));
+            const bool targetedLink = rules::ResolveSegmentSpec::cached(link)->hasValidTgts;
+            const bool hasGate = rules::ResolveSegmentSpec::cached(link)->hasConditionCheckSVar ||
+                                 rules::ResolveSegmentSpec::cached(link)->hasOrOtherConditionSVarCompare ||
                                  rules::LinkGate::parse(linkGates.at(linkIndex)).present;
             bool shouldPause = false;
             if (api == QLatin1String("Scry") || api == QLatin1String("Surveil")) {
@@ -1863,9 +1861,9 @@ struct SegmentPlanner
             } else if (api == QLatin1String("GenericChoice")) {
                 // The choosers are asked once the reveal before this link has run.
                 shouldPause = true;
-            } else if (api == QLatin1String("Connive") && rules::ResolveSegmentLinkSpec(link).hasConniveStage()) {
+            } else if (api == QLatin1String("Connive") && rules::ResolveSegmentSpec::cached(link)->hasConniveStage) {
                 shouldPause = true; // The discard half of a connive whose draw was replaced, asked on the live hand
-            } else if (api == QLatin1String("SetState") && rules::ResolveSegmentLinkSpec(link).hasTurnUpStage()) {
+            } else if (api == QLatin1String("SetState") && rules::ResolveSegmentSpec::cached(link)->hasTurnUpStage) {
                 shouldPause = true; // the revealed card is shown before the caster is asked to turn it up
             } else if ((api == QLatin1String("Discard") || api == QLatin1String("Sacrifice")) &&
                        rules::pausedPick(link, &face.svars)) {
@@ -1880,7 +1878,7 @@ struct SegmentPlanner
                     const QList<Target> savedParent = parentTargets;
                     Server_Player *savedCtrl = targetedController;
                     Server_Player *savedOwn = targetedOwner;
-                    if (!rules::ResolveSegmentLinkSpec(link).hasValidTgts()) {
+                    if (!rules::ResolveSegmentSpec::cached(link)->hasValidTgts) {
                         parentTargets = latestTargets;
                     }
                     const QString prevRefusal = definedRefusal;
@@ -1998,17 +1996,17 @@ struct SegmentPlanner
     void resolveLinkTargets(int linkIndex, const rules::ScriptAbility &link, const QString &api, bool &skip)
     {
         skip = false;
-        if (!rules::ResolveSegmentLinkSpec(link).hasValidTgts()) {
+        if (!rules::ResolveSegmentSpec::cached(link)->hasValidTgts) {
             parentTargets = latestTargets; // an untargeted link's parent is the latest targeted link
             // "Choose up to one target ... create a token that's a copy of it" with no target chosen: nothing to copy.
             // A chain that never targets anything still reaches the handler, which refuses it.
             const bool copiesEarlierTarget =
                 (api == QLatin1String("CopyPermanent") || api == QLatin1String("Clone")) &&
-                rules::ResolveSegmentLinkSpec(link).defined().trimmed() == QLatin1String("Targeted");
+                rules::ResolveSegmentSpec::cached(link)->defined == QLatin1String("Targeted");
             if (copiesEarlierTarget && parentTargets.isEmpty() && chainTargets.isEmpty() &&
                 std::any_of(supportedLinks.cbegin(), supportedLinks.cbegin() + linkIndex,
                             [](const rules::ScriptAbility &each) {
-                                return rules::ResolveSegmentLinkSpec(each).hasValidTgts();
+                                return rules::ResolveSegmentSpec::cached(each)->hasValidTgts;
                             })) {
                 choiceResolvedToNoOp = true;
                 skip = true;
@@ -2016,24 +2014,24 @@ struct SegmentPlanner
             }
             // "Exile up to one target ... return that card": with no target chosen, the delayed trigger has no card
             // or owner to carry and is not set up.
-            const QString delayedRemember = rules::ResolveSegmentLinkSpec(link).rememberObjects();
-            const bool delayedNeedsTarget =
-                api == QLatin1String("DelayedTrigger") &&
-                (delayedRemember.contains(QLatin1String("Targeted")) ||
-                 delayedRemember.contains(QLatin1String("Remembered")) ||
-                 delayedRemember.contains(QLatin1String("ParentTarget")) ||
-                 rules::ResolveSegmentLinkSpec(link).validPlayer().contains(QLatin1String("IsTriggerRemembered")));
+            const QString delayedRemember = rules::ResolveSegmentSpec::cached(link)->rememberObjectsRaw;
+            const bool delayedNeedsTarget = api == QLatin1String("DelayedTrigger") &&
+                                            (delayedRemember.contains(QLatin1String("Targeted")) ||
+                                             delayedRemember.contains(QLatin1String("Remembered")) ||
+                                             delayedRemember.contains(QLatin1String("ParentTarget")) ||
+                                             rules::ResolveSegmentSpec::cached(link)->validPlayerRaw.contains(
+                                                 QLatin1String("IsTriggerRemembered")));
             if (delayedNeedsTarget && parentTargets.isEmpty() && chainTargets.isEmpty() &&
                 std::any_of(supportedLinks.cbegin(), supportedLinks.cbegin() + linkIndex,
                             [](const rules::ScriptAbility &each) {
-                                return rules::ResolveSegmentLinkSpec(each).hasValidTgts();
+                                return rules::ResolveSegmentSpec::cached(each)->hasValidTgts;
                             })) {
                 choiceResolvedToNoOp = true;
                 skip = true;
                 return;
             }
         }
-        if (rules::ResolveSegmentLinkSpec(link).hasValidTgts()) {
+        if (rules::ResolveSegmentSpec::cached(link)->hasValidTgts) {
             // This link acts on its own targets; one with none left does nothing.
             allTargets = linkTargets.value(linkIndex);
             parentTargets = latestTargets;
@@ -2077,14 +2075,13 @@ struct SegmentPlanner
             const bool resolveHasTargets = std::any_of(linkTargets.cbegin(), linkTargets.cend(),
                                                        [](const QList<Target> &each) { return !each.isEmpty(); });
             const bool actsWithoutTargets =
-                namesItselfBesideTargets(link) && !rules::ResolveSegmentLinkSpec(link).hasUnlessCost() &&
+                namesItselfBesideTargets(link) && !rules::ResolveSegmentSpec::cached(link)->hasUnlessCost &&
                 (resolveHasTargets || (droppedTargets.isEmpty() && card->getVanishedTargets() == 0));
             if (allTargets.isEmpty() && !actsWithoutTargets) {
                 choiceResolvedToNoOp = true; // an amount that worked out to no targets: a resolution that does nothing
                 // A Manifest that remembers its cards with no target player remembers nothing: the set is known
                 // (empty), so a later `Remembered$Amount` link reads 0 instead of an unknown amount.
-                if (api == QLatin1String("Manifest") &&
-                    rules::ResolveSegmentLinkSpec(link).rememberManifested().trimmed() == QLatin1String("True")) {
+                if (api == QLatin1String("Manifest") && rules::ResolveSegmentSpec::cached(link)->rememberManifested) {
                     remembered.produced = true;
                 }
                 // Up to one target with none chosen: nothing is removed and the remembered total is 0.
@@ -2095,7 +2092,7 @@ struct SegmentPlanner
                 // An up-to target link that remembers what it targets/affects remembers nothing: the set is known
                 // (empty), so a later `ConditionDefined$ Remembered` reads 0 instead of an unknown memory.
                 bool remembersNothing = false;
-                bool imprintsNothing = rules::ResolveSegmentLinkSpec(link).hasImprintCards();
+                bool imprintsNothing = rules::ResolveSegmentSpec::cached(link)->hasImprintCards;
                 for (const auto &param : link.params) {
                     if (param.second.trimmed() == QLatin1String("True")) {
                         if (param.first.startsWith(QLatin1String("Remember"))) {
@@ -2106,7 +2103,7 @@ struct SegmentPlanner
                         }
                     }
                 }
-                if (rules::ResolveSegmentLinkSpec(link).hasRememberObjects()) {
+                if (rules::ResolveSegmentSpec::cached(link)->hasRememberObjects) {
                     remembersNothing = true;
                 }
                 if (remembersNothing || imprintsNothing) {
@@ -2129,12 +2126,12 @@ struct SegmentPlanner
         // targeting link of the chain chose (all targets are chosen before the first link runs).
         QList<Target> effectParentTargets = parentTargets;
         if (effectParentTargets.isEmpty() && api == QLatin1String("Effect") &&
-            !rules::ResolveSegmentLinkSpec(link).hasValidTgts()) {
-            const QString rememberedParam = rules::ResolveSegmentLinkSpec(link).rememberObjects().trimmed();
+            !rules::ResolveSegmentSpec::cached(link)->hasValidTgts) {
+            const QString rememberedParam = rules::ResolveSegmentSpec::cached(link)->rememberObjects;
             if (rememberedParam == QLatin1String("Targeted") || rememberedParam == QLatin1String("ParentTarget") ||
-                rules::ResolveSegmentLinkSpec(link).imprintCards().trimmed() == QLatin1String("Targeted")) {
+                rules::ResolveSegmentSpec::cached(link)->imprintCards == QLatin1String("Targeted")) {
                 for (int later = linkIndex + 1; later < int(supportedLinks.size()); ++later) {
-                    if (rules::ResolveSegmentLinkSpec(supportedLinks.at(later)).hasValidTgts()) {
+                    if (rules::ResolveSegmentSpec::cached(supportedLinks.at(later))->hasValidTgts) {
                         effectParentTargets = linkTargets.value(later);
                         break;
                     }
@@ -2159,23 +2156,23 @@ struct SegmentPlanner
         // sees it. RememberAll$ remembers every card of RememberZone$ matching a selector (the battlefield when
         // no zone is given), ImprintCards$ keeps cards as imprinted. A forget needs no run: a remembered card
         // that moved is a new object and is already dropped.
-        const QString remember = rules::ResolveSegmentLinkSpec(link).rememberObjects().trimmed();
-        const QString rememberAll = rules::ResolveSegmentLinkSpec(link).rememberAll().trimmed();
-        const QString imprint = rules::ResolveSegmentLinkSpec(link).imprintCards().trimmed();
-        const QString forget = rules::ResolveSegmentLinkSpec(link).forgetObjects().trimmed();
+        const QString remember = rules::ResolveSegmentSpec::cached(link)->rememberObjects;
+        const QString rememberAll = rules::ResolveSegmentSpec::cached(link)->rememberAll;
+        const QString imprint = rules::ResolveSegmentSpec::cached(link)->imprintCards;
+        const QString forget = rules::ResolveSegmentSpec::cached(link)->forgetObjects;
         // Noted players: `NoteCards$ Self | NoteCardsFor$ <name>` records the Defined$ players under the name;
         // `ClearNotedCardsFor$ a,b` drops those names (the game keeps them across the chain's links).
-        if (rules::ResolveSegmentLinkSpec(link).hasCardsNotedFor() && handlerContext.game) {
+        if (rules::ResolveSegmentSpec::cached(link)->hasCardsNotedFor && handlerContext.game) {
             QList<Server_Player *> noting;
             const rules::PlayerSpec noteWho =
-                rules::PlayerSpec::parse(rules::ResolveSegmentLinkSpec(link).defined().trimmed());
+                rules::PlayerSpec::parse(rules::ResolveSegmentSpec::cached(link)->defined);
             if (const QString reason = definedresolver::resolvePlayers(noteWho, handlerContext, noting);
                 !reason.isEmpty()) {
                 return reason;
             }
             // __DropNotedFor (set by the choice splice): these players leave the other names first.
             for (const QString &dropName :
-                 rules::splitTrimmed(rules::ResolveSegmentLinkSpec(link).__DropNotedFor(), QLatin1Char(','))) {
+                 rules::splitTrimmed(rules::ResolveSegmentSpec::cached(link)->dropNotedForRaw, QLatin1Char(','))) {
                 QSet<int> kept = remembered.notedPlanned.contains(dropName)
                                      ? remembered.notedPlanned.value(dropName)
                                      : handlerContext.game->notedPlayers(dropName);
@@ -2197,7 +2194,7 @@ struct SegmentPlanner
                 steps.append(dropStep);
                 ++supportedEffects;
             }
-            const QString noteName = rules::ResolveSegmentLinkSpec(link).cardsNotedFor().trimmed();
+            const QString noteName = rules::ResolveSegmentSpec::cached(link)->cardsNotedFor;
             QSet<int> now = remembered.notedPlanned.contains(noteName) ? remembered.notedPlanned.value(noteName)
                                                                        : handlerContext.game->notedPlayers(noteName);
             QList<int> ids;
@@ -2211,9 +2208,9 @@ struct SegmentPlanner
             steps.append(step);
             ++supportedEffects;
         }
-        if (rules::ResolveSegmentLinkSpec(link).hasClearNotedCardsFor() && handlerContext.game) {
-            for (const QString &name :
-                 rules::splitTrimmed(rules::ResolveSegmentLinkSpec(link).clearNotedCardsFor(), QLatin1Char(','))) {
+        if (rules::ResolveSegmentSpec::cached(link)->hasClearNotedCardsFor && handlerContext.game) {
+            for (const QString &name : rules::splitTrimmed(
+                     rules::ResolveSegmentSpec::cached(link)->clearNotedCardsForRaw, QLatin1Char(','))) {
                 remembered.notedPlanned.insert(name, {});
                 Step step{stepkind::Handler, {}, 0};
                 step.effect = effecthandlers::makeNotedPlayersEffect(handlerContext.game, name, {}, true);
@@ -2249,7 +2246,7 @@ struct SegmentPlanner
             }
         }
         if (!rememberAll.isEmpty()) {
-            const QString zoneWord = rules::ResolveSegmentLinkSpec(link).rememberZone().trimmed();
+            const QString zoneWord = rules::ResolveSegmentSpec::cached(link)->rememberZone;
             // No RememberZone$ is the battlefield. Not the stack or command zone: remembering from them stays manual.
             const QString zoneName =
                 rules::forgeZoneToServerZoneIn(zoneWord.isEmpty() ? QStringLiteral("Battlefield") : zoneWord,
@@ -2492,13 +2489,13 @@ struct SegmentPlanner
         // (CR 608.2c): it is read once, at the first arm link the plan reaches (on the live board, the pause has run
         // the earlier links), and that verdict holds for both arms' later links, whatever the arm's planned steps do.
         bool pausedBranchRead = false;
-        if (rules::ResolveSegmentLinkSpec(link).hasNamed(rules::pausedBranchKey()) &&
-            rules::ResolveSegmentLinkSpec(link).hasConditionCheckSVar()) {
-            const QString side = rules::ResolveSegmentLinkSpec(link).named(rules::BranchPlan::sideKey()).trimmed();
+        if (rules::ResolveSegmentSpec::hasNamed(link, rules::pausedBranchKey()) &&
+            rules::ResolveSegmentSpec::cached(link)->hasConditionCheckSVar) {
+            const QString side = rules::ResolveSegmentSpec::named(link, rules::BranchPlan::sideKey()).trimmed();
             const bool trueSide = side.startsWith(QLatin1String("true "));
             // One verdict per Branch (its id in the chain), not per count: two Branches on one count with different
             // thresholds must not share it.
-            const QString branchId = rules::ResolveSegmentLinkSpec(link).named(rules::pausedBranchKey()).trimmed();
+            const QString branchId = rules::ResolveSegmentSpec::named(link, rules::pausedBranchKey()).trimmed();
             bool branchHolds = false;
             if (const auto found = pausedBranchVerdicts.constFind(branchId); found != pausedBranchVerdicts.constEnd()) {
                 branchHolds = *found;
@@ -2550,7 +2547,7 @@ struct SegmentPlanner
         // A link gated on the size of what a guarded remembering step remembers follows that step's verdict: when the
         // step was skipped the set is empty, and the guard measures its size as 0.
         gs.followsRememberedStep = rememberBound && guardedeffect::rememberedSizeGate(link, &face.svars);
-        if (rules::ResolveSegmentLinkSpec(link).hasConditionCheckSVar() && !pausedBranchRead) {
+        if (rules::ResolveSegmentSpec::cached(link)->hasConditionCheckSVar && !pausedBranchRead) {
             int left = 0;
             if (!guardedeffect::conditionAmount(link, handlerContext, &left)) {
                 out =
@@ -2630,14 +2627,14 @@ struct SegmentPlanner
 
     bool askOptionalLateConfirmation(const rules::ScriptAbility &link, const QString &api, LinkOutcome &out)
     {
-        if (rules::ResolveSegmentLinkSpec(link).hasOptionalLateDescription()) {
+        if (rules::ResolveSegmentSpec::cached(link)->hasOptionalLateDescription) {
             // The "you may" of an arm link of a Branch planned after a pause (rules::lateOptionalArmForm). Its
             // gates have held above, on the board the earlier links left (CR 608.2c), so the caster is asked now (CR
             // 608.2d). No: the link does nothing (a RememberAmount$ link leaves the known 0 the expansion recorded).
-            QString desc = rules::ResolveSegmentLinkSpec(link).spellDescription().trimmed();
+            QString desc = rules::ResolveSegmentSpec::cached(link)->spellDescription;
             if (desc.isEmpty() && (api == QLatin1String("RemoveCounter") || api == QLatin1String("PutCounter"))) {
-                const QString kind = rules::ResolveSegmentLinkSpec(link).counterType().trimmed().toLower();
-                const QString on = rules::ResolveSegmentLinkSpec(link).defined().trimmed();
+                const QString kind = rules::ResolveSegmentSpec::cached(link)->counterType.toLower();
+                const QString on = rules::ResolveSegmentSpec::cached(link)->defined;
                 const QString where = on.isEmpty() || on == QLatin1String("Self") ? nameOf(card) : QStringLiteral("it");
                 desc = api == QLatin1String("RemoveCounter")
                            ? QStringLiteral("remove the %1 counters from %2").arg(kind, where)
@@ -2673,30 +2670,29 @@ struct SegmentPlanner
             return QStringLiteral("this choice follows a reveal the server can't stop at; resolve it by hand");
         }
         const rules::ScriptAbility choice = link;
-        const QString whoChooses = rules::ResolveSegmentLinkSpec(choice).defined().trimmed();
+        const QString whoChooses = rules::ResolveSegmentSpec::cached(choice)->defined;
         const QList<Server_Player *> choosers =
             whoChooses.isEmpty() ? QList<Server_Player *>{caster} : definedPlayers(whoChooses);
         if (!definedRefusal.isEmpty()) {
             return definedRefusal;
         }
-        const bool tempRemember = rules::ResolveSegmentLinkSpec(choice).hasTempRemember();
-        const QStringList choiceNames = rules::ResolveSegmentLinkSpec(choice).choices().split(',', Qt::SkipEmptyParts);
+        const bool tempRemember = rules::ResolveSegmentSpec::cached(choice)->hasTempRemember;
+        const QStringList choiceNames = rules::ResolveSegmentSpec::cached(choice)->choicesComma;
         // A card the choice is gated on (ConditionDefined$ Imprinted) is spent once a picked branch clears or moves
         // it; the choosers after that one have nothing left to decide.
         const bool gatedOnImprinted =
-            rules::ResolveSegmentLinkSpec(linkGates.at(linkIndex)).conditionDefined().trimmed() ==
-            QLatin1String("Imprinted");
+            rules::ResolveSegmentSpec::cached(linkGates.at(linkIndex))->conditionDefined == QLatin1String("Imprinted");
         QList<rules::ScriptAbility> spliced;
         for (Server_Player *chooser : choosers) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickMode;
             spec.responderId = chooser->getPlayerId();
-            spec.text = rules::ResolveSegmentLinkSpec(choice).choicePrompt(
+            spec.text = rules::ResolveSegmentSpec::cached(choice)->choicePromptOr(
                 QStringLiteral("Choose one for %1").arg(nameOf(card)));
             for (const QString &name : choiceNames) {
                 const QString key = name.trimmed();
                 const rules::ScriptAbility option = rules::ScriptAbility::parse(face.svars.value(key));
-                spec.options.append({key, rules::ResolveSegmentLinkSpec(option).spellDescription(key)});
+                spec.options.append({key, rules::ResolveSegmentSpec::cached(option)->spellDescriptionOr(key)});
             }
             spec.min = 1;
             spec.max = 1;
@@ -2718,22 +2714,21 @@ struct SegmentPlanner
                 if (!parsed.isValid() || links >= 8) {
                     return QStringLiteral("this effect's choices can't be read; resolve it by hand");
                 }
-                spent = spent ||
-                        rules::ResolveSegmentLinkSpec(parsed).clearImprinted().trimmed() == QLatin1String("True") ||
+                spent = spent || rules::ResolveSegmentSpec::cached(parsed)->clearImprinted ||
                         (parsed.api == QLatin1String("ChangeZone") &&
-                         rules::ResolveSegmentLinkSpec(parsed).defined().trimmed() == QLatin1String("Imprinted"));
+                         rules::ResolveSegmentSpec::cached(parsed)->defined == QLatin1String("Imprinted"));
                 rules::ScriptAbility bound =
                     rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
-                if (tempRemember && links == 0 && rules::ResolveSegmentLinkSpec(bound).hasCardsNotedFor()) {
+                if (tempRemember && links == 0 && rules::ResolveSegmentSpec::cached(bound)->hasCardsNotedFor) {
                     // Stale notes: the chooser's pick replaces what they chose before, so a note an earlier cast
                     // left under another branch's name does not count again (Seize the Spotlight never clears).
                     QStringList others;
                     for (const QString &other : choiceNames) {
                         const rules::ScriptAbility sibling =
                             rules::ScriptAbility::parse(face.svars.value(other.trimmed()));
-                        const QString siblingName = rules::ResolveSegmentLinkSpec(sibling).cardsNotedFor().trimmed();
+                        const QString siblingName = rules::ResolveSegmentSpec::cached(sibling)->cardsNotedFor;
                         if (!siblingName.isEmpty() &&
-                            siblingName != rules::ResolveSegmentLinkSpec(bound).cardsNotedFor().trimmed()) {
+                            siblingName != rules::ResolveSegmentSpec::cached(bound)->cardsNotedFor) {
                             others << siblingName;
                         }
                     }
@@ -2742,7 +2737,7 @@ struct SegmentPlanner
                     }
                 }
                 spliced.append(bound);
-                key = rules::ResolveSegmentLinkSpec(parsed).subAbility().trimmed();
+                key = rules::ResolveSegmentSpec::cached(parsed)->subAbility;
             }
             if (gatedOnImprinted && spent) {
                 break;
@@ -2817,7 +2812,7 @@ struct SegmentPlanner
                                  (!passPlayer || handChangedPlayers.covers(passPlayer->getPlayerId()));
         QString landMoveBlockedBy;
         if (api == QLatin1String("Sacrifice") && boardChangedBy.isEmpty()) {
-            const QString sacValid = rules::ResolveSegmentLinkSpec(link).sacValid();
+            const QString sacValid = rules::ResolveSegmentSpec::cached(link)->sacValidRaw;
             for (const rules::ScriptAbility &moved : std::as_const(landMoves)) {
                 if (!rules::linkfacts::selectorSkipsBasicLands(sacValid, rules::linkfacts::basicLandsMoved(moved)) ||
                     basicLandMoveTouches(game, library, caster, moved, sacValid)) {
@@ -2905,13 +2900,12 @@ struct SegmentPlanner
             }
             int pickAmount = 0;
             if (randomLink) {
-                pickAmount = rules::ResolveSegmentLinkSpec(link).numCards(QStringLiteral("1")).trimmed().toInt();
+                pickAmount = rules::ResolveSegmentSpec::cached(link)->numCards;
             }
             // `RememberDiscarded$ True` remembers the cards this late pick takes. For a discard of the
             // whole hand they are the hand it will have, known here when no earlier step changed that player's
             // hand (steps name their player).
-            if (discardLink && !randomLink &&
-                rules::ResolveSegmentLinkSpec(link).rememberDiscarded().trimmed() == QLatin1String("True")) {
+            if (discardLink && !randomLink && rules::ResolveSegmentSpec::cached(link)->rememberDiscarded) {
                 for (const int id : pickPlayers) {
                     Server_Player *pick = nullptr;
                     for (Server_Player *candidate : players) {
@@ -3109,7 +3103,7 @@ struct SegmentPlanner
             int sign = 1;
             const QString amountKey = guardedeffect::lateAmountKey(api, sign);
             const QString amountText =
-                amountKey.isEmpty() ? QString() : rules::ResolveSegmentLinkSpec(link).named(amountKey).trimmed();
+                amountKey.isEmpty() ? QString() : rules::ResolveSegmentSpec::named(link, amountKey).trimmed();
             bool literal = false;
             amountText.toInt(&literal);
             if (!amountText.isEmpty() && !literal && guardedeffect::earlierLinkWrites(supportedLinks, linkIndex)) {
@@ -3303,9 +3297,8 @@ struct SegmentPlanner
                 if (stepGuard) {
                     int sign = 1;
                     const QString amountKey = guardedeffect::lateAmountKey(api, sign);
-                    const QString amountText = amountKey.isEmpty()
-                                                   ? QString()
-                                                   : rules::ResolveSegmentLinkSpec(link).named(amountKey).trimmed();
+                    const QString amountText =
+                        amountKey.isEmpty() ? QString() : rules::ResolveSegmentSpec::named(link, amountKey).trimmed();
                     bool literal = false;
                     amountText.toInt(&literal);
                     if (!amountText.isEmpty() && !literal &&
@@ -3547,15 +3540,15 @@ struct SegmentPlanner
         const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
         // Destroy and DealDamage with neither ValidTgts$ nor Defined$ act on the effect's own permanent (Defined$
         // Self); every other effect still reads a missing Defined$ as You.
-        QString defined = rules::ResolveSegmentLinkSpec(link)
-                              .defined((api == QLatin1String("Destroy") || api == QLatin1String("DealDamage"))
-                                           ? QStringLiteral("Self")
-                                           : QStringLiteral("You"))
+        QString defined = rules::ResolveSegmentSpec::cached(link)
+                              ->definedOr((api == QLatin1String("Destroy") || api == QLatin1String("DealDamage"))
+                                              ? QStringLiteral("Self")
+                                              : QStringLiteral("You"))
                               .trimmed();
         if (defined == QLatin1String("ParentTarget") && rules::playerDefinedApis().contains(api)) {
             defined = QStringLiteral("Targeted"); // The lone targeting parent is the chain's target
         }
-        const bool targeted = rules::ResolveSegmentLinkSpec(link).hasValidTgts();
+        const bool targeted = rules::ResolveSegmentSpec::cached(link)->hasValidTgts;
         if (api == QLatin1String("Nothing")) {
             choiceResolvedToNoOp = true;
             return LinkOutcome::skip(); // an explicit no-op link

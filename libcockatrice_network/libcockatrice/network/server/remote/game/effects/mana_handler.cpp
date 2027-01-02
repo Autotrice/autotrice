@@ -19,8 +19,8 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effects/mana_spec.h>
 #include <libcockatrice/rules/gap_report.h>
-#include <libcockatrice/rules/link_specs/mana_link_spec.h>
 #include <libcockatrice/rules/mana_provenance.h>
 #include <libcockatrice/rules/restricted_mana.h>
 #include <libcockatrice/rules/rules_primitives.h>
@@ -491,25 +491,25 @@ public:
             mana.params = {
                 {QStringLiteral("Produced"),
                  QStringLiteral("Combo ") + ordered.split(QString(), Qt::SkipEmptyParts).join(QLatin1Char(' '))},
-                {QStringLiteral("Amount"), rules::ManaLinkSpec(link).amount(QStringLiteral("1"))}};
+                {QStringLiteral("Amount"), rules::ManaSpec::cached(link)->amountRawOr(QStringLiteral("1"))}};
             for (const char *key : {"Defined", "RestrictValid"}) {
-                if (rules::ManaLinkSpec(link).hasNamed(QString::fromLatin1(key))) {
+                if (rules::ManaSpec::hasNamed(link, QString::fromLatin1(key))) {
                     mana.params.append(
-                        {QString::fromLatin1(key), rules::ManaLinkSpec(link).named(QString::fromLatin1(key))});
+                        {QString::fromLatin1(key), rules::ManaSpec::named(link, QString::fromLatin1(key))});
                 }
             }
             return plan(mana, ctx, out);
         }
+        const auto linkSpec = rules::ManaSpec::cached(link);
         if (link.api == QLatin1String("ActivateAbility")) {
-            if (rules::ManaLinkSpec(link).type().trimmed() != QLatin1String("Land") ||
-                rules::ManaLinkSpec(link).manaAbility().trimmed() != QLatin1String("True")) {
+            if (linkSpec->type != QLatin1String("Land") || !linkSpec->manaAbility) {
                 return QStringLiteral("only a land's mana ability can be activated here; do it by hand");
             }
             if (!ctx.game || !ctx.library) {
                 return QStringLiteral("the lands can't be tapped here; do it by hand");
             }
             QList<Server_Player *> who;
-            if (ctx.targeted && !rules::ManaLinkSpec(link).hasDefined()) {
+            if (ctx.targeted && !linkSpec->hasDefined) {
                 if (!ctx.targetPlayer || ctx.targets.size() > 1) {
                     return QStringLiteral("ActivateAbility needs exactly one target player; do it by hand");
                 }
@@ -518,7 +518,7 @@ public:
                 if (!ctx.definedPlayers) {
                     return QStringLiteral("who activates this can't be worked out here; do it by hand");
                 }
-                who = ctx.definedPlayers(rules::ManaLinkSpec(link).defined(QStringLiteral("You")).trimmed());
+                who = ctx.definedPlayers(linkSpec->definedOr(QStringLiteral("You")));
             }
             for (Server_Player *activator : who) {
                 const ManaTapper tapper(ctx.game, activator, *ctx.library);
@@ -554,9 +554,8 @@ public:
         if (link.api == QLatin1String("DrainMana")) {
             // DrainMana: the named players lose their whole pool, counters and restricted lots alike. With
             // `DrainMana$ True` the caster adds the mana they lost.
-            Server_Player *gainer =
-                rules::ManaLinkSpec(link).drainMana().trimmed() == QLatin1String("True") ? ctx.caster : nullptr;
-            const QString defined = rules::ManaLinkSpec(link).defined(QStringLiteral("You")).trimmed();
+            Server_Player *gainer = linkSpec->drainMana ? ctx.caster : nullptr;
+            const QString defined = linkSpec->definedOr(QStringLiteral("You"));
             if (!ctx.definedPlayers) {
                 return QStringLiteral("who loses this mana can't be worked out here; resolve it by hand");
             }
@@ -569,15 +568,14 @@ public:
             return QStringLiteral("Mana needs exactly one target player; add the mana by hand");
         }
         const bool receiverIsTarget =
-            ctx.targeted && (!rules::ManaLinkSpec(link).hasDefined() ||
-                             rules::ManaLinkSpec(link).defined().trimmed() == QLatin1String("Targeted"));
-        const QString produced = rules::ManaLinkSpec(link).produced().trimmed();
+            ctx.targeted && (!linkSpec->hasDefined || linkSpec->defined == QLatin1String("Targeted"));
+        const QString produced = linkSpec->produced;
         const QStringList tokens = produced.split(QLatin1Char(' '), Qt::SkipEmptyParts);
         int amount = 1;
         std::function<std::optional<int>(const QString &)> deferredAmount;
         if (tokens == QStringList{QStringLiteral("Chosen")}) {
             // `Count$Devotion.Chosen`: counted as the mana is added, once the chosen colour is stored.
-            deferredAmount = effectsupport::chosenColorAmount(rules::ManaLinkSpec(link).amount(), ctx);
+            deferredAmount = effectsupport::chosenColorAmount(linkSpec->amountRaw, ctx);
         }
         if (!deferredAmount &&
             !effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1"))) {
@@ -679,12 +677,11 @@ public:
         QList<Server_Player *> receivers;
         if (receiverIsTarget) {
             receivers.append(ctx.targetPlayer); // "target player adds {mana}"
-        } else if (rules::ManaLinkSpec(link).hasDefined() &&
-                   rules::ManaLinkSpec(link).defined().trimmed() != QLatin1String("You")) {
+        } else if (linkSpec->hasDefined && linkSpec->defined != QLatin1String("You")) {
             if (!ctx.definedPlayers) {
                 return QStringLiteral("who gets this mana can't be worked out here; add it by hand");
             }
-            receivers = ctx.definedPlayers(rules::ManaLinkSpec(link).defined().trimmed());
+            receivers = ctx.definedPlayers(linkSpec->defined);
         } else {
             receivers.append(ctx.caster);
         }
@@ -696,11 +693,11 @@ public:
             }
         }
         QString restrictedBy, restriction, chosenType, chosenColor;
-        if (rules::ManaLinkSpec(link).hasRestrictValid()) {
+        if (linkSpec->hasRestrictValid) {
             const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
             restrictedBy = source ? effecthandlers::nameOf(source) : QStringLiteral("");
             if (!source || !source->getFaceDown()) {
-                restriction = rules::ManaLinkSpec(link).restrictValid().trimmed();
+                restriction = linkSpec->restrictValid;
             }
             if (source) {
                 chosenType = source->getChosenType();
@@ -708,15 +705,14 @@ public:
             }
         }
         KeywordRider keywordRider;
-        if (rules::ManaLinkSpec(link).hasAddsKeywords()) {
-            for (const QString &word :
-                 rules::splitTrimmed(rules::ManaLinkSpec(link).addsKeywords(), QLatin1Char(','))) {
+        if (linkSpec->hasAddsKeywords) {
+            for (const QString &word : rules::splitTrimmed(linkSpec->addsKeywordsRaw, QLatin1Char(','))) {
                 if (!word.isEmpty()) {
                     keywordRider.keywords.append(word);
                 }
             }
-            keywordRider.valid = rules::ManaLinkSpec(link).addsKeywordsValid().trimmed();
-            keywordRider.permanent = rules::ManaLinkSpec(link).addsKeywordsUntil().trimmed().isEmpty();
+            keywordRider.valid = linkSpec->addsKeywordsValid;
+            keywordRider.permanent = linkSpec->addsKeywordsUntil.isEmpty();
             const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
             if (source) {
                 keywordRider.sourceId = source->getId();

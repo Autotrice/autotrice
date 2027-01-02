@@ -174,9 +174,9 @@ bool changeController(Server_Game *game,
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost_words.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/effects/game_line_spec.h>
 #include <libcockatrice/rules/hand_size_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
-#include <libcockatrice/rules/link_specs/game_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
@@ -1304,11 +1304,12 @@ Server_Player *Server_Game::searchControllerOf(const Server_Player *searcher) co
                 continue;
             }
             for (const rules::ScriptAbility &ability : printed->statics) {
+                const auto abilitySpec = rules::GameLineSpec::cached(ability);
                 if (ability.api != QLatin1String("Continuous") ||
-                    rules::GameLinkSpec(ability).controlOpponentsSearchingLibrary().trimmed() != QLatin1String("You")) {
+                    abilitySpec->controlOpponentsSearchingLibrary != QLatin1String("You")) {
                     continue;
                 }
-                const QString affected = rules::GameLinkSpec(ability).affected().trimmed();
+                const QString affected = abilitySpec->affected;
                 if ((affected != QLatin1String("Opponent") && affected != QLatin1String("Player.Opponent")) ||
                     !rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
                     continue;
@@ -2433,7 +2434,7 @@ QStringList activationKindsOfToken(const rules::CardScriptLibrary &library, Serv
     if (!ability.isValid()) {
         return {};
     }
-    const QString cost = rules::GameLinkSpec(ability).cost();
+    const QString cost = rules::GameLineSpec::cached(ability)->costRaw;
     QStringList kinds = activationKindsOfCost(rules::Cost::parse(cost));
     if (rules::isLoyaltyAbility(ability)) {
         kinds.append(QStringLiteral("Loyalty"));
@@ -5897,38 +5898,35 @@ OpeningHandForm readOpeningHandForm(const rules::CardFace &face, const QString &
     }
     const rules::ScriptAbility effect =
         rules::ScriptAbility::parse(face.svars.value(line.section(QLatin1Char(':'), 1, 1)));
+    const auto effectSpec = rules::GameLineSpec::cached(effect);
     if (!effect.isValid() || effect.api != QLatin1String("ChangeZone") ||
-        rules::GameLinkSpec(effect).destination().trimmed() != QLatin1String("Battlefield") ||
-        rules::GameLinkSpec(effect).origin().trimmed() != QLatin1String("Hand")) {
+        effectSpec->destination != QLatin1String("Battlefield") || effectSpec->origin != QLatin1String("Hand")) {
         return form;
     }
-    const QString next = rules::GameLinkSpec(effect).subAbility().trimmed();
+    const QString next = effectSpec->subAbility;
     if (!notFirst) {
         if (next.isEmpty()) {
             form.kind = OpeningHandForm::Begin;
         }
         return form;
     }
-    if (rules::GameLinkSpec(effect).defined().trimmed() != QLatin1String("Self") || next.isEmpty()) {
+    if (effectSpec->defined != QLatin1String("Self") || next.isEmpty()) {
         return form;
     }
     const rules::ScriptAbility put = rules::ScriptAbility::parse(face.svars.value(next));
-    bool numOk = false;
-    const int num = rules::GameLinkSpec(put).counterNum().trimmed().toInt(&numOk);
-    const QString type = rules::GameLinkSpec(put).counterType().trimmed();
-    const QString exileName = rules::GameLinkSpec(put).subAbility().trimmed();
-    if (!put.isValid() || put.api != QLatin1String("PutCounter") ||
-        rules::GameLinkSpec(put).defined().trimmed() != QLatin1String("Self") || !numOk || num < 1 || type.isEmpty() ||
-        exileName.isEmpty()) {
+    const auto putSpec = rules::GameLineSpec::cached(put);
+    const int num = putSpec->counterNum;
+    const QString type = putSpec->counterType;
+    const QString exileName = putSpec->subAbility;
+    if (!put.isValid() || put.api != QLatin1String("PutCounter") || putSpec->defined != QLatin1String("Self") ||
+        !putSpec->counterNumOk || num < 1 || type.isEmpty() || exileName.isEmpty()) {
         return form;
     }
     const rules::ScriptAbility exile = rules::ScriptAbility::parse(face.svars.value(exileName));
-    if (!exile.isValid() || exile.api != QLatin1String("ChangeZone") ||
-        rules::GameLinkSpec(exile).origin().trimmed() != QLatin1String("Hand") ||
-        rules::GameLinkSpec(exile).destination().trimmed() != QLatin1String("Exile") ||
-        rules::GameLinkSpec(exile).changeNum().trimmed() != QLatin1String("1") ||
-        rules::GameLinkSpec(exile).mandatory().trimmed() != QLatin1String("True") ||
-        rules::GameLinkSpec(exile).hasSubAbility() || rules::GameLinkSpec(exile).hasDefined()) {
+    const auto exileSpec = rules::GameLineSpec::cached(exile);
+    if (!exile.isValid() || exile.api != QLatin1String("ChangeZone") || exileSpec->origin != QLatin1String("Hand") ||
+        exileSpec->destination != QLatin1String("Exile") || exileSpec->changeNum != QLatin1String("1") ||
+        !exileSpec->mandatory || exileSpec->hasSubAbility || exileSpec->hasDefined) {
         return form;
     }
     form.kind = OpeningHandForm::NotFirst;
@@ -7068,11 +7066,11 @@ bool lossLineMayApply(const rules::ScriptAbility &line,
     if (line.api != QLatin1String("GameLoss")) {
         return false;
     }
-    if (!rules::GameLinkSpec(line).hasReplaceWith() &&
-        rules::GameLinkSpec(line).layer().trimmed() != QLatin1String("CantHappen")) {
+    const auto lineSpec = rules::GameLineSpec::cached(line);
+    if (!lineSpec->hasReplaceWith && lineSpec->layer != QLatin1String("CantHappen")) {
         return false;
     }
-    const QString zones = rules::GameLinkSpec(line).activeZones().trimmed();
+    const QString zones = lineSpec->activeZones;
     if (!zones.isEmpty()) {
         bool active = false;
         for (const QString &trimmed : rules::splitTrimmed(zones, QLatin1Char(','))) {
@@ -7088,14 +7086,14 @@ bool lossLineMayApply(const rules::ScriptAbility &line,
     } else if (heldEffect) {
         return false;
     }
-    const QString who = rules::GameLinkSpec(line).validPlayer().trimmed();
+    const QString who = lineSpec->validPlayer;
     if (who == QLatin1String("You") && holder != player) {
         return false;
     }
     if (who == QLatin1String("Opponent") && holder == player) {
         return false;
     }
-    const QString why = rules::GameLinkSpec(line).validLoseReason().trimmed();
+    const QString why = lineSpec->validLoseReason;
     return why.isEmpty() || why == reasonText;
 }
 
@@ -7353,9 +7351,10 @@ Server_Game::LossPlan Server_Game::planPlayerWouldLose(Server_Player *player,
             if (spec.kind == rules::ReplacementSpec::GameLossShieldLine) {
                 continue;
             }
-            const bool heldShape = rules::GameLinkSpec(line).activeZones().trimmed() == QLatin1String("Command") &&
-                                   rules::GameLinkSpec(line).validPlayer().trimmed() == QLatin1String("You") &&
-                                   rules::GameLinkSpec(line).hasReplaceWith() && !rules::GameLinkSpec(line).hasLayer();
+            const auto lineSpec = rules::GameLineSpec::cached(line);
+            const bool heldShape = lineSpec->activeZones == QLatin1String("Command") &&
+                                   lineSpec->validPlayer == QLatin1String("You") && lineSpec->hasReplaceWith &&
+                                   !lineSpec->hasLayer;
             if (!heldShape || held.controller != player) {
                 continue;
             }
