@@ -184,7 +184,7 @@ bool stopsPreventionItself(Server_Game *game, const rules::CardScriptLibrary &li
 bool preventsIntoCounters(const rules::ReplacementSpec &spec, const rules::ScriptAbility &line)
 {
     return spec.kind == rules::ReplacementSpec::DamageAmountLine &&
-           spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
+           spec.damageAmount().mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
            (rules::EffectSupportReplacementGatesLinkSpec(line).preventionEffect().trimmed() == QLatin1String("True") ||
             rules::EffectSupportReplacementGatesLinkSpec(line).prevent().trimmed() == QLatin1String("True"));
 }
@@ -292,17 +292,18 @@ rules::Match counterShieldHolds(Server_Game *game,
                                 const Server_Card *cause)
 {
     if (spec.kind != rules::ReplacementSpec::SelfCantBeCountered) {
-        const rules::Match selectors = counterSelectorsHold(library, spec.counterGrant, controller, spell, remembered);
+        const rules::Match selectors =
+            counterSelectorsHold(library, spec.counterGrant(), controller, spell, remembered);
         if (selectors != rules::Match::Yes) {
             return selectors;
         }
     }
     const rules::Match condition =
-        counterConditionHolds(game, library, spec.counterGrant.condition, controller, face, holder, spell);
+        counterConditionHolds(game, library, spec.counterGrant().condition, controller, face, holder, spell);
     if (condition != rules::Match::Yes) {
         return condition;
     }
-    return counterCauseHolds(library, spec.counterGrant, controller, cause);
+    return counterCauseHolds(library, spec.counterGrant(), controller, cause);
 }
 } // namespace
 
@@ -339,21 +340,21 @@ bool filtersRuleOut(const rules::CardScriptLibrary &library,
     if (subject.player) {
         event.subject = rules::LineEvent::Subject::Player;
         event.subjectIsYours = yesOrNo(subject.player == p);
-        return spec.filters.matches(holderZone, event) == rules::Match::No;
+        return spec.filters().matches(holderZone, event) == rules::Match::No;
     }
     if (!affected) {
         event.subject = rules::LineEvent::Subject::Unnamed;
-        return spec.filters.matches(holderZone, event) == rules::Match::No;
+        return spec.filters().matches(holderZone, event) == rules::Match::No;
     }
     // An Effect's card is not on the battlefield, so it is no card the words can be about.
     const bool isHolder = affected == holder && !holderZone.isEmpty();
     const Server_Card *source = holderZone.isEmpty() ? nullptr : holder;
     event.subjectIsHolder = yesOrNo(isHolder);
     if (affected->getFaceDown()) {
-        return spec.filters.matches(holderZone, event) == rules::Match::No; // what it is isn't known
+        return spec.filters().matches(holderZone, event) == rules::Match::No; // what it is isn't known
     }
     const auto ruledOut = [&](bool yours) {
-        return spec.filters.matches(holderZone, event, [&]() {
+        return spec.filters().matches(holderZone, event, [&]() {
             return serverrules::factsOf(library, affected, yours, isHolder,
                                         source && source->getParentCard() == affected, source);
         }) == rules::Match::No;
@@ -489,7 +490,7 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                     spec.kind == rules::ReplacementSpec::DamageBodyLine ||
                     (redirectsBlock &&
                      (spec.kind == rules::ReplacementSpec::GraveyardRedirect ||
-                      (spec.kind == rules::ReplacementSpec::MoveBodyLine && !spec.moveBody.foundSearching)));
+                      (spec.kind == rules::ReplacementSpec::MoveBodyLine && !spec.moveBody().foundSearching)));
                 if (blocks && (spec.events & events) && spec.matchesMove(origin, destination) &&
                     !ruledOut(spec, p, permanent, battlefield)) {
                     return permanent;
@@ -534,17 +535,17 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                 // A life-gain prevention over the Effect's remembered players is applied by replacedLifeGain.
                 const int lineIndex = int(&r - source.lines.constData());
                 const bool rememberedGainPrevention = spec.kind == rules::ReplacementSpec::LifeGainAmountLine &&
-                                                      spec.lifeGain.prevent && lineIndex >= 0 &&
+                                                      spec.lifeGain().prevent && lineIndex >= 0 &&
                                                       lineIndex < source.needsRememberedPlayer.size() &&
                                                       source.needsRememberedPlayer[lineIndex];
                 const bool effectApplied =
                     rememberedGainPrevention ||
                     (appliesDamageAmount && spec.kind == rules::ReplacementSpec::DamageAmountLine &&
-                     spec.damageAmount.mode != rules::ReplacementSpec::DamageAmount::ToCounters) ||
-                    ((spec.prevention.redirectTo.isEmpty() ? appliesPrevention : appliesDamageAmount) &&
+                     spec.damageAmount().mode != rules::ReplacementSpec::DamageAmount::ToCounters) ||
+                    ((spec.prevention().redirectTo.isEmpty() ? appliesPrevention : appliesDamageAmount) &&
                      (spec.kind == rules::ReplacementSpec::Unsupported ||
                       spec.kind == rules::ReplacementSpec::DamagePrevention) &&
-                     spec.prevention.supported()) ||
+                     spec.prevention().supported()) ||
                     (!redirectsBlock && (spec.kind == rules::ReplacementSpec::GraveyardRedirect ||
                                          spec.kind == rules::ReplacementSpec::MoveBodyLine)) ||
                     spec.kind == rules::ReplacementSpec::CounterAmountLine ||
@@ -585,11 +586,11 @@ rules::Match counterShieldMatch(Server_Game *game,
                 for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                     const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
                     if (spec.kind != rules::ReplacementSpec::GrantedCantBeCountered ||
-                        !(activated ? spec.counterGrant.activated : spec.counterGrant.triggered)) {
+                        !(activated ? spec.counterGrant().activated : spec.counterGrant().triggered)) {
                         continue;
                     }
                     const rules::Match condition =
-                        counterConditionHolds(game, library, spec.counterGrant.condition, p, face, permanent, spell);
+                        counterConditionHolds(game, library, spec.counterGrant().condition, p, face, permanent, spell);
                     if (condition == rules::Match::Yes) {
                         return rules::Match::Yes;
                     }
@@ -735,7 +736,7 @@ bool damageLineRuledOut(const rules::CardScriptLibrary &library,
         !hit.source->isOfferedTrigger()) {
         source = [&]() { return facts(hit.source, controller && hit.sourceControllerId == controller->getPlayerId()); };
     }
-    return spec.filters.matches(holderZone, event, victim, source) == rules::Match::No;
+    return spec.filters().matches(holderZone, event, victim, source) == rules::Match::No;
 }
 
 EventGateResult eventGate(Server_Game *game,

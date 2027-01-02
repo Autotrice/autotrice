@@ -47,7 +47,7 @@ TEST(TrainT5bReplPreventFilters, ActiveZonesBothZonesAreSupported)
 {
     const ReplacementSpec spec =
         parseLine("Event$ DamageDone | ActiveZones$ Battlefield,Command | ValidTarget$ Player | Prevent$ True");
-    EXPECT_TRUE(spec.prevention.permanentSupported()) << spec.prevention.permanentReasons.join(",").toStdString();
+    EXPECT_TRUE(spec.prevention().permanentSupported()) << spec.prevention().permanentReasons.join(",").toStdString();
 }
 
 TEST(TrainT5bReplPreventFilters, ActiveZonesOfAnotherZoneStaysManual)
@@ -66,8 +66,8 @@ TEST(TrainT5bReplPreventFilters, NamedCardSourceOnAPermanentLine)
     const ReplacementSpec spec =
         parseLine("Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ "
                   "You,Permanent.YouCtrl | ValidSource$ Card.NamedCard");
-    EXPECT_TRUE(spec.prevention.permanentSupported()) << spec.prevention.permanentReasons.join(",").toStdString();
-    EXPECT_FALSE(spec.prevention.anySource);
+    EXPECT_TRUE(spec.prevention().permanentSupported()) << spec.prevention().permanentReasons.join(",").toStdString();
+    EXPECT_FALSE(spec.prevention().anySource);
 }
 
 TEST(TrainT5bReplPreventFilters, NamedCardTargetOnAPermanentLine)
@@ -75,8 +75,8 @@ TEST(TrainT5bReplPreventFilters, NamedCardTargetOnAPermanentLine)
     const ReplacementSpec spec =
         parseLine("Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ "
                   "Permanent.NamedCard | ValidSource$ Creature");
-    EXPECT_TRUE(spec.prevention.permanentSupported()) << spec.prevention.permanentReasons.join(",").toStdString();
-    EXPECT_TRUE(spec.prevention.hasTargetCard);
+    EXPECT_TRUE(spec.prevention().permanentSupported()) << spec.prevention().permanentReasons.join(",").toStdString();
+    EXPECT_TRUE(spec.prevention().hasTargetCard);
 }
 
 TEST(TrainT5bReplPreventFilters, NamedCardSourceOnAnEffectLineStaysManual)
@@ -95,7 +95,7 @@ TEST(TrainT5bReplPreventFilters, FirstStrikeSourceIsSupported)
     const ReplacementSpec spec = parseLine(
         "Event$ DamageDone | Prevent$ True | ValidSource$ Creature.inZoneBattlefield+withFirst Strike | ValidTarget$ "
         "Creature.Self");
-    EXPECT_TRUE(spec.prevention.permanentSupported()) << spec.prevention.permanentReasons.join(",").toStdString();
+    EXPECT_TRUE(spec.prevention().permanentSupported()) << spec.prevention().permanentReasons.join(",").toStdString();
 }
 
 // ReplaceDamage$'s amount may be a named SVar holding the shield expression.
@@ -106,7 +106,7 @@ TEST(TrainT5bReplPreventFilters, ReplaceDamageShieldAmountHalfUp)
         "PreventionEffect$ True",
         {{"RD", "DB$ ReplaceDamage | Amount$ ShieldAmount"}, {"ShieldAmount", "ReplaceCount$DamageAmount/HalfUp"}});
     ASSERT_EQ(spec.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::HalfUp);
+    EXPECT_EQ(spec.damageAmount().mode, ReplacementSpec::DamageAmount::HalfUp);
 }
 
 TEST(TrainT5bReplPreventFilters, ReplaceDamageShieldAmountMinusOne)
@@ -116,8 +116,8 @@ TEST(TrainT5bReplPreventFilters, ReplaceDamageShieldAmountMinusOne)
         "PreventionEffect$ True",
         {{"RD", "DB$ ReplaceDamage | Amount$ ShieldAmount"}, {"ShieldAmount", "ReplaceCount$DamageAmount/Minus.1"}});
     ASSERT_EQ(spec.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::PreventAllButN);
-    EXPECT_EQ(spec.damageAmount.amount, 1);
+    EXPECT_EQ(spec.damageAmount().mode, ReplacementSpec::DamageAmount::PreventAllButN);
+    EXPECT_EQ(spec.damageAmount().amount, 1);
 }
 
 TEST(TrainT5bReplPreventFilters, ReplaceDamageShieldAmountHalfDown)
@@ -127,7 +127,7 @@ TEST(TrainT5bReplPreventFilters, ReplaceDamageShieldAmountHalfDown)
         "PreventionEffect$ True",
         {{"RD", "DB$ ReplaceDamage | Amount$ ShieldAmount"}, {"ShieldAmount", "ReplaceCount$DamageAmount/HalfDown"}});
     ASSERT_EQ(spec.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::HalfDown);
+    EXPECT_EQ(spec.damageAmount().mode, ReplacementSpec::DamageAmount::HalfDown);
 }
 
 TEST(TrainT5bReplPreventFilters, ReplaceDamageShieldAmountLiteral)
@@ -137,7 +137,7 @@ TEST(TrainT5bReplPreventFilters, ReplaceDamageShieldAmountLiteral)
                   "PreventionEffect$ True",
                   {{"RD", "DB$ ReplaceDamage | Amount$ ShieldAmount"}, {"ShieldAmount", "Number$3"}});
     ASSERT_EQ(spec.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::PreventN);
+    EXPECT_EQ(spec.damageAmount().mode, ReplacementSpec::DamageAmount::PreventN);
 }
 
 // A bare DamageDone line (no Prevent$, no ReplaceWith$) is still a line the parser names.

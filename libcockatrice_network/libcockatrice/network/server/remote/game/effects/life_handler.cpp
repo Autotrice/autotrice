@@ -255,7 +255,7 @@ const Server_Card *lifeReplacer(const EffectPlanContext &ctx, const Server_Playe
         rules::LineEvent event;
         event.subject = rules::LineEvent::Subject::Player;
         event.subjectIsYours = holder == player ? rules::Match::Yes : rules::Match::No;
-        return spec.filters.matches({}, event) != rules::Match::No;
+        return spec.filters().matches({}, event) != rules::Match::No;
     };
     for (Server_Player *holder : ctx.players) {
         for (const Server_Card *permanent : serverrules::permanentsOf(holder)) {

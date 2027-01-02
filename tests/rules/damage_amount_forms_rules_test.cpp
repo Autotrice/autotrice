@@ -44,16 +44,16 @@ TEST(DamageAmountForms, ThriceTriples)
 {
     const ReplacementSpec spec = replaceEffect("X", "ReplaceCount$DamageAmount/Thrice");
     ASSERT_EQ(spec.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(spec.damageAmount.mode, Mode::Triple);
-    EXPECT_EQ(replaceEffect("ReplaceCount$DamageAmount/Thrice").damageAmount.mode, Mode::Triple);
+    EXPECT_EQ(spec.damageAmount().mode, Mode::Triple);
+    EXPECT_EQ(replaceEffect("ReplaceCount$DamageAmount/Thrice").damageAmount().mode, Mode::Triple);
 }
 
 TEST(DamageAmountForms, MinusNIsNotPrevention)
 {
     const ReplacementSpec spec = replaceEffect("X", "ReplaceCount$DamageAmount/Minus.2");
     ASSERT_EQ(spec.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(spec.damageAmount.mode, Mode::Minus);
-    EXPECT_EQ(spec.damageAmount.amount, 2);
+    EXPECT_EQ(spec.damageAmount().mode, Mode::Minus);
+    EXPECT_EQ(spec.damageAmount().amount, 2);
     EXPECT_EQ(replaceEffect("X", "ReplaceCount$DamageAmount/Minus.0").kind, ReplacementSpec::Unsupported);
     EXPECT_EQ(replaceEffect("X", "ReplaceCount$DamageAmount/Minus.Y").kind, ReplacementSpec::Unsupported);
     // With `PreventionEffect$ True` a ReplaceEffect body is still refused.
@@ -68,7 +68,7 @@ TEST(DamageAmountForms, HalfUpIsPrevention)
     face.svars.insert("ShieldAmount", "ReplaceCount$DamageAmount/HalfUp");
     const ReplacementSpec real = ReplacementSpec::parse(face, face.replacements[0]);
     ASSERT_EQ(real.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(real.damageAmount.mode, Mode::HalfUp);
+    EXPECT_EQ(real.damageAmount().mode, Mode::HalfUp);
     // Without `PreventionEffect$ True` the line is not a prevention and stays manual.
     const char *plain = "Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DBReplace";
     CardFace noPrevention = face;
@@ -84,8 +84,8 @@ TEST(DamageAmountForms, AllButNKeepsN)
     face.svars.insert("ShieldAmount", "ReplaceCount$DamageAmount/Minus.1");
     const ReplacementSpec spec = ReplacementSpec::parse(face, face.replacements[0]);
     ASSERT_EQ(spec.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(spec.damageAmount.mode, Mode::PreventAllButN);
-    EXPECT_EQ(spec.damageAmount.amount, 1);
+    EXPECT_EQ(spec.damageAmount().mode, Mode::PreventAllButN);
+    EXPECT_EQ(spec.damageAmount().amount, 1);
 }
 
 TEST(DamageAmountForms, OtherShapesStayManual)
@@ -93,14 +93,14 @@ TEST(DamageAmountForms, OtherShapesStayManual)
     // HalfDown is a prevention too; a count the SVars resolve is read; a literal is.
     const ReplacementSpec halfDown = replaceDamage("X", "ReplaceCount$DamageAmount/HalfDown");
     ASSERT_EQ(halfDown.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(halfDown.damageAmount.mode, Mode::HalfDown);
+    EXPECT_EQ(halfDown.damageAmount().mode, Mode::HalfDown);
     const ReplacementSpec counted = replaceDamage("X", "Number$3");
     ASSERT_EQ(counted.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(counted.damageAmount.mode, Mode::PreventN);
-    EXPECT_EQ(counted.damageAmount.amountVar, QStringLiteral("X"));
+    EXPECT_EQ(counted.damageAmount().mode, Mode::PreventN);
+    EXPECT_EQ(counted.damageAmount().amountVar, QStringLiteral("X"));
     EXPECT_EQ(replaceEffect("X", "ReplaceCount$DamageAmount/HalfUp").kind, ReplacementSpec::Unsupported);
     const ReplacementSpec literal = replaceDamage("2");
     ASSERT_EQ(literal.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(literal.damageAmount.mode, Mode::PreventN);
-    EXPECT_EQ(literal.damageAmount.amount, 2);
+    EXPECT_EQ(literal.damageAmount().mode, Mode::PreventN);
+    EXPECT_EQ(literal.damageAmount().amount, 2);
 }

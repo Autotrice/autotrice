@@ -34,7 +34,7 @@ TEST(EtbTappedGlobalSpecTest, HolderTappedGatesGlobalTappedLine)
     const ReplacementSpec s = parse(face(global("IsPresent$ Card.Self+tapped | ", "ETBTapped"), "ETBTapped",
                                          "DB$ Tap | ETB$ True | Defined$ ReplacedCard"));
     EXPECT_EQ(s.kind, ReplacementSpec::EntersTappedLine);
-    EXPECT_EQ(s.entersTappedHolder, ReplacementSpec::HolderState::Tapped);
+    EXPECT_EQ(s.entersTappedHolder(), ReplacementSpec::HolderState::Tapped);
     EXPECT_TRUE(s.isApplied());
 }
 
@@ -43,7 +43,7 @@ TEST(EtbTappedGlobalSpecTest, HolderUntappedGatesGlobalUntappedLine)
     const ReplacementSpec s = parse(face(global("IsPresent$ Card.Self+untapped | ", "ETBUntapped"), "ETBUntapped",
                                          "DB$ Untap | ETB$ True | Defined$ ReplacedCard"));
     EXPECT_EQ(s.kind, ReplacementSpec::EntersUntappedLine);
-    EXPECT_EQ(s.entersTappedHolder, ReplacementSpec::HolderState::Untapped);
+    EXPECT_EQ(s.entersTappedHolder(), ReplacementSpec::HolderState::Untapped);
 }
 
 TEST(EtbTappedGlobalSpecTest, UngatedGlobalLineHasNoHolderState)
@@ -51,7 +51,7 @@ TEST(EtbTappedGlobalSpecTest, UngatedGlobalLineHasNoHolderState)
     const ReplacementSpec s =
         parse(face(global("", "ETBTapped"), "ETBTapped", "DB$ Tap | ETB$ True | Defined$ ReplacedCard"));
     EXPECT_EQ(s.kind, ReplacementSpec::EntersTappedLine);
-    EXPECT_EQ(s.entersTappedHolder, ReplacementSpec::HolderState::Any);
+    EXPECT_EQ(s.entersTappedHolder(), ReplacementSpec::HolderState::Any);
 }
 
 TEST(EtbTappedGlobalSpecTest, OtherIsPresentStaysManual)
@@ -68,7 +68,7 @@ TEST(EtbTappedGlobalSpecTest, NotYourTurnLandTapped)
     const ReplacementSpec s =
         parse(face(line, "LandTapped", "DB$ Tap | Defined$ Self | ETB$ True | ConditionPlayerTurn$ False"));
     EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
-    EXPECT_EQ(s.enterTapped.mode, ReplacementSpec::EnterTapped::ConditionNotYourTurn);
+    EXPECT_EQ(s.enterTapped().mode, ReplacementSpec::EnterTapped::ConditionNotYourTurn);
 
     // The "only on your turn" polarity and unknown extras stay manual.
     EXPECT_EQ(parse(face(line, "LandTapped", "DB$ Tap | Defined$ Self | ETB$ True | ConditionPlayerTurn$ True")).kind,

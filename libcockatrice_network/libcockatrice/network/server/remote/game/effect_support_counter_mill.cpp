@@ -207,7 +207,7 @@ rules::Match placementMatch(const rules::CardScriptLibrary &library,
     if (holder != placement.card && placement.entering.contains(holder)) {
         return rules::Match::No; // CR 614.12: it is not on the battlefield yet
     }
-    if (placement.byGameRule && spec.counterAmount.effectOnly) {
+    if (placement.byGameRule && spec.counterAmount().effectOnly) {
         return rules::Match::No;
     }
     rules::LineEvent event;
@@ -227,18 +227,18 @@ rules::Match placementMatch(const rules::CardScriptLibrary &library,
     if (placement.player) {
         event.subject = rules::LineEvent::Subject::Player;
         event.subjectIsYours = yesOrNo(placement.player == p);
-        return spec.filters.matches(holderZone, event);
+        return spec.filters().matches(holderZone, event);
     }
     if (!placement.card) {
         event.subject = rules::LineEvent::Subject::NewPermanent;
         if (placement.controller) {
             event.subjectIsYours = yesOrNo(placement.controller == p);
         }
-        return spec.filters.matches(holderZone, event);
+        return spec.filters().matches(holderZone, event);
     }
     const Server_CardZone *zone = placement.card->getZone();
     event.onBattlefield = !zone || zone->getName() == QLatin1String(ZoneNames::TABLE);
-    return spec.filters.matches(holderZone, event, [&]() {
+    return spec.filters().matches(holderZone, event, [&]() {
         return serverrules::factsOf(library, placement.card, placement.controller == p, placement.card == holder);
     });
 }
@@ -258,7 +258,7 @@ QList<rules::ReplacementSpec::CounterAmount> linesApplied(const rules::CardScrip
                            const rules::ReplacementSpec &spec) {
                            if (spec.kind == rules::ReplacementSpec::CounterAmountLine &&
                                placementMatch(library, placement, p, holder, zone, spec) == rules::Match::Yes) {
-                               lines.append(spec.counterAmount);
+                               lines.append(spec.counterAmount());
                            }
                            return false;
                        });
@@ -506,11 +506,12 @@ int replacedMillCount(const rules::CardScriptLibrary &library,
                 if (spec.kind == rules::ReplacementSpec::MillAmountLine) {
                     // A `You` line is about its holder's mill, an `Opponent` line about anyone else's, and a line
                     // with no player filter about every mill.
-                    if ((spec.millAmount.you && holder != miller) || (spec.millAmount.opponent && holder == miller)) {
+                    if ((spec.millAmount().you && holder != miller) ||
+                        (spec.millAmount().opponent && holder == miller)) {
                         continue;
                     }
-                    multiplier *= spec.millAmount.multiplier;
-                    add += spec.millAmount.add;
+                    multiplier *= spec.millAmount().multiplier;
+                    add += spec.millAmount().add;
                 } else {
                     unknown = unknown ? unknown : permanent;
                 }
@@ -564,7 +565,7 @@ int replacedEventBonus(const rules::CardScriptLibrary &library,
                     continue;
                 }
                 if (spec.kind == kind) {
-                    add += holder == player ? spec.eventBonus : 0; // every such line is about its holder
+                    add += holder == player ? spec.eventBonus() : 0; // every such line is about its holder
                 } else if (holder == player ||
                            rules::EffectSupportCounterMillLinkSpec(r).validPlayer().trimmed() != QLatin1String("You")) {
                     unknown = unknown ? unknown : permanent;
@@ -614,7 +615,7 @@ int replacedEventTimes(const rules::CardScriptLibrary &library,
                 }
                 if (spec.kind == rules::ReplacementSpec::RepeatEventLine) {
                     if (holder == player) { // every such line is about its holder
-                        times = qMin(times * spec.repeatTimes, 64);
+                        times = qMin(times * spec.repeatTimes(), 64);
                     }
                 } else {
                     unknown = unknown ? unknown : permanent;

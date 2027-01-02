@@ -347,17 +347,17 @@ TEST_F(TurnUpChoicesTest, TargetBodiesAreRead)
     };
     const rules::ReplacementSpec branch = replacementOf("Test Morph Choice");
     EXPECT_EQ(branch.kind, rules::ReplacementSpec::TurnFaceUpPromptLine);
-    EXPECT_EQ(branch.turnFaceUpPrompt.kind, rules::ReplacementSpec::TurnFaceUpPrompt::Kind::Branch);
-    EXPECT_EQ(branch.turnFaceUpPrompt.branches, (QStringList{"BigTough", "BigPower"}));
+    EXPECT_EQ(branch.turnFaceUpPrompt().kind, rules::ReplacementSpec::TurnFaceUpPrompt::Kind::Branch);
+    EXPECT_EQ(branch.turnFaceUpPrompt().branches, (QStringList{"BigTough", "BigPower"}));
     const rules::ReplacementSpec attach = replacementOf("Test Morph Attach");
     EXPECT_EQ(attach.kind, rules::ReplacementSpec::TurnFaceUpPromptLine);
-    EXPECT_EQ(attach.turnFaceUpPrompt.kind, rules::ReplacementSpec::TurnFaceUpPrompt::Kind::Attach);
-    EXPECT_TRUE(attach.turnFaceUpPrompt.optional);
+    EXPECT_EQ(attach.turnFaceUpPrompt().kind, rules::ReplacementSpec::TurnFaceUpPrompt::Kind::Attach);
+    EXPECT_TRUE(attach.turnFaceUpPrompt().optional);
     const rules::ReplacementSpec clone = replacementOf("Test Morph Copy");
     EXPECT_EQ(clone.kind, rules::ReplacementSpec::TurnFaceUpPromptLine);
-    EXPECT_EQ(clone.turnFaceUpPrompt.kind, rules::ReplacementSpec::TurnFaceUpPrompt::Kind::Clone);
-    EXPECT_TRUE(clone.turnFaceUpPrompt.optional);
-    EXPECT_EQ(clone.turnFaceUpPrompt.clone.duration, rules::CopySpec::Duration::UntilFaceDown);
+    EXPECT_EQ(clone.turnFaceUpPrompt().kind, rules::ReplacementSpec::TurnFaceUpPrompt::Kind::Clone);
+    EXPECT_TRUE(clone.turnFaceUpPrompt().optional);
+    EXPECT_EQ(clone.turnFaceUpPrompt().clone.duration, rules::CopySpec::Duration::UntilFaceDown);
 }
 
 // The plain flip path asks which form the permanent becomes, and applies it.

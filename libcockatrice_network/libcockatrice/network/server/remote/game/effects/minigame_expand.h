@@ -183,8 +183,8 @@ inline bool boardRedirectsMovesToLibrary(Server_Game *game, const rules::CardScr
             if (spec.kind == rules::ReplacementSpec::Inert || !(spec.events & rules::ReplacementSpec::MoveEvent)) {
                 continue;
             }
-            if ((spec.redirect.present && spec.redirect.newDestination == libraryWord) ||
-                (spec.moveBody.present && spec.moveBody.newDestination == libraryWord)) {
+            if ((spec.redirect().present && spec.redirect().newDestination == libraryWord) ||
+                (spec.moveBody().present && spec.moveBody().newDestination == libraryWord)) {
                 return true;
             }
         }

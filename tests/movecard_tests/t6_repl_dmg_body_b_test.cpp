@@ -293,8 +293,8 @@ TEST(DamageBodyChainSpec, ACounterBodyOnACreatureIsRead)
                                         "CounterNum$ ");
     const rules::ReplacementSpec spec = parseLine(line, body + QStringLiteral("1"));
     ASSERT_EQ(spec.kind, rules::ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(spec.damageAmount.mode, rules::ReplacementSpec::DamageAmount::ToCounters);
-    EXPECT_EQ(spec.damageAmount.counterAmount, 1);
+    EXPECT_EQ(spec.damageAmount().mode, rules::ReplacementSpec::DamageAmount::ToCounters);
+    EXPECT_EQ(spec.damageAmount().counterAmount, 1);
     // A count that is neither a number nor the damage stays manual.
     EXPECT_EQ(parseLine(line, body + QStringLiteral("X\nSVar:X:Count$Valid Creature")).kind,
               rules::ReplacementSpec::Unsupported);

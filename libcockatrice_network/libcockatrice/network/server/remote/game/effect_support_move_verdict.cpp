@@ -255,43 +255,43 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         if ((!graveyard && !body) || !spec.matchesMove(origin, destination)) {
             return false;
         }
-        if (graveyard && spec.redirect.activeInHand) {
+        if (graveyard && spec.redirect().activeInHand) {
             return false; // the card's own hand line: read from the hand below, never from the battlefield
         }
         // The two redirect shapes read the same fields; a Moved body also says where it sends the card and how.
-        const bool selfOnly = graveyard ? spec.redirect.selfOnly : spec.moveBody.selfOnly;
-        const bool excludeHolder = graveyard ? spec.redirect.excludeHolder : spec.moveBody.excludeHolder;
-        const rules::ValidSelector &validCard = graveyard ? spec.redirect.validCard : spec.moveBody.validCard;
-        const QString &dest = graveyard ? spec.redirect.newDestination : spec.moveBody.newDestination;
-        const int position = graveyard ? spec.redirect.libraryPosition : spec.moveBody.libraryPosition;
-        const bool shuffle = body && spec.moveBody.shuffle;
-        if (body && spec.moveBody.notCycled && cycled) {
+        const bool selfOnly = graveyard ? spec.redirect().selfOnly : spec.moveBody().selfOnly;
+        const bool excludeHolder = graveyard ? spec.redirect().excludeHolder : spec.moveBody().excludeHolder;
+        const rules::ValidSelector &validCard = graveyard ? spec.redirect().validCard : spec.moveBody().validCard;
+        const QString &dest = graveyard ? spec.redirect().newDestination : spec.moveBody().newDestination;
+        const int position = graveyard ? spec.redirect().libraryPosition : spec.moveBody().libraryPosition;
+        const bool shuffle = body && spec.moveBody().shuffle;
+        if (body && spec.moveBody().notCycled && cycled) {
             return false;
         }
-        if (body && spec.moveBody.foundSearching && !foundSearching) {
+        if (body && spec.moveBody().foundSearching && !foundSearching) {
             return false; // `FoundSearchingLibrary$ True`: only the card a library search found
         }
-        if (body && spec.moveBody.exiledWithEffectSource && !fromEffect) {
+        if (body && spec.moveBody().exiledWithEffectSource && !fromEffect) {
             verdict.blocker = holder; // the link is the Effect's: a permanent's own line has none to write
             return true;
         }
-        if (body && spec.moveBody.notFizzled && cause == DiscardCause::Countered) {
+        if (body && spec.moveBody().notFizzled && cause == DiscardCause::Countered) {
             return false; // `Fizzle$ False`: a countered or fizzled spell is not redirected
         }
-        if (graveyard && spec.redirect.opponentCauseOnly && causeControllerId == p->getPlayerId()) {
+        if (graveyard && spec.redirect().opponentCauseOnly && causeControllerId == p->getPlayerId()) {
             return false; // its controller's own spell or ability made the discard
         }
-        if (graveyard && spec.redirect.effectDiscardOnly) {
+        if (graveyard && spec.redirect().effectDiscardOnly) {
             // Only a card leaving a hand can be discarded; whether an effect makes it is the caller's to say.
             if (origin != QLatin1String("Hand")) {
                 return false;
             }
-            if (cause != DiscardCause::Effect || (spec.redirect.opponentCauseOnly && causeControllerId < 0)) {
+            if (cause != DiscardCause::Effect || (spec.redirect().opponentCauseOnly && causeControllerId < 0)) {
                 verdict.blocker = holder; // a cost, or a caller that can't tell: by hand
                 return true;
             }
         }
-        if (body && spec.moveBody.castMayPlay) {
+        if (body && spec.moveBody().castMayPlay) {
             // The line applies to the spell only when this holder's own play permission let it be
             // cast ("a spell cast this way"): the cast's noted sources name the granting permanents and Effects.
             Server_Game *castGame = p ? p->getGame() : nullptr;
@@ -363,31 +363,31 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         // library move, where it can still matter, so a library redirect is kept). A `FoundSearchingLibrary$` line
         // still runs its follow-up (Opposition Agent's play permission) when the search already exiles the card.
         if (dest == destination && dest != QLatin1String("Library") &&
-            !(foundSearching && body && spec.moveBody.foundSearching)) {
+            !(foundSearching && body && spec.moveBody().foundSearching)) {
             return false;
         }
         MoveFollowUp followUp;
-        if (body && spec.moveBody.hasFollowUp()) {
+        if (body && spec.moveBody().hasFollowUp()) {
             followUp.face = &face;
-            followUp.svar = spec.moveBody.followUpSvar;
+            followUp.svar = spec.moveBody().followUpSvar;
             followUp.source = holder;
             followUp.moved = affected;
-            followUp.counterType = spec.moveBody.counterType;
-            followUp.counterAmount = spec.moveBody.counterAmount;
+            followUp.counterType = spec.moveBody().counterType;
+            followUp.counterAmount = spec.moveBody().counterAmount;
         }
         addResult(holder, zone, dest == QLatin1String("Library") ? position : 0, false, false, shuffle, followUp,
                   fromEffect && body ? effectId : -1,
                   body && rules::EffectSupportMoveVerdictLinkSpec(r).hasRetiresEffect(),
-                  body && spec.moveBody.exiledWithEffectSource, p ? p->getPlayerId() : -1);
+                  body && spec.moveBody().exiledWithEffectSource, p ? p->getPlayerId() : -1);
         if (verdict.blocker) {
             return true;
         }
-        if (graveyard && spec.redirect.reveal) {
+        if (graveyard && spec.redirect().reveal) {
             for (MoveChoice &have : results) {
                 have.reveal = have.reveal || have.redirector == holder;
             }
         }
-        if (graveyard && spec.redirect.optional) {
+        if (graveyard && spec.redirect().optional) {
             if (optionalHolder) {
                 verdict.blocker = holder; // two optional lines: not decided here
                 return true;
@@ -445,7 +445,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         const rules::CardFace *face = faceOf(library, affected);
         for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
-            if (!spec.moveBody.castMayPlay) {
+            if (!spec.moveBody().castMayPlay) {
                 continue; // only the may-play cast shape is judged here; the other self lines stay where they are
             }
             if (consider(const_cast<Server_Player *>(affectedController), affected, *face, r, false)) {
@@ -462,8 +462,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         const rules::CardFace *ownFace = faceOf(library, affected);
         for (const rules::ScriptAbility &r : ownFace ? ownFace->replacements : QList<rules::ScriptAbility>()) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*ownFace, r);
-            if (spec.kind != rules::ReplacementSpec::GraveyardRedirect || !spec.redirect.activeInHand ||
-                !spec.redirect.enterBattlefield) {
+            if (spec.kind != rules::ReplacementSpec::GraveyardRedirect || !spec.redirect().activeInHand ||
+                !spec.redirect().enterBattlefield) {
                 continue;
             }
             if (causeControllerId >= 0 && affectedOwner && causeControllerId == affectedOwner->getPlayerId()) {

@@ -77,17 +77,17 @@ const char *kScripts[][2] = {
     {"taintspell", "Name:Test Taint Spell\nTypes:Enchantment\n"
                    "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidSA$ Spell | ReplaceWith$ DBB\n"
                    "SVar:DBB:DB$ ReplaceMana | ReplaceType$ B\n"},
-    {"taintodd", "Name:Test Taint Odd\nTypes:Enchantment\n"
-                 "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land | Strange$ Thing | ReplaceWith$ DBB\n"
-                 "SVar:DBB:DB$ ReplaceMana | ReplaceType$ B\n"},
+    {"taintodd",
+     "Name:Test Taint Odd\nTypes:Enchantment\n"
+     "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land | Strange$ Thing | ReplaceWith$ DBB\n"
+     "SVar:DBB:DB$ ReplaceMana | ReplaceType$ B\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Twin", "Test Ritual", "Test Taint", "Test Taint Mountain", "Test Taint Mine", "Test Taint Big",
-          "Test Taint Grave", "Test Taint Spell", "Test Taint Odd"}) {
+    for (const char *name : {"Test Twin", "Test Ritual", "Test Taint", "Test Taint Mountain", "Test Taint Mine",
+                             "Test Taint Big", "Test Taint Grave", "Test Taint Spell", "Test Taint Odd"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -218,8 +218,6 @@ protected:
     }
 };
 
-
-
 bool isTapped(const Server_Card *card)
 {
     return card->getTapped();
@@ -235,18 +233,19 @@ TEST(ManaGateParseTest, ProduceManaIsNotInertAndKeepsItsFilters)
     EXPECT_FALSE(spec.isInert());
     EXPECT_EQ(spec.kind, rules::ReplacementSpec::ManaProduceLine);
     EXPECT_TRUE(spec.events & rules::ReplacementSpec::ManaEvent);
-    EXPECT_TRUE(spec.manaProduce.present);
-    EXPECT_TRUE(spec.manaProduce.hasValidCard);
-    EXPECT_EQ(spec.manaProduce.activator, rules::ReplacementSpec::ManaProduce::You);
-    EXPECT_TRUE(spec.manaProduce.hasAmount);
-    EXPECT_FALSE(spec.manaProduce.unreadable);
+    EXPECT_TRUE(spec.manaProduce().present);
+    EXPECT_TRUE(spec.manaProduce().hasValidCard);
+    EXPECT_EQ(spec.manaProduce().activator, rules::ReplacementSpec::ManaProduce::You);
+    EXPECT_TRUE(spec.manaProduce().hasAmount);
+    EXPECT_FALSE(spec.manaProduce().unreadable);
     // A line whose body the server can't read stays manual.
-    EXPECT_EQ(rules::ReplacementSpec::parse(face, rules::ScriptAbility::parse("Event$ ProduceMana | ReplaceWith$ Missing"))
-                  .kind,
-              rules::ReplacementSpec::Unsupported);
+    EXPECT_EQ(
+        rules::ReplacementSpec::parse(face, rules::ScriptAbility::parse("Event$ ProduceMana | ReplaceWith$ Missing"))
+            .kind,
+        rules::ReplacementSpec::Unsupported);
     const rules::ReplacementSpec odd = rules::ReplacementSpec::parse(
         face, rules::ScriptAbility::parse("Event$ ProduceMana | ValidCard$ Land | Mystery$ 1 | ReplaceWith$ X"));
-    EXPECT_TRUE(odd.manaProduce.unreadable);
+    EXPECT_TRUE(odd.manaProduce().unreadable);
     // Only GameLoss and GameWin stay inert; LoseMana is retired from the inert set.
     EXPECT_FALSE(
         rules::ReplacementSpec::parse(face, rules::ScriptAbility::parse("Event$ LoseMana | ReplaceWith$ X")).isInert());
@@ -282,8 +281,8 @@ TEST_F(ManaGateTest, ALineThatAppliesChangesTheMana)
     }
     CardToMove move;
     move.set_card_id(taint->getId());
-    ASSERT_EQ(players[1]->moveCard(ges2, zone(players[1], ZoneNames::TABLE), {&move}, zone(players[1], ZoneNames::GRAVE),
-                                   0, 0),
+    ASSERT_EQ(players[1]->moveCard(ges2, zone(players[1], ZoneNames::TABLE), {&move},
+                                   zone(players[1], ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
     Server_Card *second = put(players[0], "Forest");
     GameEventStorage ges3;
@@ -341,8 +340,8 @@ TEST_F(ManaGateTest, ManaAmountFilterSeparatesOneManaFromTwo)
 TEST_F(ManaGateTest, InactiveSpellOnlyAndUnreadableLines)
 {
     startGame();
-    put(players[1], "Test Taint Grave");   // ActiveZones$ Graveyard: not active on the battlefield
-    put(players[1], "Test Taint Spell");   // ValidSA$ Spell: a spell's mana, not a mana ability
+    put(players[1], "Test Taint Grave"); // ActiveZones$ Graveyard: not active on the battlefield
+    put(players[1], "Test Taint Spell"); // ValidSA$ Spell: a spell's mana, not a mana ability
     Server_Card *forest = put(players[0], "Forest");
     GameEventStorage ges;
     EXPECT_EQ(tap(players[0], forest, ges).code, Response::RespOk);

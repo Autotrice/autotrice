@@ -26,7 +26,7 @@ ReplacementSpec parse(const CardFace &f)
 /// parser described but could not support stays Unsupported and manual.
 void expectStillManual(const ReplacementSpec &s)
 {
-    if (s.redirect.supported()) {
+    if (s.redirect().supported()) {
         EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect);
         EXPECT_TRUE(s.isApplied());
     } else {
@@ -45,10 +45,10 @@ TEST(ReplacementRedirect, SelfDiesToExile)
         face(kSelf, "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard");
     const ReplacementSpec s = parse(f);
     expectStillManual(s);
-    EXPECT_TRUE(s.redirect.present);
-    EXPECT_TRUE(s.redirect.selfOnly);
-    EXPECT_EQ(s.redirect.newDestination, "Exile");
-    EXPECT_TRUE(s.redirect.supported()) << s.redirect.reasons.join(",").toStdString();
+    EXPECT_TRUE(s.redirect().present);
+    EXPECT_TRUE(s.redirect().selfOnly);
+    EXPECT_EQ(s.redirect().newDestination, "Exile");
+    EXPECT_TRUE(s.redirect().supported()) << s.redirect().reasons.join(",").toStdString();
     EXPECT_EQ(s.label, "Moved.Redir");
     EXPECT_EQ(s.reason(), "replacement:Moved.Redir");
     EXPECT_EQ(s.events, int(ReplacementSpec::MoveEvent));
@@ -59,25 +59,25 @@ TEST(ReplacementRedirect, SelfDiesToHandAndLibrary)
 {
     const ReplacementSpec hand = parse(face(kSelf, "DB$ ChangeZone | Destination$ Hand | Defined$ ReplacedCard"));
     expectStillManual(hand);
-    EXPECT_TRUE(hand.redirect.supported());
-    EXPECT_EQ(hand.redirect.newDestination, "Hand");
+    EXPECT_TRUE(hand.redirect().supported());
+    EXPECT_EQ(hand.redirect().newDestination, "Hand");
 
     const ReplacementSpec top = parse(face(kSelf, "DB$ ChangeZone | Destination$ Library | Defined$ ReplacedCard"));
     expectStillManual(top);
-    EXPECT_TRUE(top.redirect.supported());
-    EXPECT_EQ(top.redirect.newDestination, "Library");
-    EXPECT_EQ(top.redirect.libraryPosition, 0);
+    EXPECT_TRUE(top.redirect().supported());
+    EXPECT_EQ(top.redirect().newDestination, "Library");
+    EXPECT_EQ(top.redirect().libraryPosition, 0);
 
     const ReplacementSpec bottom =
         parse(face(kSelf, "DB$ ChangeZone | Destination$ Library | LibraryPosition$ -1 | Defined$ ReplacedCard"));
     expectStillManual(bottom);
-    EXPECT_TRUE(bottom.redirect.supported());
-    EXPECT_EQ(bottom.redirect.libraryPosition, -1);
+    EXPECT_TRUE(bottom.redirect().supported());
+    EXPECT_EQ(bottom.redirect().libraryPosition, -1);
 
     const ReplacementSpec odd =
         parse(face(kSelf, "DB$ ChangeZone | Destination$ Library | LibraryPosition$ 3 | Defined$ ReplacedCard"));
-    EXPECT_TRUE(odd.redirect.present);
-    EXPECT_FALSE(odd.redirect.supported());
+    EXPECT_TRUE(odd.redirect().present);
+    EXPECT_FALSE(odd.redirect().supported());
 }
 
 TEST(ReplacementRedirect, GlobalGraveyardToExile)
@@ -87,23 +87,23 @@ TEST(ReplacementRedirect, GlobalGraveyardToExile)
              "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard");
     const ReplacementSpec s = parse(f);
     expectStillManual(s);
-    EXPECT_TRUE(s.redirect.present);
-    EXPECT_FALSE(s.redirect.selfOnly);
-    EXPECT_FALSE(s.redirect.ownerFilterOpponent);
-    EXPECT_TRUE(s.redirect.validCard.isSupported());
-    EXPECT_TRUE(s.redirect.supported()) << s.redirect.reasons.join(",").toStdString();
+    EXPECT_TRUE(s.redirect().present);
+    EXPECT_FALSE(s.redirect().selfOnly);
+    EXPECT_FALSE(s.redirect().ownerFilterOpponent);
+    EXPECT_TRUE(s.redirect().validCard.isSupported());
+    EXPECT_TRUE(s.redirect().supported()) << s.redirect().reasons.join(",").toStdString();
 
     const CardFace graveyardZone =
         face("Event$ Moved | ActiveZones$ Graveyard | Destination$ Graveyard | ValidCard$ Card | ReplaceWith$ Redir",
              "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard");
-    EXPECT_FALSE(parse(graveyardZone).redirect.supported());
+    EXPECT_FALSE(parse(graveyardZone).redirect().supported());
 
     const CardFace plain = face("Event$ Moved | Destination$ Graveyard | ValidCard$ Card | ReplaceWith$ Redir",
                                 "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard");
     const ReplacementSpec p = parse(plain);
     expectStillManual(p);
-    EXPECT_TRUE(p.redirect.supported());
-    EXPECT_EQ(p.redirect.validCard.matches(CardFacts{}), Match::Yes);
+    EXPECT_TRUE(p.redirect().supported());
+    EXPECT_EQ(p.redirect().validCard.matches(CardFacts{}), Match::Yes);
 }
 
 TEST(ReplacementRedirect, OpponentOnlyVariant)
@@ -112,15 +112,15 @@ TEST(ReplacementRedirect, OpponentOnlyVariant)
                             "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard");
     const ReplacementSpec s = parse(f);
     expectStillManual(s);
-    EXPECT_TRUE(s.redirect.present);
-    EXPECT_TRUE(s.redirect.ownerFilterOpponent);
-    EXPECT_TRUE(s.redirect.supported());
+    EXPECT_TRUE(s.redirect().present);
+    EXPECT_TRUE(s.redirect().ownerFilterOpponent);
+    EXPECT_TRUE(s.redirect().supported());
     CardFacts mine;
     mine.ownerKnown = true;
     mine.youOwn = true;
-    EXPECT_EQ(s.redirect.validCard.matches(mine), Match::No);
+    EXPECT_EQ(s.redirect().validCard.matches(mine), Match::No);
     mine.youOwn = false;
-    EXPECT_EQ(s.redirect.validCard.matches(mine), Match::Yes);
+    EXPECT_EQ(s.redirect().validCard.matches(mine), Match::Yes);
 
     // Leyline of the Void's `!token` is now evaluated by ValidSelector.
     const CardFace leyline =
@@ -128,32 +128,32 @@ TEST(ReplacementRedirect, OpponentOnlyVariant)
              "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard");
     const ReplacementSpec l = parse(leyline);
     expectStillManual(l);
-    EXPECT_TRUE(l.redirect.ownerFilterOpponent);
-    EXPECT_TRUE(l.redirect.supported());
+    EXPECT_TRUE(l.redirect().ownerFilterOpponent);
+    EXPECT_TRUE(l.redirect().supported());
     CardFacts oppCard;
     oppCard.ownerKnown = true;
     oppCard.youOwn = false;
     oppCard.tokenKnown = true;
     oppCard.isToken = false;
-    EXPECT_EQ(l.redirect.validCard.matches(oppCard), Match::Yes);
+    EXPECT_EQ(l.redirect().validCard.matches(oppCard), Match::Yes);
     oppCard.isToken = true;
-    EXPECT_EQ(l.redirect.validCard.matches(oppCard), Match::No);
+    EXPECT_EQ(l.redirect().validCard.matches(oppCard), Match::No);
 
     // Color properties are supported; unknown selector properties stay manual.
     const CardFace colored =
         face("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Green+OppOwn | ReplaceWith$ Redir",
              "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard");
     const ReplacementSpec c = parse(colored);
-    EXPECT_TRUE(c.redirect.ownerFilterOpponent);
-    EXPECT_TRUE(c.redirect.supported());
+    EXPECT_TRUE(c.redirect().ownerFilterOpponent);
+    EXPECT_TRUE(c.redirect().supported());
 
     const CardFace oddProp =
         face("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.nonPurple+OppOwn | ReplaceWith$ Redir",
              "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard");
     const ReplacementSpec o = parse(oddProp);
     expectStillManual(o);
-    EXPECT_TRUE(o.redirect.ownerFilterOpponent);
-    EXPECT_FALSE(o.redirect.supported());
+    EXPECT_TRUE(o.redirect().ownerFilterOpponent);
+    EXPECT_FALSE(o.redirect().supported());
 }
 
 TEST(ReplacementRedirect, ExtrasGoIntoReasons)
@@ -161,38 +161,38 @@ TEST(ReplacementRedirect, ExtrasGoIntoReasons)
     const QString body = "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard";
     const ReplacementSpec cond = parse(face(QString(kSelf) + " | ConditionPresent$ Card.Self+counters_GE1_P1P1", body));
     expectStillManual(cond);
-    EXPECT_TRUE(cond.redirect.present);
-    EXPECT_FALSE(cond.redirect.supported());
-    EXPECT_TRUE(cond.redirect.reasons.contains("param.ConditionPresent"));
+    EXPECT_TRUE(cond.redirect().present);
+    EXPECT_FALSE(cond.redirect().supported());
+    EXPECT_TRUE(cond.redirect().reasons.contains("param.ConditionPresent"));
 
     const ReplacementSpec optional = parse(face(QString(kSelf) + " | Optional$ True", body));
-    EXPECT_FALSE(optional.redirect.supported());
-    EXPECT_TRUE(optional.redirect.reasons.contains("param.Optional"));
+    EXPECT_FALSE(optional.redirect().supported());
+    EXPECT_TRUE(optional.redirect().reasons.contains("param.Optional"));
 
     const ReplacementSpec lki = parse(face(QString(kSelf) + " | ValidLKI$ Creature.counters_GE1_P1P1", body));
-    EXPECT_FALSE(lki.redirect.supported());
-    EXPECT_TRUE(lki.redirect.reasons.contains("param.ValidLKI"));
+    EXPECT_FALSE(lki.redirect().supported());
+    EXPECT_TRUE(lki.redirect().reasons.contains("param.ValidLKI"));
 
     const ReplacementSpec shuffle =
         parse(face(kSelf, "DB$ ChangeZone | Destination$ Library | Defined$ ReplacedCard | Shuffle$ True"));
-    EXPECT_TRUE(shuffle.redirect.present);
-    EXPECT_FALSE(shuffle.redirect.supported());
-    EXPECT_TRUE(shuffle.redirect.reasons.contains("body.Shuffle"));
+    EXPECT_TRUE(shuffle.redirect().present);
+    EXPECT_FALSE(shuffle.redirect().supported());
+    EXPECT_TRUE(shuffle.redirect().reasons.contains("body.Shuffle"));
 
     const ReplacementSpec battlefield =
         parse(face(kSelf, "DB$ ChangeZone | Destination$ Battlefield | Defined$ ReplacedCard"));
-    EXPECT_FALSE(battlefield.redirect.supported());
-    EXPECT_TRUE(battlefield.redirect.reasons.contains("destination.Battlefield"));
+    EXPECT_FALSE(battlefield.redirect().supported());
+    EXPECT_TRUE(battlefield.redirect().reasons.contains("destination.Battlefield"));
 
     const ReplacementSpec colour =
         parse(face("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Red | ReplaceWith$ Redir", body));
-    EXPECT_TRUE(colour.redirect.present);
-    EXPECT_TRUE(colour.redirect.supported());
+    EXPECT_TRUE(colour.redirect().present);
+    EXPECT_TRUE(colour.redirect().supported());
 
     const ReplacementSpec oddSelector =
         parse(face("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.nonPurple | ReplaceWith$ Redir", body));
-    EXPECT_TRUE(oddSelector.redirect.present);
-    EXPECT_FALSE(oddSelector.redirect.supported());
+    EXPECT_TRUE(oddSelector.redirect().present);
+    EXPECT_FALSE(oddSelector.redirect().supported());
     expectStillManual(oddSelector);
 }
 
@@ -201,7 +201,7 @@ TEST(ReplacementRedirect, OtherLinesHaveNoRedirect)
     const CardFace tapped = face("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ Redir",
                                  "DB$ Tap | Defined$ Self | ETB$ True");
     const ReplacementSpec t = parse(tapped);
-    EXPECT_FALSE(t.redirect.present);
+    EXPECT_FALSE(t.redirect().present);
     EXPECT_EQ(t.kind, ReplacementSpec::SelfEntersTapped);
     EXPECT_TRUE(t.isApplied());
 
@@ -211,27 +211,27 @@ TEST(ReplacementRedirect, OtherLinesHaveNoRedirect)
     const ReplacementSpec bfExile =
         parse(face("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ Redir",
                    "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard"));
-    EXPECT_FALSE(bfExile.redirect.present);
+    EXPECT_FALSE(bfExile.redirect().present);
     expectStillManual(bfExile);
     const ReplacementSpec bf =
         parse(face("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ Redir",
                    "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard | FaceDown$ True"));
-    EXPECT_FALSE(bf.redirect.present);
+    EXPECT_FALSE(bf.redirect().present);
     expectStillManual(bf);
 
     const ReplacementSpec damage = parse(face("Event$ DamageDone | ValidTarget$ Card.Self | Prevent$ True"));
-    EXPECT_FALSE(damage.redirect.present);
+    EXPECT_FALSE(damage.redirect().present);
     EXPECT_EQ(damage.kind, ReplacementSpec::DamagePrevention); // Applied, not manual
     EXPECT_TRUE(damage.isApplied());
 
     const ReplacementSpec noBody = parse(face(kSelf));
-    EXPECT_FALSE(noBody.redirect.present);
+    EXPECT_FALSE(noBody.redirect().present);
     expectStillManual(noBody);
 
     const ReplacementSpec otherDefined = parse(face(kSelf, "DB$ ChangeZone | Destination$ Exile | Defined$ Self"));
-    EXPECT_FALSE(otherDefined.redirect.present);
+    EXPECT_FALSE(otherDefined.redirect().present);
 
-    EXPECT_FALSE(ReplacementSpec::parse(CardFace(), ScriptAbility()).redirect.present);
+    EXPECT_FALSE(ReplacementSpec::parse(CardFace(), ScriptAbility()).redirect().present);
 }
 
 TEST(ReplacementUntap, AddSVarIsIgnored)
@@ -253,7 +253,7 @@ TEST(ReplacementRedirect, ExistingFieldsUnchanged)
     EXPECT_EQ(s.events, int(ReplacementSpec::MoveEvent));
     EXPECT_EQ(s.origins, QStringList{"Battlefield"});
     EXPECT_EQ(s.destinations, QStringList{"Graveyard"});
-    EXPECT_TRUE(s.redirect.supported());
+    EXPECT_TRUE(s.redirect().supported());
     EXPECT_TRUE(s.matchesMove("Battlefield", "Graveyard"));
     EXPECT_FALSE(s.matchesMove("Battlefield", "Exile"));
     EXPECT_FALSE(s.matchesMove("Hand", "Graveyard"));
@@ -275,10 +275,10 @@ TEST(ReplacementEnterTapped, ConditionalAndPayLifeModes)
                        "ConditionCompare$ EQ0");
         const ReplacementSpec s = parse(f);
         EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
-        EXPECT_EQ(s.enterTapped.mode, ReplacementSpec::EnterTapped::ConditionPresent);
-        EXPECT_TRUE(s.enterTapped.selector.isSupported());
-        EXPECT_EQ(s.enterTapped.compare.op, ConditionCompare::EQ);
-        EXPECT_EQ(s.enterTapped.compare.value, 0);
+        EXPECT_EQ(s.enterTapped().mode, ReplacementSpec::EnterTapped::ConditionPresent);
+        EXPECT_TRUE(s.enterTapped().selector.isSupported());
+        EXPECT_EQ(s.enterTapped().compare.op, ConditionCompare::EQ);
+        EXPECT_EQ(s.enterTapped().compare.value, 0);
     }
 
     // Crowdland: PlayerCountOpponents$Amount.
@@ -291,9 +291,9 @@ TEST(ReplacementEnterTapped, ConditionalAndPayLifeModes)
         f.svars.insert("ETBCheck", "PlayerCountOpponents$Amount");
         const ReplacementSpec s = parse(f);
         EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
-        EXPECT_EQ(s.enterTapped.mode, ReplacementSpec::EnterTapped::ConditionOpponents);
-        EXPECT_EQ(s.enterTapped.compare.op, ConditionCompare::LT);
-        EXPECT_EQ(s.enterTapped.compare.value, 2);
+        EXPECT_EQ(s.enterTapped().mode, ReplacementSpec::EnterTapped::ConditionOpponents);
+        EXPECT_EQ(s.enterTapped().compare.op, ConditionCompare::LT);
+        EXPECT_EQ(s.enterTapped().compare.value, 2);
     }
 
     // Lowest life total land: PlayerCountPlayers$LowestLifeTotal.
@@ -305,9 +305,9 @@ TEST(ReplacementEnterTapped, ConditionalAndPayLifeModes)
         f.svars.insert("X", "PlayerCountPlayers$LowestLifeTotal");
         const ReplacementSpec s = parse(f);
         EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
-        EXPECT_EQ(s.enterTapped.mode, ReplacementSpec::EnterTapped::ConditionLowestLife);
-        EXPECT_EQ(s.enterTapped.compare.op, ConditionCompare::GT);
-        EXPECT_EQ(s.enterTapped.compare.value, 13);
+        EXPECT_EQ(s.enterTapped().mode, ReplacementSpec::EnterTapped::ConditionLowestLife);
+        EXPECT_EQ(s.enterTapped().compare.op, ConditionCompare::GT);
+        EXPECT_EQ(s.enterTapped().compare.value, 13);
     }
 
     // Shockland / bolt-land MDFC: UnlessCost$ PayLife<N> | UnlessPayer$ You.
@@ -319,8 +319,8 @@ TEST(ReplacementEnterTapped, ConditionalAndPayLifeModes)
                        "StackDescription$ enters tapped.");
         const ReplacementSpec s = parse(f);
         EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
-        EXPECT_EQ(s.enterTapped.mode, ReplacementSpec::EnterTapped::UnlessPayLife);
-        EXPECT_EQ(s.enterTapped.payLife, 2);
+        EXPECT_EQ(s.enterTapped().mode, ReplacementSpec::EnterTapped::UnlessPayLife);
+        EXPECT_EQ(s.enterTapped().payLife, 2);
     }
 
     // SNARL: UnlessCost$ Reveal<1/Type;Type/description>.
@@ -332,13 +332,13 @@ TEST(ReplacementEnterTapped, ConditionalAndPayLifeModes)
                        "Swamp> | UnlessPayer$ You | StackDescription$ enters tapped.");
         const ReplacementSpec s = parse(f);
         EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
-        EXPECT_EQ(s.enterTapped.mode, ReplacementSpec::EnterTapped::UnlessReveal);
+        EXPECT_EQ(s.enterTapped().mode, ReplacementSpec::EnterTapped::UnlessReveal);
         CardFacts swamp;
         swamp.typesKnown = true;
         swamp.types = {"Basic", "Land", "Swamp"};
-        EXPECT_EQ(s.enterTapped.selector.matches(swamp), Match::Yes);
+        EXPECT_EQ(s.enterTapped().selector.matches(swamp), Match::Yes);
         swamp.types = {"Basic", "Land", "Island"};
-        EXPECT_EQ(s.enterTapped.selector.matches(swamp), Match::No);
+        EXPECT_EQ(s.enterTapped().selector.matches(swamp), Match::No);
     }
 
     // Unsupported variants stay manual.
@@ -390,15 +390,15 @@ TEST(ReplacementCounterAmount, PlusOneDoubleAndOneFewer)
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
     EXPECT_TRUE(s.isApplied());
     EXPECT_EQ(s.events, int(ReplacementSpec::AddCounterEvent));
-    EXPECT_EQ(s.counterAmount.apply(2), 3);
-    EXPECT_EQ(s.filters.counterType, "P1P1");
+    EXPECT_EQ(s.counterAmount().apply(2), 3);
+    EXPECT_EQ(s.filters().counterType, "P1P1");
     s = counterLine(kCounters, "ReplaceCount$CounterNum/Twice");
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_EQ(s.counterAmount.apply(3), 6);
+    EXPECT_EQ(s.counterAmount().apply(3), 6);
     s = counterLine(kCounters, "X", "ReplaceCount$CounterNum/Minus.1");
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_EQ(s.counterAmount.apply(1), 0);
-    EXPECT_EQ(s.counterAmount.apply(0), 0);
+    EXPECT_EQ(s.counterAmount().apply(1), 0);
+    EXPECT_EQ(s.counterAmount().apply(0), 0);
 }
 
 TEST(ReplacementCounterAmount, UnreadableLinesStayManual)
@@ -408,7 +408,7 @@ TEST(ReplacementCounterAmount, UnreadableLinesStayManual)
     // automated: half, rounded down (Vorinclex, Halving Season).
     const ReplacementSpec half = counterLine(kCounters, "ReplaceCount$CounterNum/HalfDown");
     EXPECT_EQ(half.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_EQ(half.counterAmount.apply(5), 2);
+    EXPECT_EQ(half.counterAmount().apply(5), 2);
     EXPECT_EQ(counterLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ValidCounterType$ "
                           "P1P1 | ReplaceWith$ Rep",
                           "ReplaceCount$CounterNum/Twice")
@@ -434,9 +434,9 @@ TEST(ReplacementCounterAmount, YourTeamIsYouAndNoTypeMeansEveryKind)
     f.svars.insert("X", "ReplaceCount$CounterNum/Plus.1");
     const ReplacementSpec s = ReplacementSpec::parse(f, f.replacements[0]);
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_TRUE(s.filters.counterType.isEmpty());
-    EXPECT_EQ(s.counterAmount.apply(1), 2);
-    EXPECT_TRUE(s.filters.validCard.isSupported());
+    EXPECT_TRUE(s.filters().counterType.isEmpty());
+    EXPECT_EQ(s.counterAmount().apply(1), 2);
+    EXPECT_TRUE(s.filters().validCard.isSupported());
 }
 
 namespace
@@ -458,36 +458,36 @@ TEST(ReplacementCounterAmount, SourceYouAndPlayerYouLines)
         oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | "
                     "ValidObject$ Permanent.YouCtrl+inZoneBattlefield | ReplaceWith$ AddOneMoreCounters");
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_EQ(s.filters.sources, QStringList{"You"});
-    EXPECT_TRUE(s.filters.cards);
-    EXPECT_TRUE(s.filters.players.isEmpty());
+    EXPECT_EQ(s.filters().sources, QStringList{"You"});
+    EXPECT_TRUE(s.filters().cards);
+    EXPECT_TRUE(s.filters().players.isEmpty());
     // Lae'zel, Vlaakith's Champion: your creatures and planeswalkers, and you.
     s = oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | ValidObject$ "
                     "Creature.YouCtrl+inZoneBattlefield,Planeswalker.YouCtrl+inZoneBattlefield,You | "
                     "ReplaceWith$ AddOneMoreCounters");
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_EQ(s.filters.sources, QStringList{"You"});
-    EXPECT_TRUE(s.filters.cards);
-    EXPECT_EQ(s.filters.players, QStringList{"You"});
-    EXPECT_TRUE(s.filters.validCard.isSupported());
+    EXPECT_EQ(s.filters().sources, QStringList{"You"});
+    EXPECT_TRUE(s.filters().cards);
+    EXPECT_EQ(s.filters().players, QStringList{"You"});
+    EXPECT_TRUE(s.filters().validCard.isSupported());
     // Winding Constrictor: any player's counters on your artifacts and creatures; and counters on you.
     s = oneMoreLine(
         "Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ "
         "Artifact.YouCtrl+inZoneBattlefield,Creature.YouCtrl+inZoneBattlefield | ReplaceWith$ AddOneMoreCounters");
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_TRUE(s.filters.sources.isEmpty());
+    EXPECT_TRUE(s.filters().sources.isEmpty());
     s = oneMoreLine(
         "Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ AddOneMoreCounters");
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_EQ(s.filters.players, QStringList{"You"});
-    EXPECT_FALSE(s.filters.cards);
-    EXPECT_EQ(s.counterAmount.apply(1), 2);
+    EXPECT_EQ(s.filters().players, QStringList{"You"});
+    EXPECT_FALSE(s.filters().cards);
+    EXPECT_EQ(s.counterAmount().apply(1), 2);
 
     // ValidSource$ Opponent is read too (Vorinclex, Halving Season): the server passes who puts the counters.
     s = oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Opponent | "
                     "ValidCard$ Permanent.YouCtrl+inZoneBattlefield | ReplaceWith$ AddOneMoreCounters");
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_EQ(s.filters.sources, QStringList{"Opponent"});
+    EXPECT_EQ(s.filters().sources, QStringList{"Opponent"});
 
     // Sources and players the layer doesn't read stay manual.
     EXPECT_EQ(oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Card.Creature | "
@@ -510,9 +510,9 @@ TEST(ReplacementUntapPrevent, UntapLinesOnPermanents)
     CardFacts enchanted;
     enchanted.typesKnown = true;
     enchanted.types = {"Creature"};
-    EXPECT_EQ(aura.untapBlock.validCard.matches(enchanted), Match::No);
+    EXPECT_EQ(aura.untapBlock().validCard.matches(enchanted), Match::No);
     enchanted.sourceAttachedTo = true;
-    EXPECT_EQ(aura.untapBlock.validCard.matches(enchanted), Match::Yes);
+    EXPECT_EQ(aura.untapBlock().validCard.matches(enchanted), Match::Yes);
 
     // The plain self line keeps its own kind.
     EXPECT_EQ(
@@ -541,13 +541,13 @@ TEST(ReplacementUntapPrevent, DamagePreventionDamageParams2Shapes)
     const ReplacementSpec giant = parse(face(
         "Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Card.Self | DamageAmount$ LE3"));
     EXPECT_EQ(giant.kind, ReplacementSpec::DamagePrevention);
-    EXPECT_EQ(giant.prevention.amountOp, QStringLiteral("LE"));
-    EXPECT_EQ(giant.prevention.amountN, 3);
-    EXPECT_FALSE(giant.prevention.supported()); // an Effect's line does not read the amount
+    EXPECT_EQ(giant.prevention().amountOp, QStringLiteral("LE"));
+    EXPECT_EQ(giant.prevention().amountN, 3);
+    EXPECT_FALSE(giant.prevention().supported()); // an Effect's line does not read the amount
     const ReplacementSpec sanctuary = parse(
         face("Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | PlayerTurn$ True"));
     EXPECT_EQ(sanctuary.kind, ReplacementSpec::DamagePrevention);
-    EXPECT_TRUE(sanctuary.prevention.playerTurn);
+    EXPECT_TRUE(sanctuary.prevention().playerTurn);
     const ReplacementSpec armor = parse(face("Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | "
                                              "ValidTarget$ Creature.EnchantedBy | ValidSource$ Card.ChosenColor"));
     EXPECT_EQ(armor.kind, ReplacementSpec::DamagePrevention);
@@ -563,16 +563,16 @@ TEST(ReplacementUntapPrevent, DamagePreventionOnPermanents)
     const ReplacementSpec desert =
         parse(face("Event$ DamageDone | Prevent$ True | ValidSource$ Desert | ValidTarget$ Creature.Self"));
     EXPECT_EQ(desert.kind, ReplacementSpec::DamagePrevention);
-    EXPECT_TRUE(desert.prevention.permanentSupported());
+    EXPECT_TRUE(desert.prevention().permanentSupported());
     // automated: on an Effect's line `Self` is the Effect's holder card, which the server passes as the
     // line's holder, so the Effect form is read too.
-    EXPECT_TRUE(desert.prevention.supported());
+    EXPECT_TRUE(desert.prevention().supported());
 
     const ReplacementSpec you = parse(
         face("Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | IsCombat$ False"));
     EXPECT_EQ(you.kind, ReplacementSpec::DamagePrevention);
-    EXPECT_TRUE(you.prevention.nonCombatOnly);
-    EXPECT_TRUE(you.prevention.targetYou);
+    EXPECT_TRUE(you.prevention().nonCombatOnly);
+    EXPECT_TRUE(you.prevention().targetYou);
 
     // Conditional or unreadable shields stay manual.
     for (const char *line :
@@ -600,8 +600,8 @@ TEST(ReplacementRedirect, ValidLkiNamesTheDyingCard)
              exile);
     const ReplacementSpec s = parse(opp);
     EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect);
-    EXPECT_TRUE(s.redirect.supported()) << s.redirect.reasons.join(",").toStdString();
-    EXPECT_FALSE(s.redirect.selfOnly);
+    EXPECT_TRUE(s.redirect().supported()) << s.redirect().reasons.join(",").toStdString();
+    EXPECT_FALSE(s.redirect().selfOnly);
 
     // "Another creature" is the global line minus its holder: the server skips the holder.
     const CardFace other =
@@ -609,7 +609,7 @@ TEST(ReplacementRedirect, ValidLkiNamesTheDyingCard)
              "ValidLKI$ Creature.Other | ReplaceWith$ Redir",
              exile);
     EXPECT_EQ(parse(other).kind, ReplacementSpec::GraveyardRedirect);
-    EXPECT_TRUE(parse(other).redirect.excludeHolder);
+    EXPECT_TRUE(parse(other).redirect().excludeHolder);
 
     // ValidCard$ and ValidLKI$ together are ambiguous.
     const CardFace both = face("Event$ Moved | Destination$ Graveyard | ValidCard$ Card | ValidLKI$ Card.Black | "
@@ -624,17 +624,17 @@ TEST(ReplacementUntapPrevent, ConditionalUntapAndRelationalSourceFilters)
                           "Layer$ CantHappen | IsPresent$ Reflection.YouCtrl";
     const ReplacementSpec held = parse(face(untap + " | PresentCompare$ GE2"));
     EXPECT_EQ(held.kind, ReplacementSpec::UntapPrevention);
-    EXPECT_TRUE(held.untapBlock.condition.hasPresence);
-    EXPECT_EQ(held.untapBlock.condition.presentCompare.value, 2);
+    EXPECT_TRUE(held.untapBlock().condition.hasPresence);
+    EXPECT_EQ(held.untapBlock().condition.presentCompare.value, 2);
     EXPECT_EQ(parse(face(untap + " | PresentCompare$ Foo")).kind, ReplacementSpec::Unsupported);
 
     const QString prevent = "Event$ DamageDone | Prevent$ True | ValidSource$ ";
     const ReplacementSpec wall = parse(face(prevent + "Creature.blockedBySource | ValidTarget$ Creature.Self"));
     EXPECT_EQ(wall.kind, ReplacementSpec::DamagePrevention);
-    EXPECT_TRUE(wall.prevention.blockedByHolder);
-    EXPECT_FALSE(wall.prevention.supported()); // an Effect has no holder to be in combat
-    EXPECT_TRUE(parse(face(prevent + "Card.YouDontCtrl,Emblem.YouDontCtrl")).prevention.supported());
-    EXPECT_FALSE(parse(face(prevent + "You")).prevention.supported());
+    EXPECT_TRUE(wall.prevention().blockedByHolder);
+    EXPECT_FALSE(wall.prevention().supported()); // an Effect has no holder to be in combat
+    EXPECT_TRUE(parse(face(prevent + "Card.YouDontCtrl,Emblem.YouDontCtrl")).prevention().supported());
+    EXPECT_FALSE(parse(face(prevent + "You")).prevention().supported());
 }
 
 TEST(ReplacementEnterTapped, LiteralEntryCounters)
@@ -644,14 +644,14 @@ TEST(ReplacementEnterTapped, LiteralEntryCounters)
     f.svars.insert("Put", "DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ CHARGE | CounterNum$ 2");
     const ReplacementSpec s = parse(f);
     EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
-    EXPECT_EQ(s.enterTapped.counterType, "CHARGE");
-    EXPECT_EQ(s.enterTapped.counterCount, 2);
+    EXPECT_EQ(s.enterTapped().counterType, "CHARGE");
+    EXPECT_EQ(s.enterTapped().counterCount, 2);
 
     // Stun counters are entry counters too (the server applies the stun untap rule); computed amounts stay manual.
     f.svars.insert("Put", "DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ STUN | CounterNum$ 2");
     const ReplacementSpec stun = parse(f);
     EXPECT_EQ(stun.kind, ReplacementSpec::SelfEntersTapped);
-    EXPECT_EQ(stun.enterTapped.counterType, "STUN");
+    EXPECT_EQ(stun.enterTapped().counterType, "STUN");
     f.svars.insert("Put", "DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ CHARGE | CounterNum$ X");
     expectStillManual(parse(f));
 }
@@ -674,8 +674,8 @@ TEST(ReplacementDamageDoublers, HellbentDoublerIsAPermanentLine)
                                            "ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Permanent,Player | "
                                            "Hellbent$ True");
     EXPECT_EQ(anthem.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_TRUE(anthem.damageAmount.filter.hellbent);
-    EXPECT_EQ(anthem.damageAmount.mode, ReplacementSpec::DamageAmount::Double);
+    EXPECT_TRUE(anthem.damageAmount().filter.hellbent);
+    EXPECT_EQ(anthem.damageAmount().mode, ReplacementSpec::DamageAmount::Double);
     const ReplacementSpec bad = doubler("Event$ DamageDone | ActiveZones$ Battlefield | Hellbent$ False");
     EXPECT_NE(bad.kind, ReplacementSpec::DamageAmountLine);
 }
@@ -689,8 +689,8 @@ TEST(ReplacementDamageDoublers, EnchantedPlayerAndChosenPlayerLinesAreRead)
     const ReplacementSpec chosen =
         doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen");
     EXPECT_EQ(chosen.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_TRUE(chosen.damageAmount.filter.targetChosenPlayer);
-    EXPECT_TRUE(chosen.damageAmount.filter.targetChosenCtrl);
+    EXPECT_TRUE(chosen.damageAmount().filter.targetChosenPlayer);
+    EXPECT_TRUE(chosen.damageAmount().filter.targetChosenCtrl);
 }
 
 // RunChain side field on Draw lines with a `ReplaceWith$ <DB$>` body.
@@ -711,10 +711,10 @@ TEST(ReplacementRunChain, PlainDrawLineFillsField)
     const CardFace f = drawFace("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body | "
                                 "Description$ made up");
     const ReplacementSpec s = parse(f);
-    ASSERT_TRUE(s.runChain.has_value());
-    EXPECT_EQ(s.runChain->svar, "Body");
-    EXPECT_EQ(s.runChain->body.api, "MadeUpApi");
-    EXPECT_FALSE(s.runChain->optional);
+    ASSERT_TRUE(s.runChain() != nullptr);
+    EXPECT_EQ(s.runChain()->svar, "Body");
+    EXPECT_EQ(s.runChain()->body.api, "MadeUpApi");
+    EXPECT_FALSE(s.runChain()->optional);
     EXPECT_EQ(s.kind, ReplacementSpec::Unsupported);
     EXPECT_EQ(s.label, "Draw.MadeUpApi");
     EXPECT_FALSE(s.isApplied());
@@ -728,8 +728,8 @@ TEST(ReplacementRunChain, OptionalAndDrawCardsAndEmptyLibraryTriple)
                                              "ValidCause$ Card | ActivePhases$ Draw | PlayerTurn$ True | "
                                              "IsPresent$ Card.YouOwn | PresentZone$ Library | PresentCompare$ EQ0 | "
                                              "ReplaceWith$ Body"));
-    ASSERT_TRUE(s.runChain.has_value());
-    EXPECT_TRUE(s.runChain->optional);
+    ASSERT_TRUE(s.runChain() != nullptr);
+    EXPECT_TRUE(s.runChain()->optional);
 }
 
 TEST(ReplacementRunChain, UnlistedParameterLeavesFieldEmpty)
@@ -739,7 +739,7 @@ TEST(ReplacementRunChain, UnlistedParameterLeavesFieldEmpty)
          {"NotFirstCardInDrawStep$ False", "CheckSVar$ X", "ValidCard$ Card.Self", "ReplacementResult$ Updated"}) {
         const ReplacementSpec s = parse(drawFace(
             QStringLiteral("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body | ") + QString::fromLatin1(extra)));
-        EXPECT_FALSE(s.runChain.has_value()) << extra;
+        EXPECT_FALSE(s.runChain() != nullptr) << extra;
         EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << extra;
         EXPECT_EQ(s.label, "Draw.MadeUpApi") << extra;
     }
@@ -747,10 +747,10 @@ TEST(ReplacementRunChain, UnlistedParameterLeavesFieldEmpty)
 
 TEST(ReplacementRunChain, PartialOrWrongEmptyLibraryTripleLeavesFieldEmpty)
 {
-    EXPECT_FALSE(parse(drawFace("Event$ Draw | IsPresent$ Card.YouOwn | ReplaceWith$ Body")).runChain.has_value());
+    EXPECT_FALSE(parse(drawFace("Event$ Draw | IsPresent$ Card.YouOwn | ReplaceWith$ Body")).runChain() != nullptr);
     EXPECT_FALSE(parse(drawFace("Event$ Draw | IsPresent$ Card.YouOwn | PresentZone$ Graveyard | "
                                 "PresentCompare$ EQ0 | ReplaceWith$ Body"))
-                     .runChain.has_value());
+                     .runChain() != nullptr);
 }
 
 TEST(ReplacementRunChain, OtherEventsReadTheSharedBodyButStayUnsupported)
@@ -758,13 +758,13 @@ TEST(ReplacementRunChain, OtherEventsReadTheSharedBodyButStayUnsupported)
     // The shared reader reads any event's `ReplaceWith$` body; the event-keyed allow-list keeps it unsupported.
     const CardFace gainLife = drawFace("Event$ GainLife | ValidPlayer$ You | ReplaceWith$ Body");
     const ReplacementSpec other = parse(gainLife);
-    ASSERT_TRUE(other.runChain.has_value());
+    ASSERT_TRUE(other.runChain() != nullptr);
     EXPECT_FALSE(other.bodySupported(gainLife));
     EXPECT_EQ(other.label, "GainLife.MadeUpApi");
-    EXPECT_FALSE(parse(drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Missing")).runChain.has_value());
-    EXPECT_FALSE(
-        parse(drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body", "Not a DB ability")).runChain.has_value());
-    EXPECT_FALSE(parse(drawFace("Event$ Draw | ValidPlayer$ You")).runChain.has_value());
+    EXPECT_FALSE(parse(drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Missing")).runChain() != nullptr);
+    EXPECT_FALSE(parse(drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body", "Not a DB ability")).runChain() !=
+                 nullptr);
+    EXPECT_FALSE(parse(drawFace("Event$ Draw | ValidPlayer$ You")).runChain() != nullptr);
 }
 
 // Only a draw (and a damage chain) has a path that runs a body. The same bodies on any other event would never
@@ -822,14 +822,14 @@ TEST(ReplacementRunChain, ExistingParserWinsAndFieldStaysEmpty)
     f.svars.insert("Body", "DB$ Draw | Defined$ You | NumCards$ 2");
     const ReplacementSpec s = parse(f);
     EXPECT_EQ(s.kind, ReplacementSpec::DrawAmountLine);
-    EXPECT_FALSE(s.runChain.has_value());
+    EXPECT_FALSE(s.runChain() != nullptr);
 }
 
 TEST(ReplacementRunChain, BodySupportedWalksSubAbilityAndStopsOnCycles)
 {
     CardFace f = drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body", "DB$ MadeUpApi | SubAbility$ Next");
     const ReplacementSpec s = parse(f);
-    ASSERT_TRUE(s.runChain.has_value());
+    ASSERT_TRUE(s.runChain() != nullptr);
     EXPECT_FALSE(s.bodySupported(f));
     f.svars.insert("Next", "DB$ MadeUpApi | SubAbility$ Next");
     EXPECT_FALSE(s.bodySupported(f));
@@ -843,7 +843,7 @@ TEST(ReplacementRunChain, WinsGameBodyIsSupportedAndNotVetoed)
                               "PresentZone$ Library | PresentCompare$ EQ0 | ReplaceWith$ Body",
                               body);
         const ReplacementSpec s = parse(f);
-        ASSERT_TRUE(s.runChain.has_value()) << body;
+        ASSERT_TRUE(s.runChain() != nullptr) << body;
         EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << body;
         EXPECT_TRUE(s.bodySupported(f)) << body;
         const FaceSupport support = checkSupport(f);
@@ -977,12 +977,12 @@ TEST(ReplacementPreventChosen, EmblemWithExtraPropertiesIsRefused)
         return ReplacementSpec::parse(f, f.replacements[0]);
     };
     const ReplacementSpec plain = chosen("Card.ChosenCardStrict,Emblem.ChosenCard");
-    EXPECT_TRUE(plain.prevention.present);
-    EXPECT_TRUE(plain.prevention.reasons.isEmpty()) << plain.prevention.reasons.join(",").toStdString();
+    EXPECT_TRUE(plain.prevention().present);
+    EXPECT_TRUE(plain.prevention().reasons.isEmpty()) << plain.prevention().reasons.join(",").toStdString();
     const ReplacementSpec narrowed = chosen("Emblem.ChosenCard+Red");
-    EXPECT_TRUE(narrowed.prevention.present);
-    EXPECT_FALSE(narrowed.prevention.reasons.isEmpty());
-    EXPECT_FALSE(narrowed.prevention.supported());
+    EXPECT_TRUE(narrowed.prevention().present);
+    EXPECT_FALSE(narrowed.prevention().reasons.isEmpty());
+    EXPECT_FALSE(narrowed.prevention().supported());
 }
 
 // Dig bodies on a draw line.
@@ -994,7 +994,7 @@ TEST(ReplacementRunChain, DigBodiesAreSupportedAndNotVetoed)
           "NoReveal$ True"}) {
         CardFace f = drawFace("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body", body);
         const ReplacementSpec s = parse(f);
-        ASSERT_TRUE(s.runChain.has_value()) << body;
+        ASSERT_TRUE(s.runChain() != nullptr) << body;
         EXPECT_TRUE(s.bodySupported(f)) << body;
         const FaceSupport support = checkSupport(f);
         EXPECT_FALSE(support.vetoed) << body;
@@ -1029,8 +1029,8 @@ TEST(ReplacementRunChain, OptionalDigBodyIsSupportedWithTheControllerAsDecider)
           "OptionalDecider$ You | ReplaceWith$ Body"}) {
         CardFace f = drawFace(line, body);
         const ReplacementSpec s = parse(f);
-        ASSERT_TRUE(s.runChain.has_value()) << line;
-        EXPECT_TRUE(s.runChain->optional) << line;
+        ASSERT_TRUE(s.runChain() != nullptr) << line;
+        EXPECT_TRUE(s.runChain()->optional) << line;
         EXPECT_TRUE(s.bodySupported(f)) << line;
         EXPECT_FALSE(checkSupport(f).vetoed) << line;
     }
@@ -1045,8 +1045,8 @@ TEST(ReplacementRunChain, OtherOptionalDecidersStayRefused)
                                   .arg(decider),
                               body);
         const ReplacementSpec s = parse(f);
-        ASSERT_TRUE(s.runChain.has_value()) << decider;
-        EXPECT_EQ(s.runChain->optionalDecider, decider);
+        ASSERT_TRUE(s.runChain() != nullptr) << decider;
+        EXPECT_EQ(s.runChain()->optionalDecider, decider);
         EXPECT_FALSE(s.bodySupported(f)) << decider;
     }
     // A decider without Optional$ is not something the server reads either.
@@ -1088,7 +1088,7 @@ TEST(ReplacementRunChain, ChoiceBetweenDigUntilBranchesIsSupported)
 {
     CardFace f = choiceFace("DB$ GenericChoice | Choices$ A,B | Defined$ You", kUntilLand, kUntilNonland);
     const ReplacementSpec s = parse(f);
-    ASSERT_TRUE(s.runChain.has_value());
+    ASSERT_TRUE(s.runChain() != nullptr);
     EXPECT_TRUE(s.bodySupported(f));
     EXPECT_FALSE(checkSupport(f).vetoed);
     // Defined$ is optional.
@@ -1150,8 +1150,8 @@ TEST(ReplacementRunChain, DrawBodiesForAnotherPlayerAreSupported)
                               "NotFirstCardInDrawStep$ True | ReplaceWith$ Body",
                               body);
         const ReplacementSpec s = parse(f);
-        ASSERT_TRUE(s.runChain.has_value()) << body;
-        EXPECT_TRUE(s.runChain->notFirstInDrawStep) << body;
+        ASSERT_TRUE(s.runChain() != nullptr) << body;
+        EXPECT_TRUE(s.runChain()->notFirstInDrawStep) << body;
         EXPECT_TRUE(s.bodySupported(f)) << body;
         EXPECT_FALSE(checkSupport(f).vetoed) << body;
     }
@@ -1168,18 +1168,18 @@ TEST(ReplacementRunChain, HandSizeConditionIsReadForOneOrFewer)
                           "DB$ Draw | NumCards$ ReplaceCount$Number/Plus.1");
     f.svars.insert("X", "Count$ValidHand Card.YouOwn");
     ReplacementSpec s = parse(f);
-    ASSERT_TRUE(s.runChain.has_value());
-    EXPECT_EQ(s.runChain->handMax, 1);
+    ASSERT_TRUE(s.runChain() != nullptr);
+    EXPECT_EQ(s.runChain()->handMax, 1);
     EXPECT_TRUE(s.bodySupported(f));
     EXPECT_FALSE(checkSupport(f).vetoed);
     // Any other count or comparison is not read.
     f.svars.insert("X", "Count$ValidBattlefield Creature.YouCtrl");
-    EXPECT_FALSE(parse(f).runChain.has_value());
+    EXPECT_FALSE(parse(f).runChain() != nullptr);
     f.svars.insert("X", "Count$ValidHand Card.YouOwn");
     CardFace gt = drawFace("Event$ DrawCards | ValidPlayer$ You | CheckSVar$ X | SVarCompare$ GE3 | ReplaceWith$ Body",
                            "DB$ Draw | NumCards$ ReplaceCount$Number/Plus.1");
     gt.svars.insert("X", "Count$ValidHand Card.YouOwn");
-    EXPECT_FALSE(parse(gt).runChain.has_value());
+    EXPECT_FALSE(parse(gt).runChain() != nullptr);
 }
 
 TEST(ReplacementRunChain, UnreadableDrawBodiesStayRefused)
@@ -1229,7 +1229,7 @@ TEST(ReplacementEnterTappedStructural, EffectHeldAndCommandZoneLines)
     rules::CardFacts creature;
     creature.typesKnown = true;
     creature.types = {"Creature"};
-    EXPECT_EQ(due.entersTappedValid.matches(creature), Match::Yes);
+    EXPECT_EQ(due.entersTappedValid().matches(creature), Match::Yes);
 
     CardFace barn;
     barn.replacements.append(ScriptAbility::parse(
@@ -1247,7 +1247,7 @@ TEST(ReplacementEnterTappedStructural, EffectHeldAndCommandZoneLines)
                    "Destination$ Battlefield | ReplaceWith$ Redir",
                    "DB$ Tap | Defined$ Self | ETB$ True"));
     EXPECT_EQ(cause.kind, ReplacementSpec::SelfEntersTapped);
-    EXPECT_EQ(cause.enterTapped.causes, QStringList{"LandAbility.YouCtrl"});
+    EXPECT_EQ(cause.enterCauses(), QStringList{"LandAbility.YouCtrl"});
     EXPECT_EQ(ReplacementSpec::matchEnterCause({QStringLiteral("MayPlaySource")}, QStringLiteral("Hand"), true, true),
               Match::Unknown);
     // A line that still needs something the server does not read stays manual.
@@ -1264,7 +1264,7 @@ TEST(ReplacementEnterTappedStructural, EffectHeldAndCommandZoneLines)
     withTail.svars.insert("RemoveSelf", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile");
     const ReplacementSpec once = ReplacementSpec::parse(withTail, withTail.replacements[0]);
     EXPECT_EQ(once.kind, ReplacementSpec::EntersTappedLine);
-    EXPECT_TRUE(once.entersTappedSelfExile);
+    EXPECT_TRUE(once.entersTappedSelfExile());
     // A tail that does something else stays manual.
     withTail.svars.insert("RemoveSelf", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Graveyard");
     EXPECT_EQ(ReplacementSpec::parse(withTail, withTail.replacements[0]).kind, ReplacementSpec::Unsupported);
@@ -1301,9 +1301,9 @@ TEST(ReplacementEnterCounters, EffectHeldSubjectsAndComputedAmounts)
                     "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | CounterNum$ X",
                     {{"X", "Count$ChosenNumber"}});
     EXPECT_EQ(remembered.kind, ReplacementSpec::RememberedEntersWithCounters);
-    EXPECT_TRUE(remembered.rememberedCounters.needsRemembered);
-    EXPECT_FALSE(remembered.rememberedCounters.effectSource);
-    EXPECT_EQ(remembered.rememberedCounters.counterExpr, "X");
+    EXPECT_TRUE(remembered.rememberedCounters().needsRemembered);
+    EXPECT_FALSE(remembered.rememberedCounters().effectSource);
+    EXPECT_EQ(remembered.rememberedCounters().counterExpr, "X");
 
     const ReplacementSpec source =
         counterFace(line.arg("Card.EffectSource"), "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | "
@@ -1318,17 +1318,17 @@ TEST(ReplacementEnterCounters, EffectHeldSubjectsAndComputedAmounts)
     withTail.svars.insert("RemoveSelf", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile");
     const ReplacementSpec held = ReplacementSpec::parse(withTail, withTail.replacements[0]);
     EXPECT_EQ(held.kind, ReplacementSpec::RememberedEntersWithCounters);
-    EXPECT_FALSE(held.rememberedCounters.needsRemembered);
-    EXPECT_TRUE(held.rememberedCounters.effectSource);
-    EXPECT_EQ(held.rememberedCounters.counterNum, 2);
-    EXPECT_TRUE(held.rememberedCounters.afterSelfExile);
+    EXPECT_FALSE(held.rememberedCounters().needsRemembered);
+    EXPECT_TRUE(held.rememberedCounters().effectSource);
+    EXPECT_EQ(held.rememberedCounters().counterNum, 2);
+    EXPECT_TRUE(held.rememberedCounters().afterSelfExile);
 
     const ReplacementSpec controls =
         counterFace(line.arg("Creature.YouCtrl"), "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | "
                                                   "ETB$ True | CounterNum$ 1");
     EXPECT_EQ(controls.kind, ReplacementSpec::RememberedEntersWithCounters);
-    EXPECT_FALSE(controls.rememberedCounters.needsRemembered);
-    EXPECT_TRUE(controls.rememberedCounters.validCard.isSupported());
+    EXPECT_FALSE(controls.rememberedCounters().needsRemembered);
+    EXPECT_TRUE(controls.rememberedCounters().validCard.isSupported());
 
     // An amount only a spell's cost can give: the card's own line reads the creature its cast returned, which the
     // server records (t8_913d_web_slinging_returned_mv_test; with no record it refuses the whole enter by hand).
@@ -1337,7 +1337,7 @@ TEST(ReplacementEnterCounters, EffectHeldSubjectsAndComputedAmounts)
                                                    "CounterNum$ X",
                                                    {{"X", "CastSA>Returned$CardManaCost"}});
     EXPECT_EQ(castAmount.kind, ReplacementSpec::SelfEntersWithCounters);
-    EXPECT_TRUE(castAmount.rememberedCounters.counterReturnedMv);
+    EXPECT_TRUE(castAmount.rememberedCounters().counterReturnedMv);
     // On an Effect's line about another entering card, `CastSA` is the Effect host's cast: it stays manual.
     const ReplacementSpec heldCastAmount =
         counterFace(line.arg("Creature.YouCtrl"),
@@ -1370,12 +1370,12 @@ TEST(ReplacementEnterDayTime, NeitherBecomesDayOrNight)
     const ReplacementSpec day = parse(face(line, "DB$ DayTime | Value$ Day"));
     EXPECT_EQ(day.kind, ReplacementSpec::EnterDayTimeLine);
     EXPECT_TRUE(day.isApplied());
-    EXPECT_TRUE(day.enterDayTime.present);
-    EXPECT_EQ(day.enterDayTime.value, ReplacementSpec::EnterDayTime::Day);
+    EXPECT_TRUE(day.enterDayTime().present);
+    EXPECT_EQ(day.enterDayTime().value, ReplacementSpec::EnterDayTime::Day);
 
     const ReplacementSpec night = parse(face(line, "DB$ DayTime | Value$ Night"));
     EXPECT_EQ(night.kind, ReplacementSpec::EnterDayTimeLine);
-    EXPECT_EQ(night.enterDayTime.value, ReplacementSpec::EnterDayTime::Night);
+    EXPECT_EQ(night.enterDayTime().value, ReplacementSpec::EnterDayTime::Night);
 
     // Only "neither" is read: a line that only works while it is day or night stays manual.
     EXPECT_EQ(parse(face("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | DayTime$ Day | "
@@ -1447,12 +1447,12 @@ TEST(ReplacementEnterTapped, StartingPlayerAndTurnCountConditions)
     };
     ReplacementSpec s = parseTapped("Count$StartingPlayer.0.1", "LT1");
     EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
-    EXPECT_EQ(s.enterTapped.mode, ReplacementSpec::EnterTapped::ConditionStartingPlayerTurns);
-    EXPECT_FALSE(s.enterTapped.usesYourTurns);
-    EXPECT_EQ(s.enterTapped.startingValue, 0);
-    EXPECT_EQ(s.enterTapped.otherwiseValue, 1);
-    EXPECT_EQ(s.enterTapped.compare.op, ConditionCompare::LT);
-    EXPECT_EQ(s.enterTapped.compare.value, 1);
+    EXPECT_EQ(s.enterTapped().mode, ReplacementSpec::EnterTapped::ConditionStartingPlayerTurns);
+    EXPECT_FALSE(s.enterTapped().usesYourTurns);
+    EXPECT_EQ(s.enterTapped().startingValue, 0);
+    EXPECT_EQ(s.enterTapped().otherwiseValue, 1);
+    EXPECT_EQ(s.enterTapped().compare.op, ConditionCompare::LT);
+    EXPECT_EQ(s.enterTapped().compare.value, 1);
 
     CardFace f;
     f.replacements.append(ScriptAbility::parse(line));
@@ -1462,13 +1462,136 @@ TEST(ReplacementEnterTapped, StartingPlayerAndTurnCountConditions)
     f.svars.insert("X", "Count$StartingPlayer.0.3");
     s = ReplacementSpec::parse(f, f.replacements[0]);
     EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
-    EXPECT_EQ(s.enterTapped.mode, ReplacementSpec::EnterTapped::ConditionStartingPlayerTurns);
-    EXPECT_TRUE(s.enterTapped.usesYourTurns);
-    EXPECT_EQ(s.enterTapped.startingValue, 0);
-    EXPECT_EQ(s.enterTapped.otherwiseValue, 3);
+    EXPECT_EQ(s.enterTapped().mode, ReplacementSpec::EnterTapped::ConditionStartingPlayerTurns);
+    EXPECT_TRUE(s.enterTapped().usesYourTurns);
+    EXPECT_EQ(s.enterTapped().startingValue, 0);
+    EXPECT_EQ(s.enterTapped().otherwiseValue, 3);
 
     // A count that is not this shape stays manual.
     EXPECT_EQ(parseTapped("Count$StartingPlayer.0", "LT1").kind, ReplacementSpec::Unsupported);
     EXPECT_EQ(parseTapped("Count$StartingPlayer.x.1", "LT1").kind, ReplacementSpec::Unsupported);
     EXPECT_EQ(parseTapped("Count$ChosenNumber", "LT1").kind, ReplacementSpec::Unsupported);
+}
+
+TEST(ReplacementSpec, VariantPayloadIsCompactAndPreservesDefaultAccessors)
+{
+    static_assert(sizeof(ReplacementSpec) <= 576);
+    const ReplacementSpec empty;
+    EXPECT_EQ(empty.kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(empty.runChain(), nullptr);
+    EXPECT_EQ(empty.repeatTimes(), 1);
+    EXPECT_EQ(empty.eventBonus(), 0);
+    EXPECT_FALSE(empty.redirect().present);
+    EXPECT_FALSE(empty.moveBody().present);
+    EXPECT_FALSE(empty.enterPrompt().kind != ReplacementSpec::EnterPrompt::Kind::None);
+    EXPECT_TRUE(empty.enterCauses().isEmpty());
+
+    ReplacementSpec withChain;
+    withChain.setRunChain(
+        ReplacementSpec::RunChain{QStringLiteral("Body"), ScriptAbility::parse("DB$ Draw | NumCards$ 1"), false});
+    ASSERT_NE(withChain.runChain(), nullptr);
+    EXPECT_EQ(withChain.runChain()->svar, QStringLiteral("Body"));
+    EXPECT_EQ(withChain.runChain()->body.api, QStringLiteral("Draw"));
+
+    const ReplacementSpec copied = withChain;
+    ASSERT_NE(copied.runChain(), nullptr);
+    EXPECT_EQ(copied.runChain()->svar, QStringLiteral("Body"));
+}
+
+TEST(ReplacementSpec, FiltersArePopulatedForAppliedKinds)
+{
+    auto parseFace = [](const QString &line, const QMap<QString, QString> &svars = {}) {
+        CardFace f;
+        f.replacements.append(ScriptAbility::parse(line));
+        f.svars = svars;
+        return ReplacementSpec::parse(f, f.replacements[0]);
+    };
+
+    // MovePreventionLine (Grafdigger's Cage shape)
+    const ReplacementSpec cage =
+        parseFace(QStringLiteral("Event$ Moved | ActiveZones$ Battlefield | Origin$ Graveyard | "
+                                 "Destination$ Battlefield | ValidCard$ Creature | Prevent$ True | Layer$ CantHappen"));
+    EXPECT_EQ(cage.kind, ReplacementSpec::MovePreventionLine);
+    EXPECT_EQ(cage.filters().zones, QStringList{QStringLiteral("Battlefield")});
+    EXPECT_TRUE(cage.filters().cards);
+    EXPECT_TRUE(cage.filters().validCard.isSupported());
+
+    // GraveyardRedirect (Rest in Peace shape)
+    const ReplacementSpec rip = parseFace(
+        QStringLiteral("Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | "
+                       "ValidCard$ Card | ReplaceWith$ Exile"),
+        {{QStringLiteral("Exile"), QStringLiteral("DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Exile")}});
+    EXPECT_EQ(rip.kind, ReplacementSpec::GraveyardRedirect);
+    EXPECT_EQ(rip.filters().zones, QStringList{QStringLiteral("Battlefield")});
+    EXPECT_TRUE(rip.filters().cards);
+
+    // MoveBodyLine (spell/library redirect shape)
+    const ReplacementSpec moveBody =
+        parseFace(QStringLiteral("Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | "
+                                 "ValidCard$ Card.Self | ReplaceWith$ ToLib"),
+                  {{QStringLiteral("ToLib"),
+                    QStringLiteral("DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Library | "
+                                   "Reveal$ True | LibraryPosition$ -1")}});
+    EXPECT_EQ(moveBody.kind, ReplacementSpec::MoveBodyLine);
+    EXPECT_EQ(moveBody.filters().zones, QStringList{QStringLiteral("Battlefield")});
+    EXPECT_TRUE(moveBody.filters().cards);
+
+    // DamagePrevention
+    const ReplacementSpec dmgPrev = parseFace(
+        QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Red | ValidTarget$ Creature.Self | "
+                       "Prevent$ True"));
+    EXPECT_EQ(dmgPrev.kind, ReplacementSpec::DamagePrevention);
+    EXPECT_TRUE(dmgPrev.filters().damage);
+    EXPECT_EQ(dmgPrev.filters().zones, QStringList{QStringLiteral("Battlefield")});
+    EXPECT_EQ(dmgPrev.filters().damageSources, QStringLiteral("Red"));
+
+    // DamageAmountLine
+    const ReplacementSpec dmgAmt = parseFace(
+        QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Card.YouCtrl | "
+                       "ValidTarget$ Player.Opponent | ReplaceWith$ Double"),
+        {{QStringLiteral("Double"), QStringLiteral("DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X")},
+         {QStringLiteral("X"), QStringLiteral("ReplaceCount$DamageAmount/Twice")}});
+    EXPECT_EQ(dmgAmt.kind, ReplacementSpec::DamageAmountLine);
+    EXPECT_TRUE(dmgAmt.filters().damage);
+    EXPECT_EQ(dmgAmt.filters().damageSources, QStringLiteral("Card.YouCtrl"));
+
+    // DamageRedirectLine
+    const ReplacementSpec dmgRedir =
+        parseFace(QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | "
+                                 "DamageTarget$ Self | ReplaceWith$ Redir"),
+                  {{QStringLiteral("Redir"), QStringLiteral("DB$ ReplaceEffect | VarName$ Affected | "
+                                                            "VarValue$ Self | VarType$ Card")}});
+    EXPECT_EQ(dmgRedir.kind, ReplacementSpec::DamageRedirectLine);
+    EXPECT_TRUE(dmgRedir.filters().damage);
+    EXPECT_EQ(dmgRedir.filters().zones, QStringList{QStringLiteral("Battlefield")});
+
+    // DamageBodyLine
+    const ReplacementSpec dmgBody =
+        parseFace(QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player.Opponent | "
+                                 "ReplaceWith$ Hit"),
+                  {{QStringLiteral("Hit"), QStringLiteral("DB$ Mill | Defined$ Opponent | NumCards$ 3")}});
+    EXPECT_EQ(dmgBody.kind, ReplacementSpec::DamageBodyLine);
+    EXPECT_TRUE(dmgBody.filters().damage);
+    EXPECT_EQ(dmgBody.filters().zones, QStringList{QStringLiteral("Battlefield")});
+
+    // Inert / GameLossShieldLine return before parse() builds filters.
+    const ReplacementSpec winShield =
+        parseFace(QStringLiteral("Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | Layer$ CantHappen"));
+    EXPECT_EQ(winShield.kind, ReplacementSpec::GameLossShieldLine);
+    EXPECT_TRUE(winShield.filters().zones.isEmpty());
+
+    // Unsupported AddCounter lines keep EffectOnly$ so game-rule placements ignore them.
+    const ReplacementSpec oddSeason = parseFace(
+        QStringLiteral("Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield "
+                       "| EffectOnly$ True | ReplaceWith$ Odd"),
+        {{QStringLiteral("Odd"), QStringLiteral("DB$ Draw | NumCards$ 1")}});
+    EXPECT_EQ(oddSeason.kind, ReplacementSpec::Unsupported);
+    EXPECT_TRUE(oddSeason.counterAmount().effectOnly);
+
+    const ReplacementSpec oddTide = parseFace(
+        QStringLiteral("Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield "
+                       "| ReplaceWith$ Odd"),
+        {{QStringLiteral("Odd"), QStringLiteral("DB$ Draw | NumCards$ 1")}});
+    EXPECT_EQ(oddTide.kind, ReplacementSpec::Unsupported);
+    EXPECT_FALSE(oddTide.counterAmount().effectOnly);
 }

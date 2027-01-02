@@ -13,7 +13,9 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <memory>
 #include <optional>
+#include <variant>
 
 namespace rules
 {
@@ -363,7 +365,7 @@ struct ReplacementSpec
         /// @ref ReplacementSpec::matchEnterCause. Set for a self enters-tapped line and for a global
         /// EntersTappedLine (parse stores it in the same field).
         QStringList causes;
-    } enterTapped;
+    };
 
     /**
      * Description of a "would go to the graveyard, goes elsewhere instead" line (self "would die ->
@@ -398,7 +400,7 @@ struct ReplacementSpec
         {
             return present && reasons.isEmpty();
         }
-    } redirect;
+    };
 
     /**
      * A `Event$ Moved` line whose `ReplaceWith$` body sends the card to another zone instead:
@@ -446,7 +448,7 @@ struct ReplacementSpec
         {
             return present && reasons.isEmpty();
         }
-    } moveBody;
+    };
 
     /**
      * `Event$ Moved | [ActiveZones$ Battlefield] | [Origin$ ...] | [Destination$ ...] | ValidCard$/ValidLKI$
@@ -460,7 +462,7 @@ struct ReplacementSpec
         ValidSelector validCard; ///< ValidCard$/ValidLKI$ with `Other` lifted into @ref excludeHolder
         bool selfOnly = false;
         bool excludeHolder = false;
-    } movePrevention;
+    };
 
     /**
      * A "that many plus one / twice / half / one fewer counters are put on it instead" line for
@@ -501,11 +503,7 @@ struct ReplacementSpec
             }
             return count;
         }
-    } counterAmount;
-
-    /// What an `Event$ AddCounter` line is about, supported or not: the zone it works in, the cards or players,
-    /// the counter type, who puts them and what makes them. Ask it with LineFilters::matches(), not field by field.
-    LineFilters filters;
+    };
 
     /**
      * A "creates twice (or three times) that many of those tokens instead" line. Only ValidToken$ is read
@@ -571,7 +569,7 @@ struct ReplacementSpec
             }
             return count;
         }
-    } tokenAmount;
+    };
 
     /**
      * A `Event$ BeginTurn | ActiveZones$ Battlefield | [ValidPlayer$ <You|Opponent>] | ExtraTurn$
@@ -610,7 +608,7 @@ struct ReplacementSpec
         }
 
         static ExtraTurnSkip parse(const ScriptAbility &line);
-    } extraTurnSkip;
+    };
 
     /**
      * A "prevent all damage" line (`Event$ DamageDone | Prevent$ True`), applied only when an Effect holds
@@ -688,7 +686,7 @@ struct ReplacementSpec
         {
             return present && permanentReasons.isEmpty();
         }
-    } prevention;
+    };
 
     /**
      * The amount change of a `DamageAmountLine`. The filters (source, target, combat) are the
@@ -725,7 +723,7 @@ struct ReplacementSpec
         /// side each time instead of `amount`; empty for a literal. A count that can't be worked out applies nothing.
         QString amountVar;
         Prevention filter; ///< `filter.condition` holds an `IsPresent$` / `CheckSVar$` gate, measured by the server
-    } damageAmount;
+    };
 
     /// A `DamageRedirectLine`: the damage that matches `filter` is dealt to the holder instead. The filters
     /// (source, target, combat) are the Prevention ones read for a permanent's own line
@@ -733,7 +731,7 @@ struct ReplacementSpec
     struct DamageRedirect
     {
         Prevention filter;
-    } damageRedirect;
+    };
 
     /// A `DamageBodyLine`. The body takes the damage that matches `filter` (a player victim) and replaces it.
     struct DamageBody
@@ -783,7 +781,7 @@ struct ReplacementSpec
         /// heals the damage already on him but takes the new damage).
         bool updated = false;
         Prevention filter;
-    } damageBody;
+    };
 
     /// A `DamageCounterRemovalLine`: damage that would be dealt to the holder is prevented and it loses +1/+1
     /// counters, `count` of them or (`thatMany`) as many as the damage. Damage that can't be prevented is dealt and the
@@ -797,7 +795,7 @@ struct ReplacementSpec
         /// The links after the RemoveCounter (`SubAbility$`), run once its counters are off with the removed count
         /// remembered as a number.
         ScriptAbility tail;
-    } damageRemoval;
+    };
 
     /// A `LifeGainAmountLine` makes the life gained `gained * multiplier + add`
     /// (`Twice`: multiplier 2; `Plus.N`: add N). `ValidPlayer$ You` names the holder's own gain, `Opponent` an
@@ -822,7 +820,7 @@ struct ReplacementSpec
         bool spellAbilityCause = false;
         /// A gate the server measures (`CheckSVar$`/`SVarCompare$`); unconditional when not conditional.
         StaticCondition condition;
-    } lifeGain;
+    };
 
     /// A `MillAmountLine` mills `count * multiplier + add` cards instead (`Twice`: multiplier 2;
     /// `Plus.N`: add N). `ValidPlayer$ You` names the holder's own mill, `Opponent`/`Player.Opponent` an opponent's,
@@ -834,14 +832,7 @@ struct ReplacementSpec
         int multiplier = 1;
         bool you = false;      ///< `ValidPlayer$ You`
         bool opponent = false; ///< `ValidPlayer$ Opponent` or `Player.Opponent`
-    } millAmount;
-
-    /// How many more a `ConniveDrawLine` (cards drawn), `CopySpellAmountLine` (copies) or `ScryAmountLine` (cards
-    /// looked at) adds. The line covers only its controller's own event.
-    int eventBonus = 0;
-
-    /// A `RepeatEventLine` makes its event happen this many times in a row (2: "twice instead").
-    int repeatTimes = 1;
+    };
 
     /// A `DrawAmountLine` replaces a single draw of its controller with `numCards` draws (and `loseLife` life
     /// lost, for Blood Scrivener), gated by `notFirstInDrawStep` (Teferi's Ageless Insight, Bard, Archive) and
@@ -859,7 +850,7 @@ struct ReplacementSpec
         bool prevent = false;
         /// `Prevent$ True | Optional$ True`: the controller is asked whether to skip this draw.
         bool optional = false;
-    } drawAmount;
+    };
 
     /// A `ReplaceWith$ <DB$ ...>` body on a Draw/DrawCards line that no other parser took. `kind` stays
     /// `Unsupported` (everything that blocks on it keeps blocking); the planner reads this side field. Filled only when
@@ -887,7 +878,6 @@ struct ReplacementSpec
         /// Exile`), which @ref body no longer follows: the Effect that holds the line is used up when the body runs.
         bool retiresEffect = false;
     };
-    std::optional<RunChain> runChain;
 
     /// An `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <DB$ ChangeZone | Defined$ ReplacedCard |
     /// Destination$ Exile|Library>` line on a permanent (Containment Priest, "if a creature would enter and it wasn't
@@ -900,7 +890,7 @@ struct ReplacementSpec
         ValidSelector validCard;
         QString newDestination; ///< `Exile` or `Library`
         bool shuffle = false;   ///< `Shuffle$ True` (Library)
-    } enterRedirect;
+    };
 
     /**
      * An `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <SVar>` line whose body asks something as the
@@ -976,7 +966,7 @@ struct ReplacementSpec
         /// You` (Multiversal Passage): the controller may pay this much life once the type is chosen, else the card
         /// enters tapped. Zero when there is no such follow-up. Read as an UnlessPayLife enters-tapped condition.
         int tapUnlessPayLife = 0;
-    } enterPrompt;
+    };
 
     /// `EffectEnterCopy`: the entering cards an Effect's enter-as-a-copy line covers.
     struct EffectEnterCopy
@@ -984,7 +974,7 @@ struct ReplacementSpec
         bool present = false;
         ValidSelector validCard; ///< `ValidCard$` (Creature,Planeswalker)
         bool retiresEffect = false;
-    } effectEnterCopy;
+    };
 
     /// `EnterLoseLife`: the card's own enter line makes its controller lose life as it enters.
     struct EnterLoseLife
@@ -992,7 +982,7 @@ struct ReplacementSpec
         bool present = false;
         bool allLife = false; ///< `LifeAmount$` is the controller's whole life total (`Count$YourLifeTotal`)
         int amount = 0;       ///< a fixed amount, when not allLife
-    } enterLoseLife;
+    };
 
     /// `EnterDayTime`: a `DayTime$ Neither` enter line makes it day (or night) as the card enters.
     struct EnterDayTime
@@ -1004,7 +994,7 @@ struct ReplacementSpec
         };
         bool present = false;
         Value value = Day; ///< the `DB$ DayTime | Value$` of the body
-    } enterDayTime;
+    };
 
     /// A `LoseMana` line whose body turns the mana that would be lost into one type instead
     /// (`DB$ ReplaceMana | ReplaceType$ <colour>`). Applied by emptyManaPools: the mana moves to that pool counter.
@@ -1013,7 +1003,7 @@ struct ReplacementSpec
         bool present = false;
         int type = -1;          ///< ManaPool index (0..5 = WUBRGC) the mana becomes; -1 when not read
         bool anyPlayer = false; ///< no ValidPlayer$ (or Player): every player's pool, else only the holder's controller
-    } loseManaConvert;
+    };
 
     /// A `GameLossShieldLine`/`GameWinShieldLine`: who does not lose (or win) the game while the holder is
     /// active.
@@ -1051,7 +1041,7 @@ struct ReplacementSpec
             }
             return false;
         }
-    } gameLoss, gameWin;
+    };
 
     /// A `LifeReducedLine`: a life loss is limited so the total does not drop below @ref floor.
     struct LifeReduced
@@ -1078,7 +1068,7 @@ struct ReplacementSpec
         bool monarchOnly = false;
         /// The loss is prevented entirely (`preventAll`, while @ref monarchOnly holds).
         bool preventAll = false;
-    } lifeReduced;
+    };
 
     /// A body that is itself `DB$ Draw | Defined$ <You / ReplacedPlayer / both> | NumCards$ <N or
     /// ReplaceCount$Number/Plus.N>`. The draw gate turns it into draws by other players instead of running a handler.
@@ -1092,8 +1082,6 @@ struct ReplacementSpec
     /// Reads @p link as a DrawBody; nullopt for any other shape (extra parameters, a sub-ability, a target).
     static std::optional<DrawBody> parseDrawBody(const CardFace &face, const ScriptAbility &link);
 
-    /// `EntersTappedLine`: which entering permanents enter tapped (read against the card carrying the line).
-    ValidSelector entersTappedValid; ///< also the selector of an `EntersUntappedLine`
     /// Archelos shape: `IsPresent$ Card.Self+tapped|untapped` on an `EntersTappedLine` / `EntersUntappedLine`:
     /// the line applies only while the permanent carrying it is in that state.
     enum class HolderState
@@ -1102,11 +1090,6 @@ struct ReplacementSpec
         Tapped,
         Untapped
     };
-    HolderState entersTappedHolder = HolderState::Any;
-    /// `EntersTappedLine`: the body's `SubAbility$` is the self-exile tail
-    /// (`DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile`): the Effect is used up once the line
-    /// has applied (Edgar, Master Machinist; Loch Larent's boon).
-    bool entersTappedSelfExile = false;
 
     /// `RememberedEntersWithCounters`: the counters an entering card gets from an Effect's or a permanent's
     /// `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <DB$ PutCounter | Defined$ ReplacedCard | ETB$ True>`
@@ -1147,7 +1130,7 @@ struct ReplacementSpec
         /// follow-up gate, so a line refused earlier (its counters, its subject) leaves it empty. A line refused for
         /// it is labelled `<Event>.<followUpReason>`, the reason checkSupport vetoes the card with.
         QString followUpReason;
-    } rememberedCounters;
+    };
 
     /**
      * The filters and `ReplaceWith$` body of an `Event$ ProduceMana` line
@@ -1207,7 +1190,7 @@ struct ReplacementSpec
             return present && bodyRead && !unreadable && !needsChoice && activeWhereManaIsMade &&
                    (type >= 0 || color >= 0 || amountMultiplier > 1 || chooseAny);
         }
-    } manaProduce;
+    };
 
     /// `Event$ Untap` on a permanent: which permanents (read against the card carrying the line) don't untap.
     struct UntapBlock
@@ -1237,7 +1220,7 @@ struct ReplacementSpec
         /// `ValidStepTurnToController$ Player.IsRemembered`: the step held is the one of the player the Effect
         /// remembers (Blinding Beam: "creatures don't untap during target player's next untap step").
         bool rememberedPlayer = false;
-    } untapBlock;
+    };
 
     /// UntapCounterRemoval: what the step takes off a permanent that would have untapped.
     struct UntapCounterBlock
@@ -1247,7 +1230,7 @@ struct ReplacementSpec
         QString counterType;         ///< the counter kind, as the script spells it
         int amount = 0;              ///< counters removed; 0 means all of that kind
         bool untapIfRemoved = false; ///< it untaps when at least one counter came off
-    } untapCounter;
+    };
 
     /// Reads an `Event$ Untap` line held by an Effect: `ValidCard$ <selector>.IsRemembered |
     /// ValidStepTurnToController$ You|Player.Activator | Layer$ CantHappen`. False for any other shape (a permanent's
@@ -1261,14 +1244,14 @@ struct ReplacementSpec
         /// The line's gate (`PlayerTurn$ True`, `CheckSVar$`, ...): the block holds only while it does. Judged from
         /// the holder's controller, as the shared StaticCondition reader does everywhere else.
         StaticCondition condition;
-    } turnFaceUpBlock;
+    };
 
     /// `Event$ RemoveCounter | ValidCounterType$ STUN | Layer$ CantHappen`: which permanents keep their stun counters.
     struct StunRemovalBlock
     {
         ValidSelector validCard;
         StaticCondition condition;
-    } stunRemovalBlock;
+    };
 
     /// `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ PutCounter | Defined$ Self |
     /// CounterType$ T[,T...] | CounterNum$ N>`: the counters a face-down permanent gets as it is turned face up.
@@ -1277,7 +1260,7 @@ struct ReplacementSpec
         QStringList counterTypes; ///< CounterType$/CounterTypes$, one or more
         int counterNum = 0;       ///< a literal amount; 0 when @ref counterExpr is set
         QString counterExpr;      ///< a computed amount (`Count$...`), read against the permanent at apply time
-    } turnFaceUpCounters;
+    };
 
     /// `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar>` where the SVar is a question asked
     /// as the permanent turns up. Only the shapes the server can ask and apply are read.
@@ -1299,7 +1282,7 @@ struct ReplacementSpec
         QString choiceTitle;  ///< Attach: ChoiceTitle$ (the prompt text)
         bool optional = false;
         CopySpec clone; ///< Clone: the parsed copy (choicesSelector names the candidates)
-    } turnFaceUpPrompt;
+    };
 
     /// GrantedCantBeCountered: the spells shielded. Each alternative is `ValidSA$` (leading `Spell` read as `Card`)
     /// and, when the line has one, ANDed with `ValidCard$`.
@@ -1319,7 +1302,7 @@ struct ReplacementSpec
         /// `CheckSVar$`/`SVarCompare$`, `IsPresent$`/...: the shield holds only while the condition does. It is
         /// judged when the counter resolves (CR 101.2), never when the target is picked.
         StaticCondition condition;
-    } counterGrant;
+    };
 
     /**
      * The follow-up a `DB$ PreventDamage` shield runs once it actually prevented damage. `PreventionSubAbility$`
@@ -1346,6 +1329,136 @@ struct ReplacementSpec
         /// manual. @p svars are the face's.
         static bool parse(const ScriptAbility &link, const QMap<QString, QString> &svars, ShieldFollowUp &out);
     };
+
+    /// EntersTappedLine / EntersUntappedLine payload.
+    struct EntersTappedGlobal
+    {
+        ValidSelector validCard;
+        HolderState holder = HolderState::Any;
+        bool selfExile = false;
+        QStringList causes;
+    };
+
+    /// DamageBodyLine payload pairing the parsed damage body with its RunChain.
+    struct DamageBodyWithChain
+    {
+        DamageBody body;
+        RunChain runChain;
+    };
+
+    /// MoveBodyLine payload when parseRedirect() also recognized and rejected the same line (preserves
+    /// redirect().reasons).
+    struct MoveBodyWithRedirect
+    {
+        MoveBody body;
+        Redirect redirect;
+    };
+
+    /// Side-channel payloads retained for `Unsupported` lines so gates, refusals, and effect shields can still inspect
+    /// the parsed shapes without bloating applied ReplacementSpec instances.
+    struct UnsupportedData
+    {
+        std::optional<ManaProduce> manaProduce;
+        std::optional<EnterPrompt> enterPrompt;
+        std::shared_ptr<const DamageAmount> damageAmount;
+        std::shared_ptr<const Prevention> prevention;
+        std::optional<Redirect> redirect;
+        std::optional<MoveBody> moveBody;
+        std::optional<RememberedCounters> rememberedCounters;
+        std::shared_ptr<const RunChain> runChain;
+        std::optional<EnterRedirect> enterRedirect;
+        std::optional<CounterAmount> counterAmount;
+    };
+
+    /// What the line is about (zone, cards or players, counter type, source, cause), parsed ahead of every non-inert,
+    /// non-GameLoss/GameWin-shield kind. Ask it with LineFilters::matches(), not field by field.
+    std::shared_ptr<const LineFilters> filtersData;
+
+    /// Per-kind payload storage. Small/common payloads live inline (zero heap allocations); large rare payloads
+    /// (>= ~592 bytes, mostly due to StaticCondition/Prevention/CopySpec) are boxed via shared_ptr<const T> for O(1)
+    /// copy and a compact ReplacementSpec footprint.
+    using Payload = std::variant<std::monostate,
+                                 EnterTapped,
+                                 EntersTappedGlobal,
+                                 Redirect,
+                                 MoveBody,
+                                 MovePrevention,
+                                 CounterAmount,
+                                 TokenAmount,
+                                 ExtraTurnSkip,
+                                 DamageCounterRemoval,
+                                 MillAmount,
+                                 DrawAmount,
+                                 EnterPrompt,
+                                 EffectEnterCopy,
+                                 EnterLoseLife,
+                                 EnterDayTime,
+                                 LoseManaConvert,
+                                 RememberedCounters,
+                                 ManaProduce,
+                                 TurnFaceUpCounters,
+                                 int, // eventBonus or repeatTimes, distinguished by kind
+                                 std::shared_ptr<const Prevention>,
+                                 std::shared_ptr<const DamageAmount>,
+                                 std::shared_ptr<const DamageRedirect>,
+                                 std::shared_ptr<const DamageBodyWithChain>,
+                                 std::shared_ptr<const MoveBodyWithRedirect>,
+                                 std::shared_ptr<const LifeGainAmount>,
+                                 std::shared_ptr<const GameEndShield>,
+                                 std::shared_ptr<const LifeReduced>,
+                                 std::shared_ptr<const UntapBlock>,
+                                 std::shared_ptr<const UntapCounterBlock>,
+                                 std::shared_ptr<const TurnFaceUpBlock>,
+                                 std::shared_ptr<const StunRemovalBlock>,
+                                 std::shared_ptr<const TurnFaceUpPrompt>,
+                                 std::shared_ptr<const CounterGrant>,
+                                 std::shared_ptr<const UnsupportedData>>;
+
+    Payload payload;
+
+    [[nodiscard]] const EnterTapped &enterTapped() const;
+    [[nodiscard]] const QStringList &enterCauses() const;
+    [[nodiscard]] const ValidSelector &entersTappedValid() const;
+    [[nodiscard]] HolderState entersTappedHolder() const;
+    [[nodiscard]] bool entersTappedSelfExile() const;
+    [[nodiscard]] const Redirect &redirect() const;
+    [[nodiscard]] const MoveBody &moveBody() const;
+    [[nodiscard]] const MovePrevention &movePrevention() const;
+    [[nodiscard]] const CounterAmount &counterAmount() const;
+    [[nodiscard]] const LineFilters &filters() const;
+    [[nodiscard]] const TokenAmount &tokenAmount() const;
+    [[nodiscard]] TokenAmount *mutableTokenAmount();
+    [[nodiscard]] const ExtraTurnSkip &extraTurnSkip() const;
+    [[nodiscard]] const Prevention &prevention() const;
+    [[nodiscard]] const DamageAmount &damageAmount() const;
+    [[nodiscard]] const DamageRedirect &damageRedirect() const;
+    [[nodiscard]] const DamageBody &damageBody() const;
+    [[nodiscard]] const DamageCounterRemoval &damageRemoval() const;
+    [[nodiscard]] const LifeGainAmount &lifeGain() const;
+    [[nodiscard]] const MillAmount &millAmount() const;
+    [[nodiscard]] int eventBonus() const;
+    [[nodiscard]] int repeatTimes() const;
+    [[nodiscard]] const DrawAmount &drawAmount() const;
+    [[nodiscard]] const RunChain *runChain() const;
+    void setRunChain(RunChain chain);
+    [[nodiscard]] const EnterRedirect &enterRedirect() const;
+    [[nodiscard]] const EnterPrompt &enterPrompt() const;
+    [[nodiscard]] const EffectEnterCopy &effectEnterCopy() const;
+    [[nodiscard]] const EnterLoseLife &enterLoseLife() const;
+    [[nodiscard]] const EnterDayTime &enterDayTime() const;
+    [[nodiscard]] const LoseManaConvert &loseManaConvert() const;
+    [[nodiscard]] const GameEndShield &gameLoss() const;
+    [[nodiscard]] const GameEndShield &gameWin() const;
+    [[nodiscard]] const LifeReduced &lifeReduced() const;
+    [[nodiscard]] const RememberedCounters &rememberedCounters() const;
+    [[nodiscard]] const ManaProduce &manaProduce() const;
+    [[nodiscard]] const UntapBlock &untapBlock() const;
+    [[nodiscard]] const UntapCounterBlock &untapCounter() const;
+    [[nodiscard]] const TurnFaceUpBlock &turnFaceUpBlock() const;
+    [[nodiscard]] const StunRemovalBlock &stunRemovalBlock() const;
+    [[nodiscard]] const TurnFaceUpCounters &turnFaceUpCounters() const;
+    [[nodiscard]] const TurnFaceUpPrompt &turnFaceUpPrompt() const;
+    [[nodiscard]] const CounterGrant &counterGrant() const;
 
     /// False when a Moved line names zones that this move (Forge zone names; empty = unspecified)
     /// can't match. Other events always match.
@@ -1431,6 +1544,10 @@ struct ReplacementSpec
 QMap<QString, QString> replacementBodySvars(QMap<QString, QString> svars);
 /// One SVar text rewritten the way replacementBodySvars does (the single place the two renames live).
 QString replacementBodyText(QString text);
+
+// Exact size is 528 bytes on MSVC x64 (down from 15,904 bytes before converting to std::variant).
+static_assert(sizeof(ReplacementSpec) <= 576,
+              "ReplacementSpec grew; box large payload alternatives instead of flattening them");
 
 } // namespace rules
 

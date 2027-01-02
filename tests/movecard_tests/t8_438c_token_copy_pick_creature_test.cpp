@@ -211,9 +211,9 @@ TEST(T8438cTokenCopyPickParse, EsixsPickParsesAndOtherGatesStayManual)
     };
     const ReplacementSpec esix = parse("Creature.Other");
     EXPECT_EQ(esix.kind, ReplacementSpec::TokenAmountLine);
-    EXPECT_TRUE(esix.tokenAmount.copyPicked);
-    EXPECT_EQ(parse("Card.EquippedBy").tokenAmount.copyPicked, false);
-    EXPECT_TRUE(esix.tokenAmount.playerTurn);
+    EXPECT_TRUE(esix.tokenAmount().copyPicked);
+    EXPECT_EQ(parse("Card.EquippedBy").tokenAmount().copyPicked, false);
+    EXPECT_TRUE(esix.tokenAmount().playerTurn);
     EXPECT_EQ(parse("Creature.Other", "EQ1").kind, ReplacementSpec::Unsupported);
 }
 
