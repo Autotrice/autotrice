@@ -42,6 +42,12 @@ struct GrantedAbilitiesSpec
         return hasGainsAbilitiesOf || hasGainsAbilitiesOfDefined || hasGainsTriggerAbsOf;
     }
 
+    /// Cheap uncached check for hot loops (`ContinuousWalk::forEach`).
+    [[nodiscard]] static bool hasTopCardOfLibraryIsKey(const ScriptAbility &ability)
+    {
+        return ability.has(QStringLiteral("TopCardOfLibraryIs"));
+    }
+
     static GrantedAbilitiesSpec parse(const ScriptAbility &ability)
     {
         GrantedAbilitiesSpec spec;

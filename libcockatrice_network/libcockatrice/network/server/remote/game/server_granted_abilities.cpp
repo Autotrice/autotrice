@@ -386,16 +386,18 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
     // its controller's library matches (Mul Daya Channelers). Every grant reader walks through here, so one gate
     // serves them all; an undecidable (face-down) top card makes the line uncertain.
     const auto visit = [&](ContinuousStatic line) {
-        const auto lineSpec = rules::GrantedAbilitiesSpec::cached(*line.ability);
-        if (lineSpec->hasTopCardOfLibraryIs && (lineSpec->hasAddAbility || lineSpec->hasAddTrigger)) {
-            const rules::AbilityGrant grant = rules::AbilityGrant::parse(*line.ability, *line.face);
-            if (grant.hasTopCard) {
-                const rules::Match top = serverrules::topCardOfLibraryMatches(library, line.player, grant.topCard);
-                if (top == rules::Match::No) {
-                    return;
-                }
-                if (top == rules::Match::Unknown) {
-                    line.uncertain = true;
+        if (rules::GrantedAbilitiesSpec::hasTopCardOfLibraryIsKey(*line.ability)) {
+            const auto lineSpec = rules::GrantedAbilitiesSpec::cached(*line.ability);
+            if (lineSpec->hasAddAbility || lineSpec->hasAddTrigger) {
+                const rules::AbilityGrant grant = rules::AbilityGrant::parse(*line.ability, *line.face);
+                if (grant.hasTopCard) {
+                    const rules::Match top = serverrules::topCardOfLibraryMatches(library, line.player, grant.topCard);
+                    if (top == rules::Match::No) {
+                        return;
+                    }
+                    if (top == rules::Match::Unknown) {
+                        line.uncertain = true;
+                    }
                 }
             }
         }
