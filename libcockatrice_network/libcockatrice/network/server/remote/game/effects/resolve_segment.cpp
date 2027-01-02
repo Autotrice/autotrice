@@ -1544,12 +1544,16 @@ QString runResolveSegment(SegmentContext &seg,
         const bool isNoOpLink = api == QLatin1String("Nothing") || api == QLatin1String("DamageResolve") ||
                                 api == QLatin1String("Cleanup") || link.isSpellSelfExile();
         // A count of remembered cards in a zone is wrong while an earlier link's move of them is only planned. The
-        // planning board follows permanents that leave, nothing else.
+        // planning board follows permanents that leave, nothing else. A link that picks from a graveyard needs the
+        // destroyed cards to be in it (Glyph of Reincarnation), so a destroy is a move for it too.
         handlerContext.rememberedMoved = false;
         if (!steps.isEmpty()) {
+            const bool picksFromGraveyard = rules::ResolveSegmentLinkSpec(link).choosesFromGraveyard();
             bool moves = false;
             for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
-                moves = moves || rules::linkfacts::movesCardsOffBoard(supportedLinks.at(earlier));
+                const rules::ScriptAbility &before = supportedLinks.at(earlier);
+                moves = moves || rules::linkfacts::movesCardsOffBoard(before) ||
+                        (picksFromGraveyard && before.api.startsWith(QLatin1String("Destroy")));
             }
             for (const Server_Card *each : std::as_const(remembered.cards)) {
                 handlerContext.rememberedMoved =

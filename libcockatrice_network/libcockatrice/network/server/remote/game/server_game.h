@@ -1003,6 +1003,10 @@ public:
     /// Records the current combat's blockers in the turn history when @p locked, or drops them when
     /// the blocks are unconfirmed. The record outlives the combat so `blockedThisTurn` stays readable in later phases.
     void noteBlocksLocked(bool locked);
+    /// An effect changed who blocks whom after the blocks were locked: records the new blocks and returns what was
+    /// added, for forgetEffectBlocks() to take back on undo.
+    std::shared_ptr<const rules::TurnHistory> noteEffectBlocks();
+    void forgetEffectBlocks(const rules::TurnHistory &added);
     /// Remembers the attacker of a confirmed declaration (an Attacks event) for the rest of the turn, once per combat
     /// (`Count$AttackersDeclared`, `Count$CreaturesAttackedThisTurn`). It stays when the creature leaves.
     void noteAttackDeclared(const TriggerEvent &event);

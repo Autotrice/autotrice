@@ -251,9 +251,12 @@ TEST(T8829TriggeringSpellReaders, GateIsReadAsPaid)
     const rules::ScriptAbility bare = rules::withoutOptionalPaidGate(link);
     EXPECT_FALSE(bare.has(QStringLiteral("ConditionDefined")));
     EXPECT_FALSE(bare.has(QStringLiteral("ConditionPresent")));
-    // Another compare is not this gate.
+    // "If evidence wasn't collected" is the same question, answered the other way. Another compare is not this gate.
     EXPECT_EQ(rules::optionalPaidGateOf(rules::ScriptAbility::parse(
                   "DB$ Draw | ConditionDefined$ CastSA>Collected | ConditionPresent$ Card | ConditionCompare$ EQ0")),
+              rules::OptionalPaidGate::IfNotPaid);
+    EXPECT_EQ(rules::optionalPaidGateOf(rules::ScriptAbility::parse(
+                  "DB$ Draw | ConditionDefined$ CastSA>Collected | ConditionPresent$ Card | ConditionCompare$ GE2")),
               rules::OptionalPaidGate::None);
 }
 

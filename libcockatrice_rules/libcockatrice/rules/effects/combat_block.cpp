@@ -96,7 +96,11 @@ QStringList checkSwitchBlock(const ScriptAbility &ability, bool playerChosen)
         ability.param(QStringLiteral("TargetMin"), QStringLiteral("1")).trimmed() != QLatin1String("2")) {
         reasons.append(QStringLiteral("targets:SwitchBlock.two"));
     }
-    reasons.append(definedSubjectReasons(ability, QStringLiteral("DefinedAttacker"), api, true, true));
+    // The handler finds the targeted blockers' attackers itself, so Sorrow's Path's spelling of them needs no reader.
+    if (ability.param(QStringLiteral("DefinedAttacker")).trimmed() !=
+        QLatin1String("Valid Creature.blockedByValidThisTurn Targeted")) {
+        reasons.append(definedSubjectReasons(ability, QStringLiteral("DefinedAttacker"), api, true, true));
+    }
     reasons.append(definedSubjectReasons(ability, QStringLiteral("DefinedBlocker"), api, true, true));
     // Only the shape that takes both blockers out of combat first is read.
     if (ability.param(QStringLiteral("RemoveFromCombat")).trimmed() != QLatin1String("True")) {
