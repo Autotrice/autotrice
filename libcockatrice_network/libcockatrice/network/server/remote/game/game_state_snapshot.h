@@ -291,6 +291,9 @@ struct GameStateDelta
     /// Cards that exist only in the after state (apply retires them). Weak: a record's added token is not kept alive
     /// by the undo history, so the game's own token lifetime is unchanged; a token that left is simply gone.
     QList<QPointer<Server_Card>> added;
+    /// Serials of destroy-on-zone-change tokens in @ref added. Lets reconcile() retire a token recreated by a later
+    /// undo (via Server_Card::adoptSerial) even though @ref added is weak and does not park the original pointer.
+    QSet<quintptr> addedSerials;
     QMap<ZoneKey, CardZoneState> zones; ///< zones whose order or grid changed
     /// The cards each changed zone held after the entry; apply restores only the entry's own cards, keeping newer ones.
     QMap<ZoneKey, QList<Server_Card *>> zoneCardsAfter;

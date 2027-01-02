@@ -476,6 +476,58 @@ bool dutyDueSince(const EndStepDuty &duty, const QList<PassedMoment> &moments, i
     }
     return false;
 }
+
+/// Puts back only the stack objects the entry changed: removes the ones it added and inserts the ones it took away,
+/// keeping newer objects on the stack. @p before and @p after are the stack order at the two ends of the entry.
+QList<StackRef>
+restoreStackOrder(const QList<StackRef> &current, const QList<StackRef> &before, const QList<StackRef> &after)
+{
+    QList<StackRef> added;
+    QList<StackRef> removed;
+    for (const StackRef &ref : after) {
+        if (!before.contains(ref)) {
+            added.append(ref);
+        }
+    }
+    for (const StackRef &ref : before) {
+        if (!after.contains(ref)) {
+            removed.append(ref);
+        }
+    }
+    QList<StackRef> withoutAdded;
+    for (const StackRef &ref : current) {
+        if (!added.contains(ref)) {
+            withoutAdded.append(ref);
+        }
+    }
+    const auto activeBefore = [&](const StackRef &ref) { return withoutAdded.contains(ref) || removed.contains(ref); };
+    QList<StackRef> orderedBefore;
+    QHash<QPair<int, int>, int> beforeIndex;
+    for (const StackRef &ref : before) {
+        if (activeBefore(ref)) {
+            beforeIndex.insert({ref.playerId, ref.cardId}, orderedBefore.size());
+            orderedBefore.append(ref);
+        }
+    }
+    QList<QList<StackRef>> newerAtGap(orderedBefore.size() + 1);
+    int seenBefore = 0;
+    for (const StackRef &ref : withoutAdded) {
+        const auto it = beforeIndex.constFind({ref.playerId, ref.cardId});
+        if (it != beforeIndex.constEnd()) {
+            seenBefore = std::max(seenBefore, it.value() + 1);
+        } else {
+            newerAtGap[qBound(0, seenBefore, int(newerAtGap.size()) - 1)].append(ref);
+        }
+    }
+    QList<StackRef> result;
+    for (int gap = 0; gap <= orderedBefore.size(); ++gap) {
+        result.append(newerAtGap.at(gap));
+        if (gap < orderedBefore.size()) {
+            result.append(orderedBefore.at(gap));
+        }
+    }
+    return result;
+}
 } // namespace
 
 serverrules::PlayPermissionBook RulesAccess::reconcileBook(const serverrules::PlayPermissionBook &before,
@@ -524,7 +576,31 @@ std::shared_ptr<const RulesCapture> reconcileRuleGroups(const RulesCapture &befo
             any = true;                                                                                                \
         }                                                                                                              \
     }
-    RECONCILE_RULE_GROUP(stack)
+    if (before.stack && after.stack && base.stack && now.stack) {
+        stackGroup target = pickGroup(*before.stack, *after.stack, *base.stack, *now.stack,
+                                      std::make_index_sequence<std::tuple_size_v<stackGroup>>{});
+        const QList<StackRef> &beforeOrder = std::get<0>(*before.stack);
+        const QList<StackRef> &afterOrder = std::get<0>(*after.stack);
+        const QList<StackRef> &nowOrder = std::get<0>(*now.stack);
+        // Never suppress a pending Event_StackChanged raised before reconcile ran.
+        std::get<1>(target) = std::get<1>(target) || std::get<1>(*now.stack);
+        // CardEffectResolver::undo() moves the resolved spell back onto the stack and calls setStackSlot() before
+        // reconcile runs, so baseOrder != nowOrder even when nothing external touched the stack. Reconcile stackOrder
+        // structurally by removing what this record added and restoring what it removed (keeping newer stack objects,
+        // while restoreRules() filters against the post-writeBack stack zones).
+        const QList<StackRef> targetOrder =
+            rsame(beforeOrder, afterOrder) ? nowOrder : restoreStackOrder(nowOrder, beforeOrder, afterOrder);
+        if (!rsame(targetOrder, nowOrder)) {
+            std::get<0>(target) = beforeOrder;
+            std::get<1>(target) = true;
+            out->stack = target;
+            out->stackOrderAfter = afterOrder;
+            any = true;
+        } else if (!rsame(target, *now.stack)) {
+            out->stack = target;
+            any = true;
+        }
+    }
     if (before.prompts && after.prompts && base.prompts && now.prompts) {
         promptsGroup target = pickGroup(*before.prompts, *after.prompts, *base.prompts, *now.prompts,
                                         std::make_index_sequence<std::tuple_size_v<promptsGroup>>{});
@@ -654,61 +730,6 @@ std::shared_ptr<const RulesCapture> diffRules(const RulesCapture &before, const 
     }
     return any ? std::shared_ptr<const RulesCapture>(delta) : nullptr;
 }
-
-namespace
-{
-/// Puts back only the stack objects the entry changed: removes the ones it added and inserts the ones it took away,
-/// keeping newer objects on the stack. @p before and @p after are the stack order at the two ends of the entry.
-QList<StackRef>
-restoreStackOrder(const QList<StackRef> &current, const QList<StackRef> &before, const QList<StackRef> &after)
-{
-    QList<StackRef> added;
-    QList<StackRef> removed;
-    for (const StackRef &ref : after) {
-        if (!before.contains(ref)) {
-            added.append(ref);
-        }
-    }
-    for (const StackRef &ref : before) {
-        if (!after.contains(ref)) {
-            removed.append(ref);
-        }
-    }
-    QList<StackRef> withoutAdded;
-    for (const StackRef &ref : current) {
-        if (!added.contains(ref)) {
-            withoutAdded.append(ref);
-        }
-    }
-    const auto activeBefore = [&](const StackRef &ref) { return withoutAdded.contains(ref) || removed.contains(ref); };
-    QList<StackRef> orderedBefore;
-    QHash<QPair<int, int>, int> beforeIndex;
-    for (const StackRef &ref : before) {
-        if (activeBefore(ref)) {
-            beforeIndex.insert({ref.playerId, ref.cardId}, orderedBefore.size());
-            orderedBefore.append(ref);
-        }
-    }
-    QList<QList<StackRef>> newerAtGap(orderedBefore.size() + 1);
-    int seenBefore = 0;
-    for (const StackRef &ref : withoutAdded) {
-        const auto it = beforeIndex.constFind({ref.playerId, ref.cardId});
-        if (it != beforeIndex.constEnd()) {
-            seenBefore = std::max(seenBefore, it.value() + 1);
-        } else {
-            newerAtGap[qBound(0, seenBefore, int(newerAtGap.size()) - 1)].append(ref);
-        }
-    }
-    QList<StackRef> result;
-    for (int gap = 0; gap <= orderedBefore.size(); ++gap) {
-        result.append(newerAtGap.at(gap));
-        if (gap < orderedBefore.size()) {
-            result.append(orderedBefore.at(gap));
-        }
-    }
-    return result;
-}
-} // namespace
 
 void restoreRules(Server_Game *game, const RulesCapture &state)
 {

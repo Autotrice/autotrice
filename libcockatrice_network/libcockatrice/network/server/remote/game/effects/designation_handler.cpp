@@ -238,9 +238,6 @@ public:
 
         // A completed dungeon leaves the command zone as the next one is entered (309.7 is applied late here).
         if (Server_Card *done = findCard(command, completedId)) {
-            const int doneCounter = done->counterIdForType(kRoomCounter);
-            step.data.insert(QStringLiteral("doneRoom"), doneCounter >= 0 ? done->getCounter(doneCounter) : 0);
-            step.data.insert(QStringLiteral("completedDungeon"), done->getName());
             step.leftBattlefield.append(effectsupport::snapshotCard(done, playerId, playerId));
             effectsupport::moveCards(ges, caster, command, {done}, grave, 0);
             caster->addCompletedDungeon(done->getName());
@@ -253,22 +250,17 @@ public:
         Server_Card *dungeon = findCard(command, existingId);
         if (dungeon) {
             step.data.insert(QStringLiteral("dungeon"), dungeon->getId());
-            const int counterId = dungeon->counterIdForType(kRoomCounter);
-            step.data.insert(QStringLiteral("oldRoom"), counterId >= 0 ? dungeon->getCounter(counterId) : 0);
-            step.data.insert(QStringLiteral("oldAnnotation"), dungeon->getAnnotation());
             sendAnnotation(ges, playerId, command, dungeon, annotation);
         } else {
             dungeon = caster->createTokenCard(command, {spec.name, QString()}, int(command->getCards().size()), 0,
                                               annotation, true, ges, false);
             dungeon->setTokenScript(spec.key);
-            step.data.insert(QStringLiteral("created"), dungeon->getId());
         }
         mutators::setCardCounterByType(ges, playerId, command, dungeon, kRoomCounter, roomIndex);
 
         // The room's ability triggers (309.4c): a trigger token whose effect is the room's SVar, once more for each
         // `Mode$ Panharmonicon | ValidMode$ RoomEntered` static covering the dungeon.
         const int offers = 1 + roomEnteredDoublers(caster->getGame(), caster, dungeon);
-        QVariantList extraOffers;
         Server_Card *offer = nullptr;
         for (int i = 0; i < offers; ++i) {
             Server_Card *made = caster->createTokenCard(
@@ -283,12 +275,7 @@ public:
             ges.enqueueGameEvent(notice, playerId);
             if (i == 0) {
                 offer = made;
-            } else {
-                extraOffers.append(made->getId());
             }
-        }
-        if (!extraOffers.isEmpty()) {
-            step.data.insert(QStringLiteral("extraOffers"), extraOffers);
         }
 
         step.cardId = offer->getId();
@@ -588,49 +575,6 @@ public:
             return QStringLiteral("the dungeon has left the command zone");
         }
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        if (step.cardId >= 0) {
-            effectsupport::withdrawOffers(game, {{step.playerId, step.cardId}}, ges);
-        }
-        for (const QVariant &extra : step.data.value(QStringLiteral("extraOffers")).toList()) {
-            effectsupport::withdrawOffers(game, {{step.playerId, extra.toInt()}}, ges);
-        }
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        if (!p) {
-            return;
-        }
-        if (step.data.contains(QStringLiteral("completedDungeon"))) {
-            p->popCompletedDungeon(step.data.value(QStringLiteral("completedDungeon")).toString());
-            emitCompletedDungeons(p, ges);
-        }
-        Server_CardZone *command = p->getZones().value(ZoneNames::COMMAND);
-        Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
-        if (!command || !grave) {
-            return;
-        }
-        if (step.data.contains(QStringLiteral("created"))) {
-            if (Server_Card *made = findCard(command, step.data.value(QStringLiteral("created")).toInt())) {
-                effectsupport::moveCards(ges, p, command, {made}, grave, 0);
-            }
-        }
-        if (step.data.contains(QStringLiteral("dungeon"))) {
-            if (Server_Card *dungeon = findCard(command, step.data.value(QStringLiteral("dungeon")).toInt())) {
-                mutators::setCardCounterByType(ges, step.playerId, command, dungeon, kRoomCounter,
-                                               step.data.value(QStringLiteral("oldRoom")).toInt());
-                sendAnnotation(ges, step.playerId, command, dungeon,
-                               step.data.value(QStringLiteral("oldAnnotation")).toString());
-            }
-        }
-        for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
-            Server_Card *back = effectsupport::recreateToken(p, QString::fromLatin1(ZoneNames::COMMAND), snap, ges);
-            if (back && step.data.contains(QStringLiteral("doneRoom"))) {
-                mutators::setCardCounterByType(ges, step.playerId, command, back, kRoomCounter,
-                                               step.data.value(QStringLiteral("doneRoom")).toInt());
-            }
-        }
     }
 };
 

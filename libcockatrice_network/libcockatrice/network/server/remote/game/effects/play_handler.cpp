@@ -245,27 +245,6 @@ public:
         const int fromId = card->getId();
         const QString name = card->getName();
 
-        // Leaving exile makes pruneEffectStatics drop the record, so keep it to restore on undo.
-        QVariantMap exiledRecord;
-        if (Server_Game *game = caster->getGame()) {
-            for (const EffectStatic &entry : game->getEffectStatics()) {
-                if (entry.exiledWith && !entry.remembered.isEmpty() &&
-                    serverrules::isRememberedCard(entry.remembered.first(), card)) {
-                    exiledRecord.insert(QStringLiteral("controllerId"), entry.controllerId);
-                    exiledRecord.insert(QStringLiteral("sourcePlayerId"), entry.sourcePlayerId);
-                    exiledRecord.insert(QStringLiteral("sourceCardId"), entry.sourceCardId);
-                    exiledRecord.insert(QStringLiteral("sourceCard"), qulonglong(entry.sourceSerial));
-                    exiledRecord.insert(QStringLiteral("duration"), serverrules::toVariant(entry.duration));
-                    exiledRecord.insert(QStringLiteral("sourceZoneChanges"), entry.sourceZoneChanges);
-                    exiledRecord.insert(QStringLiteral("exiledByCard"), entry.exiledByCard);
-                    break;
-                }
-            }
-        }
-
-        // The undo puts this back, so the card is again the object other permanents remember (Living Lore).
-        const CardRulesState rulesBefore = card->snapshotRules();
-
         // A library is addressed by position, not by card id.
         CardToMove move;
         move.set_card_id(origin == QLatin1String(ZoneNames::DECK) ? slot : fromId);
@@ -331,17 +310,12 @@ public:
         }
 
         ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), card->getId());
-        undoStep.countered.rules = rulesBefore; // the only part of `countered` this step fills
         undoStep.data.insert(QStringLiteral("copy"), false);
         undoStep.data.insert(QStringLiteral("origin"), origin);
         undoStep.data.insert(QStringLiteral("fromId"), fromId);
         undoStep.data.insert(QStringLiteral("originPlayer"), holder->getPlayerId());
         undoStep.data.insert(QStringLiteral("zone"), QString::fromLatin1(ZoneNames::STACK));
-        undoStep.data.insert(QStringLiteral("slot"), slot);
         undoStep.data.insert(QStringLiteral("name"), name);
-        if (!exiledRecord.isEmpty()) {
-            undoStep.data.insert(QStringLiteral("exiledRecord"), exiledRecord);
-        }
         undoSteps.append(undoStep);
     }
 
@@ -1231,65 +1205,6 @@ public:
             }
         }
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *stack = p ? p->getZones().value(ZoneNames::STACK) : nullptr;
-        Server_Card *card = stack ? stack->getCard(step.cardId) : nullptr;
-        if (!p || !stack || !card) {
-            return;
-        }
-        if (step.data.value(QStringLiteral("copy")).toBool()) {
-            // Token copy: moving to graveyard destroys it cleanly.
-            moveCards(ges, p, stack, {card}, p->getZones().value(ZoneNames::GRAVE), 0);
-            return;
-        }
-        const QString origin = step.data.value(QStringLiteral("origin")).toString();
-        Server_Player *holder =
-            findLivePlayer(game, step.data.value(QStringLiteral("originPlayer"), step.playerId).toInt());
-        Server_CardZone *origZone = holder ? holder->getZones().value(origin) : nullptr;
-        if (!origZone) {
-            return;
-        }
-        const int slot = qMin(step.data.value(QStringLiteral("slot")).toInt(), int(origZone->getCards().size()));
-        const Server_AbstractPlayer::CrossOwnerMoves cross(p);
-        moveCards(ges, p, stack, {card}, origZone, slot);
-        if (origZone->getCards().contains(card)) {
-            if (step.data.contains(QStringLiteral("fromId"))) {
-                effectsupport::restoreMovedCardId(game, card, origZone,
-                                                  step.data.value(QStringLiteral("fromId")).toInt());
-            }
-            card->restoreRules(step.countered.rules);
-        }
-        const QVariantMap record = step.data.value(QStringLiteral("exiledRecord")).toMap();
-        if (!record.isEmpty() && origin == QLatin1String(ZoneNames::EXILE) && origZone->getCards().contains(card)) {
-            // Put back the exiled-with record the cast made pruneEffectStatics drop (unless it survived).
-            for (const EffectStatic &entry : game->getEffectStatics()) {
-                if (entry.exiledWith && !entry.remembered.isEmpty() &&
-                    serverrules::isRememberedCard(entry.remembered.first(), card)) {
-                    return;
-                }
-            }
-            EffectStatic entry;
-            entry.controllerId = record.value(QStringLiteral("controllerId")).toInt();
-            entry.sourcePlayerId = record.value(QStringLiteral("sourcePlayerId")).toInt();
-            entry.sourceCardId = record.value(QStringLiteral("sourceCardId")).toInt();
-            // The serial is kept even when the source is gone: addEffectStatic could not read it off a missing card.
-            entry.sourceSerial = quintptr(record.value(QStringLiteral("sourceCard")).toULongLong());
-            entry.sourceCard = serverrules::findCardBySerial(game, entry.sourceSerial);
-            entry.exiledWith = true;
-            entry.sourceZoneChanges = record.value(QStringLiteral("sourceZoneChanges"), -1).toInt();
-            entry.exiledByCard = record.value(QStringLiteral("exiledByCard")).toString();
-            // A record written before durations were recorded has only the flag.
-            entry.duration = record.contains(QStringLiteral("duration"))
-                                 ? serverrules::durationFrom(record.value(QStringLiteral("duration")))
-                             : record.value(QStringLiteral("permanent")).toBool() ? serverrules::Duration::permanent()
-                                                                                  : serverrules::Duration();
-            entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
-            game->addEffectStatic(entry);
-        }
     }
 };
 

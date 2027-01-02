@@ -1665,3 +1665,88 @@ TEST_F(GameStateSnapshotTest, ApplyKeepsNextCardIdAboveLiveCards)
     const int allocated = p->newCardId();
     EXPECT_GT(allocated, kept->getId());
 }
+
+TEST_F(GameStateSnapshotTest, ReconcileRestoresStackOrderAfterSetStackSlot)
+{
+    const auto makeStackOffer = [](Server_Player *player, const char *name) -> Server_Card * {
+        Command_CreateToken cmd;
+        cmd.set_zone(ZoneNames::STACK);
+        cmd.set_card_name(name);
+        cmd.set_destroy_on_zone_change(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdCreateToken(cmd, rc, ges), Response::RespOk);
+        for (Server_Card *c : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (c->getName() == name) {
+                return c;
+            }
+        }
+        return nullptr;
+    };
+    const auto stackIds = [](const Server_Game *g) {
+        QList<int> ids;
+        for (const StackRef &ref : g->stack().getStackOrder()) {
+            ids.append(ref.cardId);
+        }
+        return ids;
+    };
+
+    Server_Player *p0 = players[0];
+    Server_Player *p1 = players[1];
+    Server_Card *below = put(p0, ZoneNames::STACK);
+    (void)put(p0, ZoneNames::STACK);
+    Server_Card *spell = p0->getZones().value(ZoneNames::STACK)->getCards().first();
+    ASSERT_NE(spell, below);
+    ASSERT_EQ(stackIds(game), (QList<int>{below->getId(), spell->getId()}));
+
+    // Subcase 1: no later stack object; offer token left for reconcile is removed from both STACK and stackOrder.
+    {
+        GameStateSnapshot before = GameStateSnapshot::capture(game);
+        hold(before);
+        moveTo(p0, spell, ZoneNames::GRAVE);
+        Server_Card *offer = makeStackOffer(p1, "Room Offer");
+        ASSERT_NE(offer, nullptr);
+        const GameStateSnapshot after = GameStateSnapshot::capture(game);
+        const GameStateDelta delta = GameStateDelta::diff(before, after);
+        game->flushRulesState();
+
+        // Simulate CardEffectResolver::undo(): restore spell and call setStackSlot() before reconcile runs.
+        const GameStateSnapshot beforeSteps = GameStateSnapshot::capture(game);
+        moveTo(p0, spell, ZoneNames::STACK);
+        game->stack().setStackSlot(p0->getPlayerId(), spell->getId(), 1);
+        ASSERT_EQ(stackIds(game), (QList<int>{below->getId(), spell->getId(), offer->getId()}));
+
+        QString reason;
+        ASSERT_TRUE(delta.reconcile(game, &reason, &beforeSteps)) << reason.toStdString();
+        EXPECT_EQ(stackIds(game), (QList<int>{below->getId(), spell->getId()}));
+        EXPECT_TRUE(p1->getZones().value(ZoneNames::STACK)->getCards().isEmpty());
+        game->snapshotRegistry().release(&before);
+    }
+
+    // Subcase 2: a newer spell cast above the offer stays above the restored spell after reconcile.
+    {
+        GameStateSnapshot before = GameStateSnapshot::capture(game);
+        hold(before);
+        moveTo(p0, spell, ZoneNames::GRAVE);
+        Server_Card *offer = makeStackOffer(p1, "Reflexive Offer");
+        ASSERT_NE(offer, nullptr);
+        const GameStateSnapshot after = GameStateSnapshot::capture(game);
+        const GameStateDelta delta = GameStateDelta::diff(before, after);
+
+        (void)put(p1, ZoneNames::STACK);
+        Server_Card *newer = p1->getZones().value(ZoneNames::STACK)->getCards().first();
+        ASSERT_NE(newer, offer);
+        game->flushRulesState();
+
+        const GameStateSnapshot beforeSteps = GameStateSnapshot::capture(game);
+        moveTo(p0, spell, ZoneNames::STACK);
+        game->stack().setStackSlot(p0->getPlayerId(), spell->getId(), 1);
+        ASSERT_EQ(stackIds(game), (QList<int>{below->getId(), spell->getId(), offer->getId(), newer->getId()}));
+
+        QString reason;
+        ASSERT_TRUE(delta.reconcile(game, &reason, &beforeSteps)) << reason.toStdString();
+        EXPECT_EQ(stackIds(game), (QList<int>{below->getId(), spell->getId(), newer->getId()}));
+        EXPECT_EQ(p1->getZones().value(ZoneNames::STACK)->getCards(), (QList<Server_Card *>{newer}));
+        game->snapshotRegistry().release(&before);
+    }
+}
