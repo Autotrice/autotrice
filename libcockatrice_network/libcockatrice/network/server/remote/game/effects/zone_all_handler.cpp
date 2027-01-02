@@ -711,28 +711,35 @@ public:
                 useDefined = true;
             }
         } else {
-            zoneSpec = rules::ZoneMoveSpec::parse(link);
-            const rules::ZoneMoveSpec &spec = zoneSpec;
-            destination = zoneNamed(spec.destination);
-            // `ExileFaceDown$ True`, already checked to end in exile.
-            exileFaceDown = spec.exileFaceDown;
+            rules::ZoneMoveSpec::ParseOptions zoneOpts;
             // ZoneMoveSpec reads Shuffle$ for ChangeZone only.
-            QStringList unsupported = spec.unsupported;
-            rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:Shuffle")));
+            zoneOpts.handledParams.insert(QStringLiteral("Shuffle"));
             // RememberChanged$ may be a selector; the memory write below reads it itself.
             if (linkSpec->hasRememberChanged) {
-                rules::settle(unsupported,
-                              rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:RememberChanged")));
+                zoneOpts.handledParams.insert(QStringLiteral("RememberChanged"));
             }
             // Beside a Defined$ naming the same player, DefinedPlayer$ only restates whose zone it is (Teferi's Puzzle
             // Box); the support check refuses any other.
             if (linkSpec->hasDefined && linkSpec->definedPlayer == linkSpec->defined) {
-                rules::settle(unsupported,
-                              rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:DefinedPlayer")));
+                zoneOpts.handledParams.insert(QStringLiteral("DefinedPlayer"));
             }
             const bool hasShuffle = linkSpec->hasShuffle;
             const QString &shuffleVal = linkSpec->shuffle;
             shuffle = shuffleVal == QLatin1String("True");
+            const QString &libPosVal = linkSpec->libraryPosition;
+            rules::ZoneMoveSpec::Zone destZone = rules::ZoneMoveSpec::Zone::Battlefield;
+            const bool hasDestZone = rules::ZoneMoveSpec::zoneFromName(linkSpec->destination, destZone);
+            bottomRandom = !hasShuffle && hasDestZone && destZone == rules::ZoneMoveSpec::Zone::Library &&
+                           libPosVal == QLatin1String("-1") && linkSpec->randomOrderTrue;
+            if (bottomRandom) {
+                zoneOpts.handledParams.insert(QStringLiteral("LibraryPosition"));
+                zoneOpts.handledParams.insert(QStringLiteral("RandomOrder"));
+            }
+            zoneSpec = rules::ZoneMoveSpec::parse(link, zoneOpts);
+            const rules::ZoneMoveSpec &spec = zoneSpec;
+            destination = zoneNamed(spec.destination);
+            // `ExileFaceDown$ True`, already checked to end in exile.
+            exileFaceDown = spec.exileFaceDown;
             if (hasShuffle && !shuffle && (shuffleVal != QLatin1String("False") || destination == ZoneNames::DECK)) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
@@ -750,19 +757,12 @@ public:
                 (spec.destination == spec.origins.first() && destination != ZoneNames::DECK)) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
-            const QString &libPosVal = linkSpec->libraryPosition;
-            bottomRandom = !hasShuffle && destination == ZoneNames::DECK && libPosVal == QLatin1String("-1") &&
-                           linkSpec->randomOrderTrue;
-            if (bottomRandom) {
-                rules::settle(unsupported,
-                              rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:LibraryPosition")));
-                rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:RandomOrder")));
-            } else if (destination == ZoneNames::DECK && !linkSpec->hasRandomOrder &&
-                       (!linkSpec->hasLibraryPosition || libPosVal == QLatin1String("0") ||
-                        libPosVal == QLatin1String("-1"))) {
+            if (!bottomRandom && destination == ZoneNames::DECK && !linkSpec->hasRandomOrder &&
+                (!linkSpec->hasLibraryPosition || libPosVal == QLatin1String("0") ||
+                 libPosVal == QLatin1String("-1"))) {
                 libraryX = linkSpec->hasLibraryPosition ? libPosVal.toInt() : 0;
                 orderedLibrary = !hasShuffle;
-            } else if (linkSpec->hasLibraryPosition || linkSpec->hasRandomOrder) {
+            } else if (!bottomRandom && (linkSpec->hasLibraryPosition || linkSpec->hasRandomOrder)) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
             if (destination == ZoneNames::DECK && !shuffle && !bottomRandom && !orderedLibrary) {
@@ -771,7 +771,7 @@ public:
             if (shuffle && destination != ZoneNames::DECK && !fromLibrary) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
-            if (!unsupported.isEmpty()) {
+            if (!spec.unsupported.isEmpty()) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
             if (spec.gainControl && (fromBattlefield || destination != ZoneNames::TABLE)) {

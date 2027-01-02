@@ -653,8 +653,8 @@ public:
         rules::SetStateSpec spec;
         // The resolver has already measured a ConditionCheckSVar$ gate; a link that reaches here passed it. That holds
         // for a Branch arm link's own gate too (hidden keys, measured by the plan loop: Primal Amulet).
-        const bool parsed = rules::SetStateSpec::parseAbility(nullptr, rules::BranchPlan::withoutArmGate(link), spec);
-        rules::settle(spec.reasons, rules::RefusalReason::fromLegacy(QStringLiteral("condition:CheckSVar")));
+        const bool parsed =
+            rules::SetStateSpec::parseAbility(nullptr, rules::BranchPlan::withoutArmGate(link), spec, false);
         if (parsed && spec.mode == rules::SetStateSpec::Meld) {
             return planMeld(link, spec, ctx, out);
         }
