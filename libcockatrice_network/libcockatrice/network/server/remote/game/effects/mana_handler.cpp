@@ -152,12 +152,9 @@ public:
             if (letter.isNull()) {
                 if (chosenAmount > 0) {
                     rules::reportGap(QStringLiteral("manual:mana-chosen"), stored);
-                    Event_GameLogNotice notice;
-                    notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-                    notice.set_card_name(effecthandlers::nameOf(chooser).toStdString());
-                    notice.set_value(1);
-                    notice.set_reason(QStringLiteral("no single colour is chosen, so no mana was added; add it by hand")
-                                          .toStdString());
+                    Event_GameLogNotice notice = effecthandlers::makeNotice(
+                        Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, effecthandlers::nameOf(chooser),
+                        QStringLiteral("no single colour is chosen, so no mana was added; add it by hand"), 1);
                     ges.enqueueGameEvent(notice, player->getPlayerId());
                 }
                 return;
@@ -167,12 +164,9 @@ public:
                 const std::optional<int> counted = deferredAmount(QString(letter));
                 if (!counted) {
                     rules::reportGap(QStringLiteral("manual:mana-chosen-amount"), stored);
-                    Event_GameLogNotice notice;
-                    notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-                    notice.set_card_name(effecthandlers::nameOf(chooser).toStdString());
-                    notice.set_value(1);
-                    notice.set_reason(
-                        QStringLiteral("how much mana to add can't be counted; add it by hand").toStdString());
+                    Event_GameLogNotice notice = effecthandlers::makeNotice(
+                        Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, effecthandlers::nameOf(chooser),
+                        QStringLiteral("how much mana to add can't be counted; add it by hand"), 1);
                     ges.enqueueGameEvent(notice, player->getPlayerId());
                     return;
                 }
@@ -261,10 +255,9 @@ public:
         if (!restrictedBy.isNull() && !rules::ManaRestriction::parse(restriction).isReadable()) {
             // The gap detail is the raw restriction; none for a face-down source, so nothing of its face shows.
             rules::reportGap(QStringLiteral("manual:mana-restriction"), restriction);
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-            notice.set_card_name(restrictedBy.isEmpty() ? std::string("Mana") : restrictedBy.toStdString());
-            notice.set_value(1);
+            Event_GameLogNotice notice =
+                effecthandlers::makeNotice(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED,
+                                           restrictedBy.isEmpty() ? QStringLiteral("Mana") : restrictedBy, {}, 1);
             const QString spendOnly =
                 restriction.isEmpty() ? QStringLiteral("as the card says")
                                       : QStringLiteral("on ") + rules::ManaRestriction::parse(restriction).describe();

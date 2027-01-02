@@ -13,6 +13,7 @@
 #include "../effect_support_token_planner.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_etb_counters.h"
 #include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
@@ -101,12 +102,8 @@ public:
         if (caster->cmdAttachCard(cmd, rc, ges) != Response::RespOk) {
             return; // stays on the battlefield for the players to attach by hand
         }
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
-        notice.set_card_id(auraId);
-        notice.set_card_name(nameOf(aura).toStdString());
-        notice.set_value(host->getId());
-        notice.set_reason(nameOf(host).toStdString());
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::AURA_ATTACHED, nameOf(aura),
+                                                                nameOf(host), host->getId(), auraId);
         ges.enqueueGameEvent(notice, caster->getPlayerId());
     }
 
@@ -161,11 +158,8 @@ public:
         event.set_target_player_id(hostPlayer->getPlayerId());
         ges.enqueueGameEvent(event, caster->getPlayerId());
 
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
-        notice.set_card_id(auraId);
-        notice.set_card_name(nameOf(aura).toStdString());
-        notice.set_reason(hostPlayer->getPlayerName().toStdString());
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::AURA_ATTACHED, nameOf(aura),
+                                                                hostPlayer->getPlayerName(), std::nullopt, auraId);
         ges.enqueueGameEvent(notice, caster->getPlayerId());
     }
 
@@ -219,11 +213,8 @@ public:
 
         aura->setEnchantedGraveHost(host->getId(), hostOwner->getPlayerId(), host->getZoneChanges(), host->getSerial());
 
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
-        notice.set_card_id(auraId);
-        notice.set_card_name(nameOf(aura).toStdString());
-        notice.set_reason(nameOf(host).toStdString());
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::AURA_ATTACHED, nameOf(aura),
+                                                                nameOf(host), std::nullopt, auraId);
         ges.enqueueGameEvent(notice, caster->getPlayerId());
     }
 
@@ -247,11 +238,9 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
     {
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-        notice.set_card_name(nameOf(aura).toStdString());
-        notice.set_value(1);
-        notice.set_reason(QStringLiteral("fizzled, its target is illegal: %1").arg(reason).toStdString());
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, nameOf(aura),
+                                       QStringLiteral("fizzled, its target is illegal: %1").arg(reason), 1);
         ges.enqueueGameEvent(notice, caster->getPlayerId());
     }
 
@@ -355,12 +344,8 @@ public:
         }
         source->setEnchantedGraveHost(-1, -1); // a real host now (a no-op for any other source)
         undoSteps.append(undoStep);
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
-        notice.set_card_id(source->getId());
-        notice.set_card_name(nameOf(source).toStdString());
-        notice.set_value(host->getId());
-        notice.set_reason(nameOf(host).toStdString());
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::AURA_ATTACHED, nameOf(source),
+                                                                nameOf(host), host->getId(), source->getId());
         ges.enqueueGameEvent(notice, controller->getPlayerId());
         for (const std::shared_ptr<PlannedEffect> &followUp : followUps) {
             followUp->execute(ges, undoSteps);
@@ -536,11 +521,8 @@ public:
             event.set_card_id(card->getId());
             event.set_target_player_id(host->getPlayerId());
             ges.enqueueGameEvent(event, holder->getPlayerId());
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
-            notice.set_card_id(card->getId());
-            notice.set_card_name(nameOf(card).toStdString());
-            notice.set_reason(host->getPlayerName().toStdString());
+            Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::AURA_ATTACHED, nameOf(card),
+                                                                    host->getPlayerName(), std::nullopt, card->getId());
             ges.enqueueGameEvent(notice, holder->getPlayerId());
             undoSteps.append(undoStep);
         }
@@ -2035,12 +2017,12 @@ public:
         for (const Batch &batch : batches) {
             for (int i = 0; i < batch.amount; ++i) {
                 const rules::TokenAppearance &look = batch.look;
-                Server_Card *token =
-                    owner->createTokenCard(table, {look.name, QString(), batch.script, look.types}, -1, look.row,
-                                           look.annotation, true, ges, false, look.color, pt.isEmpty() ? look.pt : pt);
-                if (!token) {
+                const QList<Server_Card *> created =
+                    effecthandlers::createTokens(ges, owner, table, look, batch.script, 1, nullptr, pt);
+                if (created.isEmpty()) {
                     break;
                 }
+                Server_Card *token = created.first();
                 undoStep.createdTokenIds.append(token->getId());
                 made.append(token);
                 if (hostPlayer) {
@@ -2055,11 +2037,9 @@ public:
                     attached.set_card_id(token->getId());
                     attached.set_target_player_id(hostPlayer->getPlayerId());
                     ges.enqueueGameEvent(attached, owner->getPlayerId());
-                    Event_GameLogNotice playerNotice;
-                    playerNotice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
-                    playerNotice.set_card_id(token->getId());
-                    playerNotice.set_card_name(nameOf(token).toStdString());
-                    playerNotice.set_reason(hostPlayer->getPlayerName().toStdString());
+                    Event_GameLogNotice playerNotice =
+                        effecthandlers::makeNotice(Event_GameLogNotice::AURA_ATTACHED, nameOf(token),
+                                                   hostPlayer->getPlayerName(), std::nullopt, token->getId());
                     ges.enqueueGameEvent(playerNotice, owner->getPlayerId());
                     continue;
                 }
@@ -2082,12 +2062,8 @@ public:
                 if (owner->cmdAttachCard(cmd, rc, ges) != Response::RespOk) {
                     continue;
                 }
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
-                notice.set_card_id(token->getId());
-                notice.set_card_name(nameOf(token).toStdString());
-                notice.set_value(host->getId());
-                notice.set_reason(nameOf(host).toStdString());
+                Event_GameLogNotice notice = effecthandlers::makeNotice(
+                    Event_GameLogNotice::AURA_ATTACHED, nameOf(token), nameOf(host), host->getId(), token->getId());
                 ges.enqueueGameEvent(notice, owner->getPlayerId());
             }
         }

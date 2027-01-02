@@ -239,10 +239,9 @@ int phaseInForPlayer(Server_Game *game, Server_Player *player, GameEventStorage 
         }
     }
     if (!changed.isEmpty()) {
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::PHASED_IN);
-        notice.set_card_name(effecthandlers::nameOf(changed.first()).toStdString());
-        notice.set_value(static_cast<int>(changed.size()) - 1);
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::PHASED_IN, effecthandlers::nameOf(changed.first()), {},
+                                       static_cast<int>(changed.size()) - 1);
         ges.enqueueGameEvent(notice, player->getPlayerId());
         if (game) {
             game->showDayNightBoundFaces(ges); // CR 702.145c/f: what phased in shows today's face
@@ -287,10 +286,9 @@ int phaseOutKeywordForPlayer(Server_Game *game,
     }
     if (!changed.isEmpty()) {
         notePhaseOutAll(changed);
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::PHASED_OUT);
-        notice.set_card_name(effecthandlers::nameOf(changed.first()).toStdString());
-        notice.set_value(static_cast<int>(changed.size()) - 1);
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::PHASED_OUT, effecthandlers::nameOf(changed.first()), {},
+                                       static_cast<int>(changed.size()) - 1);
         ges.enqueueGameEvent(notice, player->getPlayerId());
         Q_UNUSED(game);
     }

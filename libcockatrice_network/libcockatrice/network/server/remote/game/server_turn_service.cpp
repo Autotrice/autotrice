@@ -288,15 +288,13 @@ void TurnService::setActivePlayer(int _activePlayer)
         // value the controller's seat.
         GameEventStorage controlGes;
         if (wasControlled) {
-            Event_GameLogNotice ended;
-            ended.set_notice_type(Event_GameLogNotice::TURN_CONTROL_ENDED);
-            ended.set_value(endingController);
+            Event_GameLogNotice ended =
+                effecthandlers::makeNotice(Event_GameLogNotice::TURN_CONTROL_ENDED, QString(), {}, endingController);
             controlGes.enqueueGameEvent(ended, endingControlled);
         }
         if (game.rules->turnControlledId >= 0) {
-            Event_GameLogNotice started;
-            started.set_notice_type(Event_GameLogNotice::TURN_CONTROL_STARTED);
-            started.set_value(game.rules->turnControllerId);
+            Event_GameLogNotice started = effecthandlers::makeNotice(Event_GameLogNotice::TURN_CONTROL_STARTED,
+                                                                     QString(), {}, game.rules->turnControllerId);
             controlGes.enqueueGameEvent(started, game.rules->turnControlledId);
         }
         controlGes.sendToGame(&game);
@@ -674,9 +672,8 @@ void TurnService::setActivePhase(int newPhase, bool turnChange)
         if (combatControlEnds || combatControlStarts) {
             GameEventStorage controlGes;
             if (combatControlEnds) {
-                Event_GameLogNotice ended;
-                ended.set_notice_type(Event_GameLogNotice::TURN_CONTROL_ENDED);
-                ended.set_value(game.rules->turnControllerId);
+                Event_GameLogNotice ended = effecthandlers::makeNotice(Event_GameLogNotice::TURN_CONTROL_ENDED,
+                                                                       QString(), {}, game.rules->turnControllerId);
                 controlGes.enqueueGameEvent(ended, game.rules->turnControlledId);
                 game.rules->turnControlledId = -1;
                 game.rules->turnControllerId = -1;
@@ -689,9 +686,8 @@ void TurnService::setActivePhase(int newPhase, bool turnChange)
                     game.rules->turnControlledId = game.activePlayer;
                     game.rules->turnControllerId = control.controllerId;
                     game.rules->turnControlCombatOnly = true;
-                    Event_GameLogNotice started;
-                    started.set_notice_type(Event_GameLogNotice::TURN_CONTROL_STARTED);
-                    started.set_value(control.controllerId);
+                    Event_GameLogNotice started = effecthandlers::makeNotice(Event_GameLogNotice::TURN_CONTROL_STARTED,
+                                                                             QString(), {}, control.controllerId);
                     controlGes.enqueueGameEvent(started, game.activePlayer);
                 }
             }
@@ -805,9 +801,8 @@ void TurnService::notifyPhaseStops(int fromPhase, int toPhase)
             if (!(it.value() & (1u << phase)) || !game.participants.contains(it.key())) {
                 continue;
             }
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::PHASE_STOP);
-            notice.set_value(phase);
+            Event_GameLogNotice notice =
+                effecthandlers::makeNotice(Event_GameLogNotice::PHASE_STOP, QString(), {}, phase);
             // One container for the stopper and the active player (one notice if they are the same), the stopper's id
             // on it; the replay records it once.
             GameEventContainer *cont = game.prepareGameEvent(notice, it.key());

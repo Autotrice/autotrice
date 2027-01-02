@@ -13,9 +13,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_player.h"
-#include "server_response_containers.h"
 
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -76,19 +74,13 @@ public:
                 // A second counter with the same name (set by hand under its own id) is put by its id.
                 if (!kind.isEmpty() && subject.card->counterIdForType(kind) == id) {
                     // addCounters applies the counter replacements (CR 614.1); a named kind is put by name.
-                    effecthandlers::addCounters(ges, subject.controller, table, subject.card, kind, added, &undoSteps,
-                                                caster, false);
+                    effecthandlers::addCounters(ges, subject.controller, table, subject.card, kind, added,
+                                                {caster, cause.ability}, &undoSteps, false);
                     continue;
                 }
-                // A counter with no name, or a second one of a name, is put by its id, as before.
-                Command_SetCardCounter cmd;
-                cmd.set_zone(ZoneNames::TABLE);
-                cmd.set_card_id(subject.card->getId());
-                cmd.set_counter_id(id);
-                cmd.set_counter_value(before + added);
-                ResponseContainer rc(0);
-                subject.controller->cmdSetCardCounter(cmd, rc, ges);
-                const int delta = subject.card->getCounter(id) - before;
+                // A counter with no name, or a second one of a name, is put by its id.
+                const int delta = effecthandlers::addCountersById(ges, subject.controller, subject.card, id, added,
+                                                                  {caster, cause.ability});
                 if (delta != 0) {
                     ResolveUndoStep undoStep;
                     undoStep.kind = ResolveUndoStep::CardCounter;
@@ -132,6 +124,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         int multiplier = 2;
         if (rules::MultiplyCounterLinkSpec(link).hasMultiplier()) {
             bool ok = false;

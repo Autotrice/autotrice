@@ -1,3 +1,4 @@
+#include "../effect_handler.h"
 #include "../effect_support_board_eval.h"
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_counter_mill.h"
@@ -2431,9 +2432,10 @@ QString runResolveSegment(SegmentContext &seg,
                                : prompts.refusal;
                 }
                 // #4646: noted when the segment commits, so a later chooser's open question faces no dilemma yet
-                seg.deferredNotes.append([game, chooserId = chooser->getPlayerId()](GameEventStorage &) {
-                    game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooserId);
-                });
+                seg.deferredNotes.append({[game, chooserId = chooser->getPlayerId()](GameEventStorage &) {
+                                              game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooserId);
+                                          },
+                                          /*keepOnFizzle=*/false});
                 bool spent = false;
                 int links = 0;
                 for (QString key = keys.value(0); !key.isEmpty(); ++links) {
@@ -3635,9 +3637,11 @@ QString runResolveSegment(SegmentContext &seg,
         record.spellPlaced = true; // #2790: a link behind the pause moved the spell; undo must not look for it
     }
     // #4646: the plan is final: what planning noted for the table (trigger events, a random pick's chat line) happens
-    // now, once, before any step runs, and the answers planning wrote on the card stay.
+    // now, once, before any step runs, and the answers planning wrote on the card stay. A fizzled or Ward-countered
+    // spell drops resolution-only notes (e.g. GiveGift, PayCumulativeUpkeep) while keeping cast-time choice notes
+    // (FacesDilemma and random Charm mode announcements, CR 601.2b).
     planCommitted = true;
-    resolvesegment::flushDeferredNotes(seg.deferredNotes, ges);
+    resolvesegment::flushDeferredNotes(seg.deferredNotes, ges, fizzled);
 
     QMap<const Server_Card *, int> dealt; // damage actually marked by this resolve, per card
     QSet<const Server_Card *> undealt;    // #3057: a damage step planned for it was skipped
@@ -3852,13 +3856,11 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 gaplog::noteResolveGap(game, QStringLiteral("partial:step-skipped"), nameOf(card), {}, {},
                                        step.guardLabel, QStringLiteral("resolve"));
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-                notice.set_card_name(nameOf(card).toStdString());
-                notice.set_value(0);
-                notice.set_reason(QStringLiteral("%1 could not be checked when it was reached; do it by hand")
-                                      .arg(step.guardLabel.isEmpty() ? QStringLiteral("a step") : step.guardLabel)
-                                      .toStdString());
+                Event_GameLogNotice notice = effecthandlers::makeNotice(
+                    Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, nameOf(card),
+                    QStringLiteral("%1 could not be checked when it was reached; do it by hand")
+                        .arg(step.guardLabel.isEmpty() ? QStringLiteral("a step") : step.guardLabel),
+                    0);
                 ges.enqueueGameEvent(notice, caster->getPlayerId());
                 continue;
             }
@@ -3913,46 +3915,35 @@ QString runResolveSegment(SegmentContext &seg,
     }
 
     for (const Flag &flag : flags) {
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::LETHAL_DAMAGE);
-        notice.set_card_id(flag.card->getId());
-        notice.set_card_name(nameOf(flag.card).toStdString());
-        notice.set_value(flag.card->getDamage());
-        notice.set_reason(flag.reason.toStdString());
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::LETHAL_DAMAGE, nameOf(flag.card), flag.reason,
+                                       flag.card->getDamage(), flag.card->getId());
         notices.append(notice);
     }
     if (repeatLimitHit) {
         gaplog::noteResolveGap(game, QStringLiteral("partial:step-skipped"), card->getName(), {},
                                QStringLiteral("Repeat"), QStringLiteral("repeat:optional-limit"),
                                QStringLiteral("resolve"));
-        Event_GameLogNotice limitNotice;
-        limitNotice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-        limitNotice.set_card_name(nameOf(card).toStdString());
-        limitNotice.set_value(0);
-        limitNotice.set_reason(QStringLiteral("it was repeated %1 times, the most the server runs; do any more by hand")
-                                   .arg(effectsupport::kMaxOptionalPasses)
-                                   .toStdString());
+        Event_GameLogNotice limitNotice = effecthandlers::makeNotice(
+            Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, nameOf(card),
+            QStringLiteral("it was repeated %1 times, the most the server runs; do any more by hand")
+                .arg(effectsupport::kMaxOptionalPasses),
+            0);
         notices.append(limitNotice);
     }
     if (seg.wardCountered) {
         // The Ward cost was not paid: the spell is countered, which is not a fizzle (the targets were legal).
-        Event_GameLogNotice counteredNotice;
-        counteredNotice.set_notice_type(Event_GameLogNotice::SPELL_COUNTERED);
-        counteredNotice.set_card_id(card->getId());
-        counteredNotice.set_card_name(nameOf(card).toStdString());
-        counteredNotice.set_reason("Ward");
+        Event_GameLogNotice counteredNotice = effecthandlers::makeNotice(
+            Event_GameLogNotice::SPELL_COUNTERED, nameOf(card), QStringLiteral("Ward"), std::nullopt, card->getId());
         notices.append(counteredNotice);
     } else if (fizzled || !droppedTargets.isEmpty()) {
-        Event_GameLogNotice dropNotice;
-        dropNotice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-        dropNotice.set_card_name(nameOf(card).toStdString());
-        dropNotice.set_value(droppedTargets.size());
-        dropNotice.set_reason(QStringLiteral("%1: %2")
-                                  .arg(conditionLapsed ? QStringLiteral("condition no longer true")
-                                       : fizzled       ? QStringLiteral("fizzled, every target is illegal")
-                                                       : QStringLiteral("some targets are illegal and were dropped"),
-                                       droppedTargets.join(QStringLiteral("; ")))
-                                  .toStdString());
+        Event_GameLogNotice dropNotice = effecthandlers::makeNotice(
+            Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, nameOf(card),
+            QStringLiteral("%1: %2").arg(conditionLapsed ? QStringLiteral("condition no longer true")
+                                         : fizzled       ? QStringLiteral("fizzled, every target is illegal")
+                                                         : QStringLiteral("some targets are illegal and were dropped"),
+                                         droppedTargets.join(QStringLiteral("; "))),
+            static_cast<int>(droppedTargets.size()));
         notices.append(dropNotice);
     }
     for (const Event_GameLogNotice &notice : notices) {

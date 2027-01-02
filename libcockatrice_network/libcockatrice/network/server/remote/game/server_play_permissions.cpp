@@ -34,6 +34,7 @@
 #include <libcockatrice/rules/link_specs/play_permissions_link_spec.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/rules_primitives.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
@@ -211,13 +212,9 @@ bool hostZoneMatches(const QString &effectZones, const QString &zoneName)
         if (effectZone == QLatin1String("All")) {
             return true;
         }
-        if (effectZone == QLatin1String("Battlefield") && zoneName == ZoneNames::TABLE) {
-            return true;
-        }
-        if (effectZone == QLatin1String("Graveyard") && zoneName == ZoneNames::GRAVE) {
-            return true;
-        }
-        if (effectZone == QLatin1String("Exile") && zoneName == ZoneNames::EXILE) {
+        const bool hostZone =
+            zoneName == ZoneNames::TABLE || zoneName == ZoneNames::GRAVE || zoneName == ZoneNames::EXILE;
+        if (hostZone && effectZone == rules::forgeWordOf(zoneName)) {
             return true;
         }
     }
@@ -2144,11 +2141,8 @@ void finishManualPlay(Server_Game *game, int playerId, const PlayCheck &check, G
         }
         const int most = maxLandPlays(game, playerId, affectedZoneWordOf(check.startZone), card);
         if (most != kUnlimitedLandPlays && played > most) {
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::LAND_PLAY_LIMIT);
-            notice.set_value(played);
-            notice.set_card_id(card->getId());
-            notice.set_card_name(effecthandlers::nameOf(card).toStdString());
+            Event_GameLogNotice notice = effecthandlers::makeNotice(
+                Event_GameLogNotice::LAND_PLAY_LIMIT, effecthandlers::nameOf(card), {}, played, card->getId());
             ges.enqueueGameEvent(notice, playerId);
         }
     }

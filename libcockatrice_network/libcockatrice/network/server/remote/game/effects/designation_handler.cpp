@@ -279,10 +279,8 @@ public:
             made->setTokenScript(spec.key);
             made->setOfferedTriggerSvar(room);
 
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
-            notice.set_card_id(made->getId());
-            notice.set_card_name(spec.name.toStdString());
+            Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::TRIGGER_OFFERED, spec.name, {},
+                                                                    std::nullopt, made->getId());
             ges.enqueueGameEvent(notice, playerId);
             if (i == 0) {
                 offer = made;
@@ -684,10 +682,8 @@ Server_Card *offerInitiativeTrigger(Server_Game *game,
     }
     offer->setOfferedTriggerSvar(svar);
 
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
-    notice.set_card_id(offer->getId());
-    notice.set_card_name("The Initiative");
+    Event_GameLogNotice notice = effecthandlers::makeNotice(
+        Event_GameLogNotice::TRIGGER_OFFERED, QStringLiteral("The Initiative"), {}, std::nullopt, offer->getId());
     ges.enqueueGameEvent(notice, player->getPlayerId());
     return offer;
 }
@@ -728,10 +724,8 @@ Server_Card *offerMonarchCombatSteal(Server_Game *game, Server_Player *attacker,
         false, QString(), QString(), AbilityTokenMark{nullptr, -1, rules::kImmediateTriggerOffer});
     offer->setOfferedTriggerSvar(kMonarchStealSvar);
 
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
-    notice.set_card_id(offer->getId());
-    notice.set_card_name("The Monarch");
+    Event_GameLogNotice notice = effecthandlers::makeNotice(
+        Event_GameLogNotice::TRIGGER_OFFERED, QStringLiteral("The Monarch"), {}, std::nullopt, offer->getId());
     ges.enqueueGameEvent(notice, attacker->getPlayerId());
     return offer;
 }
@@ -752,10 +746,8 @@ Server_Card *offerMonarchEndStepDraw(Server_Game *game, Server_Player *monarch, 
         false, QString(), QString(), AbilityTokenMark{nullptr, -1, rules::kImmediateTriggerOffer});
     offer->setOfferedTriggerSvar(kMonarchDrawSvar);
 
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
-    notice.set_card_id(offer->getId());
-    notice.set_card_name("The Monarch");
+    Event_GameLogNotice notice = effecthandlers::makeNotice(
+        Event_GameLogNotice::TRIGGER_OFFERED, QStringLiteral("The Monarch"), {}, std::nullopt, offer->getId());
     ges.enqueueGameEvent(notice, monarch->getPlayerId());
     return offer;
 }

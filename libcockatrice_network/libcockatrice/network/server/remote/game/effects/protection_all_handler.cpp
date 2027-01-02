@@ -70,11 +70,9 @@ public:
             colors = chooser->getChosenColor().split(QLatin1Char(','), Qt::SkipEmptyParts);
             if (colors.isEmpty()) {
                 rules::reportGap(QStringLiteral("manual:protection-chosen-color"), nameOf(chooser));
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-                notice.set_card_name(nameOf(chooser).toStdString());
-                notice.set_value(1);
-                notice.set_reason("no color has been chosen; give protection by hand");
+                Event_GameLogNotice notice =
+                    effecthandlers::makeNotice(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, nameOf(chooser),
+                                               QStringLiteral("no color has been chosen; give protection by hand"), 1);
                 ges.enqueueGameEvent(notice, entries.first().controller->getPlayerId());
                 return;
             }

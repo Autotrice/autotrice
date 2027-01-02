@@ -86,8 +86,8 @@ public:
         const QString type = QStringLiteral("+1/+1");
         // COUNTER-WRITERS: addCounters applies the counter lines of the battlefield. "amass 0" still makes or types
         // the Army, with no counters; a created token's counters go with the token (no undo step).
-        effecthandlers::addCounters(ges, caster, table, army, type, amount, created ? nullptr : &undoSteps, caster,
-                                    false);
+        effecthandlers::addCounters(ges, caster, table, army, type, amount, {caster, cause.ability},
+                                    created ? nullptr : &undoSteps, false);
         if (!addType.isEmpty()) {
             EndOfTurnBuff buff;
             buff.targetPlayerId = caster->getPlayerId();
@@ -150,7 +150,8 @@ public:
                 continue;
             }
             // COUNTER-WRITERS: addCounters applies each creature's counter lines (its controller's, put by the caster).
-            effecthandlers::addCounters(ges, pick.player, table, card, type, amount, &undoSteps, caster, false);
+            effecthandlers::addCounters(ges, pick.player, table, card, type, amount, {caster, cause.ability},
+                                        &undoSteps, false);
         }
     }
 
@@ -265,6 +266,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         if (link.api == QLatin1String("Blight")) {
             return planBlight(link, ctx, out);
         }
