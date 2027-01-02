@@ -53,10 +53,10 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/dice_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/effects/effect_support_board_eval_spec.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/keyword_grant.h>
-#include <libcockatrice/rules/link_specs/effect_support_board_eval_link_spec.h>
 #include <libcockatrice/rules/mana_provenance.h>
 #include <libcockatrice/rules/optional_attack_cost.h>
 #include <libcockatrice/rules/parsed_specs.h>
@@ -435,12 +435,12 @@ void applyEffectTargetFacts(rules::CardFacts &facts, const EffectPlanContext &ct
 
 void applyRememberTargets(const rules::ScriptAbility &link, const EffectPlanContext &ctx)
 {
-    const rules::EffectSupportBoardEvalLinkSpec linkSpec{link};
+    const auto linkSpec = rules::EffectSupportBoardEvalSpec::cached(link);
     if (!ctx.remembered) {
         return;
     }
-    const bool forget = linkSpec.forgetOtherTargets().trimmed() == QLatin1String("True");
-    const bool remember = linkSpec.rememberTargets().trimmed() == QLatin1String("True");
+    const bool forget = linkSpec->forgetOtherTargets;
+    const bool remember = linkSpec->rememberTargets;
     if (!forget && !remember) {
         return;
     }
@@ -1161,7 +1161,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             if (face && offered >= 0 && offered < face->triggers.size() &&
                 rules::cachedTriggerSpec(*face, face->triggers[offered])->event ==
                     rules::TriggerSpec::Event::SpellCast &&
-                rules::EffectSupportBoardEvalLinkSpec(face->triggers[offered]).validCard().trimmed() ==
+                rules::EffectSupportBoardEvalSpec::cached(face->triggers[offered])->validCard ==
                     QLatin1String("Card.Self")) {
                 castRecord = ctx.spell->getOfferedEventSpell();
             }
@@ -2137,16 +2137,15 @@ bool amountOf(const rules::ScriptAbility &link,
               int *out,
               const QString &fallback)
 {
-    const rules::EffectSupportBoardEvalLinkSpec linkSpec{link};
     // `ChangeZone | ChangeNum$ All` takes every card the pick offers. The zone handlers cap
     // the pick at this number, so a count larger than any pool means "no cap".
     if (link.api == QLatin1String("ChangeZone") && key == QLatin1String("ChangeNum") &&
-        linkSpec.named(key).trimmed() == QLatin1String("All")) {
+        rules::EffectSupportBoardEvalSpec::named(link, key).trimmed() == QLatin1String("All")) {
         if (out) {
             *out = std::numeric_limits<int>::max();
         }
         return true;
     }
-    return evalAmount(linkSpec.named(key, fallback), ctx, out);
+    return evalAmount(rules::EffectSupportBoardEvalSpec::named(link, key, fallback), ctx, out);
 }
 } // namespace effectsupport

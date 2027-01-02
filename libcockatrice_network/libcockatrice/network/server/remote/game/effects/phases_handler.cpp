@@ -36,8 +36,8 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effects/phases_spec.h>
 #include <libcockatrice/rules/link_condition.h>
-#include <libcockatrice/rules/link_specs/phases_link_spec.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -333,12 +333,12 @@ private:
 
 QString planEndOfTurn(const EffectPlanContext &ctx, const rules::ScriptAbility &link, EffectPlan &out)
 {
-    const rules::PhasesLinkSpec linkSpec{link};
-    const rules::TokenEffect::EndStep action = rules::TokenEffect::endStepFromName(linkSpec.atEOT());
+    const auto linkSpec = rules::PhasesSpec::cached(link);
+    const rules::TokenEffect::EndStep action = rules::TokenEffect::endStepFromName(linkSpec->atEOTRaw);
     if (action == rules::TokenEffect::EndStep::None) {
         return QStringLiteral("EndOfTurn has an AtEOT$ the server does not run; resolve it by hand");
     }
-    if (linkSpec.hasConditionActivationLimit()) {
+    if (linkSpec->hasConditionActivationLimit) {
         // This turn's activations of the ability that reached the link, this one included (counted at activation).
         rules::ConditionCompare compare;
         int index = ctx.spell ? ctx.spell->getOfferedAbility() : -1;
@@ -346,7 +346,7 @@ QString planEndOfTurn(const EffectPlanContext &ctx, const rules::ScriptAbility &
             index = ctx.spell->getRiderActivationIndex(); // a mana ability's rider token
         }
         Server_Card *activated = ctx.spell ? ctx.spell->getOfferedTriggerSource() : nullptr;
-        if (!rules::ConditionCompare::parse(linkSpec.conditionActivationLimit().trimmed(), compare) ||
+        if (!rules::ConditionCompare::parse(linkSpec->conditionActivationLimit, compare) ||
             !compare.operandSVar.isEmpty() || compare.op == rules::ConditionCompare::Mod || index < 0 || !activated) {
             gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
                                    QStringLiteral("ConditionActivationLimit:no-activation"), QStringLiteral("resolve"));
@@ -358,7 +358,7 @@ QString planEndOfTurn(const EffectPlanContext &ctx, const rules::ScriptAbility &
         }
     }
     QList<EffectTarget> subjects;
-    const QString defined = linkSpec.defined().trimmed();
+    const QString defined = linkSpec->defined;
     if (const QString reason = definedresolver::resolveCards(
             rules::DefinedSpec::parse(defined.isEmpty() ? QStringLiteral("Self") : defined), ctx, ZoneNames::TABLE,
             subjects);
@@ -409,10 +409,10 @@ private:
 
 QString planEndCombatPhase(const EffectPlanContext &ctx, const rules::ScriptAbility &link, EffectPlan &out)
 {
-    const rules::PhasesLinkSpec linkSpec{link};
-    if (linkSpec.hasConditionPhases()) {
+    const auto linkSpec = rules::PhasesSpec::cached(link);
+    if (linkSpec->hasConditionPhases) {
         QList<int> phases;
-        if (!rules::LinkGate::parsePhases(linkSpec.conditionPhases(), &phases)) {
+        if (!rules::LinkGate::parsePhases(linkSpec->conditionPhasesRaw, &phases)) {
             return QStringLiteral("EndCombatPhase has a ConditionPhases$ the server does not know; resolve it by hand");
         }
         if (!phases.contains(ctx.game->turn().getActivePhase())) {
@@ -596,19 +596,17 @@ public:
         }
         QList<EffectTarget> subjects;
         QList<EffectTarget> returning;
-        if (rules::PhasesLinkSpec(link).hasAllValid()) {
-            const bool massBySelector = !rules::PhasesLinkSpec(link).hasPhaseInOrOut() &&
-                                        !rules::PhasesLinkSpec(link).hasValidTgts() &&
-                                        !rules::PhasesLinkSpec(link).hasDefined();
-            const QString reason = rules::PhasesLinkSpec(link).hasPhaseInOrOut() ? planSwap(ctx, subjects, returning)
-                                   : massBySelector
-                                       ? planMass(ctx, rules::PhasesLinkSpec(link).allValid().trimmed(), subjects)
-                                       : planTargetPlayer(ctx, subjects);
+        const auto linkSpec = rules::PhasesSpec::cached(link);
+        if (linkSpec->hasAllValid) {
+            const bool massBySelector = !linkSpec->hasPhaseInOrOut && !linkSpec->hasValidTgts && !linkSpec->hasDefined;
+            const QString reason = linkSpec->hasPhaseInOrOut ? planSwap(ctx, subjects, returning)
+                                   : massBySelector          ? planMass(ctx, linkSpec->allValid, subjects)
+                                                             : planTargetPlayer(ctx, subjects);
             if (!reason.isEmpty()) {
                 return reason;
             }
-        } else if (!rules::PhasesLinkSpec(link).hasValidTgts()) {
-            const QString defined = rules::PhasesLinkSpec(link).defined().trimmed();
+        } else if (!linkSpec->hasValidTgts) {
+            const QString defined = linkSpec->defined;
             // PHASING: phasing itself must see phased-out permanents (to phase them in), so it asks the Defined reader
             // for the raw battlefield including them; everything else goes through the existence gate.
             if (const QString reason = definedresolver::resolveCards(
@@ -650,7 +648,7 @@ public:
             }
         }
         // `Defined$ Remembered | PhaseInOrOut$ True`: the phased-out ones phase in (an attachment with its host).
-        if (rules::PhasesLinkSpec(link).hasPhaseInOrOut() && !rules::PhasesLinkSpec(link).hasAllValid()) {
+        if (linkSpec->hasPhaseInOrOut && !linkSpec->hasAllValid) {
             const QList<EffectTarget> named = subjects;
             subjects.clear();
             for (const EffectTarget &each : named) {
@@ -677,7 +675,7 @@ public:
             return QStringLiteral("too many permanents to phase out at once (%1); do it by hand")
                 .arg(kept.size() + returning.size());
         }
-        if (rules::PhasesLinkSpec(link).hasAnyNumber() && !kept.isEmpty()) {
+        if (linkSpec->hasAnyNumber && !kept.isEmpty()) {
             if (kept.size() > kMaxOptions) {
                 return QStringLiteral("too many permanents to choose from; phase them out by hand");
             }

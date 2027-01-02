@@ -45,6 +45,12 @@
 #include <libcockatrice/rules/effects/draw_spec.h>
 #include <libcockatrice/rules/effects/each_damage_spec.h>
 #include <libcockatrice/rules/effects/effect_statics_spec.h>
+#include <libcockatrice/rules/effects/effect_support_board_eval_spec.h>
+#include <libcockatrice/rules/effects/effect_support_counter_mill_spec.h>
+#include <libcockatrice/rules/effects/effect_support_damage_spec.h>
+#include <libcockatrice/rules/effects/effect_support_draw_spec.h>
+#include <libcockatrice/rules/effects/effect_support_move_verdict_spec.h>
+#include <libcockatrice/rules/effects/effect_support_replacement_gates_spec.h>
 #include <libcockatrice/rules/effects/empower_spec.h>
 #include <libcockatrice/rules/effects/endure_spec.h>
 #include <libcockatrice/rules/effects/enter_copy_spec.h>
@@ -56,10 +62,14 @@
 #include <libcockatrice/rules/effects/explore_spec.h>
 #include <libcockatrice/rules/effects/extra_turn_spec.h>
 #include <libcockatrice/rules/effects/fixed_tokens_spec.h>
+#include <libcockatrice/rules/effects/goad_spec.h>
 #include <libcockatrice/rules/effects/granted_abilities_spec.h>
 #include <libcockatrice/rules/effects/immediate_trigger_spec.h>
+#include <libcockatrice/rules/effects/keyword_statics_spec.h>
 #include <libcockatrice/rules/effects/late_repeat_spec.h>
 #include <libcockatrice/rules/effects/library_search_spec.h>
+#include <libcockatrice/rules/effects/life_replace_spec.h>
+#include <libcockatrice/rules/effects/life_spec.h>
 #include <libcockatrice/rules/effects/link_condition_gate_spec.h>
 #include <libcockatrice/rules/effects/lost_abilities_spec.h>
 #include <libcockatrice/rules/effects/make_card_spec.h>
@@ -69,6 +79,7 @@
 #include <libcockatrice/rules/effects/must_block_spec.h>
 #include <libcockatrice/rules/effects/offer_lifecycle_spec.h>
 #include <libcockatrice/rules/effects/peek_reveal_spec.h>
+#include <libcockatrice/rules/effects/phases_spec.h>
 #include <libcockatrice/rules/effects/play_permissions_spec.h>
 #include <libcockatrice/rules/effects/play_spec.h>
 #include <libcockatrice/rules/effects/player_line_spec.h>
@@ -76,27 +87,33 @@
 #include <libcockatrice/rules/effects/proliferate_spec.h>
 #include <libcockatrice/rules/effects/protection_all_spec.h>
 #include <libcockatrice/rules/effects/protection_effect_spec.h>
+#include <libcockatrice/rules/effects/pt_statics_spec.h>
 #include <libcockatrice/rules/effects/pump_spec.h>
 #include <libcockatrice/rules/effects/put_sticker_spec.h>
 #include <libcockatrice/rules/effects/regenerate_spec.h>
 #include <libcockatrice/rules/effects/remove_from_combat_spec.h>
+#include <libcockatrice/rules/effects/replacement_body_spec.h>
 #include <libcockatrice/rules/effects/restart_game_spec.h>
 #include <libcockatrice/rules/effects/reveal_look_spec.h>
 #include <libcockatrice/rules/effects/ring_tempts_spec.h>
 #include <libcockatrice/rules/effects/ripple_spec.h>
 #include <libcockatrice/rules/effects/rules_capabilities_spec.h>
+#include <libcockatrice/rules/effects/rules_support_spec.h>
 #include <libcockatrice/rules/effects/secret_number_spec.h>
 #include <libcockatrice/rules/effects/seek_spec.h>
 #include <libcockatrice/rules/effects/set_state_handler_spec.h>
 #include <libcockatrice/rules/effects/soulbond_spec.h>
 #include <libcockatrice/rules/effects/tap_untap_all_spec.h>
+#include <libcockatrice/rules/effects/tap_untap_spec.h>
 #include <libcockatrice/rules/effects/target_only_spec.h>
 #include <libcockatrice/rules/effects/time_travel_spec.h>
 #include <libcockatrice/rules/effects/token_arm_spec.h>
+#include <libcockatrice/rules/effects/token_replace_spec.h>
+#include <libcockatrice/rules/effects/transform_lines_spec.h>
+#include <libcockatrice/rules/effects/trigger_offers_spec.h>
 #include <libcockatrice/rules/effects/vote_done_spec.h>
 #include <libcockatrice/rules/effects/vote_spec.h>
 #include <libcockatrice/rules/effects/zone_all_spec.h>
-#include <libcockatrice/rules/link_specs/goad_link_spec.h>
 #include <libcockatrice/rules/link_specs/zone_link_spec.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -115,23 +132,22 @@ bool isSupportedSpell(const QString &abilityLine, const QString &extra = {})
 
 TEST(LinkSpec, AbsentKeysReadAsDefaults)
 {
-    const ScriptAbility link = ScriptAbility::parse(QStringLiteral("DB$ Goad"));
-    const GoadLinkSpec spec(link);
+    const ScriptAbility link = ScriptAbility::parse(QStringLiteral("DB$ ChangeZone"));
+    const ZoneLinkSpec spec(link);
     EXPECT_FALSE(spec.hasDefined());
     EXPECT_EQ(spec.defined(), QString());
-    EXPECT_EQ(spec.duration(QStringLiteral("UntilYourNextTurn")), "UntilYourNextTurn");
+    EXPECT_EQ(spec.origin(QStringLiteral("Library")), "Library");
     EXPECT_EQ(spec.named(QStringLiteral("NoSuchKey")), QString());
     EXPECT_FALSE(spec.hasNamed(QStringLiteral("NoSuchKey")));
 }
 
 TEST(LinkSpec, PresentKeysReadTheirOwnValue)
 {
-    const ScriptAbility link =
-        ScriptAbility::parse(QStringLiteral("DB$ Goad | Defined$ Targeted | Duration$ Permanent"));
-    const GoadLinkSpec spec(link);
+    const ScriptAbility link = ScriptAbility::parse(QStringLiteral("DB$ ChangeZone | Defined$ Self | Origin$ Hand"));
+    const ZoneLinkSpec spec(link);
     EXPECT_TRUE(spec.hasDefined());
-    EXPECT_EQ(spec.defined(), "Targeted");
-    EXPECT_EQ(spec.duration(), "Permanent");
+    EXPECT_EQ(spec.defined(), "Self");
+    EXPECT_EQ(spec.origin(), "Hand");
 }
 
 TEST(LinkSpec, IsAViewOfTheLink)
@@ -1105,4 +1121,217 @@ TEST(TypedLinkSpecsBatch5a1, ParsesAndCachesConvertedSpecs)
     EXPECT_EQ(
         EtbCountersSpec::cached(ScriptAbility::parse(QStringLiteral("Event$ Moved | ValidPlayer$ You ")))->validPlayer,
         "You");
+}
+
+TEST(TypedLinkSpecsBatch5a2, ParsesAndCachesConvertedSpecs)
+{
+    const ScriptAbility boardLink = ScriptAbility::parse(
+        QStringLiteral("DB$ Destroy | ForgetOtherTargets$ True | RememberTargets$ True | WithTotalCMC$ 4 | "
+                       "ValidCard$ Creature "));
+    const auto board = EffectSupportBoardEvalSpec::cached(boardLink);
+    EXPECT_TRUE(board->forgetOtherTargets);
+    EXPECT_TRUE(board->rememberTargets);
+    EXPECT_TRUE(board->hasWithTotalCMC);
+    EXPECT_EQ(board->withTotalCMCRaw, "4");
+    EXPECT_EQ(board->validCard, "Creature");
+    EXPECT_EQ(EffectSupportBoardEvalSpec::named(boardLink, QStringLiteral("WithTotalCMC")), "4");
+    EXPECT_EQ(EffectSupportBoardEvalSpec::cached(boardLink).get(), board.get());
+
+    EXPECT_EQ(
+        EffectSupportCounterMillSpec::cached(ScriptAbility::parse(QStringLiteral("Event$ Moved | ValidPlayer$ You")))
+            ->validPlayer,
+        "You");
+
+    const auto dmg = EffectSupportDamageSpec::cached(ScriptAbility::parse(
+        QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield, Command | PreventionEffect$ True")));
+    EXPECT_EQ(dmg->activeZones, (QStringList{QStringLiteral("Battlefield"), QStringLiteral("Command")}));
+    EXPECT_TRUE(dmg->preventionEffect);
+
+    const auto draw = EffectSupportDrawSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "Event$ Draw | ActivePhases$ Draw | ActiveZones$ Battlefield | Hellbent$ True | IsPresent$ Card.YouOwn | "
+        "Number$ GE2 | PlayerTurn$ True | PresentCompare$ EQ0 | PresentZone$ Library | ValidCause$ Cycling | "
+        "ValidPlayer$ You")));
+    EXPECT_TRUE(draw->hasActivePhases);
+    EXPECT_EQ(draw->activePhasesRaw, "Draw");
+    EXPECT_TRUE(draw->hasActiveZones);
+    EXPECT_EQ(draw->activeZones, "Battlefield");
+    EXPECT_TRUE(draw->hellbent);
+    EXPECT_EQ(draw->isPresent, "Card.YouOwn");
+    EXPECT_EQ(draw->number, "GE2");
+    EXPECT_TRUE(draw->playerTurn);
+    EXPECT_EQ(draw->presentCompare, "EQ0");
+    EXPECT_EQ(draw->presentZone, "Library");
+    EXPECT_TRUE(draw->hasValidCause);
+    EXPECT_EQ(draw->validCause, "Cycling");
+    EXPECT_EQ(draw->validPlayer, "You");
+
+    EXPECT_TRUE(
+        EffectSupportMoveVerdictSpec::cached(ScriptAbility::parse(QStringLiteral("Event$ Moved | RetiresEffect$ True")))
+            ->hasRetiresEffect);
+
+    const auto gates = EffectSupportReplacementGatesSpec::cached(ScriptAbility::parse(
+        QStringLiteral("Event$ AddCounter | AllCounterTypes$ True | Choices$ A | CounterType$ P1P1 | "
+                       "AlwaysReplace$ True | Prevent$ True | PreventionEffect$ True")));
+    EXPECT_TRUE(gates->allCounterTypes);
+    EXPECT_TRUE(gates->hasChoices);
+    EXPECT_EQ(gates->counterType, "P1P1");
+    EXPECT_TRUE(gates->alwaysReplace);
+    EXPECT_TRUE(gates->prevent);
+    EXPECT_TRUE(gates->preventionEffect);
+
+    const auto kw = KeywordStaticsSpec::cached(ScriptAbility::parse(
+        QStringLiteral("Mode$ Continuous | AddKeyword$ Flying | AddStaticAbility$ S | AffectedDefined$ Self | "
+                       "CantHaveKeyword$ Trample | EffectZone$ Battlefield | KeywordDefined$ Card.Self | "
+                       "RemoveAllAbilities$ True")));
+    EXPECT_TRUE(kw->hasAddKeyword);
+    EXPECT_TRUE(kw->hasAddStaticAbility);
+    EXPECT_EQ(kw->affectedDefined, "Self");
+    EXPECT_TRUE(kw->hasCantHaveKeyword);
+    EXPECT_TRUE(kw->hasEffectZone);
+    EXPECT_EQ(kw->keywordDefined, "Card.Self");
+    EXPECT_TRUE(kw->hasRemoveAllAbilities);
+
+    const auto life = LifeSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ SetLife | ChoicePrompt$ Pick | ForgetOtherTargets$ True | LifeAmount$ X | Mode$ Power | "
+        "Redistribute$ True | RememberDifference$ True | RememberOwnLoss$ True | RememberTargets$ True | "
+        "TargetMax$ 2")));
+    EXPECT_EQ(life->choicePrompt, "Pick");
+    EXPECT_EQ(life->definedOr(QStringLiteral("You")), "You");
+    EXPECT_TRUE(life->forgetOtherTargets);
+    EXPECT_EQ(life->lifeAmount, "X");
+    EXPECT_EQ(life->mode, "Power");
+    EXPECT_TRUE(life->hasRedistribute);
+    EXPECT_TRUE(life->rememberDifference);
+    EXPECT_TRUE(life->rememberOwnLoss);
+    EXPECT_TRUE(life->rememberTargets);
+    EXPECT_EQ(life->targetMax, "2");
+
+    EXPECT_EQ(LifeReplaceSpec::cached(ScriptAbility::parse(QStringLiteral("Event$ GainLife | ValidPlayer$ You")))
+                  ->validPlayer,
+              "You");
+
+    const auto phases = PhasesSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ Phases | AllValid$ Creature | AnyNumber$ True | AtEOT$ PhaseIn | ConditionActivationLimit$ EQ1 | "
+        "ConditionPhases$ Combat | Defined$ Self | PhaseInOrOut$ True | ValidTgts$ Creature")));
+    EXPECT_TRUE(phases->hasAllValid);
+    EXPECT_EQ(phases->allValid, "Creature");
+    EXPECT_TRUE(phases->hasAnyNumber);
+    EXPECT_EQ(phases->atEOTRaw, "PhaseIn");
+    EXPECT_TRUE(phases->hasConditionActivationLimit);
+    EXPECT_EQ(phases->conditionActivationLimit, "EQ1");
+    EXPECT_TRUE(phases->hasConditionPhases);
+    EXPECT_EQ(phases->conditionPhasesRaw, "Combat");
+    EXPECT_TRUE(phases->hasDefined);
+    EXPECT_EQ(phases->defined, "Self");
+    EXPECT_TRUE(phases->hasPhaseInOrOut);
+    EXPECT_TRUE(phases->hasValidTgts);
+
+    const auto pt = PtStaticsSpec::cached(ScriptAbility::parse(
+        QStringLiteral("Mode$ Continuous | AddStaticAbility$ S | EffectZone$ Command | Station$ 4")));
+    EXPECT_TRUE(pt->hasAddStaticAbility);
+    EXPECT_TRUE(pt->hasEffectZone);
+    EXPECT_TRUE(pt->hasStation);
+
+    const auto body = ReplacementBodySpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ Draw | Choices$ A, B | ClearRemembered$ True | ConditionCheckSVar$ X | ConditionPresent$ Creature | "
+        "CounterType$ P1P1 | DamageSource$ EffectSource | Destination$ Exile | Origin$ Command | "
+        "RememberChosen$ True | RememberDrawn$ True | RememberRemoved$ True | SacValid$ Self | SubAbility$ S | "
+        "ValidTgts$ Player | Upto$ True | ChooseSubAbility$ C")));
+    EXPECT_EQ(body->choicePromptOr(QStringLiteral("Pick")), "Pick");
+    EXPECT_EQ(body->choiceTitleOr(QStringLiteral("Title")), "Title");
+    EXPECT_EQ(body->choices, "A, B");
+    EXPECT_TRUE(body->clearRemembered);
+    EXPECT_TRUE(body->hasConditionCheckSVar);
+    EXPECT_EQ(body->conditionPresent, "Creature");
+    EXPECT_EQ(body->counterType, "P1P1");
+    EXPECT_EQ(body->damageSource, "EffectSource");
+    EXPECT_EQ(body->definedOr(QStringLiteral("You")), "You");
+    EXPECT_EQ(body->destination, "Exile");
+    EXPECT_EQ(body->origin, "Command");
+    EXPECT_TRUE(body->rememberChosen);
+    EXPECT_TRUE(body->hasRememberDrawn);
+    EXPECT_TRUE(body->rememberRemoved);
+    EXPECT_EQ(body->sacValid, "Self");
+    EXPECT_EQ(body->subAbility, "S");
+    EXPECT_TRUE(body->hasValidTgts);
+    EXPECT_EQ(body->firstUnsupportedDrawKey, "Upto");
+    EXPECT_EQ(body->firstUnsupportedChoiceKey, "ChooseSubAbility");
+
+    const auto rs = RulesSupportSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "Mode$ Continuous | NoRegen$ True | AddColor$ Red | AddHiddenKeyword$ H | AddKeyword$ Flying | "
+        "AddStaticAbility$ S | AddReplacementEffect$ R1 | AddReplacementEffects$ R2 | Affected$ Card.Self | "
+        "AffectedDefined$ Self | CharacteristicDefining$ True | EffectZone$ Command | ExcludeZone$ Hand | "
+        "Execute$ E | Goad$ True | RemoveAllAbilities$ True | SetColor$ Blue | SetPower$ 3 | SetToughness$ abc | "
+        "SubAbility$ S")));
+    EXPECT_TRUE(rs->noRegen);
+    EXPECT_TRUE(rs->hasAddColor);
+    EXPECT_TRUE(rs->hasAddHiddenKeyword);
+    EXPECT_TRUE(rs->hasAddKeyword);
+    EXPECT_TRUE(rs->hasAddStaticAbility);
+    EXPECT_EQ(rs->addReplacementEffectRaw, "R1");
+    EXPECT_EQ(rs->addReplacementEffectsRaw, "R2");
+    EXPECT_EQ(rs->affected, "Card.Self");
+    EXPECT_EQ(rs->affectedDefined, "Self");
+    EXPECT_TRUE(rs->characteristicDefining);
+    EXPECT_TRUE(rs->hasEffectZone);
+    EXPECT_TRUE(rs->hasExcludeZone);
+    EXPECT_EQ(rs->execute, "E");
+    EXPECT_TRUE(rs->hasGoad);
+    EXPECT_TRUE(rs->hasRemoveAllAbilities);
+    EXPECT_TRUE(rs->hasSetColor);
+    EXPECT_TRUE(rs->setPowerOk);
+    EXPECT_EQ(rs->setPower, 3);
+    EXPECT_FALSE(rs->setToughnessOk);
+    EXPECT_EQ(rs->subAbility, "S");
+
+    const auto tap = TapUntapSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Tap | CardChoices$ Creature | ChoiceAmount$ 2 | ChoiceExactly$ True | CrewPower$ 3 | "
+                       "Defined$ Self | RememberTapped$ True | Tapper$ You | UntapExactly$ True | UntapType$ Land | "
+                       "ValidTgts$ Permanent")));
+    EXPECT_TRUE(tap->hasCardChoices);
+    EXPECT_EQ(tap->cardChoicesRaw, "Creature");
+    EXPECT_TRUE(tap->hasChoiceAmount);
+    EXPECT_TRUE(tap->choiceAmountOk);
+    EXPECT_EQ(tap->choiceAmount, 2);
+    EXPECT_TRUE(tap->choiceExactly);
+    EXPECT_EQ(tap->choicePromptOr(QStringLiteral("Tap")), "Tap");
+    EXPECT_TRUE(tap->crewPowerOk);
+    EXPECT_EQ(tap->crewPower, 3);
+    EXPECT_TRUE(tap->hasDefined);
+    EXPECT_EQ(tap->defined, "Self");
+    EXPECT_TRUE(tap->hasRememberTapped);
+    EXPECT_TRUE(tap->rememberTapped);
+    EXPECT_EQ(tap->tapper, "You");
+    EXPECT_TRUE(tap->untapExactly);
+    EXPECT_TRUE(tap->hasUntapType);
+    EXPECT_EQ(tap->untapType, "Land");
+    EXPECT_TRUE(tap->hasValidTgts);
+
+    const auto tokRep =
+        TokenReplaceSpec::cached(ScriptAbility::parse(QStringLiteral("Event$ Token | ValidPlayer$ You")));
+    EXPECT_TRUE(tokRep->hasValidPlayer);
+    EXPECT_EQ(tokRep->validPlayer, "You");
+    EXPECT_FALSE(tokRep->hasValidToken);
+    EXPECT_EQ(tokRep->validTokenOr(QStringLiteral("Card")), "Card");
+
+    EXPECT_EQ(TransformLinesSpec::cached(ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Description$ Flip ")))
+                  ->description,
+              "Flip");
+
+    const auto trigOffer = TriggerOffersSpec::cached(
+        ScriptAbility::parse(QStringLiteral("Mode$ Always | Description$ D | Execute$  E  | TriggerDescription$ TD")));
+    EXPECT_EQ(trigOffer->description, "D");
+    EXPECT_EQ(trigOffer->execute, "E");
+    EXPECT_EQ(trigOffer->triggerDescription, "TD");
+
+    const auto goad = GoadSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Goad | Defined$ Targeted | Duration$ Permanent | NoLonger$ True | RememberGoaded$ True | "
+                       "ValidTgts$ Creature")));
+    EXPECT_TRUE(goad->hasDefined);
+    EXPECT_EQ(goad->defined, "Targeted");
+    EXPECT_EQ(goad->duration, "Permanent");
+    EXPECT_TRUE(goad->noLonger);
+    EXPECT_TRUE(goad->rememberGoaded);
+    EXPECT_TRUE(goad->hasValidTgts);
+    EXPECT_EQ(goad->validTgtsRaw, "Creature");
 }

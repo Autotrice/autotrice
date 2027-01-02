@@ -37,7 +37,7 @@
 #include <functional>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/link_specs/effect_support_move_verdict_link_spec.h>
+#include <libcockatrice/rules/effects/effect_support_move_verdict_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -350,7 +350,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         }
         // A once-only line ends its Effect after one card. With one stored card that card is then a new object and the
         // line no longer matches it; with more, the server has nothing that ends the Effect.
-        if (body && rules::EffectSupportMoveVerdictLinkSpec(r).hasRetiresEffect() && rememberedCount > 1) {
+        if (body && rules::EffectSupportMoveVerdictSpec::cached(r)->hasRetiresEffect && rememberedCount > 1) {
             verdict.blocker = holder;
             return true;
         }
@@ -377,7 +377,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         }
         addResult(holder, zone, dest == QLatin1String("Library") ? position : 0, false, false, shuffle, followUp,
                   fromEffect && body ? effectId : -1,
-                  body && rules::EffectSupportMoveVerdictLinkSpec(r).hasRetiresEffect(),
+                  body && rules::EffectSupportMoveVerdictSpec::cached(r)->hasRetiresEffect,
                   body && spec.moveBody().exiledWithEffectSource, p ? p->getPlayerId() : -1);
         if (verdict.blocker) {
             return true;

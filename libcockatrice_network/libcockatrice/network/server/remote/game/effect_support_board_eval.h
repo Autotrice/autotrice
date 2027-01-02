@@ -8,7 +8,7 @@
 #include <QString>
 #include <functional>
 #include <libcockatrice/rules/card_script.h>
-#include <libcockatrice/rules/link_specs/effect_support_board_eval_link_spec.h>
+#include <libcockatrice/rules/effects/effect_support_board_eval_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <optional>
 
@@ -137,10 +137,9 @@ inline std::optional<Amount> readAmount(const rules::ScriptAbility &link,
                                         const EffectPlanContext &ctx,
                                         const QString &fallback = {})
 {
-    const rules::EffectSupportBoardEvalLinkSpec linkSpec{link};
     bool plain = false;
     Amount amount;
-    amount.value = linkSpec.named(key, fallback).trimmed().toInt(&plain);
+    amount.value = rules::EffectSupportBoardEvalSpec::named(link, key, fallback).trimmed().toInt(&plain);
     if (plain) {
         return amount;
     }
@@ -173,13 +172,13 @@ inline std::optional<int> readCount(const rules::ScriptAbility &link,
 /// is there but can't be worked out (the caller refuses and the effect stays manual).
 inline bool totalCmcLimit(const rules::ScriptAbility &link, const EffectPlanContext &ctx, bool *present, int *limit)
 {
-    const rules::EffectSupportBoardEvalLinkSpec linkSpec{link};
-    *present = linkSpec.hasWithTotalCMC();
+    const auto linkSpec = rules::EffectSupportBoardEvalSpec::cached(link);
+    *present = linkSpec->hasWithTotalCMC;
     *limit = 0;
     if (!*present) {
         return true;
     }
-    return evalAmount(linkSpec.withTotalCMC(), ctx, limit) && *limit >= 0;
+    return evalAmount(linkSpec->withTotalCMCRaw, ctx, limit) && *limit >= 0;
 }
 
 /// `Count$Devotion.Chosen` (Amount$ an SVar of that form): the amount depends on a colour a ChooseColor link ahead of

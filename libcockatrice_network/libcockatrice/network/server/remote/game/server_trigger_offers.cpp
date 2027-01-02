@@ -36,8 +36,8 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/effects/trigger_offers_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
-#include <libcockatrice/rules/link_specs/trigger_offers_link_spec.h>
 #include <libcockatrice/rules/optional_attack_cost.h>
 #include <libcockatrice/rules/panharmonicon_static.h>
 #include <libcockatrice/rules/parsed_specs.h>
@@ -145,7 +145,7 @@ QString textNameOf(const Watcher &watcher, const rules::CardFace *face)
 
 QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, rules::TriggerSpec::Event kind)
 {
-    QString text = rules::TriggerOffersLinkSpec(trigger).triggerDescription().trimmed();
+    QString text = rules::TriggerOffersSpec::cached(trigger)->triggerDescription;
     text.replace(QLatin1String("CARDNAME"), name);
     text.replace(QLatin1String("NICKNAME"), name);
     if (text.isEmpty()) {
@@ -1040,8 +1040,7 @@ prepareFace(OfferContext &ctx, const QString &name, const QString &activeFace, c
                                                spec.mode);
                     }
                 }
-                if (!supported ||
-                    withoutSvars.contains(rules::TriggerOffersLinkSpec(face.triggers[i]).execute().trimmed())) {
+                if (!supported || withoutSvars.contains(rules::TriggerOffersSpec::cached(face.triggers[i])->execute)) {
                     spec.unsupported.append(QStringLiteral("chain")); // never matches
                 }
                 entry.specs.append(spec);
@@ -3404,7 +3403,7 @@ void matchSingleSpec(OfferContext &ctx,
     // (CR 702.109a), so a Torpor Orb doesn't stop it and a Panharmonicon doesn't double it.
     const bool dashReturn =
         prep.face && i < prep.face->triggers.size() &&
-        rules::TriggerOffersLinkSpec(prep.face->triggers.at(i)).execute() == rules::keywordSVar(u"DashSchedule");
+        rules::TriggerOffersSpec::cached(prep.face->triggers.at(i))->executeRaw == rules::keywordSVar(u"DashSchedule");
     if (!ctx.disablers.isEmpty() && !dashReturn && watcher.effectId < 0 && (watcher.card || watcher.leaverEvent >= 0) &&
         isDisabledByStatic(ctx, state, watcher, spec, isMove, isBatch, table, origin, destination, disabledBatch)) {
         return;
@@ -4420,7 +4419,7 @@ void offerAttackCosts(Server_Game *game,
                                                                               controller, card) != rules::Match::Yes) {
                 continue;
             }
-            QString text = rules::TriggerOffersLinkSpec(line).description().trimmed();
+            QString text = rules::TriggerOffersSpec::cached(line)->description;
             text.replace(QLatin1String("CARDNAME"), card->getName());
             // The same offer carries the Enlist cost, whose effect taps another creature.
             const QString what =
