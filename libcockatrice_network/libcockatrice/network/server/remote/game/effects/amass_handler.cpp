@@ -75,8 +75,8 @@ public:
         bool created = false;
         if (cardId >= 0) {
             army = table ? table->getCard(cardId) : nullptr;
-            if (!army) {
-                return; // it left since the question was asked: skip, never refuse
+            if (!serverrules::exists(army)) {
+                return; // it left or phased out since the question was asked: skip, never refuse
             }
         } else {
             army = effecthandlers::createTokens(ges, caster, table, look, script, 1, &undoSteps).value(0);
@@ -143,8 +143,8 @@ public:
         for (const Pick &pick : picks) {
             Server_CardZone *table = pick.player->getZones().value(ZoneNames::TABLE);
             Server_Card *card = table ? table->getCard(pick.cardId) : nullptr;
-            if (!card) {
-                continue; // it left since the question was asked: skip, never refuse
+            if (!serverrules::exists(card)) {
+                continue; // it left or phased out since the question was asked: skip, never refuse
             }
             if (card->counterIdForType(type) < 0) {
                 continue;
@@ -335,8 +335,7 @@ public:
                 script = QStringLiteral("b_0_0_army");
                 addType = type;
             }
-            const rules::ScriptAbility token =
-                rules::LinkBuilder::db("Token").param("TokenScript", script).param("TokenAmount", "1").build();
+            const rules::ScriptAbility token = rules::TokenLink{.tokenScript = script, .tokenAmount = 1}.toAbility();
             effectsupport::TokenPlan tokenPlan;
             tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
             if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {

@@ -731,16 +731,13 @@ public:
             const int defendingId =
                 ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().defendingPlayer : -1;
             Server_Player *defender = defendingId >= 0 ? findLivePlayer(ctx.game, defendingId) : nullptr;
-            const Server_CardZone *table = defender ? defender->getZones().value(ZoneNames::TABLE) : nullptr;
+            const QList<Server_Card *> board = serverrules::permanentsOf(defender);
             bool hasPlaneswalker = false;
-            if (table) {
+            if (!board.isEmpty()) {
                 if (!ctx.library) {
                     hasPlaneswalker = true;
                 } else {
-                    for (Server_Card *permanent : table->getCards()) {
-                        if (!serverrules::exists(permanent)) {
-                            continue;
-                        }
+                    for (Server_Card *permanent : board) {
                         const rules::CardFacts facts = serverrules::factsOf(*ctx.library, permanent, false);
                         if (!facts.typesKnown || facts.types.contains(QStringLiteral("Planeswalker"))) {
                             hasPlaneswalker = true;
@@ -1636,7 +1633,14 @@ public:
             // Back to the owner's library (a card taken with GainControl$ was another player's); a face-down card may
             // have a new id, which goes back to its library id.
             Server_CardZone *tableZone = tableHolder ? tableHolder->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *card = tableZone ? tableZone->getCard(onTable[i]) : nullptr;
+            // Undo restores the physical card even if it phased out.
+            Server_Card *card = nullptr;
+            for (Server_Card *candidate : serverrules::tableCardsOf(tableHolder)) {
+                if (candidate->getId() == onTable[i]) {
+                    card = candidate;
+                    break;
+                }
+            }
             const Server_AbstractPlayer::CrossOwnerMoves cross(p); // a taken card goes back to its owner
             if (!tableZone) {
                 continue; // checkUndo refuses this case; never fall back to the library owner's own battlefield

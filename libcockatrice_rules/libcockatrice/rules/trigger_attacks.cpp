@@ -332,9 +332,10 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
         readFlag(QStringLiteral("DefendingPlayerPoisoned"), spec.defendingPlayerPoisoned);
     }
     if (trigger.has(QStringLiteral("OptionalDecider"))) {
+        TriggerSpec::TriggerPlayer decider = TriggerSpec::TriggerPlayer::Watcher;
         if (trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You")) {
             spec.optional = true;
-        } else {
+        } else if (!eventparams::resolveOptionalDecider(trigger, mode, decider)) {
             spec.unsupported.append(prefix + QStringLiteral("OptionalDecider"));
         }
     }

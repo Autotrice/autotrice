@@ -9,7 +9,7 @@
 #include "../server_player.h"
 
 #include <libcockatrice/rules/card_script.h>
-#include <libcockatrice/rules/link_specs/day_time_link_spec.h>
+#include <libcockatrice/rules/effects/day_time_spec.h>
 
 namespace
 {
@@ -55,17 +55,21 @@ public:
             return QStringLiteral("nobody is resolving this; change the time of day by hand");
         }
         const Server_Game::DayTime before = ctx.game->getDayTime();
-        const QString value = rules::DayTimeLinkSpec(link).value().trimmed();
+        const std::shared_ptr<const rules::DayTimeSpec> dayTimeSpec = rules::DayTimeSpec::cached(link);
         Server_Game::DayTime after = before;
-        if (value == QLatin1String("Day")) {
-            after = Server_Game::DayTime::Day;
-        } else if (value == QLatin1String("Night")) {
-            after = Server_Game::DayTime::Night;
-        } else if (value == QLatin1String("Switch")) {
-            // "If it's night, it becomes day. Otherwise, it becomes night."
-            after = before == Server_Game::DayTime::Night ? Server_Game::DayTime::Day : Server_Game::DayTime::Night;
-        } else {
-            return QStringLiteral("DayTime Value$ %1 is not resolved by the server yet").arg(value);
+        switch (dayTimeSpec->value) {
+            case rules::DayTimeSpec::Value::Day:
+                after = Server_Game::DayTime::Day;
+                break;
+            case rules::DayTimeSpec::Value::Night:
+                after = Server_Game::DayTime::Night;
+                break;
+            case rules::DayTimeSpec::Value::Switch:
+                // "If it's night, it becomes day. Otherwise, it becomes night."
+                after = before == Server_Game::DayTime::Night ? Server_Game::DayTime::Day : Server_Game::DayTime::Night;
+                break;
+            case rules::DayTimeSpec::Value::Invalid:
+                return QStringLiteral("DayTime Value$ %1 is not resolved by the server yet").arg(dayTimeSpec->rawValue);
         }
         if (after != before) {
             out.effects.append(std::make_shared<DayTimeEffect>(ctx.game, after, ctx.caster->getPlayerId()));

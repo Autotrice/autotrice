@@ -532,11 +532,7 @@ QString referencedNames(const QString &value, const EffectPlanContext &ctx, QStr
         return unknown;
     }
     for (Server_Player *player : ctx.players) {
-        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            if (!serverrules::exists(card)) {
-                continue;
-            }
+        for (Server_Card *card : serverrules::permanentsOf(player)) {
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster,
                                                           card == ctx.sourcePermanent, false, ctx.sourcePermanent);
             facts.targetPlayerKnown = ctx.targetPlayer != nullptr;

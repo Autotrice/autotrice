@@ -15,9 +15,65 @@
 #include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../rules_primitives.h"
+#include "change_text_spec.h"
+#include "effect_spec_cache.h"
 
 namespace rules
 {
+
+ChangeTextSpec ChangeTextSpec::parse(const ScriptAbility &ability)
+{
+    ChangeTextSpec spec;
+    spec.hasValidTgts = ability.has(QStringLiteral("ValidTgts"));
+    spec.hasDefined = ability.has(QStringLiteral("Defined"));
+    if (spec.hasDefined) {
+        spec.defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+        spec.isParentTarget = spec.defined.kind == DefinedSpec::Targeted && spec.defined.usesParentTarget();
+    }
+    spec.hasChangeColorWord = ability.has(QStringLiteral("ChangeColorWord"));
+    spec.changeColorWordRaw = ability.param(QStringLiteral("ChangeColorWord"));
+    spec.changeColorWord = spec.changeColorWordRaw.trimmed();
+    spec.colorWordOk = spec.changeColorWord == QLatin1String("Choose Choose");
+
+    spec.hasChangeTypeWord = ability.has(QStringLiteral("ChangeTypeWord"));
+    spec.changeTypeWord = ability.param(QStringLiteral("ChangeTypeWord")).trimmed();
+    spec.typeWords = spec.changeTypeWord.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    const auto chosenTypeWord = [](const QString &word) {
+        return word == QLatin1String("ChooseBasicLandType") || word == QLatin1String("ChooseCreatureType");
+    };
+    if (spec.typeWords.size() == 2 && chosenTypeWord(spec.typeWords[0])) {
+        spec.typeWordOk =
+            spec.typeWords[0] == QLatin1String("ChooseCreatureType")
+                ? spec.typeWords[1] == QLatin1String("ChooseCreatureType") || !chosenTypeWord(spec.typeWords[1])
+                : spec.typeWords[1] == QLatin1String("ChooseBasicLandType");
+    }
+    spec.isCreatureType = !spec.hasChangeColorWord && spec.changeTypeWord.contains(QLatin1String("ChooseCreatureType"));
+
+    spec.hasForbiddenNewTypes = ability.has(QStringLiteral("ForbiddenNewTypes"));
+    spec.forbiddenNewTypesRaw = ability.param(QStringLiteral("ForbiddenNewTypes"));
+    spec.forbiddenNewTypes = splitTrimmed(spec.forbiddenNewTypesRaw, QLatin1Char(','), Qt::KeepEmptyParts);
+
+    spec.duration = ability.param(QStringLiteral("Duration")).trimmed();
+    spec.validDuration = spec.duration.isEmpty() || spec.duration == QLatin1String("Permanent");
+
+    spec.hasTgtZone = ability.has(QStringLiteral("TgtZone"));
+    if (spec.hasTgtZone) {
+        for (const QString &zone : ability.param(QStringLiteral("TgtZone")).split(QLatin1Char(','))) {
+            const QString z = zone.trimmed();
+            if (z != QLatin1String("Stack") && z != QLatin1String("Battlefield")) {
+                spec.validTgtZone = false;
+                break;
+            }
+        }
+    }
+    return spec;
+}
+
+std::shared_ptr<const ChangeTextSpec> ChangeTextSpec::cached(const ScriptAbility &ability)
+{
+    return detail::cachedLinkSpec<ChangeTextSpec>(ability, ChangeTextSpec::parse);
+}
 
 namespace
 {
@@ -27,44 +83,25 @@ QStringList checkChangeText(const ScriptAbility &ability, bool playerChosen, con
     static const QSet<QString> allowed = {"ValidTgts", "TgtZone", "ChangeColorWord",  "ChangeTypeWord",
                                           "Duration",  "Defined", "ForbiddenNewTypes"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    const std::shared_ptr<const ChangeTextSpec> spec = ChangeTextSpec::cached(ability);
     // A ChangeText reached from a parent link reads that link's target (`Defined$ ParentTarget`); its own
     // ValidTgts$ names one directly. chain checks whether a parent target exists.
-    const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
-    const bool parentTarget =
-        ability.has(QStringLiteral("Defined")) && defined.kind == DefinedSpec::Targeted && defined.usesParentTarget();
-    if (!ability.has(QStringLiteral("ValidTgts")) && !parentTarget) {
+    if (!spec->hasValidTgts && !spec->isParentTarget) {
         reasons.append(QStringLiteral("targets:ChangeText"));
     }
-    const QString color = ability.param(QStringLiteral("ChangeColorWord")).trimmed();
-    const QString type = ability.param(QStringLiteral("ChangeTypeWord")).trimmed();
-    const bool colorOk = color == QLatin1String("Choose Choose");
-    // A type change names the word to replace and its replacement, space-separated. The first must be a chosen word
-    // (the caster picks it from the words the server knows); the second is another chosen word of the same family or
-    // a fixed type ("Vampire"). The basic land types and the creature types are different lists, so one line names
-    // one family.
-    const QStringList typeWords = type.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-    const auto chosenTypeWord = [](const QString &word) {
-        return word == QLatin1String("ChooseBasicLandType") || word == QLatin1String("ChooseCreatureType");
-    };
-    bool typeOk = false;
-    if (typeWords.size() == 2 && chosenTypeWord(typeWords[0])) {
-        typeOk = typeWords[0] == QLatin1String("ChooseCreatureType")
-                     ? typeWords[1] == QLatin1String("ChooseCreatureType") || !chosenTypeWord(typeWords[1])
-                     : typeWords[1] == QLatin1String("ChooseBasicLandType");
-    }
-    if (ability.has(QStringLiteral("ChangeColorWord")) == ability.has(QStringLiteral("ChangeTypeWord"))) {
+    if (spec->hasChangeColorWord == spec->hasChangeTypeWord) {
         reasons.append(QStringLiteral("param:ChangeText.words"));
-    } else if (ability.has(QStringLiteral("ChangeColorWord")) ? !colorOk : !typeOk) {
-        reasons.append(QStringLiteral("param:ChangeText.%1")
-                           .arg(ability.has(QStringLiteral("ChangeColorWord")) ? "ChangeColorWord" : "ChangeTypeWord"));
+    } else if (spec->hasChangeColorWord ? !spec->colorWordOk : !spec->typeWordOk) {
+        reasons.append(
+            QStringLiteral("param:ChangeText.%1").arg(spec->hasChangeColorWord ? "ChangeColorWord" : "ChangeTypeWord"));
     }
     // ForbiddenNewTypes$ limits the replacement the caster picks (Artificial Evolution: not Wall). Only a chosen
     // creature type has such a pick; the server drops the named types from the offered words.
-    if (ability.has(QStringLiteral("ForbiddenNewTypes"))) {
-        const bool chosenCreatureReplacement = typeWords.size() == 2 &&
-                                               typeWords[0] == QLatin1String("ChooseCreatureType") &&
-                                               typeWords[1] == QLatin1String("ChooseCreatureType");
-        bool named = !ability.param(QStringLiteral("ForbiddenNewTypes")).trimmed().isEmpty();
+    if (spec->hasForbiddenNewTypes) {
+        const bool chosenCreatureReplacement = spec->typeWords.size() == 2 &&
+                                               spec->typeWords[0] == QLatin1String("ChooseCreatureType") &&
+                                               spec->typeWords[1] == QLatin1String("ChooseCreatureType");
+        const bool named = !spec->forbiddenNewTypesRaw.trimmed().isEmpty();
         if (!chosenCreatureReplacement || !named) {
             reasons.append(QStringLiteral("param:ChangeText.ForbiddenNewTypes"));
         }
@@ -72,18 +109,11 @@ QStringList checkChangeText(const ScriptAbility &ability, bool playerChosen, con
     // Duration$ Permanent is the only span the server keeps: the text change is an annotation on the card, kept as
     // long as the object stays where it is, and nothing reverts it at end of turn. An absent Duration is Forge's
     // default, Permanent (Crystal Spray, Trait Doctoring, Whim of Volrath name none).
-    const QString duration = ability.param(QStringLiteral("Duration")).trimmed();
-    if (!duration.isEmpty() && duration != QLatin1String("Permanent")) {
+    if (!spec->validDuration) {
         reasons.append(QStringLiteral("param:ChangeText.Duration"));
     }
-    if (ability.has(QStringLiteral("TgtZone"))) {
-        for (const QString &zone : ability.param(QStringLiteral("TgtZone")).split(QLatin1Char(','))) {
-            const QString z = zone.trimmed();
-            if (z != QLatin1String("Stack") && z != QLatin1String("Battlefield")) {
-                reasons.append(QStringLiteral("param:ChangeText.TgtZone"));
-                break;
-            }
-        }
+    if (!spec->validTgtZone) {
+        reasons.append(QStringLiteral("param:ChangeText.TgtZone"));
     }
     reasons.removeDuplicates();
     return reasons;

@@ -602,6 +602,42 @@ void putCounterInContext(const CheckContext &context, CheckResult &out)
         out.raise(QStringLiteral("param:PutCounter.TriggeredCounterMap"));
     }
 }
+bool isExtendedPutCounter(const ScriptAbility &ability)
+{
+    return ability.has(QStringLiteral("Adapt")) || ability.has(QStringLiteral("Monstrosity")) ||
+           ability.has(QStringLiteral("Bolster")) || ability.has(QStringLiteral("Choices")) ||
+           ability.has(QStringLiteral("CounterTypes")) || ability.has(QStringLiteral("EachFromSource")) ||
+           ability.has(QStringLiteral("RememberCards")) || ability.has(QStringLiteral("RememberPut")) ||
+           ability.has(QStringLiteral("RememberAmount")) || ability.has(QStringLiteral("RememberCostMana")) ||
+           ability.has(QStringLiteral("UpTo")) || ability.has(QStringLiteral("MaxFromEffect")) ||
+           isListOfKinds(ability) || ability.has(QStringLiteral("EachExistingCounter")) ||
+           ability.has(QStringLiteral("CounterNumPerDefined")) || ability.has(QStringLiteral("UniqueType")) ||
+           ability.has(QStringLiteral("RandomType")) || ability.has(QStringLiteral("TriggeredCounterMap")) ||
+           targetsPlayerForCounters(ability) || picksExistingKind(ability);
+}
+
+void checkPutCounter(const CheckContext &context, CheckResult &out)
+{
+    if (!isExtendedPutCounter(context.ability)) {
+        // Generic PutCounter branch: named counters on cards (Server_Card::counterIdForType); player counters are
+        // handled by the extended branch. ValidCards$ is only accepted when it repeats the default subject.
+        // Choices$ with Chooser$: the named player picks the permanent (Choices$ alone: the caster).
+        static const QSet<QString> genericParams = {
+            "CounterType", "CounterNum", "Defined", "ValidCards", "ValidTgts", "TargetMin", "TargetMax",
+            "DividedAsYouChoose", "DividedUpTo", "Subtract", "Choices", "Chooser",
+            // RemovePhase$ End of Turn: judged in checkParams (an end-step duty takes the counters off again).
+            "RemovePhase",
+            // TriggeredCounterMap$ True: the kind and number of counters a CounterAddedOnce event saw.
+            "TriggeredCounterMap"};
+        checkGenericLink(context, genericParams, out);
+        return;
+    }
+    // Extended PutCounter branch: Adapt, Monstrosity, Bolster, Choices, CounterTypes, EachFromSource, etc.
+    out.refuse(checkCounterDefined(context.ability, context.playerChosen, context.svars));
+    if (context.scope) {
+        putCounterInContext(context, out);
+    }
+}
 } // namespace
 
 void registerCounterDefinedChecks(EffectRegistry &registry)
@@ -611,30 +647,7 @@ void registerCounterDefinedChecks(EffectRegistry &registry)
     registry.add(QStringLiteral("RemoveCounterAll"), removeAll);
 
     EffectCheck check;
-    check.check = inContext(listCheck(checkCounterDefined), putCounterInContext);
-    check.coversLink = [](const ScriptAbility &ability) {
-        return ability.has(QStringLiteral("Adapt")) || ability.has(QStringLiteral("Monstrosity")) ||
-               ability.has(QStringLiteral("Bolster")) || ability.has(QStringLiteral("Choices")) ||
-               ability.has(QStringLiteral("CounterTypes")) || ability.has(QStringLiteral("EachFromSource")) ||
-               ability.has(QStringLiteral("RememberCards")) || ability.has(QStringLiteral("RememberPut")) ||
-               ability.has(QStringLiteral("RememberAmount")) || ability.has(QStringLiteral("RememberCostMana")) ||
-               ability.has(QStringLiteral("UpTo")) || ability.has(QStringLiteral("MaxFromEffect")) ||
-               isListOfKinds(ability) || ability.has(QStringLiteral("EachExistingCounter")) ||
-               ability.has(QStringLiteral("CounterNumPerDefined")) || ability.has(QStringLiteral("UniqueType")) ||
-               ability.has(QStringLiteral("RandomType")) || ability.has(QStringLiteral("TriggeredCounterMap")) ||
-               targetsPlayerForCounters(ability) || picksExistingKind(ability);
-    };
-    // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
-    // ValidCards$ is not a subject Forge's PutCounter reads (CountersPutEffect), so the ValidCards group below
-    // only takes it when it repeats the link's default subject.
-    // Choices$ with Chooser$: the named player picks the permanent the counters go on (Choices$ alone: the caster).
-    check.linkParams = QSet<QString>{
-        "CounterType", "CounterNum", "Defined", "ValidCards", "ValidTgts", "TargetMin", "TargetMax",
-        "DividedAsYouChoose", "DividedUpTo", "Subtract", "Choices", "Chooser",
-        // RemovePhase$ End of Turn: judged in checkParams (an end-step duty takes the counters off again).
-        "RemovePhase",
-        // TriggeredCounterMap$ True: the kind and number of counters a CounterAddedOnce event saw (counter_defined).
-        "TriggeredCounterMap"};
+    check.check = checkPutCounter;
     registry.add(QStringLiteral("PutCounter"), check);
 }
 

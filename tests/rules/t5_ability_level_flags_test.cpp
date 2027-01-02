@@ -1,5 +1,6 @@
-// Forge's ability-header flags (NonBasicSpell, Forecast, AlternateCost) say how a spell is
-// cast or an ability is activated, not what its effect does, so they must not keep the effect manual. Forecast's
+// t5a-ability-level-flags: Forge's ability-header flags (NonBasicSpell, Forecast) say how a spell is cast or an
+// ability is activated, not what its effect does, so they must not keep the effect manual. AlternateCost$ offers a
+// second cost the server never asks about, so it does (#4358, selector_script_params_test.cpp). Forecast's
 // timing (from hand, during your upkeep, once each turn) is carried by the activation keys the server already
 // enforces instead of by the flag. Scripts are made-up cards.
 
@@ -59,14 +60,6 @@ TEST(AbilityLevelFlags, TheHeaderFlagsAddNoReason)
         {"AB$ Tap | Cost$ 2 W Reveal<1/CARDNAME> | ValidTgts$ Creature.untapped",
          "AB$ Tap | Cost$ 2 W Reveal<1/CARDNAME> | ValidTgts$ Creature.untapped | Forecast$ True",
          "param:Tap.Forecast"},
-        // AlternateCost is a second way to pay an activated ability's cost; the printed cost is still what is paid.
-        {"ChangeZone | Cost$ 3 T | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand",
-         "ChangeZone | Cost$ 3 T | AlternateCost$ U T | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand",
-         "param:ChangeZone.AlternateCost"},
-        {"DealDamage | Cost$ 3 T | ValidTgts$ Any | NumDmg$ 1",
-         "DealDamage | Cost$ 3 T | AlternateCost$ R T | ValidTgts$ Any | NumDmg$ 1", "param:DealDamage.AlternateCost"},
-        {"Pump | Cost$ 3 T | ValidTgts$ Creature | NumAtt$ +1",
-         "Pump | Cost$ 3 T | AlternateCost$ 1 T | ValidTgts$ Creature | NumAtt$ +1", "param:Pump.AlternateCost"},
     };
     for (const FlagCase &c : cases) {
         const QStringList plain = reasonsFor(QString::fromLatin1(c.plain));
@@ -83,9 +76,7 @@ TEST(AbilityLevelFlags, AFlaggedEffectStaysSupported)
              "Draw | NumCards$ 1 | NonBasicSpell$ True",
              "ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature | NonBasicSpell$ True",
              "DealDamage | ValidTgts$ Creature | NumDmg$ 2 | NonBasicSpell$ True",
-             "ChangeZone | Cost$ 3 T | AlternateCost$ U T | ValidTgts$ Creature | Origin$ Battlefield | Destination$ "
-             "Hand",
-             "Tap | Cost$ 2 W Reveal<1/CARDNAME> | ValidTgts$ Creature.untapped | Forecast$ True",
+             "AB$ Tap | Cost$ 2 W Reveal<1/CARDNAME> | ValidTgts$ Creature.untapped | Forecast$ True",
              // A token made by a Forecast ability keeps its token parameters judged.
              "AB$ Token | Cost$ 2 W U Reveal<1/CARDNAME> | Forecast$ True | TokenScript$ wu_1_1_bird_flying | "
              "TokenOwner$ You",

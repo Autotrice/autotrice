@@ -5,7 +5,7 @@
 //
 // RemoveCounter | UpTo$ True with a fixed CounterNum$ N (any kind or one fixed kind) is ours too: zero to N counters.
 // RemoveCounter takes the family over for `CounterType$ Any` and for `CounterNum$ All` or `Any` (a fixed kind with an
-// amount stays with the entry's linkParams, see EffectCheck::coversLink). `All` takes every counter of the kind (kind
+// amount stays with the generic branch inside checkCounterPickEntry()). `All` takes every counter of the kind (kind
 // `All`: every counter); `Any` lets the player say how many. MoveCounter is new: a fixed kind or Any, a fixed or
 // computed amount, from the effect's own permanent onto a target permanent, from a target permanent onto it, or between
 // two targets (`TargetMin$ 2 | TargetMax$ 2`, the first gives and the second gets, optionally with
@@ -421,33 +421,46 @@ void counterPickInContext(const CheckContext &context, CheckResult &out)
         out.raise(QStringLiteral("param:AddOrRemoveCounter.DefinedPlayer"));
     }
 }
+bool isExtendedRemoveCounter(const ScriptAbility &ability)
+{
+    return removesPlayerCounters(ability) || isAnyKind(ability) || isWordNum(ability) || upToTrue(ability) ||
+           ability.has(QStringLiteral("Choices")) ||
+           // True is ours; `False` stays with the generic branch; any other value is refused here with a reason.
+           (ability.has(QStringLiteral("RememberRemoved")) &&
+            ability.param(QStringLiteral("RememberRemoved")).trimmed() != QLatin1String("False")) ||
+           (ability.has(QStringLiteral("RememberAmount")) &&
+            ability.param(QStringLiteral("RememberAmount")).trimmed() != QLatin1String("False"));
+}
+
+void checkCounterPickEntry(const CheckContext &context, CheckResult &out)
+{
+    if (context.ability.api == QLatin1String("RemoveCounter") && !isExtendedRemoveCounter(context.ability)) {
+        // Generic RemoveCounter branch: fixed counter kind and amount, with RememberRemoved$/RememberAmount$ absent
+        // or False.
+        static const QSet<QString> genericParams = {"CounterType", "CounterNum", "Defined",
+                                                    "ValidTgts",   "TargetMin",  "TargetMax"};
+        checkGenericLink(context, genericParams, out);
+        return;
+    }
+    // Extended RemoveCounter branch plus all MoveCounter and AddOrRemoveCounter links.
+    out.refuse(checkCounterPick(context.ability, context.playerChosen, context.svars));
+    if (context.scope) {
+        counterPickInContext(context, out);
+    }
+}
 } // namespace
 
 void registerCounterPickChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = inContext(listCheck(checkCounterPick), counterPickInContext);
-    check.coversLink = [](const ScriptAbility &ability) {
-        return ability.api == QLatin1String("MoveCounter") || ability.api == QLatin1String("AddOrRemoveCounter") ||
-               removesPlayerCounters(ability) || isAnyKind(ability) || isWordNum(ability) || upToTrue(ability) ||
-               (ability.api == QLatin1String("RemoveCounter") && ability.has(QStringLiteral("Choices"))) ||
-               // True is ours; `False` stays with the entry's linkParams; any other value is refused here with a
-               // reason.
-               (ability.has(QStringLiteral("RememberRemoved")) &&
-                ability.param(QStringLiteral("RememberRemoved")).trimmed() != QLatin1String("False")) ||
-               (ability.api == QLatin1String("RemoveCounter") && ability.has(QStringLiteral("RememberAmount")) &&
-                ability.param(QStringLiteral("RememberAmount")).trimmed() != QLatin1String("False"));
-    };
+    check.check = checkCounterPickEntry;
     // The handler reads card-valued Defined$ forms only (definedresolver::resolveCards); counters on a
     // Defined$ player stay manual.
     check.readsDefined = [](const ScriptAbility &, const QString &form) {
         return DefinedSpec::parse(form).isSupported();
     };
-    EffectCheck whole = check;
-    whole.coversLink = nullptr; // every link of these two is the family's
-    registry.add(QStringLiteral("MoveCounter"), whole);
-    registry.add(QStringLiteral("AddOrRemoveCounter"), whole);
-    check.linkParams = QSet<QString>{"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"};
+    registry.add(QStringLiteral("MoveCounter"), check);
+    registry.add(QStringLiteral("AddOrRemoveCounter"), check);
     registry.add(QStringLiteral("RemoveCounter"), check);
 }
 
