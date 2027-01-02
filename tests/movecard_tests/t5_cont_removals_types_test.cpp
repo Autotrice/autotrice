@@ -1,4 +1,4 @@
-// t5b-cont-removals-types: a Continuous static's type/ability removals and its type, colour, keyword,
+// A Continuous static's type/ability removals and its type, colour, keyword,
 // hand-size and zone parameters are read by the server's layer walk. Each reader owns its keys, so a line it can
 // run reports no veto reason for them. Scripts are made-up cards; the shapes are the ones Forge cards use.
 
@@ -117,7 +117,7 @@ TEST(T5ContRemovalsTypesTest, RemoveKeywordIsRead)
 {
     const QStringList reasons = reasonsOf("Mode$ Continuous | Affected$ Creature.YouCtrl | RemoveKeyword$ Flying");
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
-    // A keyword removed and another granted on one line are both read since #3004.
+    // A keyword removed and another granted on one line are both read.
     const QStringList swapped =
         reasonsOf("Mode$ Continuous | Affected$ Creature.YouCtrl | RemoveKeyword$ Flying | AddKeyword$ Trample");
     EXPECT_TRUE(swapped.isEmpty()) << swapped.join(',').toStdString();
@@ -150,7 +150,7 @@ TEST(T5ContRemovalsTypesTest, ShapesWithoutAReaderStayManual)
                       "static-param:Continuous.SetName"));
     EXPECT_TRUE(names(reasonsOf("Mode$ Continuous | Affected$ Creature.YouCtrl | RemoveNonManaAbilities$ True"),
                       "static-param:Continuous.RemoveNonManaAbilities"));
-    // #2435 made AddColor$ beside another layer read (each layer applies on its own); beside a land-play change the
+    // AddColor$ beside another layer is read (each layer applies on its own); beside a land-play change the
     // colour reader still does not take the line.
     EXPECT_FALSE(names(reasonsOf("Mode$ Continuous | Affected$ Creature.YouCtrl | AddColor$ Red | AddKeyword$ Flying"),
                        "static-param:Continuous.AddColor"));

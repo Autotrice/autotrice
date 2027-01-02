@@ -1,5 +1,5 @@
 /** @file t5_count_playercount_test.cpp
- *  @brief T5a: `PlayerCount<set>$<prop>` reads one property over a player set (the set is the players the operand
+ *  @brief `PlayerCount<set>$<prop>` reads one property over a player set (the set is the players the operand
  *         names, the property is one entry of the table: a public number, an extreme, a `HasProperty` test, a
  *         condition or a turn-history tally).
  *  @ingroup Tests

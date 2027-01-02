@@ -1,7 +1,6 @@
-// T8-117 SELECTOR-SUPERLATIVES: the aggregate suffixes inside a Count$ card filter ($Greatest over several
+// The aggregate suffixes inside a Count$ card filter ($Greatest over several
 // zones, $CardTypes over exile, $CardTypesPermanent, $DifferentColorPair). One case per example card's exact
-// Count$ line; a form that stays manual is asserted as such and carried in the PR's `## Next` / `## Still
-// manual` sections. Scripts are made-up cards.
+// Count$ line; a form that stays manual is asserted as such. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/count_expr.h>
@@ -232,10 +231,10 @@ TEST(T8SelectorSuperlatives, DifferentManaCostReadsExile)
 // A zone the board does not carry keeps the whole count manual, whatever the suffix.
 TEST(T8SelectorSuperlatives, UnknownZonesStayManual)
 {
-    // The command zone is carried since t8-004, so the greatest over battlefield and command zone is read.
+    // The command zone is carried, so the greatest over battlefield and command zone is read.
     const CountExpr command = parse("Count$ValidBattlefield,Command Card.IsCommander+YouOwn$GreatestCardManaCost");
     EXPECT_TRUE(command.isSupported()) << command.unsupported.join(';').toStdString();
-    // Another player's sideboard is not carried (t8-748 lists the controller's own).
+    // Another player's sideboard is not carried (only the controller's own is listed).
     const CountExpr sideboard = parse("Count$ValidSideboard Card.OppOwn$GreatestCardManaCost");
     EXPECT_FALSE(sideboard.isSupported());
     EXPECT_TRUE(sideboard.unsupported.contains("count:ValidSideboard"))

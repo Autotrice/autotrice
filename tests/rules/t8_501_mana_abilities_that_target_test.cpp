@@ -1,4 +1,4 @@
-// t8-501: a mana ability that targets is not a mana ability (CR 605.1a): it is offered as an
+// A mana ability that targets is not a mana ability (CR 605.1a): it is offered as an
 // activated ability on the stack, where its target is chosen. The X-bearing activation costs
 // (several sacrifices, counters from among artifacts) are still named as manual.
 // Scripts are made-up cards.
@@ -60,7 +60,7 @@ TEST(T8_501ManaAbilitiesThatTarget, TargetedWithDefinedTargetedIsNotAManaAbility
 
 TEST(T8_501ManaAbilitiesThatTarget, SeveralSacrificesForXIsStillNamed)
 {
-    // TARGETED-MANA-COST: Sac<X> is a multi-pick the activation payment does not read yet, so the card stays
+    // Sac<X> is a multi-pick the activation payment does not read yet, so the card stays
     // manual under the reason it had before the routing (not renamed, not hidden).
     const QString text = script("Mana | Cost$ T Sac<X/Artifact> | XMin$ 1 | Chooser$ You | ValidTgts$ Player | "
                                 "Produced$ Any | Amount$ Y",
@@ -71,7 +71,7 @@ TEST(T8_501ManaAbilitiesThatTarget, SeveralSacrificesForXIsStillNamed)
 
 TEST(T8_501ManaAbilitiesThatTarget, CountersRemovedFromAmongArtifactsForXIsStillNamed)
 {
-    // TARGETED-MANA-COST: RemoveAnyCounter<X1+> is a counter pick the activation payment does not read yet.
+    // RemoveAnyCounter<X1+> is a counter pick the activation payment does not read yet.
     const QString text =
         script("Mana | Cost$ RemoveAnyCounter<X1+/P1P1/Artifact> | XMin$ 1 | ValidTgts$ Player | Produced$ C | "
                "Amount$ X | RestrictValid$ CantCastNonArtifactSpells | SubAbility$ DBConvert",

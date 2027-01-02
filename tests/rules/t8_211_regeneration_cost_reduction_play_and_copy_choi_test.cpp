@@ -1,4 +1,4 @@
-// t8-211: still-manual follow-up for regeneration, cost reduction, play and copy choices.
+// Still-manual follow-up for regeneration, cost reduction, play and copy choices.
 // This file covers the forms the shared readers now accept. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -22,7 +22,7 @@ bool has(const QStringList &reasons, const char *reason)
 }
 } // namespace
 
-// CHOICES-PLAYER: the remembered players are stored on the source permanent by an earlier trigger, so the
+// The remembered players are stored on the source permanent by an earlier trigger, so the
 // ChoosePlayer prompt can read them while the chain expands.
 TEST(T8_211_ChoosePlayer, RememberedPlayersCanBeExcluded)
 {
@@ -49,7 +49,7 @@ TEST(T8_211_ChoosePlayer, TargetedChoicesStayManual)
     EXPECT_TRUE(has(reasons, "valid:ChoosePlayer.Choices.Targeted")) << reasons.join(',').toStdString();
 }
 
-// COPY-CHOICES: the token copy of a `Choices$` pick joins the combat through the same step as a single-source copy.
+// The token copy of a `Choices$` pick joins the combat through the same step as a single-source copy.
 TEST(T8_211_CopyPermanent, ChoicesCanJoinTheCombat)
 {
     const QStringList reasons = linkReasons(
@@ -65,7 +65,7 @@ TEST(T8_211_CopyPermanent, ChoicesForAnotherControllerStayManual)
     EXPECT_TRUE(has(reasons, "valid:CopyPermanent.Choices")) << reasons.join(',').toStdString();
 }
 
-// REGEN-HOOK: the shield carries its RegenerationAbility$ and runs it once it is used, so the parameter is no gap.
+// The shield carries its RegenerationAbility$ and runs it once it is used, so the parameter is no gap.
 TEST(T8_211_Regenerate, RegenerationAbilityRunsFromTheShield)
 {
     const QStringList reasons = linkReasons(

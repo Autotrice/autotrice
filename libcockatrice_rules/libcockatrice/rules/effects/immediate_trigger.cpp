@@ -29,7 +29,7 @@ bool validLiteralCompare(const QString &text)
     return shape.match(text.trimmed()).hasMatch();
 }
 
-/// DR2j: what the server carries into the reflexive trigger for a RememberObjects$ value, split on '&'.
+/// What the server carries into the reflexive trigger for a RememberObjects$ value, split on '&'.
 /// The resolve side (game/effects/immediate_trigger_handler.cpp) reads the same forms; keep the two in step.
 struct CarriedObjects
 {
@@ -127,7 +127,7 @@ ImmediateTriggerCheck checkImmediateTriggerInContextImpl(const ScriptAbility &ab
                                           "ConditionZone", "IsPresent", "PresentCompare", "PresentZone",
                                           "PresentDefined", "RememberObjects", "RememberDiscarded", "TriggerAmount",
                                           "RememberSVarAmount",
-                                          // REMEMBER-EACH: one "when you do" trigger per remembered object; the
+                                          // One "when you do" trigger per remembered object; the
                                           // handler builds one offer per carried object.
                                           "RememberEach",
                                           // Markers that change nothing the server does: Secondary$ True only says
@@ -136,7 +136,7 @@ ImmediateTriggerCheck checkImmediateTriggerInContextImpl(const ScriptAbility &ab
                                           // server has its own X prompt).
                                           "Secondary", "XAnnounceTitle"};
     QSet<QString> keys = allowed;
-    // T5A-VALIDTGTS-CARRIED: RememberObjects$ names the link's own target, so ValidTgts$ and its count are
+    // RememberObjects$ names the link's own target, so ValidTgts$ and its count are
     // the ability's, gathered into the reflexive offer like any other remembered subject (the handler reads
     // ctx.targetCard / parentTargets). Only then are they not the trigger's own unread keys.
     bool carriesTarget = false;
@@ -150,7 +150,7 @@ ImmediateTriggerCheck checkImmediateTriggerInContextImpl(const ScriptAbility &ab
             keys.insert(QString::fromLatin1(key));
         }
     }
-    // t8-721: `Announce$ NumTimes` (with `AnnounceMax$`) is the count the payer announces for a `Cost$
+    // `Announce$ NumTimes` (with `AnnounceMax$`) is the count the payer announces for a `Cost$
     // Mana<..\\NumTimes>` repeat; `ConditionCheckSVar$ NumTimes` then gates the reflexive trigger on it (it reads as
     // the paid X). Both are read only when the trigger's own cost is that announced repeat, which UnlessSpec judges
     // (manaTimes). The trigger's own cost is judged by the caller (checkAbilityLinkInChain: the repeat must be this
@@ -245,7 +245,7 @@ ImmediateTriggerCheck checkImmediateTriggerInContextImpl(const ScriptAbility &ab
     reasons = checkLinkParams(ability, keys, playerChosen);
 
     if (ability.has(QStringLiteral("RememberSVarAmount")) && context.carriesNumber) {
-        // REMEMBER-SVAR: the number an SVar holds is carried into the reflexive trigger as its RememberedNumber
+        // The number an SVar holds is carried into the reflexive trigger as its RememberedNumber
         // (`Count$TriggerRememberAmount`). Only an amount the server can work out is read, and one number at a time.
         const QString name = ability.param(QStringLiteral("RememberSVarAmount")).trimmed();
         bool literal = false;
@@ -284,7 +284,7 @@ ImmediateTriggerCheck checkImmediateTriggerInContextImpl(const ScriptAbility &ab
     const bool hasCondZone = ability.has(QStringLiteral("ConditionZone"));
     if (hasCondDef || hasCondPres || hasCondCmp || hasCondZone) {
         const QString defined = ability.param(QStringLiteral("ConditionDefined")).trimmed();
-        // F3-11: RememberedLKI reads the same cards, when the selector reads nothing a departed card loses.
+        // RememberedLKI reads the same cards, when the selector reads nothing a departed card loses.
         const bool lki = defined == QLatin1String("RememberedLKI") &&
                          LinkGate::lkiSelectorReadable(ability.param(QStringLiteral("ConditionPresent")).trimmed());
         // No ConditionDefined$: the count is over the battlefield (Forge's default), which the handler reads.
@@ -379,7 +379,7 @@ ImmediateTriggerCheck checkImmediateTriggerInContextImpl(const ScriptAbility &ab
     if (ability.has(QStringLiteral("RememberObjects")) || carriesDiscarded) {
         const QString rem = ability.param(QStringLiteral("RememberObjects")).trimmed();
         // TriggeredCardLKICopy carries the spell's mana value. Any other value is accepted only when the chain never
-        // reads what would be carried, or when the server carries the named objects itself (DR2j): the remembered
+        // reads what would be carried, or when the server carries the named objects itself: the remembered
         // cards (Remembered, RememberedCard, RememberedLKI), the parent link's target (Targeted, ParentTarget), the
         // attacker that set the trigger off (TriggeredAttacker, TriggeredAttackerLKICopy), the card chosen earlier
         // (ChosenCard), the sacrificed / discarded cards and the named players (TargetedPlayer, TriggeredPlayer,

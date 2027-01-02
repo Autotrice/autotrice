@@ -1,4 +1,4 @@
-// t6-remember-other-producers-b: the remaining Remember*/Forget*/Imprint* keys on other APIs. A producer's memory is
+// The remaining Remember*/Forget*/Imprint* keys on other APIs. A producer's memory is
 // read by the next link of the same resolve (Defined$ Remembered, Remembered$Amount, Remembered$CardPower).
 // Scripts are made-up cards.
 

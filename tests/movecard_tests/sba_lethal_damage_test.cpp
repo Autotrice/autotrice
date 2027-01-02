@@ -376,7 +376,7 @@ TEST_F(LethalTest, SeveralDieTogetherAsOneUndoUnitAndUndoRestoresDamage)
     ASSERT_TRUE(game->hasResolveHistory());
     EXPECT_EQ(game->lastResolveRecord().steps.size(), 1);
     GameEventStorage ges;
-    // #3431: the record belongs to the player whose command it followed, so their undo asks nobody.
+    // The record belongs to the player whose command it followed, so their undo asks nobody.
     ASSERT_EQ(undo(players[0], ges), Response::RespOk);
     ASSERT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     Server_Card *back = zone(players[1], ZoneNames::TABLE)->getCards().first();
@@ -589,7 +589,7 @@ TEST_F(LethalTest, CombatDamageKillsTheLordAndTheCreatureItWasKeepingAliveInTheS
         ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, brc, ges), Response::RespOk);
     }
     // The brute's 4 damage goes 2 to the lord (lethal) and 2 to the bear (not lethal while the lord pumps it).
-    // #2347: the attacking player divides a multi-blocker attack, so the deal asks first and the answer deals.
+    // The attacking player divides a multi-blocker attack, so the deal asks first and the answer deals.
     GameEventStorage asked;
     GameCommand dealCommand;
     dealCommand.MutableExtension(Command_DealCombatDamage::ext);
@@ -614,7 +614,7 @@ TEST_F(LethalTest, CombatDamageKillsTheLordAndTheCreatureItWasKeepingAliveInTheS
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Dirge"), 1);
 
     // The kill the lord's death caused is its own undo unit on top of the combat damage unit: one undo brings the
-    // bear back with its damage, and it is not killed again. Both units belong to the attacking player (#3431).
+    // bear back with its damage, and it is not killed again. Both units belong to the attacking player.
     GameEventStorage u;
     ASSERT_EQ(undo(players[0], u), Response::RespOk);
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
@@ -625,7 +625,7 @@ TEST_F(LethalTest, CombatDamageKillsTheLordAndTheCreatureItWasKeepingAliveInTheS
     EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
 }
 
-/// #3653: A concedes, A's +1/+1 leaves and B's 0/0 dies: the deaths belong to B, and B can undo them.
+/// A concedes, A's +1/+1 leaves and B's 0/0 dies: the deaths belong to B, and B can undo them.
 TEST_F(LethalTest, SbaDeathsAfterAConcessionBelongToTheSurvivorWhoseCreatureDied)
 {
     startGame();
@@ -657,7 +657,7 @@ TEST_F(LethalTest, SbaDeathsAfterAConcessionBelongToTheSurvivorWhoseCreatureDied
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
-/// #4366: A concedes with an exile link out; the return and the deaths of the same pass belong to a live player.
+/// A concedes with an exile link out; the return and the deaths of the same pass belong to a live player.
 TEST_F(LethalTest, ConcessionWithAnExiledCardLeavesTheReturnAndDeathsUndoable)
 {
     startGame();
@@ -737,7 +737,7 @@ TEST_F(LethalTest, LethalVerdictIsTheOneDecisionBehindTheLadderAndTheSbaFinder)
     EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 2, 3, 2, false), LethalVerdict::Survives);
     // Deathtouch is lethal with any damage, or none (-1/-1 counters).
     EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 0, 3, 0, true), LethalVerdict::Lethal);
-    // The verdict keeps develop's `damage >= toughness`: a creature with no toughness and damage is lethal (the
+    // The verdict keeps `damage >= toughness`: a creature with no toughness and damage is lethal (the
     // ladder guards "nothing marked" itself; the SBA finder uses lethalLeft, which skips toughness <= 0).
     EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 1, 0, 1, false), LethalVerdict::Lethal);
     EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 1, -1, 1, false), LethalVerdict::Lethal);

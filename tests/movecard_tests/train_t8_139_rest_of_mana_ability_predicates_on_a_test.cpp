@@ -1,5 +1,5 @@
 /** @file train_t8_139_rest_of_mana_ability_predicates_on_a_test.cpp
- *  @brief t8-139: factsOf reads the mana-ability predicates (hasManaAbility, canProduceManaColor,
+ *  @brief factsOf reads the mana-ability predicates (hasManaAbility, canProduceManaColor,
  *  hasAbility Activated.hasTapCost) from a card's script and the intrinsic ability of a basic land type.
  *  Uses made-up scripts only.
  *  @ingroup Tests

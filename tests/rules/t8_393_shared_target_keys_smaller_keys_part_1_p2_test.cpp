@@ -1,4 +1,4 @@
-// t8-393 part 2 (Shared target keys: smaller keys): ChangeZone and CopySpellAbility read the shared
+// ChangeZone and CopySpellAbility read the shared
 // TargetValidTargeting$ filter - a player word or a card selector (with a trailing `inRealZoneBattlefield`) naming
 // what the targeted spell itself targets. Scripts are made-up cards.
 

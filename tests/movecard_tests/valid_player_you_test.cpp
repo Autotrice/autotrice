@@ -1,6 +1,6 @@
 /** @file valid_player_you_test.cpp
- *  @brief E1: valid:You player-keyword statics (valid:Player and the other ControlledBy forms are in the PR's Next
- * section). Uses made-up scripts only.
+ *  @brief valid:You player-keyword statics (valid:Player and the other ControlledBy forms are not covered).
+ * Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -56,23 +56,23 @@ const char *kScripts[][2] = {
     {"warden", "Name:Test Warden\nManaCost:1 U\nTypes:Creature Human Wizard\nPT:1/1\n"
                "S:Mode$ Continuous | Affected$ You | AddKeyword$ Hexproof | Description$ You have hexproof.\n"
                "A:AB$ Draw | Cost$ 1 T | NumCards$ 1 | SpellDescription$ Draw a card.\n"},
-    // E1: RemoveCounter of a player counter from the targeted player.
+    // RemoveCounter of a player counter from the targeted player.
     {"venom", "Name:Test Venom\nManaCost:B\nTypes:Sorcery\n"
               "A:SP$ RemoveCounter | ValidTgts$ Player | CounterType$ Energy | CounterNum$ 1 | SpellDescription$ "
               "Remove an energy counter from target player.\n"},
     // A plain creature with no statics, for counting tests.
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // E1: `ControlledBy TargetedController` counts the targeted player's creatures.
+    // `ControlledBy TargetedController` counts the targeted player's creatures.
     {"reader", "Name:Test Reader\nManaCost:U\nTypes:Sorcery\n"
                "A:SP$ Draw | ValidTgts$ Player | NumCards$ Count$Valid Creature.ControlledBy TargetedController | "
                "SpellDescription$ Target player draws a card for each creature they control.\n"},
-    // E1: `ControlledBy ChosenPlayer` counts the chosen player's creatures.
+    // `ControlledBy ChosenPlayer` counts the chosen player's creatures.
     {"chooser", "Name:Test Chooser\nManaCost:U\nTypes:Sorcery\n"
                 "A:SP$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | ChoiceTitle$ Choose an opponent | "
                 "SubAbility$ DBDraw | SpellDescription$ Choose an opponent, then draw a card for each creature they "
                 "control.\n"
                 "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ Count$Valid Creature.ControlledBy ChosenPlayer\n"},
-    // E1: `ControlledBy ParentTarget` counts the parent target's controller's creatures.
+    // `ControlledBy ParentTarget` counts the parent target's controller's creatures.
     {"parent", "Name:Test Parent\nManaCost:U\nTypes:Sorcery\n"
                "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | SubAbility$ DBDraw | SpellDescription$ Target "
                "creature gets +1/+1. Draw a card for each creature its controller controls.\n"

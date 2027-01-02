@@ -1,4 +1,4 @@
-// t8-750: ChangeText ForbiddenNewTypes$ (Artificial Evolution) is read for a chosen creature type.
+// ChangeText ForbiddenNewTypes$ (Artificial Evolution) is read for a chosen creature type.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>

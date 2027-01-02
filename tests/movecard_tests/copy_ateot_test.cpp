@@ -302,7 +302,7 @@ TEST_F(CopyTest, SupportCheck)
         const QByteArray line = QByteArray("SP$ CopyPermanent | ValidTgts$ Creature | AtEOT$ ") + action;
         EXPECT_TRUE(reasons(line.constData()).isEmpty()) << action;
     }
-    // #2193 read CopyPermanent AtEOT$ through the shared end-step table, so ExileCombat now arms its duty too.
+    // CopyPermanent AtEOT$ is read through the shared end-step table, so ExileCombat arms its duty too.
     EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | AtEOT$ ExileCombat").isEmpty());
     // No end-step action shuffles the copy into its owner's library, so that one stays manual.
     EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | AtEOT$ Library").isEmpty());

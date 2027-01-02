@@ -1,5 +1,5 @@
 /** @file t5_effect_remember_objects_a_test.cpp
- *  @brief `RememberObjects$` on an Effect is read as a Defined subject (T5A-EFFECT-REMEMBER-OBJECTS-A): every form
+ *  @brief `RememberObjects$` on an Effect is read as a Defined subject: every form
  *         the shared reader names is remembered, a form it can't name stays manual with its own reason, and the
  *         player forms keep their own path. Made-up SVars.
  *  @ingroup Tests
@@ -108,7 +108,7 @@ TEST(EffectRememberObjectsA, FormsTheReaderCannotNameStayManual)
 
 TEST(EffectRememberObjectsA, APlayerFormRemembersPlayersSoACardReaderStaysManual)
 {
-    // T8-331: a player form is read by PlayerSpec (the remembered set is players), so the form itself is no reason;
+    // A player form is read by PlayerSpec (the remembered set is players), so the form itself is no reason;
     // a static reading remembered cards has none to read and stays manual on that.
     for (const char *form : {"TargetedController", "Player.IsRemembered"}) {
         const EffectStaticSpec spec = rememberCard(QString::fromLatin1(form));
@@ -139,7 +139,7 @@ TEST(EffectRememberObjectsA, ValidExileFormsAreDefinedSubjects)
 
 TEST(EffectRememberObjectsA, CombinedFormWithAPlayerPartIsRead)
 {
-    // T8-331 / #2544: a `&` value keeps both kinds (the player part and the card part) in the one remembered set, and
+    // A `&` value keeps both kinds (the player part and the card part) in the one remembered set, and
     // the handler gathers each with its own reader. A card static reading `IsRemembered` reads the cards of that set,
     // which the card part fills, so nothing is refused.
     const EffectStaticSpec spec = rememberCard(QStringLiteral("You & Valid Permanent.OppCtrl"));

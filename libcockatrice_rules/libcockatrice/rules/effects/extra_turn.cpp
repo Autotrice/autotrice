@@ -52,7 +52,7 @@ QStringList checkSkipPhase(const ScriptAbility &ability, bool playerChosen, cons
     const QString start = ability.param(QStringLiteral("Start")).trimmed();
     const QString duration = ability.param(QStringLiteral("Duration")).trimmed();
     if (duration == QLatin1String("CurrentStep")) {
-        // BEGINPHASE-OPTIONAL: leaves the draw step now under way (the offer card_script.cpp grows from the line).
+        // Leaves the draw step now under way (the offer card_script.cpp grows from the line).
         if (step != QLatin1String("Draw") || !start.isEmpty() || ability.has(QStringLiteral("ValidTgts"))) {
             reasons.append(QStringLiteral("value:SkipPhase.Duration"));
         }
@@ -161,14 +161,14 @@ void registerExtraTurnChecks(EffectRegistry &registry)
     EffectCheck check;
     check.check = listCheck(checkExtraTurn);
     check.changesBoard = false;
-    check.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
+    check.definedNamesPlayers = true; // Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("AddTurn"), check);
     registry.add(QStringLiteral("SkipTurn"), check);
 
     EffectCheck phaseCheck;
     phaseCheck.check = listCheck(checkSkipPhase);
     phaseCheck.changesBoard = false;
-    phaseCheck.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
+    phaseCheck.definedNamesPlayers = true; // Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("SkipPhase"), phaseCheck);
 }
 

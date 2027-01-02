@@ -1,5 +1,5 @@
 /** @file fix_2579_mana_ability_facts_test.cpp
- *  @brief #2579: the mana-ability predicates (hasManaAbility, canProduceManaColor, hasAbility Activated[.hasTapCost])
+ *  @brief The mana-ability predicates (hasManaAbility, canProduceManaColor, hasAbility Activated[.hasTapCost])
  *  see mana made by a SubAbility$, activated abilities that come from keywords, and what the board grants or takes
  *  away. Each scenario resolves a targeting spell or ability, or reads a static's result. Made-up scripts, each the
  *  shape of the Forge card its comment names.

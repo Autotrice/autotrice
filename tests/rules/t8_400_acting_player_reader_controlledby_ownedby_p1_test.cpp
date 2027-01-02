@@ -1,4 +1,4 @@
-// t8-400 part 1: `ControlledBy` / `OwnedBy` read the player words a trigger, a remembered card or a reflexive
+// `ControlledBy` / `OwnedBy` read the player words a trigger, a remembered card or a reflexive
 // trigger supplies. Facts and scripts are made up.
 
 #include <gtest/gtest.h>

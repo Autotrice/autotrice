@@ -1,5 +1,5 @@
 // PutCounter with Adapt$, Monstrosity$, Bolster$, a list or set of counter kinds, another card's counters
-// (EachFromSource$) or a Choices$ permanent (COUNTERS-DEFINED):
+// (EachFromSource$) or a Choices$ permanent:
 // the resolve side. The support side is libcockatrice/rules/effects/counter_defined.cpp. The subject comes from the
 // link's arrows or from Defined$ (through the Defined resolver; Self when absent). A kind list and a Choices$ permanent
 // are asked of the caster before anything changes. The counters are recorded as the resolver's own CardCounter undo
@@ -45,7 +45,7 @@
 
 namespace effecthandlers
 {
-/// L6c: the zones (ZoneNames) a counter link's target is chosen in, from its `TgtZone$` (rules::TargetZones). A link
+/// The zones (ZoneNames) a counter link's target is chosen in, from its `TgtZone$` (rules::TargetZones). A link
 /// that doesn't write one keeps @p fallback (the battlefield). Declared where the counter families use it, not in a
 /// shared header.
 QStringList counterTargetZones(const rules::ScriptAbility &link, const QStringList &fallback)
@@ -76,7 +76,7 @@ struct Subject
 {
     Server_Card *card = nullptr;
     Server_Player *controller = nullptr;
-    int count = 0; ///< counters that land here, after counter replacements (COUNTER-REPLACE)
+    int count = 0; ///< counters that land here, after counter replacements
 };
 
 /// PLACER: while it lives, counter placements are noted as @p placerId's (`Placer$`; -1 keeps the resolving player).
@@ -142,7 +142,7 @@ public:
                     &undoSteps, false, false, true);
             }
             if (adapt) {
-                // P5d: Mode$ Adapt triggers see the permanent that adapted (the check above says it had no +1/+1
+                // Mode$ Adapt triggers see the permanent that adapted (the check above says it had no +1/+1
                 // counter). TriggerCount$Amount is the N of Adapt$ N.
                 if (!subject.card->getFaceDown() && !subject.card->isOfferedTrigger()) {
                     subject.controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::Adapt, subject.card, -1,
@@ -203,14 +203,14 @@ private:
     QList<int> spent;
 };
 
-/// PLAYER-COUNTERS: counters of a player kind (energy, experience, poison, ticket; rules::playerCounterName) on each
+/// Counters of a player kind (energy, experience, poison, ticket; rules::playerCounterName) on each
 /// player Defined$ names. A player's counter is found by name; the first time one is needed it is created at 0 (so a
 /// reconnect sends it with the rest of the player's counters). Each change is the resolver's own Counter undo step,
 /// which lowers the counter by what was added; the counter itself stays.
 class PlayerCounterEffect : public PlannedEffect
 {
 public:
-    /// REPLACE-QW-2: @p _amounts holds each player's own count, after their replacement lines. @p _placerId as for
+    /// @p _amounts holds each player's own count, after their replacement lines. @p _placerId as for
     /// CounterDefinedEffect.
     PlayerCounterEffect(QList<Server_Player *> _players, QString _name, QList<int> _amounts, int _placerId = -1)
         : players(std::move(_players)), name(std::move(_name)), amounts(std::move(_amounts)), placerId(_placerId)
@@ -347,11 +347,11 @@ bool putsOnPlayers(const rules::ScriptAbility &link)
         return false;
     }
     if (linkSpec.hasValidTgts()) {
-        // E4: `ValidTgts$ Player` puts them on the targeted player (the support check accepts only player-only specs).
+        // `ValidTgts$ Player` puts them on the targeted player (the support check accepts only player-only specs).
         return rules::TargetSpec::parse(linkSpec.validTgts()).players != rules::TargetSpec::None;
     }
     const QString defined = linkSpec.defined().trimmed();
-    // G9b: `Subtract$ True` is the payment of PayEnergy<N>; its Defined$ is a player form (You, ...).
+    // `Subtract$ True` is the payment of PayEnergy<N>; its Defined$ is a player form (You, ...).
     if (linkSpec.subtract().trimmed() == QLatin1String("True")) {
         return !defined.isEmpty();
     }
@@ -419,7 +419,7 @@ public:
         return true;
     }
 
-    /// L6c: `TgtZone$ Graveyard|Exile` puts the counters on a card chosen in that zone.
+    /// `TgtZone$ Graveyard|Exile` puts the counters on a card chosen in that zone.
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
         return effecthandlers::counterTargetZones(link, targetZones());
@@ -492,7 +492,7 @@ public:
             return {};
         }
         if (linkSpec.subtract().trimmed() == QLatin1String("True")) {
-            // G9b: paying `PayEnergy<N>`: the counters come off (never below zero), no replacement line applies.
+            // Paying `PayEnergy<N>`: the counters come off (never below zero), no replacement line applies.
             for (const Server_Player *p : who) {
                 const int id = serverrules::playerCounterIdByName(p, kind);
                 const Server_Counter *have = id >= 0 ? p->getCounters().value(id, nullptr) : nullptr;
@@ -515,7 +515,7 @@ public:
         if (const QString why = definedresolver::resolvePlacer(link, ctx, placer); !why.isEmpty()) {
             return why;
         }
-        // REPLACE-QW-2: "one more" lines about a player (`ValidPlayer$ You`), per player that gets the counters.
+        // "one more" lines about a player (`ValidPlayer$ You`), per player that gets the counters.
         for (const Server_Player *p : who) {
             if (const Server_Card *replacer =
                     ctx.library ? effectsupport::counterBlocker(*ctx.library, ctx.players,
@@ -571,7 +571,7 @@ public:
         return true;
     }
 
-    /// EACH-EXISTING-PLAYER: `EachExistingCounter$ True` aimed at a player: @p count more of every player counter kind
+    /// `EachExistingCounter$ True` aimed at a player: @p count more of every player counter kind
     /// (poison, energy, experience, ticket, radiation) the player already holds. Other named counters (life) are not
     /// counters in the rules sense and stay untouched. With @p pickOne (`CounterType$ ExistingCounter` alone) only the
     /// kind the caster picks gets them.
@@ -736,7 +736,7 @@ public:
         return {};
     }
 
-    /// PUTCOUNTER-EACH: the kinds and numbers of counters on the EachFromSource$ card. A card that has left is read
+    /// The kinds and numbers of counters on the EachFromSource$ card. A card that has left is read
     /// from what the trigger's event saw (CR 608.2h).
     static QString
     sourceCounters(const rules::ScriptAbility &link, const EffectPlanContext &ctx, QMap<QString, int> &kinds)
@@ -832,7 +832,7 @@ public:
             return QStringLiteral("ValidCards$ %1 is not resolved by the server yet").arg(valid);
         }
         QList<RemoveCounterAllEffect::Entry> entries;
-        // ZONE-FILTER: `ValidZone$ Exile` scans exile (suspended cards) instead of the battlefield.
+        // `ValidZone$ Exile` scans exile (suspended cards) instead of the battlefield.
         const QString scanZone = rules::serverZoneOfForgeWordOr(linkSpec.validZone().trimmed(), ZoneNames::TABLE);
         for (Server_Player *p : ctx.players) {
             Server_CardZone *table = p->getZones().value(scanZone);
@@ -952,7 +952,7 @@ public:
 
         // The subject: a picked permanent, the arrows' permanents, or Defined$ (Self when absent).
         QList<Subject> subjects;
-        // CHOICES-PICK: the per-subject counter split of a divided pick (splitChosen says shares holds it).
+        // The per-subject counter split of a divided pick (splitChosen says shares holds it).
         QList<int> shares;
         bool splitChosen = false;
         if (bolster) {
@@ -964,7 +964,7 @@ public:
                 return reason; // a refusal, a question asked, or no creature to bolster
             }
         } else if (rules::CounterDefinedLinkSpec(link).hasChoices()) {
-            // FOR-COLOR: `ForColor$ True` makes one pass per colour, with ChosenColor read as that colour (Forge
+            // `ForColor$ True` makes one pass per colour, with ChosenColor read as that colour (Forge
             // resolves the link once per colour); a plain pick is the one pass with no colour.
             const bool forColor = rules::CounterDefinedLinkSpec(link).forColor().trimmed() == QLatin1String("True");
             const QStringList passes = forColor ? rules::wubrgNames() : QStringList{QString()};
@@ -992,7 +992,7 @@ public:
                         return QStringLiteral("this effect targets an opponent, not you");
                     }
                 }
-                // ACTING-PLAYER: `Chooser$` names the player who answers the pick (the caster when it is left out).
+                // `Chooser$` names the player who answers the pick (the caster when it is left out).
                 Server_Player *pickChooser = nullptr;
                 bool chooserPending = false;
                 // `Defined$ ChosenPlayer` (Gluntch) names the player an earlier link chose as the one who picks and
@@ -1054,7 +1054,7 @@ public:
                 if (prompt.options.size() > kMaxChoices) {
                     return QStringLiteral("too many permanents to choose from; put the counters on by hand");
                 }
-                // CHOICES-PICK: ChoiceAmount$ caps the pick (each picked permanent gets counters), MinChoiceAmount$
+                // ChoiceAmount$ caps the pick (each picked permanent gets counters), MinChoiceAmount$
                 // is the least each gets when DividedAsYouChoose$ splits a total, and ChoiceOptional$ lets the player
                 // decline.
                 const bool divided = rules::CounterDefinedLinkSpec(link).hasDividedAsYouChoose();
@@ -1190,7 +1190,7 @@ public:
             }
         }
 
-        // CHOICES-PICK: UpTo$ True asks how many counters to put, from zero to CounterNum$, never past MaxFromEffect$
+        // UpTo$ True asks how many counters to put, from zero to CounterNum$, never past MaxFromEffect$
         // counters of the kind in total on the permanent.
         if (upToLink) {
             const QStringList kinds = rules::splitTrimmed(rules::CounterDefinedLinkSpec(link).counterType(),
@@ -1251,7 +1251,7 @@ public:
         // CounterTypes$ and EachFromSource$ put several kinds, each with its own number.
         QMap<QString, int> placed;
         if (rules::CounterDefinedLinkSpec(link).hasTriggeredCounterMap()) {
-            // TRIGGERED-COUNTER-MAP: the kind and number the trigger's event saw (one event per kind of counter put).
+            // The kind and number the trigger's event saw (one event per kind of counter put).
             const TriggerEventRecord *seen =
                 ctx.spell && ctx.spell->isOfferedTrigger() ? &ctx.spell->getOfferedEvent() : nullptr;
             if (!seen || seen->addedCounterType.isEmpty() || seen->amount <= 0) {
@@ -1296,7 +1296,7 @@ public:
                 placed[keys.value(0)] += count;
             }
         } else if (eachExisting) {
-            // COUNTERS-EXISTING: one counter of each kind already on the subject. Several subjects would need a
+            // One counter of each kind already on the subject. Several subjects would need a
             // different kind set each, which the shared placed map does not carry.
             if (subjects.size() != 1) {
                 return QStringLiteral(
@@ -1341,7 +1341,7 @@ public:
                 if (kinds.size() == 1) {
                     type = kinds.first();
                 } else if (rules::CounterDefinedLinkSpec(link).hasRandomType()) {
-                    // RANDOM-UNIQUE-TYPE: a random kind from the list that the permanent does not hold yet.
+                    // A random kind from the list that the permanent does not hold yet.
                     if (subjects.size() != 1 || !rng) {
                         return QStringLiteral("one permanent is needed for a random kind of counter; do it by hand");
                     }
@@ -1410,7 +1410,7 @@ public:
         for (auto it = placed.cbegin(); it != placed.cend(); ++it) {
             for (int i = 0; i < subjects.size(); ++i) {
                 Subject &subject = subjects[i];
-                // CHOICES-PICK: a divided pick gives each chosen permanent its own share of the total.
+                // A divided pick gives each chosen permanent its own share of the total.
                 const int base = perDefined ? perAmounts.value(i, 0) : splitChosen ? shares.value(i, 0) : it.value();
                 effectsupport::CounterPlacement placement = effectsupport::CounterPlacement::onCard(
                     subject.card, subject.controller, it.key(), placer ? placer : ctx.caster, ctx.spell);
@@ -1420,7 +1420,7 @@ public:
                                                 : nullptr) {
                     return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
                 }
-                // COUNTER-REPLACE: "that many plus one", doubling and the like, per permanent that gets the counters.
+                // "that many plus one", doubling and the like, per permanent that gets the counters.
                 subject.count = ctx.library
                                     ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject.card,
                                                                           subject.controller, it.key(), base,
@@ -1546,7 +1546,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
         }
     }
     int signedCount = api == QLatin1String("RemoveCounter") ? -count : count;
-    // PER-DEFINED-KIND: only the tokens an earlier link of this resolve makes are read (below).
+    // Only the tokens an earlier link of this resolve makes are read (below).
     const bool perDefinedKind =
         api == QLatin1String("PutCounter") && linkSpec.counterTypePerDefined().trimmed() == QLatin1String("True");
     if (perDefinedKind && !(rules::DefinedSpec::parse(linkSpec.defined()).kind == rules::DefinedSpec::Remembered &&
@@ -1554,7 +1554,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
         return QStringLiteral("a counter kind picked for each permanent is only read for new tokens; resolve "
                               "it by hand");
     }
-    // AUX-PLAYER-TARGET: a player named by ValidTgts$ is an actor (an X count, a chooser), not a counter
+    // A player named by ValidTgts$ is an actor (an X count, a chooser), not a counter
     // subject: Defined$ names the permanents the counters go on.
     const bool auxiliaryPlayerTarget = targeted && rules::definedBesidePlayerTarget(link) && !allTargets.isEmpty() &&
                                        std::all_of(allTargets.cbegin(), allTargets.cend(),
@@ -1580,7 +1580,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
             return QStringLiteral("%1 can't hold another kind of counter (%2); resolve it by hand")
                 .arg(nameOf(permanent), type);
         }
-        // COUNTER-REPLACE: a line about these counters that the server can't apply keeps this by hand; "that many plus
+        // A line about these counters that the server can't apply keeps this by hand; "that many plus
         // one", doubling and the like apply per permanent that gets the counters.
         if (shareSigned > 0) {
             const effectsupport::EventGateResult gate = effectsupport::counterGate(
@@ -1618,7 +1618,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
         return QString();
     };
     QString reason;
-    // SPECIFY-COUNTER (Exotic Pets): `CounterTypes$ EachType_<valid> | Choices$ Creature.IsRemembered |
+    // Exotic Pets: `CounterTypes$ EachType_<valid> | Choices$ Creature.IsRemembered |
     // SpecifyCounter$ True`: for each kind of counter on the permanents <valid> names, the caster picks one of
     // the remembered creatures (the tokens an earlier link made) and puts a counter of that kind on it. The
     // support check lets only that form through. Tokens that are not made yet are not read.
@@ -1756,7 +1756,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                 if (targeted && p != handlerContext.targetPlayer) {
                     continue; // "each creature target player controls"
                 }
-                // ZONE-FILTER: `ValidZone$ Exile` counts the cards in exile (suspended cards) instead of the
+                // `ValidZone$ Exile` counts the cards in exile (suspended cards) instead of the
                 // battlefield; the NamedCounter step already sets counters on a card outside the battlefield.
                 Server_CardZone *table = p->getZones().value(rules::serverZoneOfForgeWordOr(
                     rules::CounterDefinedLinkSpec(link).validZone().trimmed(), ZoneNames::TABLE));
@@ -1771,12 +1771,12 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                         factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent);
                     effectsupport::applyRememberedPlayers(facts, &remembered, p);
                     if (caster && caster->getGame()) {
-                        // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
+                        // `blockingSource` / `blockedBySource` read the source's combat entry.
                         serverrules::fillCombatRelations(facts, permanent, sourcePermanent, nullptr,
                                                          caster->getGame()->getCombat(), caster, &remembered.cards);
                     }
                     if (!remembered.pendingTokenGroups.isEmpty()) {
-                        // W16-REMEMBER-TOKENS: the remembered tokens aren't made yet, so nothing here is one
+                        // The remembered tokens aren't made yet, so nothing here is one
                         // of them.
                         facts.rememberedKnown = true;
                         facts.isRemembered = remembered.cards.contains(permanent);
@@ -1818,7 +1818,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
         if (!handlerContext.targetCard && !allTargets.isEmpty()) { // empty: only the parts beside the targets (below)
             return QStringLiteral("this spell targets a card, not a player");
         }
-        // FIGHT-DIVIDED: DividedAsYouChoose$ splits the counters among the targets through the same DIVIDE
+        // DividedAsYouChoose$ splits the counters among the targets through the same DIVIDE
         // prompt as divided damage.
         const bool divided = api == QLatin1String("PutCounter") && linkSpec.hasDividedAsYouChoose();
         QList<int> split;
@@ -1941,11 +1941,11 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
     } else if (const rules::DefinedSpec named = rules::DefinedSpec::parse(linkSpec.defined());
                (named.kind != rules::DefinedSpec::Self || auxiliaryPlayerTarget) &&
                named.kind != rules::DefinedSpec::Unsupported) {
-        // COUNTERS-DEFINED: Targeted, Remembered, Enchanted and Equipped through the Defined resolver.
+        // Targeted, Remembered, Enchanted and Equipped through the Defined resolver.
         QList<EffectTarget> subjects;
         if (named.kind == rules::DefinedSpec::Remembered && !remembered.pendingTokenGroups.isEmpty() &&
             remembered.cards.isEmpty()) {
-            // TOKEN-ATEOT: counters on the tokens an earlier RememberTokens link makes. They do not exist yet,
+            // Counters on the tokens an earlier RememberTokens link makes. They do not exist yet,
             // so each group gets a step that finds its tokens when it runs. A counter-amount replacement would
             // need the new token's facts, so any on the board keeps this by hand.
             if (api != QLatin1String("PutCounter")) {
@@ -1968,7 +1968,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                                       "resolve it by hand");
             }
             if (perDefinedKind) {
-                // PER-DEFINED-KIND (Invoke the Ancients): the caster picks a kind of the list for each token
+                // Invoke the Ancients: the caster picks a kind of the list for each token
                 // of the group, in the order the tokens are made. One step per token; its x is -1 - the
                 // token's index in the group (0: every token of it, as the other NamedCounter steps).
                 QStringList kinds;
@@ -2037,7 +2037,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
         }
     } else {
         // Defined$ Self: the permanent an offered trigger came from, while it is still on a battlefield.
-        // KW-SUSPEND: RemoveCounter also reaches a source card in exile (a suspended card's time counters).
+        // RemoveCounter also reaches a source card in exile (a suspended card's time counters).
         Server_CardZone *zone = sourcePermanent ? sourcePermanent->getZone() : nullptr;
         auto *controller = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
         const bool exiledSource = controller && api == QLatin1String("RemoveCounter") &&

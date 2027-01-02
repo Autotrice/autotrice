@@ -1,5 +1,5 @@
 /** @file library_position_n_test.cpp
- *  @brief CHANGEZONE-V7: `LibraryPosition$ N` (N >= 1) on a targeted battlefield-to-library ChangeZone: the card lands
+ *  @brief `LibraryPosition$ N` (N >= 1) on a targeted battlefield-to-library ChangeZone: the card lands
  * N cards down in its owner's library, a too-large N puts it on the bottom, undo takes it back, and an X form stays
  * manual.
  *  @ingroup Tests

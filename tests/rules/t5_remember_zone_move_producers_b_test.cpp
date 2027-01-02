@@ -1,4 +1,4 @@
-// t5a-remember-zone-move-producers-b: link-memory producers on the draw, counter, destroy and dig APIs.
+// Link-memory producers on the draw, counter, destroy and dig APIs.
 // RememberDrawn / RememberCountered / RememberForCounter / RememberCounteredSA / RememberLKI / RememberAllObjects /
 // ForgetOtherTargets / RememberRevealed / RememberMovedToZone / Imprint / ImprintRevealed / ImprintFound /
 // ImprintSacrificed are read on the shapes the server keeps the moved cards for. Scripts are made-up cards.

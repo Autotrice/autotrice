@@ -1,4 +1,4 @@
-// T5-EFFECTCHECK-CONTEXT: a registered effect family checks one link without the chain's context - the face's
+// A registered effect family checks one link without the chain's context - the face's
 // SVars (its plain `check`), the offered trigger or an earlier link's target - so one shared post-pass re-judges
 // its reasons for those instead of a patch per API.
 // Scripts are made-up cards; the families below are made-up too (the registry lets a test add and remove its own).
@@ -203,7 +203,7 @@ TEST_F(EffectCheckContextTest, TargetsWithDefinedControllerReadsTheTrigger)
 TEST_F(EffectCheckContextTest, ChangeZoneKeepsItsOwnTargetsWithDefinedControllerRefusal)
 {
     // zone.cpp judges this key for ChangeZone itself; checkParams deliberately skips it there, so the shared
-    // gate must not re-run it and settle the reason. (ParentTargetedController is a player word since #2396.)
+    // gate must not re-run it and settle the reason. (ParentTargetedController is a player word.)
     const ScriptAbility move = link("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Card | "
                                     "TargetsWithDefinedController$ Player.NoSuchProperty");
     const QStringList refused = checkAbilityLink(move, false);

@@ -20,6 +20,7 @@ RUN apt-get update && \
         libssl-dev \
         ninja-build \
         protobuf-compiler \
+        python3 \
         qt6-declarative-dev \
         qt6-image-formats-plugins \
         qt6-l10n-tools \

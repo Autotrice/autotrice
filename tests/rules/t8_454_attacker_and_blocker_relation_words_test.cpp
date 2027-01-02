@@ -1,4 +1,4 @@
-// T8-454 attacker and blocker relation words: the selector words that say who a creature attacks or
+// The selector words that say who a creature attacks or
 // what blocks or is blocked by the source. Each test takes one card's own script line; the cards are not
 // copied. The keyword walk and the target reader carry the combat facts these words read.
 
@@ -154,8 +154,8 @@ TEST(T8_454AttackerAndBlockerRelationWords, AttackerBlockedTriggerReadsAttacking
 }
 
 // Echoing Assault's `ValidTgts$ Creature.!token+attacking TriggeredAttackedTarget` is the CopyPermanent reader's
-// (copy_spec.cpp is another slice's file); its `TokenAttacking$ TriggeredAttackedTarget` still needs the token
-// entering the attack on the trigger's player. Named in the PR.
+// (copy_spec.cpp); its `TokenAttacking$ TriggeredAttackedTarget` still needs the token
+// entering the attack on the trigger's player.
 
 // Dread Wight: `RememberObjects$ Valid Creature.blockedBySource,Creature.blockingSource` is read by the Effect
-// static handler, whose resolve has no combat fill. Named in the PR.
+// static handler, whose resolve has no combat fill.

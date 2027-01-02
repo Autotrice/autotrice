@@ -1,5 +1,5 @@
 /** @file train_t8_687b_animate_statics_non_self_test.cpp
- *  @brief t8-687b: an Animate-granted static that affects another permanent (Earthbind: the enchanted creature
+ *  @brief An Animate-granted static that affects another permanent (Earthbind: the enchanted creature
  *         loses flying while the Aura stays). Made-up scripts only.
  *  @ingroup Tests
  */

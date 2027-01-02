@@ -1,5 +1,5 @@
 /** @file train_t5b_kw_debuff_test.cpp
- *  @brief t5b-kw-debuff: a Debuff takes keywords the server reads outside its combat-keyword set (Indestructible,
+ *  @brief A Debuff takes keywords the server reads outside its combat-keyword set (Indestructible,
  *         Hexproof, protection, banding, flanking, landwalk, a Pump's prevention) and keeps the loss with
  *         Duration$ Permanent until the permanent leaves the battlefield.
  *         Uses made-up scripts only.

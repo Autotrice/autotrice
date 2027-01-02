@@ -1,5 +1,5 @@
 /** @file targeting_player_test.cpp
- *  @brief S1a2: TargetingPlayer$ chooses the target, player-target GainControl (33 cards): S1a2: TargetingPlayer$
+ *  @brief TargetingPlayer$ chooses the target, player-target GainControl (33 cards)
  * chooses the target, player-target GainControl (33 cards) Uses made-up scripts only.
  *  @ingroup Tests
  */

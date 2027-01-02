@@ -1,4 +1,4 @@
-// t8-306 (part 2): zone words on statics. A static that grants Jump-start to cards in a graveyard (and, for the spell
+// Zone words on statics. A static that grants Jump-start to cards in a graveyard (and, for the spell
 // cast from there, the stack) is read by the zone keyword reader. Made-up scripts.
 
 #include <gtest/gtest.h>

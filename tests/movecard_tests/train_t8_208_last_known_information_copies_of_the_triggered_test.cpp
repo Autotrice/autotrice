@@ -1,5 +1,5 @@
 /** @file train_t8_208_last_known_information_copies_of_the_triggered_test.cpp
- *  @brief t8-208: `Defined$ AttachedBy TriggerCardLKICopy` names the host of the card that set a leaves trigger off,
+ *  @brief `Defined$ AttachedBy TriggerCardLKICopy` names the host of the card that set a leaves trigger off,
  *         read from the record its leaving kept: Parallax Dementia destroys the creature it enchanted and Reality
  *         Acid makes that permanent's controller sacrifice it.
  *         Uses made-up scripts only.

@@ -26,7 +26,7 @@ TEST(ZoneExilePick, RememberedLandToBattlefield)
 
 TEST(ZoneExilePick, PickNotLimitedToTheRememberedCards)
 {
-    // automated by #1366: the untargeted exile pick reads any ChangeType$, not only the remembered cards.
+    // automated: the untargeted exile pick reads any ChangeType$, not only the remembered cards.
     EXPECT_TRUE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.YouOwn | Origin$ Exile | "
                            "Destination$ Battlefield")
                     .isEmpty());
@@ -48,14 +48,14 @@ TEST(ZoneExilePick, OtherShapesStayManual)
     EXPECT_FALSE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "
                             "Destination$ Battlefield | Chooser$ Player")
                      .isEmpty());
-    // control of a picked card, unless the pick is limited to the remembered cards (Rona, read since #4315)
+    // control of a picked card, unless the pick is limited to the remembered cards (Rona, read)
     EXPECT_FALSE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.YouOwn | Origin$ Exile | "
                             "Destination$ Battlefield | GainControl$ True")
                      .isEmpty());
     EXPECT_TRUE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "
                            "Destination$ Battlefield | GainControl$ True")
                     .isEmpty());
-    // a destination the pick doesn't read (the graveyard is read since #2215)
+    // a destination the pick doesn't read (the graveyard is read)
     EXPECT_TRUE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "
                            "Destination$ Graveyard")
                     .isEmpty());

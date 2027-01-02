@@ -1,7 +1,7 @@
 /** @file morph_test.cpp
- *  @brief Tests for KW-MORPH: `K:Morph:<cost>` and `K:Disguise:<cost>`. A face-down spell of such a card costs {3}, a
- *         face-down permanent is a 2/2, and Command_FlipCard pay_cost turns it face up for its cost (undone with
- *         Command_UndoMana). Real Forge scripts are read from FORGE_CARDSFOLDER.
+ *  @brief Tests for morph and disguise: `K:Morph:<cost>` and `K:Disguise:<cost>`. A face-down spell of such a card
+ *         costs {3}, a face-down permanent is a 2/2, and Command_FlipCard pay_cost turns it face up for its cost
+ *         (undone with Command_UndoMana). Real Forge scripts are read from FORGE_CARDSFOLDER.
  *  @ingroup Tests
  *  Grouped test: the shared `RNG_Abstract *rng = nullptr;` comes from the group.
  */
@@ -79,7 +79,7 @@ const char *kScripts[][2] = {
     {"morphaid", "Name:Test Morph Aid\nManaCost:2\nTypes:Artifact\n"
                  "S:Mode$ ReduceCost | ValidCard$ Creature.faceDown | ValidSpell$ Static.MorphUp | Activator$ You | "
                  "Amount$ 1\n"},
-    // #4101: effect-granted self cost statics on a card in hand that can't be judged for a face-down spell.
+    // Effect-granted self cost statics on a card in hand that can't be judged for a face-down spell.
     {"handtargetcost", "Name:Test Hand Target Cost\nManaCost:1\nTypes:Sorcery\n"
                        "A:SP$ AnimateAll | ValidCards$ Creature.YouOwn | Zone$ Hand | staticAbilities$ Cost | "
                        "Duration$ Perpetual\n"
@@ -218,7 +218,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -551,7 +551,7 @@ TEST_F(MorphTest, FaceDownSpellWithoutMorphIsNotPriced)
     EXPECT_EQ(pool(p, "x"), 3);
 }
 
-// #4101: a cost static that doesn't name the face-down cast (Boreal Elemental's target raise) must not put the flat
+// A cost static that doesn't name the face-down cast (Boreal Elemental's target raise) must not put the flat
 // {3} in doubt, though it can't be judged without targets: it would read the hidden face.
 TEST_F(MorphTest, UnrelatedCostStaticDoesNotPutFaceDownMorphSpellInDoubt)
 {
@@ -576,7 +576,7 @@ TEST_F(MorphTest, UnrelatedCostStaticDoesNotPutFaceDownMorphSpellInDoubt)
     EXPECT_EQ(pool(p, "x"), 0) << "the face-down spell is still paid automatically";
 }
 
-// #4101: an effect-granted cost static on the card in hand that doesn't name the face-down cast is not taken over as
+// An effect-granted cost static on the card in hand that doesn't name the face-down cast is not taken over as
 // a doubt for the face-down cast, and the spell's hidden name never reaches the reply or the public note.
 TEST_F(MorphTest, HandGrantedCostStaticDoesNotLeakFaceDownNameIntoDoubt)
 {
@@ -601,7 +601,7 @@ TEST_F(MorphTest, HandGrantedCostStaticDoesNotLeakFaceDownNameIntoDoubt)
     EXPECT_FALSE(said.contains(QStringLiteral("Test Mega Morph"))) << said.toStdString();
 }
 
-// #4101: even a granted static that names the face-down cast must not put the spell's own name in the doubt note while
+// Even a granted static that names the face-down cast must not put the spell's own name in the doubt note while
 // the spell is face down.
 TEST_F(MorphTest, HandGrantedFaceDownCostStaticKeepsOwnNameHiddenInDoubt)
 {
@@ -788,7 +788,7 @@ TEST_F(MorphTest, MegamorphTurnUpPutsCounterAndUndoRemovesIt)
     EXPECT_EQ(pool(p, "x"), 1);
 }
 
-// #4451: the counter is put like any other, so the lines on the board change how many land, and undo takes exactly
+// The counter is put like any other, so the lines on the board change how many land, and undo takes exactly
 // those off again.
 TEST_F(MorphTest, CounterLinesChangeTheMegamorphCounter)
 {
@@ -880,7 +880,7 @@ TEST_F(MorphTest, ZoneChangeForgetsFaceUp)
     EXPECT_NE(undoMana(p, ges), Response::RespOk);
 }
 
-// #2564: "All morph costs cost {2} more" is charged by the turn-face-up payment, whoever controls the static, and
+// "All morph costs cost {2} more" is charged by the turn-face-up payment, whoever controls the static, and
 // undo refunds the whole price.
 TEST_F(MorphTest, RaisedMorphCostIsChargedAndUndone)
 {
@@ -1017,7 +1017,7 @@ TEST_F(MorphTest, RaisedMorphCostLeavesDisguiseAndCloakAlone)
     EXPECT_EQ(pool(p, "x"), 0);
 }
 
-// #4853: undoing the turn-up puts back how the permanent came to be face down, and with it the ward {2}, even after the
+// Undoing the turn-up puts back how the permanent came to be face down, and with it the ward {2}, even after the
 // player turned it down and up by hand in between.
 TEST_F(MorphTest, UndoingADisguiseTurnUpPutsTheWardBack)
 {

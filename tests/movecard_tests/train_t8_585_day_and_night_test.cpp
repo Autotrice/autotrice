@@ -318,7 +318,7 @@ TEST_F(DayAndNightTest, ADayboundPermanentEnteringAtNightReadsItsNightFaceForEnt
     EXPECT_EQ(howler->getCounter(howler->counterIdForType("P1P1")), 2);
 }
 
-// #4649: a phased-out permanent is treated as though it does not exist (CR 702.26b), so it does not transform as it
+// A phased-out permanent is treated as though it does not exist (CR 702.26b), so it does not transform as it
 // becomes night. It phases in still on its day face while it is night, and transforms then: a daybound permanent
 // transforms any time it is night (CR 702.145c).
 TEST_F(DayAndNightTest, APhasedOutDayboundPermanentTransformsWhenItPhasesIn)

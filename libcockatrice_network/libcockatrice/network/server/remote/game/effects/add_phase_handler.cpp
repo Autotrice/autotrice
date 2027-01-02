@@ -1,6 +1,6 @@
-// AddPhase (API-ADD-PHASE): the resolve side. The support side is libcockatrice/rules/effects/add_phase.cpp.
+// AddPhase: the resolve side. The support side is libcockatrice/rules/effects/add_phase.cpp.
 //
-// Queues an extra phase (EXTRA-PHASES: Server_Game::extraPhaseQueue / takeExtraPhaseRedirect) to be inserted the
+// Queues an extra phase (Server_Game::extraPhaseQueue / takeExtraPhaseRedirect) to be inserted the
 // next time the game leaves `AfterPhase$` forward (default: the phase this resolves in), `NumPhases$` times in a
 // row, resuming at `FollowedBy$` (default: wherever the game would otherwise have gone) once they are all used.
 // `ConditionPlayerTurn$ True`/`False` is a resolve-time gate (the ability does nothing when it fails, like any

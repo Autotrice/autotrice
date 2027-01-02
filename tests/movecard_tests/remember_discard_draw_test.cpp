@@ -1,5 +1,5 @@
 /** @file remember_discard_draw_test.cpp
- *  @brief W23-6: RememberDiscardingPlayers, Draw.Remembered, and Destroy.RememberDestroyed.
+ *  @brief RememberDiscardingPlayers, Draw.Remembered, and Destroy.RememberDestroyed.
  * Uses made-up scripts only.
  *  @ingroup Tests
  */

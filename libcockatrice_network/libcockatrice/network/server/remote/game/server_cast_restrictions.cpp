@@ -141,7 +141,7 @@ bool eachProvider(Server_Game *game,
             }
         }
     }
-    // SPLIT-SECOND: the statics of every spell on any player's stack work while that spell is there.
+    // The statics of every spell on any player's stack work while that spell is there.
     for (Server_Player *player : livePlayers(game)) {
         Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
         if (!stack) {
@@ -166,7 +166,7 @@ bool eachProvider(Server_Game *game,
             }
         }
     }
-    // CAST-FLASH-EFFECT: a running `DB$ Effect` hosting the static; its source card may be anywhere.
+    // A running `DB$ Effect` hosting the static; its source card may be anywhere.
     if (kind == rules::CastRestrictionStatic::CastWithFlash) {
         for (const EffectStaticSource &source : effectStaticSources(game, library)) {
             if (source.ability.api != QLatin1String("CastWithFlash")) {
@@ -181,7 +181,7 @@ bool eachProvider(Server_Game *game,
             }
         }
     }
-    // R3a1 CAST-RESTRICT-EFFECT: a running `DB$ Effect` hosting `Mode$ CantBeCast` ("players can't cast noncreature
+    // A running `DB$ Effect` hosting `Mode$ CantBeCast` ("players can't cast noncreature
     // spells this turn"), `CantBeActivated` ("that creature's activated abilities can't be activated") or
     // `NumLoyaltyAct` (a planeswalker may activate loyalty abilities twice).
     if (kind == rules::CastRestrictionStatic::CantBeCast || kind == rules::CastRestrictionStatic::CantBeActivated ||
@@ -223,7 +223,7 @@ bool conditionHolds(Server_Game *game, const rules::CardScriptLibrary &library, 
            rules::Match::Yes;
 }
 
-/// W23-1: whether @p caster controls more permanents of the qualifier's type than the static's controller. False when
+/// Whether @p caster controls more permanents of the qualifier's type than the static's controller. False when
 /// either side's types can't be read, so an unreadable board never restricts (CR 101.2 needs a certain "can't").
 bool casterHasMore(Server_Game *game, const rules::CardScriptLibrary &library, const Provider &p, int casterId)
 {
@@ -348,7 +348,7 @@ bool cardMatches(Server_Game *game,
     return p.spec.card.matches(facts) == rules::Match::Yes;
 }
 
-/// W23-1: `cmcGT$ Land` / `cmcGT$ N`: whether @p spell's mana value is greater than the caster's land count (or N).
+/// `cmcGT$ Land` / `cmcGT$ N`: whether @p spell's mana value is greater than the caster's land count (or N).
 /// False when the spell's mana value or a land's type can't be read, so an unreadable board never restricts; an
 /// unreadable land count is recorded as a gap.
 bool spellCmcExceeds(Server_Game *game,
@@ -447,7 +447,7 @@ QString activationRefusal(Server_Game *game,
     if (!game->getAutomateCardEffects() || !source->getZone()) {
         return {};
     }
-    // API-SMALL-4: Detain. Its activated abilities (mana abilities too) can't be activated until the detainer's next
+    // Detain. Its activated abilities (mana abilities too) can't be activated until the detainer's next
     // turn.
     for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.detainedBy >= 0 && buff.targetCardId == source->getId() &&
@@ -496,7 +496,7 @@ QString activationRefusal(Server_Game *game,
             return false; // `Activator$ Player.EnchantedBy`
         }
         if (p.spec.combatOnly && (game->turn().getActivePhase() < 4 || game->turn().getActivePhase() > 8)) {
-            return false; // W23-1: `Phases$ BeginCombat->EndCombat`
+            return false; // `Phases$ BeginCombat->EndCombat`
         }
         if (!p.spec.affectedZones.contains(zone) ||
             !p.spec.affectsCaster(activatorId == p.controller->getPlayerId(),
@@ -579,7 +579,7 @@ QString castRestriction(Server_Game *game,
     }
     int priorCasts = -1; // unknown until a static needs it
     QString reason;
-    // #1986: a face-down spell (morph, disguise, cloak) is judged on its public face-down facts, and its hidden name
+    // A face-down spell (morph, disguise, cloak) is judged on its public face-down facts, and its hidden name
     // never reaches the reason text every player sees.
     const QString spellName = spell->getFaceDown() ? QStringLiteral("a face-down spell") : spell->getName();
     eachProvider(game, library, rules::CastRestrictionStatic::CantBeCast, spell, [&](const Provider &p) {
@@ -615,7 +615,7 @@ QString castRestriction(Server_Game *game,
             }
         }
         if (p.spec.casterAttackedThisTurn) {
-            // I1: only a caster who declared an attack with a creature this turn (a record is kept per attacking
+            // Only a caster who declared an attack with a creature this turn (a record is kept per attacking
             // player).
             const auto history = game->getTurnHistory();
             if (!history || history->attackedOpponentsByPlayer.value(casterId).isEmpty()) {
@@ -781,7 +781,7 @@ static bool mayFlashUsed(Server_Game *game,
     if (!hasMayFlash) {
         return false;
     }
-    // An instant needs no flash, and neither does a Sneak cast in the declare blockers window (KW-SNEAK).
+    // An instant needs no flash, and neither does a Sneak cast in the declare blockers window.
     const QStringList types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
     if (types.contains(QLatin1String("Instant"))) {
         return false;
@@ -833,14 +833,14 @@ QString castTimingRefusal(Server_Game *game,
     if (!face) {
         return {};
     }
-    // ACTIVATION-PHASES: "Cast this spell only during ..." holds for instants too.
+    // "Cast this spell only during ..." holds for instants too.
     if (const QString why = spellPhaseRefusal(game, *face, spell->getName()); !why.isEmpty()) {
         return why;
     }
-    // CAST-SVAR: "Cast this spell only if ..." (CheckSVar$ / SVarCompare$, IsPresent$ / PresentCompare$ ... on the SP
+    // "Cast this spell only if ..." (CheckSVar$ / SVarCompare$, IsPresent$ / PresentCompare$ ... on the SP
     // line) is measured when the spell is cast, like an activated ability's activation gate (server_abilities).
     // `Condition$` (Kicked, Delirium, OptionalCost ...) is not: it is judged when the spell resolves, so it never
-    // refuses the cast (#1919), and neither is the resolver's `ConditionPresent$` family (#1974). A measurable gate
+    // refuses the cast, and neither is the resolver's `ConditionPresent$` family. A measurable gate
     // the board can't judge now (Unknown), or one it can't read, refuses rather than guess: the players cast it by
     // hand.
     for (const rules::ScriptAbility &line : face->abilities) {
@@ -893,7 +893,7 @@ QString castTimingRefusal(Server_Game *game,
     if (types.contains(QLatin1String("Instant"))) {
         return {};
     }
-    // KW-SNEAK: the declare blockers window belongs to the Sneak alternative cost, not to a Sneak card cast for its
+    // The declare blockers window belongs to the Sneak alternative cost, not to a Sneak card cast for its
     // normal mana cost; whether the cost returns an attacker is checked when it is paid.
     if (payingAltCost && game->turn().getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
         for (const QString &keyword : face->keywords) {
@@ -910,7 +910,7 @@ QString castTimingRefusal(Server_Game *game,
     if (flashPermission(game, library, casterId, spell, *face, xValue)) {
         return {};
     }
-    // FLASH-FOR-A-PRICE: MayFlashCost:<n> lets the spell be cast as though it had flash, charging {n} more (the cost
+    // MayFlashCost:<n> lets the spell be cast as though it had flash, charging {n} more (the cost
     // payer adds it, see costChanges); a MayFlashCost the server can't read grants nothing. MayFlashSac grants it
     // too; the payment marks the spell and its permanent is sacrificed at the end step (an EndStepDuty).
     if (hasMayFlashSac(*face)) {

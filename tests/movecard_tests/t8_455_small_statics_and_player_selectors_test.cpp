@@ -1,5 +1,5 @@
 /** @file t8_455_small_statics_and_player_selectors_test.cpp
- *  @brief t8-455-small-statics-and-player-selectors: Re-bucketed leftovers: small statics and player selectors.
+ *  @brief Small statics and player selectors.
  *         A Goad whose target is a player ("goad each creature target player controls"): the player target
  *         names the cards through Defined$, so the parser accepts it and the handler goads that player's
  *         creatures. Made-up scripts only.

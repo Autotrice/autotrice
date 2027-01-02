@@ -1,4 +1,4 @@
-// W24: Pump/PumpAll durations UntilHostLeavesPlayOrEOT and UntilYourNextUpkeep, and PumpAll Double.
+// Pump/PumpAll durations UntilHostLeavesPlayOrEOT and UntilYourNextUpkeep, and PumpAll Double.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/script_support.h>
 

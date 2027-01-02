@@ -1,4 +1,4 @@
-// T8-369 (part 3): the ChooseCard pools read from a trigger's record (TriggeredAttackers / TriggeredBlockers /
+// The ChooseCard pools read from a trigger's record (TriggeredAttackers / TriggeredBlockers /
 // TriggeredCards with a selector), the reveal of a card picked from a hidden zone, and a library pool whose
 // alternatives are each visible to the chooser (the top card beside their own hand). Scripts are made-up cards
 // written in Forge's syntax.

@@ -1,5 +1,5 @@
 /** @file rules_integration_test.cpp
- *  @brief Cross-subsystem checks for the active-face / capabilities plan (slice S3): the rules capability bitmask on
+ *  @brief Cross-subsystem checks for the active-face / capabilities plan: the rules capability bitmask on
  *         ServerInfo_Game, Command_QueryCardSupport, the parsed-spec cache on CardFace, and a game where several
  *         rules subsystems (active face, enters-tapped replacement, offered triggers, support verdicts) meet.
  *  @ingroup Tests

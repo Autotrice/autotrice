@@ -1,5 +1,5 @@
 /** @file pump_perpetual_test.cpp
- *  @brief PUMP-PERPETUAL: `Duration$ Perpetual` on Pump and PumpAll, with `PumpZone$`. Made-up cards.
+ *  @brief `Duration$ Perpetual` on Pump and PumpAll, with `PumpZone$`. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -197,7 +197,7 @@ TEST_F(PumpPerpetualTest, SupportCheck)
         check("DB$ Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Battlefield,Exile | Duration$ Perpetual").isEmpty());
     EXPECT_TRUE(check("DB$ PumpAll | ValidCards$ Creature.YouOwn | NumAtt$ 1 | PumpZone$ Hand | Duration$ Perpetual")
                     .isEmpty());
-    EXPECT_TRUE(check("DB$ Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Hand").isEmpty()); // PUMP-ZONE-FORMS
+    EXPECT_TRUE(check("DB$ Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Hand").isEmpty());
     EXPECT_TRUE(check("DB$ Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Stack | Duration$ Perpetual").isEmpty());
 }
 

@@ -1,4 +1,4 @@
-// t8-612: `Event$ RemoveCounter` stun-counter protection (Fear of Sleep Paralysis) on made-up cards.
+// `Event$ RemoveCounter` stun-counter protection (Fear of Sleep Paralysis) on made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

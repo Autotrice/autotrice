@@ -1,4 +1,4 @@
-// A4: targets:many for the player effects (Draw, GainLife, LoseLife, Mill) and Charm Pawprint$.
+// targets:many for the player effects (Draw, GainLife, LoseLife, Mill) and Charm Pawprint$.
 // Scripts are made-up cards.
 
 #include "test_helpers.h"
@@ -44,7 +44,7 @@ TEST(TargetsManySpecTest, ImpossibleBoundsStayRefused)
 
 TEST(TargetsManySpecTest, OtherPlayerEffectsKeepTheirAnswer)
 {
-    // Discard has read several target players since A4; Counter reads several arrows since S1b.
+    // Discard has read several target players; Counter reads several arrows.
     EXPECT_TRUE(supported("Discard | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | NumCards$ 1 | Mode$ TgtChoose"));
     EXPECT_TRUE(supported("Counter | TargetType$ Spell | ValidTgts$ Card | TargetMin$ 0 | TargetMax$ 2"));
 }

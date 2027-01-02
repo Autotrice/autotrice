@@ -1,4 +1,4 @@
-// One owner per effect API (#4656, #4719): EffectRegistry holds the one entry for each API the engine supports, a
+// One owner per effect API: EffectRegistry holds the one entry for each API the engine supports, a
 // family's check or the parameters the generic readers understand. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

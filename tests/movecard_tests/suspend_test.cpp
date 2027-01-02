@@ -1,5 +1,5 @@
 /** @file suspend_test.cpp
- *  @brief KW-SUSPEND (CR 702.62): K:Suspend:N:cost expands to a hand ability that exiles the card with N time counters
+ *  @brief CR 702.62: K:Suspend:N:cost expands to a hand ability that exiles the card with N time counters
  *         and an upkeep trigger in exile that removes one; when the last is removed its owner may cast it for free,
  *         and a creature cast that way has haste. Forge-syntax cards: Test Sorcery Alpha, Test Sorcery Bravo, Test
  * Creature Charlie.

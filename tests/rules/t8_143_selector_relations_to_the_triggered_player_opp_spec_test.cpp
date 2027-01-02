@@ -1,4 +1,4 @@
-// t8-143-selector-relations-to-the-triggered-player-opp: a ValidTgts$ player term may compare a count with the
+// A ValidTgts$ player term may compare a count with the
 // offered trigger's player (`Player.OpponentOf TriggeredPlayer+withMoreCreaturesThanTriggeredPlayer`). The shared
 // player reader keeps the opponents-of base and the comparison, and the target picker (server_card_effects)
 // enforces it; any other reference stays refused because nothing would enforce it. Scripts are made-up cards.
@@ -86,8 +86,8 @@ TEST(T8_143SelectorRelationsToTriggeredPlayer, TriggerScopedTargetsAreSupported)
                     "T:Mode$ Phase | Phase$ Upkeep | Execute$ TrigDamage | TriggerZones$ Battlefield\n"
                     "SVar:TrigDamage:DB$ DealDamage | TargetingPlayer$ TriggeredPlayer | "
                     "ValidTgts$ Player.OpponentOf TriggeredPlayer+hasMoreLifeThanTriggeredPlayer | NumDmg$ 1\n");
-    // A library search has its own ChangeZone shapes: what this slice owes is only that the compared target term is
-    // no longer the reason it is refused.
+    // A library search has its own ChangeZone shapes: what matters here is only that the compared target term is
+    // not the reason it is refused.
     const QStringList search =
         triggerReasons("Name:Test Oath\nManaCost:1 W\nTypes:Enchantment\n"
                        "T:Mode$ Phase | Phase$ Upkeep | Execute$ TrigSearch | TriggerZones$ Battlefield\n"

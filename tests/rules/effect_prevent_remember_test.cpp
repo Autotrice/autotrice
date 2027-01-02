@@ -40,19 +40,19 @@ TEST(EffectPreventRememberTest, OtherRememberedShapesStayManual)
 {
     // A mixed player/card selector is not stripped (one alternative names no held set).
     EXPECT_TRUE(parse("Mixed").reasons.contains("replacement:remembered"));
-    // S5b: a remembered player is read too; the server matches it against the Effect's remembered players.
+    // A remembered player is read too; the server matches it against the Effect's remembered players.
     const EffectReplacementLine who = effectReplacementLine(kSvars.value("Who"));
     EXPECT_TRUE(who.targetRemembered);
     EXPECT_EQ(who.line.param("ValidTarget"), QString("Player"));
     EXPECT_FALSE(parse("Who").reasons.contains("replacement:remembered"));
-    // t8-408: a stepless untap line on the remembered cards holds them through untap effects too (Spider-Woman).
+    // A stepless untap line on the remembered cards holds them through untap effects too (Spider-Woman).
     EXPECT_FALSE(parse("Stuck").reasons.contains("replacement:Untap"));
     // Without a remembered subject there is no permanent whose untap effects an Effect could stop.
     EXPECT_TRUE(parse("Free").reasons.contains("replacement:Untap"));
     EXPECT_TRUE(parse("By", QString()).reasons.contains("replacement:remembered")) << "nothing is remembered";
 }
 
-// R1: an Effect that holds a selector of the owner's permanents tapped through its owner's next untap step.
+// An Effect that holds a selector of the owner's permanents tapped through its owner's next untap step.
 TEST(EffectPreventRememberTest, SelectorUntapHoldNeedsNoRememberedCards)
 {
     const QMap<QString, QString> svars{
@@ -80,7 +80,7 @@ TEST(EffectPreventRememberTest, NextUpkeepAndEndOfNextTurnAreSupportedOnEffects)
             {{"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1"}});
         EXPECT_EQ(spec.reasons, QStringList{}) << duration;
     }
-    // #2557: a play permission alone ends with its host too; one that shares its link with another static does not.
+    // A play permission alone ends with its host too; one that shares its link with another static does not.
     const EffectStaticSpec perm = EffectStaticSpec::parse(
         ScriptAbility::parse("DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ Cast | "
                              "Duration$ UntilHostLeavesPlay"),

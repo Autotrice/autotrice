@@ -1005,7 +1005,7 @@ public:
     {
         return false;
     }
-    /** @brief One player's proxy art upload (DanFLewis/webatrice#277). */
+    /** @brief One player's proxy art upload. */
     struct ProxyArtEntry
     {
         QString id;

@@ -1,4 +1,4 @@
-// A vote spliced after a link that asks its question at resolve time (a library search) is supported: slice 995b
+// A vote spliced after a link that asks its question at resolve time (a library search) is supported:
 // pauses the plan before the vote and asks it after that question (CR 608.2c).
 #include <QFile>
 #include <QProcessEnvironment>

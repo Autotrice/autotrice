@@ -1,4 +1,4 @@
-// T8-219 (part 1 of 7): the `condition:after-<api>` refusal for a gate that sits behind an earlier link.
+// The `condition:after-<api>` refusal for a gate that sits behind an earlier link.
 //
 // The gate is measured when the link is planned, before the earlier links have run. It stands when the earlier links
 // can't write what it reads. Two writes used to be too coarse here: a Dig that reveals one card and puts it back on
@@ -245,7 +245,7 @@ TEST(T8_219ConditionGates, ACastFromExileCountIsFixedAtCast)
 }
 
 // A count of the damage this turn is not fixed: the earlier DealDamage changes it. The guard reads it with the damage
-// the resolve has dealt so far added (T8-679-s3), so the gated ChangeZone passes.
+// the resolve has dealt so far added, so the gated ChangeZone passes.
 TEST(T8_219ConditionGates, ADamageCountAfterAnEarlierDamageIsReadWithTheDamageSoFar)
 {
     EXPECT_FALSE(has(reasonsFor(card("Chandra, Fire of Kaladesh")), QStringLiteral("condition:after-dealdamage")))
@@ -288,9 +288,9 @@ TEST(T8_219ConditionGates, DiggingOneCardBackWritesNothing)
 TEST(T8_219ConditionGates, RemainingInScopeShapesStayManualForTheirReason)
 {
     // A gate on the target after damage or a destroy, where the link that would have to be guarded isn't guardable.
-    // (T8-679-s3: Impossible Inferno's Delirium gate reads graveyard types, which the damage doesn't change.)
+    // (Impossible Inferno's Delirium gate reads graveyard types, which the damage doesn't change.)
     EXPECT_FALSE(has(reasonsFor(card("Impossible Inferno")), QStringLiteral("condition:after-dealdamage")));
-    // (T8-643: Prophesied End and Faller's Faithful read the target as it was before the Destroy, so they pass.)
+    // (Prophesied End and Faller's Faithful read the target as it was before the Destroy, so they pass.)
     EXPECT_FALSE(has(reasonsFor(card("Prophesied End")), QStringLiteral("condition:after-destroy")));
     EXPECT_FALSE(has(reasonsFor(card("Faller's Faithful")), QStringLiteral("condition:after-destroy")));
     // The shape of Calming Verse with a second link that asks something, which can't be guarded.
@@ -303,14 +303,14 @@ TEST(T8_219ConditionGates, RemainingInScopeShapesStayManualForTheirReason)
     EXPECT_TRUE(has(reasonsFor(card("Timesifter")), QStringLiteral("condition:after-dig")));
 }
 
-// #2932: a gated DestroyAll is guardable too: Calming Verse's untapped land is looked for when the second step runs.
+// A gated DestroyAll is guardable too: Calming Verse's untapped land is looked for when the second step runs.
 TEST(T8_219ConditionGates, AGuardedDestroyAllClearsItsReason)
 {
     const QStringList reasons = reasonsFor(card("Calming Verse"));
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(' ').toStdString();
 }
 
-// t8-444: the gated DealDamage / DamageAll / Counter links are guardable now, so these cards are planned with a
+// The gated DealDamage / DamageAll / Counter links are guardable now, so these cards are planned with a
 // guard that re-reads the condition when the step runs.
 TEST(T8_219ConditionGates, GuardedDamageAndCounterLinksClearTheirReason)
 {
@@ -320,7 +320,7 @@ TEST(T8_219ConditionGates, GuardedDamageAndCounterLinksClearTheirReason)
     }
 }
 
-// t8-220 (part 2): a Remembered amount on a guarded link is readable when an earlier link plans the set.
+// A Remembered amount on a guarded link is readable when an earlier link plans the set.
 TEST(T8_219ConditionGates, APlannedRememberedSetMakesItsAmountReadable)
 {
     EXPECT_FALSE(afterReason(reasonsFor(card("Convert to Slime"))))

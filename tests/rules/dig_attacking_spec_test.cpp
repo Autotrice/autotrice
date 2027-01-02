@@ -1,4 +1,4 @@
-// W22-13 Dig/DigUntil Attacking$: Put creatures onto battlefield attacking via combat::enterAttacking
+// Dig/DigUntil Attacking$: Put creatures onto battlefield attacking via combat::enterAttacking
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

@@ -1,5 +1,5 @@
 /** @file t8_519_four_one_card_loop_and_choice_pieces_test.cpp
- *  @brief t8-519: Four one-card loop and choice pieces: Damping Engine's most-permanents lock.
+ *  @brief Four one-card loop and choice pieces: Damping Engine's most-permanents lock.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

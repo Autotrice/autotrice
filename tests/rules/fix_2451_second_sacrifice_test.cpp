@@ -1,5 +1,5 @@
 /** @file fix_2451_second_sacrifice_test.cpp
- *  @brief #2451: a RepeatEach over players is planned before any pass runs and never pauses, so the server can't ask a
+ *  @brief A RepeatEach over players is planned before any pass runs and never pauses, so the server can't ask a
  *         player to sacrifice once their board has changed in the loop, or to discard once their hand has. The check
  *         keeps those loops manual and still accepts the ones the server runs. Made-up cards in Forge syntax.
  *  @ingroup Tests

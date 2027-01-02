@@ -1,4 +1,4 @@
-// Source guard for links (#4656): server code reads a link through its family's spec and builds one with LinkBuilder,
+// Source guard for links: server code reads a link through its family's spec and builds one with LinkBuilder,
 // so a key is spelled in one place and no ability text is written and re-read.
 #include "source_guard.h"
 

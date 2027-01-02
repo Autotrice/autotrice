@@ -11,7 +11,7 @@
 #include <QStringList>
 
 /**
- * Pure C++ auto-tap solver (Slice 1 of the Autotrice Auto-Tap system).
+ * Pure C++ auto-tap solver (part of the Autotrice Auto-Tap system).
  * Plans which untapped permanents to tap and which floating mana to spend in order to pay an effective cost.
  * Zero card-name branching; relies purely on generic mana/cost/conversion rules.
  */

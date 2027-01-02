@@ -1,5 +1,5 @@
 /** @file cant_attack_shapes_test.cpp
- *  @brief Parsing of the CantAttack / CantBlock shapes CombatRestriction reads beside ValidSelector (W12-CANTATTACK).
+ *  @brief Parsing of the CantAttack / CantBlock shapes CombatRestriction reads beside ValidSelector.
  *  @ingroup Tests
  */
 #include <gtest/gtest.h>
@@ -34,7 +34,7 @@ TEST(CantAttackShapes, SupportedShapes)
           "PresentCompare$ LT7",
           "Mode$ CantAttack | ValidCard$ Card.Self | UnlessDefender$ controlsEnchantment,Permanent.enchanted",
           "Mode$ CantAttack | ValidCard$ Card.Self | UnlessDefender$ HasCardsInGraveyard_Card_GE7",
-          "Mode$ CantAttack | ValidCard$ Creature.namedA,Creature.Self"}) { // named is read (SELECTOR-COMPARE)
+          "Mode$ CantAttack | ValidCard$ Creature.namedA,Creature.Self"}) { // named is read
         const CombatRestriction restriction = parse(line);
         EXPECT_TRUE(restriction.isSupported()) << line << ": " << restriction.reasons.join(';').toStdString();
     }

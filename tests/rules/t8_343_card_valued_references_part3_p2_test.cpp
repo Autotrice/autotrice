@@ -1,5 +1,5 @@
 /** @file t8_343_card_valued_references_part3_p2_test.cpp
- *  @brief T8-343 card-valued references, smaller keys (part 3, p2): ChangeCombatants / ChangeTargets over a selector,
+ *  @brief ChangeCombatants / ChangeTargets over a selector,
  *         Clone of the top library card, CopyPermanent over a targeted player's creatures.
  *  @ingroup Tests
  */

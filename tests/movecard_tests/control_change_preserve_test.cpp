@@ -1,5 +1,5 @@
 /** @file control_change_preserve_test.cpp
- *  @brief S5-2: Non-zone-move control change (preserve buffs, arrows, attachments).
+ *  @brief Non-zone-move control change (preserve buffs, arrows, attachments).
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -556,7 +556,7 @@ TEST_F(ControlChangePreserveTest, EotBuffsFollowControlChangeWithoutDepartedTrig
     EXPECT_TRUE(sawGrowthBuffOnP2);
     EXPECT_TRUE(sawTrigBuffOnP2);
 
-    // 4. Since #2131 every command is its own undo entry, so the hand moves are taken back, newest first, before
+    // 4. Every command is its own undo entry, so the hand moves are taken back, newest first, before
     // Giant Growth can be: player 1's move to player 2, then player 0's aura move, which hands the bear back to the
     // aura's controller. Undoing Giant Growth then still removes the EOT buff that followed the control change.
     GameEventStorage undoMoveGes;
@@ -571,10 +571,10 @@ TEST_F(ControlChangePreserveTest, EotBuffsFollowControlChangeWithoutDepartedTrig
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
 }
 
-// G14: undo finds the stolen permanent by object, not by the table slot it was put in. Since #2131 the hand move is
+// Undo finds the stolen permanent by object, not by the table slot it was put in. The hand move is
 // its own undo entry and is taken back first, so by the time the steal is undone the bear is back in its slot: through
-// commands, a card that "changed hands again" can no longer reach the steal's undo, and this now checks only the
-// ordinary newest-first order. The by-object lookup is no longer exercised here.
+// commands, a card that "changed hands again" cannot reach the steal's undo, so this checks only the
+// ordinary newest-first order. The by-object lookup is not exercised here.
 TEST_F(ControlChangePreserveTest, UndoFindsTheStolenCardAfterItChangedHandsAgain)
 {
     startGame();

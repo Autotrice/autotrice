@@ -1,4 +1,4 @@
-// ZONE-MOVE-OPTIONS part 2: the `Shuffle` family is read by the shared ZoneMoveSpec for every
+// The `Shuffle` family is read by the shared ZoneMoveSpec for every
 // ChangeZone variant (`!spec.all` gone), and a ChangeZone that names its cards can shuffle into a library.
 // Scripts are made-up cards.
 

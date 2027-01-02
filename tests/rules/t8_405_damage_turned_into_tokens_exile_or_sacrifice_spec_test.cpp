@@ -1,4 +1,4 @@
-// t8-405: damage turned into tokens, exile or sacrifice. This slice's one card-clearing shape: a DamageDone run
+// Damage turned into tokens, exile or sacrifice. The one card-clearing shape: a DamageDone run
 // chain whose Dig link names the replaced target (Crumbling Sanctuary exiles that many cards of the damaged
 // player's library). Scripts are made-up cards.
 

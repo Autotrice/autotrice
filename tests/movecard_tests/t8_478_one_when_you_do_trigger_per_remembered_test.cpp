@@ -46,7 +46,7 @@ using movecard_test::QuietUserInterface;
 
 using movecard_test::ScriptedServer;
 
-// The three shapes of the slice: a Token step that remembers what it made, then a "when you do" trigger that reads
+// The three shapes: a Token step that remembers what it made, then a "when you do" trigger that reads
 // one remembered object per offer. `Attach` shows which object each offer carries (the token goes onto the target).
 const char *kScripts[][2] = {
     {"forger", "Name:Test Forger\n"

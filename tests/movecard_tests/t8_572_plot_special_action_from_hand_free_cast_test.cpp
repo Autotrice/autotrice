@@ -1,5 +1,5 @@
 /** @file t8_572_plot_special_action_from_hand_free_cast_test.cpp
- *  @brief Tests for Plot (KW-PLOT, CR 702.170): the special action exiles a `K:Plot` card face up from hand for its
+ *  @brief Tests for Plot (CR 702.170): the special action exiles a `K:Plot` card face up from hand for its
  *         plot cost at sorcery speed; cast from exile on a later turn it costs nothing. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -431,7 +431,7 @@ TEST_F(PlotTest, FaceDownMoveAndAutomationOffAreNotPlots)
     EXPECT_EQ(down->getPlottedEpoch(), -1);
 }
 
-// #3208: exiling a plot card by hand to pay a cost is a plain move: it is not plotted and spends no mana.
+// Exiling a plot card by hand to pay a cost is a plain move: it is not plotted and spends no mana.
 TEST_F(PlotTest, ExilingAPlotCardByHandToPayACostDoesNotPlotIt)
 {
     startGame();

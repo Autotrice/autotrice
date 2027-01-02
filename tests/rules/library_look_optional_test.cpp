@@ -1,4 +1,4 @@
-// An Optional$ Scry or Surveil asks the caster, or each player or opponent in turn (#3168). Any other Defined$ is
+// An Optional$ Scry or Surveil asks the caster, or each player or opponent in turn. Any other Defined$ is
 // manual.
 
 #include <gtest/gtest.h>

@@ -1,4 +1,4 @@
-// CE6: effects end when a remembered card moves or a step begins (25 cards).
+// Effects end when a remembered card moves or a step begins (25 cards).
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -108,7 +108,7 @@ TEST(EffectEndTriggerSpecTest, UntapStepOfARememberedPlayerEndsTheEffect)
 
 TEST(EffectEndTriggerSpecTest, UntapStepOfTheRememberedCardsControllerIsRead)
 {
-    // Player.controlsCard.IsRemembered: the server reads the remembered cards' controller (t8-905).
+    // Player.controlsCard.IsRemembered: the server reads the remembered cards' controller.
     const QString svars = QStringLiteral("SVar:Gone:Mode$ Phase | Phase$ Untap | ValidPlayer$ "
                                          "Player.controlsCard.IsRemembered | TriggerZones$ Command "
                                          "| Static$ True | Execute$ ExileEffect\n") +

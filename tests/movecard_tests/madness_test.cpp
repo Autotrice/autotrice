@@ -1,5 +1,5 @@
 /** @file madness_test.cpp
- *  @brief Tests for K:Madness (KW-MADNESS): a card discarded by an effect is exiled instead and its owner is asked
+ *  @brief Tests for K:Madness: a card discarded by an effect is exiled instead and its owner is asked
  *         whether to cast it for the madness cost; declining or an unanswered question puts it in the graveyard.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file two_piles_zones_test.cpp
- *  @brief TwoPiles over non-library piles: TwoPiles over non-library piles
+ *  @brief TwoPiles over non-library piles
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

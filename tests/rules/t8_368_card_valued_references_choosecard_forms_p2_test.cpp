@@ -1,4 +1,4 @@
-// T8-368 (part 2): the ChooseCard forms whose pool, chooser or zone the shared readers now name: the card targets
+// The ChooseCard forms whose pool, chooser or zone the shared readers now name: the card targets
 // themselves as the choice (a lone one, or up to several on the battlefield), an explicit `Defined$ You` beside a
 // card target, a player target with `Defined$ TargetedAndYou`, a hand read by its own chooser, a library read at
 // random or through the cards an earlier link revealed, and the sideboard as an outside-the-game pool. Scripts are

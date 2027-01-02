@@ -214,7 +214,7 @@ TEST_F(T8950bTest, APrintedGraveyardEnchantOnABattlefieldHostIsIllegal)
     ASSERT_NE(aura, nullptr);
     ASSERT_EQ(attachCard(players[0], aura, bear), Response::RespOk);
     EXPECT_EQ(unattachedAuras(), 1);
-    // #4185: attached by hand (Animate Dead's trigger was left to the players), so it is reported and stays.
+    // Attached by hand (Animate Dead's trigger was left to the players), so it is reported and stays.
     GameEventStorage ges;
     runAdvisorySbas(game, server.library, ges, false);
     EXPECT_EQ(aura->getParentCard(), bear);

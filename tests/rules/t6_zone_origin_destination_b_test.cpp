@@ -1,4 +1,4 @@
-// T6-ZONE-ORIGIN-DESTINATION-B: ChangeZone(All) destination combos (Library, Hand, Stack...) and Counter
+// ChangeZone(All) destination combos (Library, Hand, Stack...) and Counter
 // destinations. Scripts are made-up cards; the support check (checkSupport) is what the coverage report ranks.
 
 #include <gtest/gtest.h>

@@ -1,5 +1,5 @@
 /** @file t8_342_card_valued_references_part3_p1_test.cpp
- *  @brief T8-342 card-valued references, smaller keys (part 3, p1): player-subject Pump with protection from a
+ *  @brief Player-subject Pump with protection from a
  *         chosen or targeted player, PutCounter on the tapped cost creature, Pump on a targeted spell's source.
  *  @ingroup Tests
  */

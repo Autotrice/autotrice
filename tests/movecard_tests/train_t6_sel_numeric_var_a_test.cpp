@@ -1,5 +1,5 @@
 /** @file train_t6_sel_numeric_var_a_test.cpp
- *  @brief t6-sel-numeric-var-a: ChangeZoneAll and Dig resolve a stat test against SVar Y (cmcLEY), not only X.
+ *  @brief ChangeZoneAll and Dig resolve a stat test against SVar Y (cmcLEY), not only X.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

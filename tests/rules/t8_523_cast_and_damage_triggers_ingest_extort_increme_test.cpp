@@ -1,4 +1,4 @@
-// t8-523: cast and damage triggers written from keywords. `K:Ingest` expands to the combat-damage trigger that
+// Cast and damage triggers written from keywords. `K:Ingest` expands to the combat-damage trigger that
 // exiles the damaged player's top card; `K:Increment` to the spell-cast trigger gated on the mana spent against the
 // creature's power, capped at its toughness. `K:Extort` expands too: the gain-life amount Forge writes
 // (AFLifeLost, the life the drain lost) is read from the LoseLife link's record. Scripts are made-up cards.

@@ -1,5 +1,5 @@
 /** @file fix_4100_board_eval_scope_test.cpp
- *  @brief #4100: read-only board passes share one BoardEvalScope, counted through board index builds.
+ *  @brief Read-only board passes share one BoardEvalScope, counted through board index builds.
  *  @ingroup Tests
  */
 
@@ -356,7 +356,7 @@ TEST_F(BoardEvalScopeTest, CombatDamagePlanningAndKeywordDivisionBuildOneScopedI
 
 } // namespace
 
-// #4657 D.4: a preview, and putting it back, both drop what an open scope had read.
+// A preview, and putting it back, both drop what an open scope had read.
 TEST_F(BoardEvalScopeTest, CastPreviewOverlayInvalidatesOnPreviewAndRestore)
 {
     Server_Card spell(CardRef{QStringLiteral("Test Bear"), QString()}, 1000, 0, 0);

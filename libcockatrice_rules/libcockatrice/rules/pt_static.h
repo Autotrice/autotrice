@@ -15,7 +15,7 @@ namespace rules
 {
 
 /**
- * ZONE-SET: the zones a Continuous line's `AffectedZone$` names, in Forge's words: Battlefield (the default when the
+ * The zones a Continuous line's `AffectedZone$` names, in Forge's words: Battlefield (the default when the
  * key is absent), Stack, Graveyard, Library, Hand, Exile, Command, or All. A comma list names several. A reader that
  * applies in more than one zone matches the zone word of the card it is judging against this set.
  */
@@ -75,7 +75,7 @@ struct PtStatic
         None,
         Additive,
         Cda,
-        Set, ///< SET-PT-STATION: sets base P/T of the cards it affects (layer 7b), e.g. Equipped / Station
+        Set, ///< Sets base P/T of the cards it affects (layer 7b), e.g. Equipped / Station
         Unsupported,
     };
 
@@ -91,7 +91,7 @@ struct PtStatic
     /// Additive / Set / Cda: the `Condition$` / `CheckSVar$` / `IsPresent$` / `Station$` gate (not conditional
     /// when the static is unconditional; a Cda whose gate fails or is Unknown keeps the printed P/T, below).
     StaticCondition condition;
-    /// TOP-CARD-GATE: `TopCardOfLibraryIs$ <selector>`: the static applies only while the top card of the controller's
+    /// `TopCardOfLibraryIs$ <selector>`: the static applies only while the top card of the controller's
     /// library matches (Mul Daya Channelers, Vampire Nocturnus). The server matches it against the live library.
     bool hasTopCard = false;
     ValidSelector topCard;
@@ -103,7 +103,7 @@ struct PtStatic
 };
 
 /**
- * SET-COLOR-STATIC: the layer 5 half of a Continuous line, `SetColor$ Blue & Red | Colorless | All | ChosenColor`
+ * The layer 5 half of a Continuous line, `SetColor$ Blue & Red | Colorless | All | ChosenColor`
  * (the affected cards become exactly those colours). A line with `CharacteristicDefining$ True` defines its own card.
  * Other keys on the line (P/T, keywords, types) belong to their own readers; this one only judges the colour and the
  * set of affected cards, and the gate (`Condition$`, `IsPresent$`, ...), which it must be able to measure.
@@ -122,7 +122,7 @@ struct ColorStatic
     ValidSelector affected;
     StaticCondition condition;
     QStringList unsupported; ///< why the server can't apply it (`color:Foo`, `selector:...`, `param:Condition`)
-    /// #2302: a printed line's `EffectZone$ All` or `Command` names a host zone the colour walk doesn't read. The line
+    /// A printed line's `EffectZone$ All` or `Command` names a host zone the colour walk doesn't read. The line
     /// still applies from the battlefield (`All`) or an effect (`Command`), so this is not in @ref unsupported; the
     /// card's support check reports it.
     QString hostZoneReason;

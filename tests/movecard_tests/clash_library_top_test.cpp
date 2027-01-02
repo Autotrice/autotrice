@@ -1,5 +1,5 @@
 /** @file clash_library_top_test.cpp
- *  @brief review-G7b: a Clash planned after an earlier link of the same spell that changes a library's top must not
+ *  @brief A Clash planned after an earlier link of the same spell that changes a library's top must not
  *  reveal the card that link moves away from (or covers). Scripts are made up, after Forge's Counter `Destination$`,
  *  RearrangeTopOfLibrary and a "would die, put it on top of its owner's library instead" line (Gravebane Zombie).
  *  @ingroup Tests
@@ -410,7 +410,7 @@ TEST_F(ClashTopTest, ClashAfterCounterToTopOfLibraryNeverRevealsTheCoveredCard)
     GameEventStorage ges;
     resolve(players[0], spell, ges);
     const bool clashAsked = answerAll();
-    // At develop the Bear went on top and the clash still revealed the Forest (the caster gained 3).
+    // A wrong order puts the Bear on top and still reveals the Forest (the caster gained 3).
     EXPECT_FALSE(clashAsked) << "the clash read the library before the counter ran";
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
     EXPECT_EQ(bear->getZone(), zone(players[1], ZoneNames::STACK)) << "a refusal changes nothing";
@@ -444,7 +444,7 @@ TEST_F(ClashTopTest, ClashAfterDestroyRedirectedToLibraryTopNeverRevealsTheCover
     GameEventStorage ges;
     resolve(players[0], spell, ges);
     const bool clashAsked = answerAll();
-    // At develop the creature went on top and the clash still revealed the Forest (the caster gained 3).
+    // A wrong order puts the creature on top and still reveals the Forest (the caster gained 3).
     EXPECT_FALSE(clashAsked) << "the clash read the library before the destroy ran";
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
     EXPECT_EQ(zombie->getZone(), zone(players[1], ZoneNames::TABLE)) << "a refusal changes nothing";
@@ -511,7 +511,7 @@ TEST_F(ClashTopTest, ClashAfterManifestNeverRevealsTheManifestedCard)
     GameEventStorage ges;
     resolve(players[0], spell, ges);
     const bool clashAsked = answerAll();
-    // At develop the Goat was manifested and the clash still revealed it (the caster gained 3).
+    // A wrong order manifests the Goat and still reveals it (the caster gained 3).
     EXPECT_FALSE(clashAsked) << "the clash read the library before the manifest ran";
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
     const Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
@@ -550,7 +550,7 @@ TEST_F(ClashTopTest, ClashAfterConniveStaysManual)
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
-// #4403: whether the clash can be planned must not depend on a hand. Weed Strangle makes nobody discard, so a Colossus
+// Whether the clash can be planned must not depend on a hand. Weed Strangle makes nobody discard, so a Colossus
 // in either hand changes nothing and the clash goes on as if it weren't there.
 TEST_F(ClashTopTest, ACardInAHandNeverStopsTheClash)
 {

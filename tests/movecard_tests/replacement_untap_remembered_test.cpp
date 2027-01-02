@@ -1,5 +1,5 @@
 /** @file replacement_untap_remembered_test.cpp
- *  @brief C4: replacement:Untap and replacement:remembered: C4: replacement:Untap and replacement:remembered
+ *  @brief Replacement:Untap and replacement:remembered
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -66,18 +66,18 @@ const char *kScripts[][2] = {
      " | Duration$ Permanent\n"
      "SVar:Stay:Event$ Untap | ValidCard$ Creature.IsRemembered | ValidStepTurnToController$ You"
      " | Layer$ CantHappen\n"},
-    // R1: no RememberObjects; a selector of the owner's creatures, held through the owner's next untap step.
+    // No RememberObjects; a selector of the owner's creatures, held through the owner's next untap step.
     {"bontu", "Name:Test Bontu\nManaCost:1 B\nTypes:Sorcery\n"
               "A:SP$ Effect | ReplacementEffects$ Stay | Duration$ UntilTheEndOfYourNextUntap\n"
               "SVar:Stay:Event$ Untap | ValidCard$ Creature.YouCtrl | ValidStepTurnToController$ Player.Activator"
               " | Layer$ CantHappen\n"},
-    // t8-408: no step named, so the remembered creature can't be untapped by anything (Spider-Woman).
+    // No step named, so the remembered creature can't be untapped by anything (Spider-Woman).
     {"web", "Name:Test Web\nManaCost:1 U\nTypes:Sorcery\n"
             "A:SP$ Tap | ValidTgts$ Creature | SubAbility$ DBHold\n"
             "SVar:DBHold:DB$ Effect | ReplacementEffects$ Stay | RememberObjects$ Targeted | ForgetOnMoved$ Battlefield"
             " | Duration$ Permanent\n"
             "SVar:Stay:Event$ Untap | ValidCard$ Card.IsRemembered | Layer$ CantHappen\n"},
-    // S5c: the step of a remembered player (Blinding Beam): "creatures don't untap during target player's next
+    // The step of a remembered player (Blinding Beam): "creatures don't untap during target player's next
     // untap step".
     {"odd", "Name:Test Odd\nManaCost:1 U\nTypes:Sorcery\n"
             "A:SP$ Effect | ValidTgts$ Player | ReplacementEffects$ Stay | RememberObjects$ Targeted"
@@ -262,7 +262,7 @@ TEST_F(ReplacementUntapRememberedTest, UndoResolveRemovesTheHold)
     EXPECT_FALSE(bear->getDoesntUntap());
 }
 
-// S5c: `ValidStepTurnToController$ Player.IsRemembered` holds the creatures through the remembered player's untap
+// `ValidStepTurnToController$ Player.IsRemembered` holds the creatures through the remembered player's untap
 // step only.
 TEST_F(ReplacementUntapRememberedTest, ARememberedPlayerStepHoldsOnlyThatPlayersUntapStep)
 {
@@ -293,7 +293,7 @@ TEST_F(ReplacementUntapRememberedTest, ARememberedPlayerStepHoldsOnlyThatPlayers
     EXPECT_FALSE(theirs->getDoesntUntap()); // the untap step is over
 }
 
-// t8-408: a stepless Effect untap line holds the remembered creature in every untap step and against untap effects.
+// A stepless Effect untap line holds the remembered creature in every untap step and against untap effects.
 TEST_F(ReplacementUntapRememberedTest, ASteplessHoldStopsTheRememberedCreatureFromUntappingAtAll)
 {
     startGame();
@@ -326,7 +326,7 @@ TEST_F(ReplacementUntapRememberedTest, NothingIsHeldWithAutomationOff)
 
 } // namespace
 
-// R1: an Effect that holds a selector of its owner's permanents (no remembered cards) through the owner's untap step.
+// An Effect that holds a selector of its owner's permanents (no remembered cards) through the owner's untap step.
 TEST_F(ReplacementUntapRememberedTest, ASelectorHoldHoldsEveryMatchingPermanentOfTheOwnersNextUntapStep)
 {
     startGame();

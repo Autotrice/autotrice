@@ -1,5 +1,5 @@
 /** @file t8_822_choosenumber_kept_on_source_test.cpp
- *  @brief t8-822: a chain-ending ChooseNumber read by a characteristic-defining static (the Shapeshifter shape) is
+ *  @brief A chain-ending ChooseNumber read by a characteristic-defining static (the Shapeshifter shape) is
  *         kept on the source permanent. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

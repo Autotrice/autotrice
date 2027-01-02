@@ -1,5 +1,5 @@
 /** @file t8_778_changezone_pile_order_test.cpp
- *  @brief T8-778: `RandomOrder$` and `ShuffleChangedPile$` on ChangeZone, and the pieces Green Sun's Twilight needs
+ *  @brief `RandomOrder$` and `ShuffleChangedPile$` on ChangeZone, and the pieces Green Sun's Twilight needs
  *         with them (DigMultiple `ChangeLater$` / `ImprintRest$`, a remembered move with a second destination).
  *  @ingroup Tests
  */

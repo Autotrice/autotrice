@@ -87,7 +87,7 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
         }
     }
     if (spec.moreLifeThanYou) {
-        // AFTER-STACK `Player.hasMoreLife`: the player's life total beats the source's controller's, as of
+        // `Player.hasMoreLife`: the player's life total beats the source's controller's, as of
         // activation (Keeper of the Flame).
         if (player->getLifeTotal() <= caster->getLifeTotal()) {
             reason = QStringLiteral("%1 does not have more life than you")
@@ -252,7 +252,7 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
         }
     }
     if (library && targeting) {
-        // CANT-TARGET: a `Mode$ CantTarget` static on the board names this player.
+        // A `Mode$ CantTarget` static on the board names this player.
         reason = serverrules::cantTargetPlayerRefusal(player->getGame(), *library, caster, targeting, player);
         if (!reason.isEmpty()) {
             return Legality::Illegal;
@@ -295,7 +295,7 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         reason = QStringLiteral("%1 is phased out").arg(nameOf(card)); // PHASING: it can't be targeted
         return Legality::Illegal;
     }
-    // S1a1: a `TgtZone$ Stack` target is another spell: not the spell itself, and not an ability token. A
+    // A `TgtZone$ Stack` target is another spell: not the spell itself, and not an ability token. A
     // CopySpellAbility may target an ability token (TargetType$ Triggered/Activated), so it allows them.
     if (zone->getName() == QLatin1String(ZoneNames::STACK)) {
         if (card == targeting) {
@@ -333,10 +333,10 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         facts.controlledByTargetedOrController = controller == parentTargetController;
     }
     if (onBattlefield && caster && caster->getGame()) {
-        // J5c: `blockingSource` / `blockedBySource` read the source's combat entry; unknown until blocks are settled.
-        // TGT-SAC-SOURCE: the attacking forms read the caster, so they stay answerable after a cost sacrificed the
+        // `blockingSource` / `blockedBySource` read the source's combat entry; unknown until blocks are settled.
+        // The attacking forms read the caster, so they stay answerable after a cost sacrificed the
         // source (fillCombatRelations leaves the source-relative facts unknown without it).
-        // COMBAT-SAC-SOURCE: the block relations copied onto the ability before its cost was paid stand in for the
+        // The block relations copied onto the ability before its cost was paid stand in for the
         // source's entry once it is gone.
         const CombatBlockSnapshot *snapshot = nullptr;
         if (targeting) {
@@ -355,7 +355,7 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         reason = QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid);
         return Legality::Unknown;
     }
-    // CANT-TARGET: a `Mode$ CantTarget` static on the board names this card (any zone the static affects).
+    // A `Mode$ CantTarget` static on the board names this card (any zone the static affects).
     reason = serverrules::cantTargetCardRefusal(controller->getGame(), library, caster, targeting, card);
     if (!reason.isEmpty()) {
         return Legality::Illegal;
@@ -407,7 +407,7 @@ bool cantBeCountered(const rules::CardScriptLibrary &library, const Server_Card 
 namespace
 {
 
-/// A2: whether one of the TargetType$ terms in @p kinds takes a stack object of @p kind, which is the counterspell
+/// Whether one of the TargetType$ terms in @p kinds takes a stack object of @p kind, which is the counterspell
 /// caster's own when @p youCtrl. A spell is also judged against the term's card words with @p facts. Legal when a term
 /// takes it, Illegal when none does, Unknown when only an unreadable card word stood in the way.
 Legality counterKindLegality(const rules::CounterKinds &kinds,
@@ -528,7 +528,7 @@ Legality stackTargetLegality(const rules::CardScriptLibrary &library,
     rules::CardFacts facts = factsOf(library, card, controller == caster, false);
     facts.xValue = xValue;
     if (kinds) {
-        // A2: Spell.nonCreature, Spell.OppCtrl, ... narrow which spells a term takes.
+        // Spell.nonCreature, Spell.OppCtrl, ... narrow which spells a term takes.
         const Legality kindLegality =
             counterKindLegality(*kinds, rules::CounterKinds::Kind::Spell, controller == caster, &facts);
         if (kindLegality == Legality::Illegal) {
@@ -575,7 +575,7 @@ QList<Server_Arrow *> arrowsFrom(Server_Player *caster, const Server_Card *spell
 namespace
 {
 
-/// t8-644: the APIs that read `TargetValidTargeting$` to narrow a stack object target (Counter, ChangeZone from the
+/// The APIs that read `TargetValidTargeting$` to narrow a stack object target (Counter, ChangeZone from the
 /// stack, CopySpellAbility, ControlSpell).
 bool readsTargetValidTargeting(const QString &api)
 {
@@ -816,7 +816,7 @@ bool tokenOwnerReadsTarget(const rules::ScriptAbility &link, const QMap<QString,
 namespace
 {
 
-/// T5-TARGET-KEYS: `TargetsWithControllerProperty$`: the controller of the target must have the named property
+/// `TargetsWithControllerProperty$`: the controller of the target must have the named property
 /// (Drown in the Loch: the target's mana value is at most the cards in its controller's graveyard). Empty when the
 /// target may be taken; the rules check keeps an unknown property manual before this.
 QString controllerPropertyReason(const rules::CardScriptLibrary &library,
@@ -846,7 +846,7 @@ QString controllerPropertyReason(const rules::CardScriptLibrary &library,
     return {};
 }
 
-/// AFTER-STACK: `ValidAfterStack$ Ability.IsTargeting <selector>` of @p link, for a player arrow of @p spell. The
+/// `ValidAfterStack$ Ability.IsTargeting <selector>` of @p link, for a player arrow of @p spell. The
 /// target must also satisfy the selector against @p caster as of activation (Keeper of the Flame: an opponent with
 /// more life than you). @p svars is the face's SVar map when the caller has it; the counted forms work out their
 /// amount from it (or from the spell's face).
@@ -967,7 +967,7 @@ QString changeZoneStackTypeReason(const rules::ScriptAbility &link,
     return {};
 }
 
-/// T5-TARGET-KEYS: a handler that answers the valid-target query (ZoneHandler does for every ChangeZone off the
+/// A handler that answers the valid-target query (ZoneHandler does for every ChangeZone off the
 /// stack) lists the stack objects matching its own target selector; the shared filters are applied here, once, so a
 /// handler never offers an object the drawn-arrow check (readTarget) would drop. Only the stack entries are judged:
 /// `TargetValidTargeting$` (ChangeZone, CopySpellAbility) and `TargetType$ Spell.YouCtrl/OppCtrl` (ChangeZone).
@@ -1168,7 +1168,7 @@ Legality readTarget(const rules::CardScriptLibrary &library,
         return legality;
     }
     if (linkSpec.hasTargetValidTargeting() && readsTargetValidTargeting(link.api)) {
-        // T5-TARGET-KEYS: the targeted stack object must itself target what the filter names, judged from the
+        // The targeted stack object must itself target what the filter names, judged from the
         // caster's side. Counter, ChangeZone (from the stack) and CopySpellAbility share the reader.
         const Legality targeting = targetValidTargetingLegality(library, caster, link, card, controller, reasonOut);
         if (targeting != Legality::Legal) {
@@ -1225,7 +1225,7 @@ bool targetedEarlier(const Target &target, const QList<Target> &earlier)
     return false;
 }
 
-/// T5-TARGET-CONSTRAINTS: the targets a `TargetsAtRandom$ True` link takes: @p count picks from @p pool,
+/// The targets a `TargetsAtRandom$ True` link takes: @p count picks from @p pool,
 /// each at most once, with the server's RNG. The caller refuses when the RNG is missing.
 QList<Target> pickRandomTargets(QList<Target> pool, int count)
 {
@@ -1241,7 +1241,7 @@ QList<Target> pickRandomTargets(QList<Target> pool, int count)
 namespace
 {
 
-/// T5-TARGET-CONSTRAINTS: `TargetsWithoutSameCreatureType$ True`: no two arrows may name creatures that share a
+/// `TargetsWithoutSameCreatureType$ True`: no two arrows may name creatures that share a
 /// creature type (Rivals' Duel: "choose two target creatures that share no creature types"). Reading a target's
 /// creature types is a battlefield fact: a card whose types can't be read refuses, never passes.
 QString sharedCreatureTypeReason(const rules::CardScriptLibrary &library,
@@ -1291,7 +1291,7 @@ QString sharedCreatureTypeReason(const rules::CardScriptLibrary &library,
     return {};
 }
 
-/// T5-TARGET-CONSTRAINTS: `TargetsWithSameCreatureType$ True`: every arrow must name a creature sharing a creature
+/// `TargetsWithSameCreatureType$ True`: every arrow must name a creature sharing a creature
 /// type with the others (Secret Tunnel). ChangeZone checks its own copy in the zone handler. A target whose creature
 /// types can't be read refuses, never passes.
 QString sameCreatureTypeReason(const rules::CardScriptLibrary &library,
@@ -1338,7 +1338,7 @@ QString sameCreatureTypeReason(const rules::CardScriptLibrary &library,
     return {};
 }
 
-/// T5-TARGET-CONSTRAINTS: `TargetsWithEqualToughness$ True`: every arrow must name a creature of one toughness
+/// `TargetsWithEqualToughness$ True`: every arrow must name a creature of one toughness
 /// (V.A.T.S.). A target whose toughness can't be read refuses, never passes.
 QString equalToughnessReason(const rules::CardScriptLibrary &library,
                              Server_Player *caster,
@@ -1467,9 +1467,9 @@ bool vanishedControllerFits(const VanishedTarget &target,
 /// The split is made over every target the spell was given, the lost ones included: a lost target keeps its place on
 /// its own link, which then does nothing with it, and the other links keep the targets chosen for them (CR 608.2b).
 ///
-/// TGT-ORDER: the caster may draw the arrows in any order, so a target goes to a link that takes it, as many of them as
+/// The caster may draw the arrows in any order, so a target goes to a link that takes it, as many of them as
 /// possible (an augmenting-path matching, a link's capacity being its TargetMax$). A greedy split would spend a target
-/// chosen for a later link on an earlier one (#2121). #2455: a fitting link with room comes first, in link order, so
+/// chosen for a later link on an earlier one. A fitting link with room comes first, in link order, so
 /// links that accept the same objects take them in drawn order; an earlier target is re-routed only when no fitting
 /// link has room.
 ///
@@ -1749,7 +1749,7 @@ QString controllerSetReason(const rules::ScriptAbility &link, const QList<Target
 }
 
 /// Reads what each of @p arrows points at, for @p link. When @p dropIllegal is true (a spell with several arrows),
-/// an arrow whose target is definitely illegal is dropped (TGT-LINKS: the spell still acts on the legal ones; a spell
+/// an arrow whose target is definitely illegal is dropped (the spell still acts on the legal ones; a spell
 /// with none left fizzles) and its reason goes to @p dropped. Targets whose legality is Unknown, single-arrow illegal
 /// targets, or declarations that can't be read at all (duplicate targets, controller constraints) return a refusal.
 QString readLinkTargets(const rules::CardScriptLibrary &library,
@@ -1777,7 +1777,7 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
             return reason;
         }
         if (legality == Legality::Illegal) {
-            // FIZZLE-SINGLE-TARGET (608.2b): an arrow that was legal when drawn and is illegal now (hexproof, left the
+            // 608.2b: an arrow that was legal when drawn and is illegal now (hexproof, left the
             // zone, changed controller...) is dropped like any other illegal target; a spell left with none fizzles.
             if (!dropIllegal && arrow->getDrawnLegality() != Server_Arrow::DrawnLegality::Legal) {
                 return reason;
@@ -1832,7 +1832,7 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
     return {};
 }
 
-/// OFFER-TARGET: every target @p link could take, for an offered trigger with no arrow: the players and the cards on
+/// Every target @p link could take, for an offered trigger with no arrow: the players and the cards on
 /// the battlefield (and in the zones the handler names) that pass the same checks an arrow's target does. A target
 /// whose legality can't be told sets @p unknownSeen and is left out.
 void collectLegalTargets(const rules::CardScriptLibrary &library,
@@ -1910,7 +1910,7 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
     }
 }
 
-/// MUST-TARGET: the refusal when @p chosen (every target the spell's @p links took, together) include none of what a
+/// The refusal when @p chosen (every target the spell's @p links took, together) include none of what a
 /// `Mode$ MustTarget` static demands although a legal target of that kind exists on the battlefield (601.2c: the
 /// requirement is on the whole set of targets, not on each link). Counter links and links aimed at other zones can't
 /// offer a battlefield permanent and are left out.
@@ -1955,7 +1955,7 @@ QString mustTargetRefusal(const rules::CardScriptLibrary &library,
     return {};
 }
 
-/// T8-RADIANCE: `Radiance$ True` spreads a link's chosen card targets to every other permanent of the ValidTgts$ type
+/// `Radiance$ True` spreads a link's chosen card targets to every other permanent of the ValidTgts$ type
 /// that shares a colour with one of them. The spread permanents are not targeted (hexproof and protection don't stop
 /// them), so only the selector and the colours are read. Returns a refusal when a colour or a match can't be told.
 QString spreadRadiance(const rules::CardScriptLibrary &library,
@@ -2473,12 +2473,12 @@ static void populateValidTargetsMetadata(Server_Game *game,
 void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTargets &out) const
 {
     serverrules::BoardEvalScope evalScope(game, library);
-    // Q1b: the offered trigger's objects, so a `ValidTgts$ Creature.!TriggeredTarget` style filter can name them
+    // The offered trigger's objects, so a `ValidTgts$ Creature.!TriggeredTarget` style filter can name them
     // while the client picks targets (the same scope the resolve opens).
     std::optional<serverrules::TriggeredObjectsScope> triggeredObjects;
     if (spell->isOfferedTrigger()) {
         const TriggerEventRecord &event = spell->getOfferedEvent();
-        // See resolve(): a target card counts as known too, not only a damaged player; Q7a adds the trigger's count
+        // See resolve(): a target card counts as known too, not only a damaged player; also adds the trigger's count
         // value and ChangesZoneAll batch.
         const QList<Server_Card *> batch = event.batchPtrs();
         std::optional<int> xValue = event.amount >= 0 ? std::optional<int>(event.amount) : std::nullopt;
@@ -2627,7 +2627,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
             slotOut.set_status(slotStatus);
             slotOut.set_reason(slotReason.toStdString());
         };
-        // U6-S: the range of this targeted link's targets, for the client's pick mode. An amount (X, Count$) is
+        // The range of this targeted link's targets, for the client's pick mode. An amount (X, Count$) is
         // worked out from the board as resolve() does; one that can't be worked out now keeps the default.
         const rules::TargetCountBounds bounds = rules::targetCountBounds(link);
         int minTargets = bounds.min;
@@ -2775,7 +2775,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                                                              otherZones, controller, ignored, targetX)
                             : cardTargetLegality(library, caster, spec, valid, card, controller, ignored, nullptr,
                                                  otherZones, spell, targetX);
-                    // T5-TARGET-KEYS: a stack object offered to ChangeZone / CopySpellAbility must itself target
+                    // A stack object offered to ChangeZone / CopySpellAbility must itself target
                     // what TargetValidTargeting$ names (Shell of the Last Kappa, Mirror Sheen).
                     if (legality == Legality::Legal && zoneName == QLatin1String(ZoneNames::STACK) &&
                         linkSpec.hasTargetValidTargeting() &&

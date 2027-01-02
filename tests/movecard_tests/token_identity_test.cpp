@@ -1,5 +1,5 @@
 /** @file token_identity_test.cpp
- *  @brief W20-14 part 2: TokenCreated, TokenCreatedOnce, and ManaExpend triggers.
+ *  @brief TokenCreated, TokenCreatedOnce, and ManaExpend triggers.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

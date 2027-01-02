@@ -1,6 +1,6 @@
 /**
  * @file fix_4646_planning_side_effects_test.cpp
- * @brief #4646: planning a resolve must not leave anything behind when it pauses at a prompt. The trigger events
+ * @brief Planning a resolve must not leave anything behind when it pauses at a prompt. The trigger events
  *        (FacesDilemma, GiveGift, PayCumulativeUpkeep), the "chooses at random" chat line, the optional-cost answer
  *        (instants and permanent spells), a paid X and a lost-target bestow are only recorded when the resolve
  *        commits.
@@ -151,7 +151,7 @@ const char *kScripts[][2] = {
                   "K:Bestow:4 B\n"
                   "K:ETBReplacement:Other:C\n"
                   "SVar:C:DB$ ChooseEvenOdd | Defined$ You\n"},
-    // #4646 fizzle tests: vanished target and Ward-countered target for GiveGift / FacesDilemma.
+    // Fizzle tests: vanished target and Ward-countered target for GiveGift / FacesDilemma.
     {"wardbear", "Name:Test Ward Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Ward:2\n"},
     {"gifttgt", "Name:Test Gift Target\nManaCost:1 U\nTypes:Sorcery\nK:Gift\n"
                 "SVar:GiftAbility:DB$ Draw | Defined$ Promised | NumCards$ 1\n"
@@ -583,7 +583,7 @@ TEST_F(PlanningSideEffectsTest, ALostTargetBestowIsKeptWhilePaused)
     EXPECT_TRUE(spell->castAs().mode == CastMode::Bestow) << "undo restores the bestowed spell";
 }
 
-// #4646: a targeted Gift spell that fizzles (all targets gone) does not give the gift or offer GiveGift.
+// A targeted Gift spell that fizzles (all targets gone) does not give the gift or offer GiveGift.
 TEST_F(PlanningSideEffectsTest, FizzledGiveGiftDoesNotOfferGiveGift)
 {
     startGame();
@@ -599,7 +599,7 @@ TEST_F(PlanningSideEffectsTest, FizzledGiveGiftDoesNotOfferGiveGift)
     EXPECT_FALSE(game->hasPendingTriggerEvents());
 }
 
-// #4646: a targeted Charm spell countered by inline Ward still fires FacesDilemma because modes are chosen on cast
+// A targeted Charm spell countered by inline Ward still fires FacesDilemma because modes are chosen on cast
 // (CR 601.2b).
 TEST_F(PlanningSideEffectsTest, FizzledFacesDilemmaStillOffersFacesDilemma)
 {

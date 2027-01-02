@@ -1,6 +1,6 @@
 /**
  * @file pump_zero_amount_test.cpp
- * @brief #4493: Pump and PumpAll whose amount works out to 0 resolve as a no-op instead of "not automated yet ()".
+ * @brief Pump and PumpAll whose amount works out to 0 resolve as a no-op instead of "not automated yet ()".
  *        Scripted forms plus the real Forge scripts of the cards from the issue (skipped when FORGE_CARDSFOLDER is
  *        unset).
  * @ingroup Tests

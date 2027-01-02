@@ -1,5 +1,5 @@
 /** @file valid_stat_x_test.cpp
- *  @brief Q1a: stat comparisons with X from paid X or source power, base P/T and colour count (37 cards): Q1a: stat
+ *  @brief Stat comparisons with X from paid X or source power, base P/T and colour count (37 cards): stat
  * comparisons with X from paid X or source power, base P/T and colour count (37 cards) Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -9,7 +9,7 @@
 
 class Server_Game;
 
-/// L1: a card a journaled command names, as it was before the command ran. A replay is only allowed while every
+/// A card a journaled command names, as it was before the command ran. A replay is only allowed while every
 /// reference still points at the same object (same id in the same zone, same name, same zone-change count).
 struct JournalRef
 {
@@ -20,7 +20,7 @@ struct JournalRef
     int zoneChanges = 0;
 };
 
-/// L1: one command a player sent that the server accepted. Server-side only: never sent to any client.
+/// One command a player sent that the server accepted. Server-side only: never sent to any client.
 struct JournalEntry
 {
     int senderId = -1;
@@ -31,7 +31,7 @@ struct JournalEntry
     QString cardName;         ///< the card the command names, for notices (empty when none)
 };
 
-/// L1: the rolling list of gated commands of the current turn, owned by Server_Game, plus the state of a shortcut
+/// The rolling list of gated commands of the current turn, owned by Server_Game, plus the state of a shortcut
 /// run. Gated commands: casting and activating (moves to the stack, Command_ActivateAbility), Command_PayCost,
 /// Command_ResolveCard and Command_PromptResponse.
 class ServerJournal

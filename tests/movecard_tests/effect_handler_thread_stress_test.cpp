@@ -1,5 +1,5 @@
 /** @file effect_handler_thread_stress_test.cpp
- *  @brief #4677: many game threads use EffectHandlerRegistry and its shared handlers at once.
+ *  @brief Many game threads use EffectHandlerRegistry and its shared handlers at once.
  *  @ingroup Tests
  *
  *  The threads do what the first resolves of BidLife, Clash and TwoPiles on several games do: make the registry (the

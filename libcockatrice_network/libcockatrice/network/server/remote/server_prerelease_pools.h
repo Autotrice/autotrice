@@ -1,5 +1,5 @@
 /** @file server_prerelease_pools.h
- *  @brief Prerelease event pools held by the server, one per (event, player) (webatrice#262).
+ *  @brief Prerelease event pools held by the server, one per (event, player).
  *  @ingroup Server
  */
 #ifndef SERVER_PRERELEASE_POOLS_H
@@ -15,7 +15,7 @@
 
 /**
  * In-memory store of prerelease event pools. An event is registered with its host when it is created (the
- * prerelease lobby, cockatrice-commander#720) and dropped when it ends, taking its pools with it. A player submits
+ * prerelease lobby) and dropped when it ends, taking its pools with it. A player submits
  * a pool once per event; only the host can clear it so the player may submit again. Thread-safe.
  */
 class Server_PrereleasePools

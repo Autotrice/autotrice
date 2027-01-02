@@ -109,7 +109,7 @@ message Command_CreateGame {
     optional bool commander_rules = 16;
     // automate card effects from Forge card scripts; refused when the server has no cardsfolder
     optional bool automate_card_effects = 17;
-    // a prerelease event lobby (cockatrice-commander#720): no player cap, never starts as a game. The host pairs
+    // a prerelease event lobby: no player cap, never starts as a game. The host pairs
     // Swiss rounds from it with Command_PrereleaseNextRound and each table gets its own 2-player game.
     optional bool prerelease_event = 18;
 

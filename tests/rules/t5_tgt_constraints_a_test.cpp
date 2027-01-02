@@ -1,4 +1,4 @@
-// t5a-tgt-constraints-a: the dotless target constraints the shared target reader judges.
+// The dotless target constraints the shared target reader judges.
 // TargetType$ on a plain stack link, TargetsAtRandom$ and ExchangeControl's shared-type keys are
 // read; forms the server does not enforce stay manual. Scripts are made-up cards.
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
-// PutCounter forms the built-in counter effect doesn't cover (COUNTERS-DEFINED): the support side. The resolve side
+// PutCounter forms the built-in counter effect doesn't cover: the support side. The resolve side
 // is game/effects/counter_defined_handler.cpp in the network library.
 //
 //  - `Adapt$ N`: N +1/+1 counters, only if the permanent has none.
@@ -72,7 +72,7 @@ bool chosenFromListReadable(const ScriptAbility &ability)
     return true;
 }
 
-/// E4: `ValidTgts$ Player` (players only) with a player-counter kind: the counters go on the targeted player.
+/// `ValidTgts$ Player` (players only) with a player-counter kind: the counters go on the targeted player.
 bool targetsPlayerForCounters(const ScriptAbility &ability)
 {
     if (playerCounterName(ability.param(QStringLiteral("CounterType"))).isEmpty() ||
@@ -180,7 +180,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
             reasons.append(QStringLiteral("param:PutCounter.CounterNumPerDefined-with-form"));
         }
     }
-    // PER-DEFINED-KIND: `CounterTypePerDefined$ True | CounterType$ A,B,C | Defined$ ...` asks the caster for one kind
+    // `CounterTypePerDefined$ True | CounterType$ A,B,C | Defined$ ...` asks the caster for one kind
     // of the list for each token an earlier link made (Invoke the Ancients). Only a plain list of card kinds.
     if (ability.has(QStringLiteral("CounterTypePerDefined"))) {
         bool plainKinds = isListOfKinds(ability);
@@ -224,7 +224,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
             reasons.append(QStringLiteral("param:PutCounter.CounterTypePerDefined"));
         }
     }
-    // FOR-COLOR / SPECIFY-COUNTER (Call the Spirit Dragons, Exotic Pets): each form is one exact shape, anything
+    // For-color and specify-counter forms (Call the Spirit Dragons, Exotic Pets): each is one exact shape, anything
     // else beside it stays manual.
     if (ability.has(QStringLiteral("ForColor")) || ability.has(QStringLiteral("SpecifyCounter"))) {
         static const QStringList otherKeys = {"ValidTgts",
@@ -292,7 +292,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         reasons.append(QStringLiteral("param:PutCounter.TypeList"));
     }
     const bool fromSource = ability.has(QStringLiteral("EachFromSource"));
-    // TRIGGERED-COUNTER-MAP: `TriggeredCounterMap$ True` puts the kind and number of counters the trigger's event saw
+    // `TriggeredCounterMap$ True` puts the kind and number of counters the trigger's event saw
     // on the Defined$ Self permanent (no CounterType$ or CounterNum$ beside it; a map value or a pick is another form).
     const bool counterMap = ability.has(QStringLiteral("TriggeredCounterMap"));
     if (counterMap) {
@@ -330,7 +330,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
             reasons.append(QStringLiteral("param:PutCounter.TriggeredCounterMap"));
         }
     }
-    // COUNTERS-EXISTING: `CounterType$ ExistingCounter | EachExistingCounter$ True` puts one counter of every kind
+    // `CounterType$ ExistingCounter | EachExistingCounter$ True` puts one counter of every kind
     // already on the subject. The subject gives the kinds, so a fixed kind, a pick or a second counter source is
     // another form.
     const bool eachExisting = ability.has(QStringLiteral("EachExistingCounter"));
@@ -371,7 +371,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
             reasons.append(QStringLiteral("param:PutCounter.EachExistingCounter-with-form"));
         }
     }
-    // RANDOM-UNIQUE-TYPE: `UniqueType$ True | RandomType$ True | CounterType$ A,B,C` puts one counter of a kind picked
+    // `UniqueType$ True | RandomType$ True | CounterType$ A,B,C` puts one counter of a kind picked
     // at random from the list that the subject does not hold yet. Only the pair, on a plain list, is read.
     if (ability.has(QStringLiteral("UniqueType")) || ability.has(QStringLiteral("RandomType"))) {
         const bool pair = ability.param(QStringLiteral("UniqueType")).trimmed() == QLatin1String("True") &&
@@ -437,8 +437,8 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
     }
     if (targeted && !picksForTarget) {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
-        // E4: a player-counter kind goes on the targeted player; a card kind or a card-or-player target stays manual.
-        // EACH-EXISTING-PLAYER: `EachExistingCounter$ True` with a permanent-or-player target gives the targeted player
+        // A player-counter kind goes on the targeted player; a card kind or a card-or-player target stays manual.
+        // `EachExistingCounter$ True` with a permanent-or-player target gives the targeted player
         // one more of each player counter kind they hold (the handler reads the player's own counters).
         const bool existingOnEither =
             eachExisting && spec.hasCards && spec.isSupported() && spec.players != TargetSpec::None &&
@@ -465,7 +465,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
             reasons.append(QStringLiteral("valid:") + part);
         }
     }
-    // CHOICES-PICK: the multi-pick form of Choices$. The pick and the counters are amounts the server works out when
+    // The multi-pick form of Choices$. The pick and the counters are amounts the server works out when
     // the link resolves; DividedAsYouChoose$ splits the total among the picked permanents.
     const bool divided = ability.has(QStringLiteral("DividedAsYouChoose"));
     const bool upTo = ability.has(QStringLiteral("UpTo"));
@@ -535,7 +535,7 @@ QStringList checkRemoveCounterAll(const ScriptAbility &ability, bool playerChose
     static const QSet<QString> allowed = {"ValidCards",  "CounterType",     "CounterNum",
                                           "AllCounters", "AllCounterTypes", "ValidZone"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    // ZONE-FILTER: the server scans the battlefield, or exile for `ValidZone$ Exile` (suspended cards).
+    // The server scans the battlefield, or exile for `ValidZone$ Exile` (suspended cards).
     if (ability.has(QStringLiteral("ValidZone")) &&
         ability.param(QStringLiteral("ValidZone")).trimmed() != QLatin1String("Exile")) {
         reasons.append(QStringLiteral("param:RemoveCounterAll.ValidZone"));
@@ -591,13 +591,13 @@ void putCounterInContext(const CheckContext &context, CheckResult &out)
 {
     const ScriptAbility &ability = context.ability;
     const TriggerScope triggerScope = context.trigger();
-    // PUTCOUNTER-EACH: the triggering card, and its last-known counters, exist only where the event hands them
+    // The triggering card, and its last-known counters, exist only where the event hands them
     // over.
     if (ability.param(QStringLiteral("EachFromSource")).trimmed().startsWith(QLatin1String("TriggeredCard")) &&
         !(triggerScope.hasTriggeredNewCard && triggerScope.hasTriggeredCardFacts)) {
         out.raise(QStringLiteral("param:PutCounter.EachFromSource"));
     }
-    // TRIGGERED-COUNTER-MAP: the counters the event put on exist only in a counter trigger's chain.
+    // The counters the event put on exist only in a counter trigger's chain.
     if (ability.has(QStringLiteral("TriggeredCounterMap")) && !triggerScope.hasCounterMap) {
         out.raise(QStringLiteral("param:PutCounter.TriggeredCounterMap"));
     }

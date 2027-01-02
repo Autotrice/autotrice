@@ -42,7 +42,7 @@ std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paused)
                                   int group) { ctx.spliceAt(marker, spliced, passOf, group); };
     const auto &addPayment = ctx.addPayment;
     *paused = false;
-    // RP1: the marker of a Repeat with a stop param. The first pass is planned ahead of it, so the planned
+    // The marker of a Repeat with a stop param. The first pass is planned ahead of it, so the planned
     // state is measured now: another pass (and the marker again) is spliced in, or the marker is dropped.
     const rules::ScriptAbility markerLink = supportedLinks.at(linkIndex);
     const int passes = rules::LateRepeatLinkSpec(markerLink).__RepeatPass().toInt();
@@ -57,7 +57,7 @@ std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paused)
     if (rules::LateRepeatLinkSpec(markerLink).has__RepeatAsk()) {
         verdict = effectsupport::RepeatVerdict::Again; // measured before the pause; the answer is due now
     } else if (passes > 0) {
-        // t8-988: a resumed segment that opens on the marker plans on the live board: the pass has run, so
+        // A resumed segment that opens on the marker plans on the live board: the pass has run, so
         // the stop is measured on the board it left. Anywhere else the pass is only planned.
         const bool liveMarker = seg.isResume && steps.isEmpty();
         verdict = effectsupport::repeatVerdict(markerLink, handlerContext, passes, &why, liveMarker);
@@ -71,7 +71,7 @@ std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paused)
             key = inPass.isValid() ? rules::LateRepeatLinkSpec(inPass).subAbility().trimmed() : QString();
         }
         if (verdict == effectsupport::RepeatVerdict::Refuse && pausedPass && allowPause && !steps.isEmpty()) {
-            // t8-988: where the planned pass leaves its set can't be read yet (the caster's answer decides
+            // Where the planned pass leaves its set can't be read yet (the caster's answer decides
             // it): the pass runs first, and the marker is measured when the resolve carries on here.
             pausedAtLink = linkIndex;
             pauseApiName = QStringLiteral("Repeat");
@@ -86,7 +86,7 @@ std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paused)
         repeatLimitHit = true;
     }
     if ((optional || silent) && verdict == effectsupport::RepeatVerdict::Again && !steps.isEmpty()) {
-        // #2900: the pass is only planned here. "You may repeat this process" is decided on what it did, so
+        // The pass is only planned here. "You may repeat this process" is decided on what it did, so
         // it runs first and the question is asked when the resolve carries on at this marker.
         if (!allowPause) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
@@ -102,7 +102,7 @@ std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paused)
         return std::nullopt;
     }
     if (optional && verdict == effectsupport::RepeatVerdict::Again) {
-        // T8-514: the stop condition, if any, still allows a pass, so the caster decides.
+        // The stop condition, if any, still allows a pass, so the caster decides.
         const QString text = rules::LateRepeatLinkSpec(markerLink).repeatOptionalMessage().trimmed();
         PromptSpec spec =
             confirmPrompt(caster->getPlayerId(), text.isEmpty() ? QStringLiteral("Repeat this effect?") : text);
@@ -119,7 +119,7 @@ std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paused)
     const bool markerLate =
         resolvesegment::lateLinkIs(seg.lateLinks, linkIndex, resolvesegment::LateLink::Why::RepeatPass);
     if (verdict == effectsupport::RepeatVerdict::Again && markerLate) {
-        // t8-818a: the next pass holds a coin, die or choice: it is expanded now, like the first, with the
+        // The next pass holds a coin, die or choice: it is expanded now, like the first, with the
         // roll and question counters where the expansion left them and the SVars the plan has stored so far.
         if (passes >= effectsupport::kMaxOptionalPasses || links > 64) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
@@ -144,15 +144,15 @@ std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paused)
         if (lateState.halted) {
             return prompts.refusal; // a question is open (needed is set), or the pass can't be worked out
         }
-        // t8-818b: a nested RepeatEach's tables are carried over below; a branch or an unless range in a
-        // late pass is still not modelled (payments are: t8-818c).
+        // A nested RepeatEach's tables are carried over below; a branch or an unless range in a
+        // late pass is still not modelled (payments are modelled).
         if (!lateState.branchTags.isEmpty() || !lateState.unlessSubRanges.isEmpty()) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
                                    QStringLiteral("Repeat"), QStringLiteral("repeat:late-pass:tables"),
                                    QStringLiteral("resolve"));
             return QStringLiteral("this repeated effect can't be planned; resolve it by hand");
         }
-        // t8-818c: the payments the pass's unless links made run first, at the marker's place in the plan.
+        // The payments the pass's unless links made run first, at the marker's place in the plan.
         for (const auto &payment : std::as_const(lateState.unlessPayments)) {
             addPayment(payment.first, payment.second);
         }
@@ -202,13 +202,13 @@ std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paused)
     }
     spliceAt(linkIndex, spliced, nullptr, 0);
     if (lateExpansion) {
-        // review-G6-L3: the pass's own late links move up by the marker's index, and the marker again stays late.
+        // The pass's own late links move up by the marker's index, and the marker again stays late.
         resolvesegment::addLateLinks(seg.lateLinks, lateExpansion->lateLinks, linkIndex);
         resolvesegment::setLateLink(seg.lateLinks, linkIndex + int(spliced.size()) - 1,
                                     resolvesegment::LateLink::Why::RepeatPass);
     }
     if (lateExpansion) {
-        // t8-818b: the late pass was expanded from index 0, so each of its RepeatEach tables moves up by the
+        // The late pass was expanded from index 0, so each of its RepeatEach tables moves up by the
         // marker's index, and its groups get ids above every group the segment already holds.
         const linkexpand::ExpansionState &late = *lateExpansion;
         int groupBase = 0;
@@ -275,7 +275,7 @@ std::optional<QString> planEachNoted(Context &ctx, int linkIndex, bool *stop)
     Server_Card *sourcePermanent = ctx.sourcePermanent;
     const bool spellAscends = ctx.spellAscends;
     const auto &spliceAt = ctx.spliceAt;
-    // NOTED-LOOP: `RepeatPlayers$ Player.NotedFor<name>` was left as a marker; the Bookkeeping links (and the
+    // `RepeatPlayers$ Player.NotedFor<name>` was left as a marker; the Bookkeeping links (and the
     // GenericChoice branches spliced before this point) that noted the players are planned now, so the
     // planned notes are read: one pass per noted player, in turn order. Nobody noted: no pass, and the
     // marker's own SubAbility still runs.
@@ -325,7 +325,7 @@ std::optional<QString> planEachNoted(Context &ctx, int linkIndex, bool *stop)
     QList<Server_Player *> passPlayers;
     bool countRefused = false;
     for (Server_Player *p : named) {
-        // t8-980: a per-pass count (Imposing Grandeur's commander mana value) is read for the pass player
+        // A per-pass count (Imposing Grandeur's commander mana value) is read for the pass player
         // now; the rules side only lets through counts the pass's own links can't change.
         const auto stat = [&](const QString &name) {
             int value = 0;
@@ -415,7 +415,7 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
     const bool &shownDraw = ctx.shownDraw;
     const auto &plannedDrawn = ctx.plannedDrawn;
     const auto &spliceAt = ctx.spliceAt;
-    // REPEAT-REMEMBERED: a RepeatEach over `DefinedCards$ Remembered | DirectRemembered | ChosenCard` was
+    // A RepeatEach over `DefinedCards$ Remembered | DirectRemembered | ChosenCard` was
     // left as a marker (see the splice before planning). The cards the earlier links remembered or chose are
     // known now, while those links are planned but not yet run: the marker becomes one pass of its chain per
     // card, and the loop carries on at the first spliced link. Every index-keyed table after the marker moves
@@ -459,7 +459,7 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
         *stop = true;
         return std::nullopt;
     }
-    // CHOSEN-STATE: a `DefinedCards$ ChosenCard` loop is on the cards an earlier ChooseCard of this resolve
+    // A `DefinedCards$ ChosenCard` loop is on the cards an earlier ChooseCard of this resolve
     // planned; the remembered set is not involved.
     QList<Server_Card *> subjects = plan.fromChosen      ? remembered.chosen
                                     : plan.fromImprinted ? remembered.imprinted
@@ -473,7 +473,7 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
     } else if (plan.fromChosen) {
         blocker = remembered.chosenProduced ? QString() : QStringLiteral("repeat:RepeatEach.chosen-no-producer");
     } else {
-        // VOTE-COUNTS: a card vote that kept every voted card was expanded away before this marker, so the
+        // A card vote that kept every voted card was expanded away before this marker, so the
         // links before it hold no producer; its counts say the cards were remembered, and they stay where
         // they were voted for (the vote reads the battlefield or a graveyard, and nothing has run yet).
         const bool votedCards = plan.amountFromVotes && remembered.votedAll;
@@ -513,14 +513,14 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
             choiceResolvedToNoOp = true; // nothing was found: no pass, no prompt
         }
     } else if (plan.over == rules::RepeatEachPlan::Over::Cards) {
-        // #2586: `RepeatCards$ Card.greatestRememberedCMC`: the remembered cards the selector matches. Forge
+        // `RepeatCards$ Card.greatestRememberedCMC`: the remembered cards the selector matches. Forge
         // looks for them after the earlier links ran, so a card's controller is then its owner. Only a card
         // still in a hand (a planned discard) is sure to give that player here.
         const rules::ValidSelector selector = rules::ValidSelector::parse(plan.cardsValid);
         const serverrules::RefCardsScope memoryRefs(nullptr, false, nullptr, false, &remembered.cards);
         QList<Server_Card *> matching;
         for (Server_Card *each : std::as_const(subjects)) {
-            // T8-789: the permanents a TapAll tapped are still on the battlefield, under their controller.
+            // The permanents a TapAll tapped are still on the battlefield, under their controller.
             const bool tappedOnTable = plan.cardStats && each->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
             if (each->getZone()->getName() != QLatin1String(ZoneNames::HAND) && !tappedOnTable) {
                 return refuseRepeat(QStringLiteral("repeat:RepeatEach.remembered-controller-unknown"),
@@ -563,7 +563,7 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
         subjects = matching;
     }
     if (subjects.isEmpty() && plan.amountFromVotes) {
-        // VOTE-COUNTS: nobody had a card to vote for, so no pass runs; that is a resolution that does nothing,
+        // Nobody had a card to vote for, so no pass runs; that is a resolution that does nothing,
         // not a chain with no producer.
         choiceResolvedToNoOp = true;
     }
@@ -622,7 +622,7 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
         group = qMax(group, it.value().first + 1);
     }
     if (plan.over == rules::RepeatEachPlan::Over::Types) {
-        // REPEAT-TYPES (CR 205.2a, 608.2c): one pass per distinct card type among the pool's cards, in the
+        // CR 205.2a, 608.2c: one pass per distinct card type among the pool's cards, in the
         // order they first appear (an arbitrary order: the rules set none); a card of several types counts for
         // each. The type stands in for `ChosenType` in the pass's links (the pass is written out, so nothing
         // reads a chosen type while it runs).
@@ -678,7 +678,7 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
     QList<Server_Card *> passCards; // each pass's own subject, recorded as the pass is built
     int pass = 0;
     if (plan.amountFromVotes) {
-        // VOTE-COUNTS: each pass reads its card's votes; a card the vote did not keep a count for stops the
+        // Each pass reads its card's votes; a card the vote did not keep a count for stops the
         // plan instead of running with a made-up number.
         for (Server_Card *each : subjects) {
             if (!remembered.voteCounts.contains(each)) {
@@ -708,7 +708,7 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
     QList<Server_Player *> pickedOpponents;
     bool pickPending = false; // a question is open or the answers ran out: plan again with them
     for (Server_Card *each : subjects) {
-        // T8-789: a per-card amount reads the card's live stats (the permanent is on the battlefield).
+        // A per-card amount reads the card's live stats (the permanent is on the battlefield).
         const rules::CardFacts eachFacts = factsOf(library, each, each->getZone()->getPlayer() == caster, false);
         const auto eachStat = [&eachFacts](const QString &stat) {
             return stat == QLatin1String("CardPower")       ? eachFacts.power
@@ -898,7 +898,7 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
                 otherPaid.insert(payer);
             }
             const int named = unless.payer == rules::UnlessSpec::Payer::You ? -1 : payer->getPlayerId();
-            // t8-838: a pass pays a Forage with the Food when there is one, else the graveyard cards.
+            // A pass pays a Forage with the Food when there is one, else the graveyard cards.
             const rules::UnlessSpec::ForageChoice forage =
                 unless.hasForage() && !forageOptionsOf(library, payer, sourcePermanent).food
                     ? rules::UnlessSpec::ForageChoice::ExileThree

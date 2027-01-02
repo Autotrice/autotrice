@@ -112,7 +112,7 @@ TEST(T8_310ContinuousStaticKeysPart2, GrantedActivatedAbilityWithTwoPicksStaysMa
 TEST(T8_310ContinuousStaticKeysPart2, GrantedUntapAbilityWithCounterCostStaysManual)
 {
     // Sinking Feeling's carried shape: "{1}, Put a -1/-1 counter on this creature: Untap this creature."
-    // #3026: the activation path doesn't move the counters of a granted ability's cost.
+    // the activation path doesn't move the counters of a granted ability's cost.
     const QStringList veto = vetoOfLine(granted(QStringLiteral("AB$ Untap | Cost$ 1 AddCounter<1/M1M1>")));
     EXPECT_TRUE(veto.contains(QStringLiteral("static-param:Continuous.AddAbility.Untap")))
         << veto.join(',').toStdString();

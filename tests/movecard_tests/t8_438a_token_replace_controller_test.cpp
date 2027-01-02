@@ -1,5 +1,5 @@
 /** @file t8_438a_token_replace_controller_test.cpp
- *  @brief t8-438a: an Effect's `Type$ ReplaceController | NewController$ You` token line (Crafty Cutpurse) makes the
+ *  @brief An Effect's `Type$ ReplaceController | NewController$ You` token line (Crafty Cutpurse) makes the
  *         tokens an opponent would create come under the Effect controller's control; undo removes them.
  *  @ingroup Tests
  */

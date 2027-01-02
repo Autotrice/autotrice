@@ -194,7 +194,7 @@ const char *kScripts[][2] = {
      "Name:Test Devotion God\nManaCost:3 G W\nTypes:Legendary Enchantment Creature God\nPT:6/7\nK:Indestructible\n"
      "S:Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | CheckSVar$ X | SVarCompare$ LT7\n"
      "SVar:X:Count$DevotionDual.Green.White\n"},
-    // #4651: a type grant whose Affected$ reads greatestPower (CR 613.1d, 613.4) needs the board's power extremes.
+    // A type grant whose Affected$ reads greatestPower (CR 613.1d, 613.4) needs the board's power extremes.
     {"test_mightiest_crown", "Name:Test Mightiest Crown\nManaCost:2 R\nTypes:Enchantment\n"
                              "S:Mode$ Continuous | Affected$ Creature.greatestPower | AddType$ Giant\n"},
     {"test_vampire", "Name:Test Vampire\nManaCost:2 B\nTypes:Creature Vampire\nPT:2/3\nK:Lifelink\n"},
@@ -205,7 +205,7 @@ const char *kScripts[][2] = {
      "T:Mode$ DamageDone | ValidSource$ Creature.YouCtrl | ValidTarget$ Creature,Player | CombatDamage$ True | "
      "TriggerZones$ Battlefield | Execute$ TrigGain\n"
      "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ TriggerCount$DamageAmount\n"},
-    // #4724: its own keyword hangs on a count over the board (Tom Bombadil).
+    // Its own keyword hangs on a count over the board (Tom Bombadil).
     {"test_lore_keeper",
      "Name:Test Lore Keeper\nManaCost:2 G\nTypes:Creature Bard\nPT:2/2\n"
      "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Indestructible | CheckSVar$ X | SVarCompare$ GE4\n"
@@ -243,7 +243,7 @@ const char *kScripts[][2] = {
                           "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
                           "TriggerZones$ Battlefield | Execute$ TrigGain\n"
                           "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
-    // C1-1: made-up replacement carriers the server can't apply (a draw body and a move body, on a card or an Effect).
+    // Made-up replacement carriers the server can't apply (a draw body and a move body, on a card or an Effect).
     {"test_draw_stopper", "Name:Test Draw Stopper\nManaCost:2 U\nTypes:Enchantment\n"
                           "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Mystery\n"
                           "SVar:Mystery:DB$ Dig | DigNum$ 1\n"},
@@ -270,7 +270,7 @@ const char *kScripts[][2] = {
                          "A:SP$ Effect | ReplacementEffects$ Odd | Duration$ EOT\n"
                          "SVar:Odd:Event$ Moved | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Away\n"
                          "SVar:Away:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
-    // #4372: a counter line the server applies and one it can't, about your creatures and +1/+1 counters.
+    // A counter line the server applies and one it can't, about your creatures and +1/+1 counters.
     {"test_counter_scales", "Name:Test Counter Scales\nManaCost:G\nTypes:Enchantment\n"
                             "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ "
                             "Creature.YouCtrl+inZoneBattlefield | ValidCounterType$ P1P1 | ReplaceWith$ More\n"
@@ -280,7 +280,7 @@ const char *kScripts[][2] = {
                             "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ "
                             "Creature.YouCtrl+inZoneBattlefield | ValidCounterType$ P1P1 | ReplaceWith$ Odd\n"
                             "SVar:Odd:DB$ Draw | NumCards$ 1\n"},
-    // #3911: Humility, a card to cycle, and creatures whose own lines the turn change reads.
+    // Humility, a card to cycle, and creatures whose own lines the turn change reads.
     {"test_humility", "Name:Test Humility\nManaCost:2 W W\nTypes:Enchantment\n"
                       "S:Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1 | "
                       "RemoveAllAbilities$ True\n"},
@@ -290,13 +290,13 @@ const char *kScripts[][2] = {
     {"test_draw_skipper", "Name:Test Draw Skipper\nManaCost:2 B\nTypes:Creature Zombie\nPT:3/3\n"
                           "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Draw | "
                           "Skip$ True\n"},
-    // #4319: the lines of Frostcliff Siege, a goader, and statics that grant a goad or name nothing.
+    // The lines of Frostcliff Siege, a goader, and statics that grant a goad or name nothing.
     {"test_siege", "Name:Test Siege\nManaCost:1 U R\nTypes:Enchantment\n"
                    "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.ChosenModeTemur | "
                    "AddStaticAbility$ TemurStatic\n"
                    "SVar:TemurStatic:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | "
                    "AddKeyword$ Trample & Haste\n"},
-    // #4595: grantors that name only themselves, one that names other cards, and an enchantment that does nothing.
+    // Grantors that name only themselves, one that names other cards, and an enchantment that does nothing.
     {"test_relic", "Name:Test Relic\nManaCost:1 U R\nTypes:Enchantment\n"},
     {"test_mode_siege", "Name:Test Mode Siege\nManaCost:1 U R\nTypes:Enchantment\n"
                         "K:ETBReplacement:Other:PickMode\n"
@@ -330,7 +330,7 @@ const char *kScripts[][2] = {
                          "SVar:Urge:Mode$ Continuous | Affected$ Creature.OppCtrl | Goad$ True\n"},
     {"test_captain", "Name:Test Captain\nManaCost:2 W\nTypes:Creature Human\nPT:2/2\nK:Haste\n"
                      "S:Mode$ AttackVigilance | ValidCard$ Creature.YouCtrl+Other | IsPresent$ Card.Self+untapped\n"},
-    // #4887: the lines of Mirari's Wake, Crypt Ghast, Mana Reflection, High Tide and Chromatic Lantern.
+    // The lines of Mirari's Wake, Crypt Ghast, Mana Reflection, High Tide and Chromatic Lantern.
     {"test_wake", "Name:Test Wake\nManaCost:3 G W\nTypes:Enchantment\n"
                   "T:Mode$ TapsForMana | ValidCard$ Land | Activator$ You | Execute$ TrigMana | "
                   "TriggerZones$ Battlefield | Static$ True\n"
@@ -355,7 +355,7 @@ const char *kScripts[][2] = {
                      "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ AnyMana\n"
                      "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n"
                      "A:AB$ Mana | Cost$ T | Produced$ Any\n"},
-    // #4892: a second mana grant, of one colour.
+    // A second mana grant, of one colour.
     {"test_adept", "Name:Test Adept\nManaCost:1 G\nTypes:Creature Elf\nPT:1/1\n"
                    "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ WhiteMana\n"
                    "SVar:WhiteMana:AB$ Mana | Cost$ T | Produced$ W | Amount$ 1\n"},
@@ -686,7 +686,7 @@ protected:
         return out;
     }
 
-    /// #4319: what the statics on the board make of @p card: P/T, keywords and whether it is goaded.
+    /// What the statics on the board make of @p card: P/T, keywords and whether it is goaded.
     QStringList stateOf(const Server_Card *card, bool cacheEnabled)
     {
         serverrules::setEvalCacheEnabledForTest(cacheEnabled);
@@ -709,7 +709,7 @@ protected:
         return state;
     }
 
-    /// #4319: a Test Siege on Temur and 49 other permanents.
+    /// A Test Siege on Temur and 49 other permanents.
     void populateSiegeBoard(Server_Card *&attackerOut)
     {
         for (int p = 0; p < 4; ++p) {
@@ -728,7 +728,7 @@ protected:
         siege->setChosenMode(QStringLiteral("Temur"));
     }
 
-    /// #4319: @p attacker of player 0 attacks player 1.
+    /// @p attacker of player 0 attacks player 1.
     Response::ResponseCode declareAttack(const Server_Card *attacker)
     {
         GameCommand command;
@@ -784,7 +784,7 @@ protected:
         return send(players[0], cmd);
     }
 
-    /// #4651: a large board where every walk runs: type changers, an ability change and a RemoveAllAbilities aura.
+    /// A large board where every walk runs: type changers, an ability change and a RemoveAllAbilities aura.
     void populateWalkBoard(QList<Server_Card *> &flyers, Server_Card *&bolt)
     {
         QList<Server_Card *> lands;
@@ -814,7 +814,7 @@ protected:
         return serverrules::factsBuiltCount() - before;
     }
 
-    /// #3911: cycles a card and passes the turn on a large board with a Humility.
+    /// Cycles a card and passes the turn on a large board with a Humility.
     void measureTurnChangeWithAbilityRemoval(bool unsureTypes)
     {
         QList<Server_Card *> lands;
@@ -886,7 +886,7 @@ protected:
         std::cerr << "[PERF] TurnChangeAndCyclingLatencyWithAbilityRemoval" << (unsureTypes ? "AndUnsureTypes" : "")
                   << ": cycle=" << cycled << " ms (" << buried << " cards in the graveyard), nextTurn=" << turn
                   << " ms\n";
-        // All four are under the goal of 500 ms (#3911): cycle 81 to 86 and turn 440 to 462 ms, or 120 to 125 and 476
+        // All four are under the goal of 500 ms: cycle 81 to 86 and turn 440 to 462 ms, or 120 to 125 and 476
         // to 494 ms with unsure types. The limits are more than twice that, so a machine half as fast still passes.
         if (kTimeAndSizeHold) {
             EXPECT_LT(cycled, unsureTypes ? 350.0 : 250.0);
@@ -1475,8 +1475,8 @@ TEST_F(RulesRecomputePerfTest, MassTokenCreationLatency)
               << " grouped offers (" << totalMembers << " triggers)): resolve50=" << floodMs << " ms, postTap=" << tapMs
               << " ms, validTargets=" << targetsMs << " ms\n";
     EXPECT_GE(totalPerms, 130);
-    // #1562 groups one watcher's offers into one token (the cap counts groups): one token per player's Test Watcher,
-    // standing for every token that entered.
+    // The server groups one watcher's offers into one token (the cap counts groups): one token per player's Test
+    // Watcher, standing for every token that entered.
     EXPECT_EQ(totalTriggers, 4);
     EXPECT_GE(totalMembers, 25) << totalMembers;
     if (kTimeAndSizeHold) {
@@ -1564,7 +1564,7 @@ TEST_F(RulesRecomputePerfTest, ManaSummariesOnAnEightHundredPermanentBoard)
     }
 }
 
-// #4887: the same board with a permanent that adds mana to every tap of a land, and one that gives lands a five-colour
+// The same board with a permanent that adds mana to every tap of a land, and one that gives lands a five-colour
 // ability: the board's bonus lines are collected once, not once per source and per colour.
 TEST_F(RulesRecomputePerfTest, ManaSummariesWithATapBonusAndAManaGrant)
 {
@@ -1582,7 +1582,7 @@ TEST_F(RulesRecomputePerfTest, ManaSummariesWithATapBonusAndAManaGrant)
     }
 }
 
-// #4887: Effects that have nothing to do with mana don't send every source through the bonuses and replacements.
+// Effects that have nothing to do with mana don't send every source through the bonuses and replacements.
 TEST_F(RulesRecomputePerfTest, ManaSummariesWithUnrelatedEffects)
 {
     fillManaBoard();
@@ -1597,7 +1597,7 @@ TEST_F(RulesRecomputePerfTest, ManaSummariesWithUnrelatedEffects)
     }
 }
 
-// #4887: the kept bonus and ProduceMana lines give the answers a fresh walk gives, for each kind of holder, twice over,
+// The kept bonus and ProduceMana lines give the answers a fresh walk gives, for each kind of holder, twice over,
 // and after each holder phases out, turns face down or changes control.
 TEST_F(RulesRecomputePerfTest, CachedAndUncachedManaSummariesAgree)
 {
@@ -1632,7 +1632,7 @@ TEST_F(RulesRecomputePerfTest, CachedAndUncachedManaSummariesAgree)
             lantern = card;
         }
     }
-    // #4892: two different grants at once, then each of them leaves.
+    // Two different grants at once, then each of them leaves.
     Server_Card *adept = makeCard(players[0], QStringLiteral("Test Adept"));
     ASSERT_NE(adept, nullptr);
     changedAndAgrees("two grants");
@@ -1653,7 +1653,7 @@ TEST_F(RulesRecomputePerfTest, CachedAndUncachedManaSummariesAgree)
     EXPECT_EQ(manaSummaries(false), last);
 }
 
-// #4887: one scope held over the changes never serves the lines of the board as it was.
+// One scope held over the changes never serves the lines of the board as it was.
 TEST_F(RulesRecomputePerfTest, OneScopeSeesATapBonusComeAndGo)
 {
     Server_Card *forest = makeCard(players[0], QStringLiteral("Test Forest"));
@@ -1700,7 +1700,7 @@ TEST_F(RulesRecomputePerfTest, OneScopeSeesATapBonusComeAndGo)
     EXPECT_EQ(says(), "UG1");
 }
 
-// #4891: command-zone tap bonuses are cached in TapModifierLines; command-zone inserts, removes and clears drop it.
+// Command-zone tap bonuses are cached in TapModifierLines; command-zone inserts, removes and clears drop it.
 TEST_F(RulesRecomputePerfTest, OneScopeSeesACommandZoneBonusComeAndGo)
 {
     Server_Card *forest = makeCard(players[0], QStringLiteral("Test Forest"));
@@ -1740,7 +1740,7 @@ TEST_F(RulesRecomputePerfTest, OneScopeSeesACommandZoneBonusComeAndGo)
     EXPECT_EQ(says(), "G1");
 }
 
-// #4891: direct Server_Game EffectStatic mutations drop the active eval cache inside one BoardEvalScope.
+// Direct Server_Game EffectStatic mutations drop the active eval cache inside one BoardEvalScope.
 TEST_F(RulesRecomputePerfTest, OneScopeSeesEffectStaticsAddedAndRemoved)
 {
     Server_Card *forest = makeCard(players[0], QStringLiteral("Test Forest"));
@@ -1780,7 +1780,7 @@ TEST_F(RulesRecomputePerfTest, OneScopeSeesEffectStaticsAddedAndRemoved)
     EXPECT_EQ(says(), "G1");
 }
 
-// #4892: one scope held over the changes never serves the granted mana abilities of the board as it was.
+// One scope held over the changes never serves the granted mana abilities of the board as it was.
 TEST_F(RulesRecomputePerfTest, OneScopeSeesAManaGrantComeAndGo)
 {
     Server_Card *forest = makeCard(players[0], QStringLiteral("Test Forest"));
@@ -2169,7 +2169,7 @@ TEST_F(RulesRecomputePerfTest, ShocklandPromptSnapshotAndTurnLatency)
     }
 }
 
-/// #3911: with Humility out, every read of a creature's abilities has to look for the removal first.
+/// With Humility out, every read of a creature's abilities has to look for the removal first.
 /// Two boards: one where Humility works, and one with permanents that are creatures only under a condition (a devotion
 /// god, Starfield of Nyx). There the server can't tell what is a creature, so it leaves Humility to the players, but it
 /// still looks for the removal each time.
@@ -2183,7 +2183,7 @@ TEST_F(RulesRecomputePerfTest, TurnChangeAndCyclingLatencyWithAbilityRemovalAndU
     measureTurnChangeWithAbilityRemoval(true);
 }
 
-/// #3911: what these reads look for first is the card's own line; a creature that lost it still doesn't count.
+/// What these reads look for first is the card's own line; a creature that lost it still doesn't count.
 TEST_F(RulesRecomputePerfTest, TurnChangeLinesOfACreatureEndWithItsAbilities)
 {
     const int green = ManaTapper::counterIdFor(players[0], QLatin1Char('G'));
@@ -2397,7 +2397,7 @@ QStringList replacementReaders(Server_Game *game, const rules::CardScriptLibrary
 }
 } // namespace
 
-// C1-1: the replacement index only skips scans that find nothing, so cached and uncached readers agree for a
+// The replacement index only skips scans that find nothing, so cached and uncached readers agree for a
 // replacement on the battlefield, in the command zone (which no reader looks at) and from an Effect.
 TEST_F(RulesRecomputePerfTest, ReplacementIndexParity)
 {
@@ -2454,7 +2454,7 @@ TEST_F(RulesRecomputePerfTest, ReplacementIndexParity)
     EXPECT_EQ(refusing.size(), 4) << refusing.join(QLatin1Char(';')).toStdString();
 }
 
-// #4372: counters are answered the same with the replacement index and without it: the line that blocks them, or how
+// Counters are answered the same with the replacement index and without it: the line that blocks them, or how
 // many land.
 TEST_F(RulesRecomputePerfTest, CounterLinesParity)
 {
@@ -2506,7 +2506,7 @@ TEST_F(RulesRecomputePerfTest, CounterLinesParity)
     }
 }
 
-// AG2: combat statics granted by a Continuous `AddStaticAbility$` and by an Animate's `staticAbilities$` are read the
+// Combat statics granted by a Continuous `AddStaticAbility$` and by an Animate's `staticAbilities$` are read the
 // same with the evaluation cache on and off.
 TEST_F(RulesRecomputePerfTest, GrantedCombatStaticsParity)
 {
@@ -2564,7 +2564,7 @@ TEST_F(RulesRecomputePerfTest, GrantedCombatStaticsParity)
     }
 }
 
-// C1-1: a replacement permanent entering and leaving inside one scope reads the same cached or not (the real enter and
+// A replacement permanent entering and leaving inside one scope reads the same cached or not (the real enter and
 // leave paths must drop the cache themselves; the test never invalidates by hand).
 TEST_F(RulesRecomputePerfTest, ReplacementIndexParityAcrossEnterAndLeave)
 {
@@ -2621,7 +2621,7 @@ double readerLatencyMs(Server_Game *game, const rules::CardScriptLibrary &librar
 }
 } // namespace
 
-// C1-1: on a large four-player board with no draw replacement the readers' scans are skipped; with a single
+// On a large four-player board with no draw replacement the readers' scans are skipped; with a single
 // replacement they still find it.
 TEST_F(RulesRecomputePerfTest, ReplacementIndexLatency)
 {
@@ -2930,7 +2930,7 @@ TEST_F(RulesRecomputePerfTest, CrescendoPumpAllRecastAndCapMessages)
     }
 }
 
-// #4319: Frostcliff Siege's granted static, alone and beside a real goader and a real keyword remover.
+// Frostcliff Siege's granted static, alone and beside a real goader and a real keyword remover.
 TEST_F(RulesRecomputePerfTest, GrantedStaticBesideGoadAndKeywordRemoval)
 {
     Server_Card *flyer = putQuiet(players[0], QStringLiteral("Test Flyer"));
@@ -2973,7 +2973,7 @@ TEST_F(RulesRecomputePerfTest, GrantedStaticBesideGoadAndKeywordRemoval)
               << ", and goader=" << withGoader << ", and remover=" << withAll << "\n";
 }
 
-// #4319: a static that may grant a goad, or whose granted line can't be read, keeps the full read.
+// A static that may grant a goad, or whose granted line can't be read, keeps the full read.
 TEST_F(RulesRecomputePerfTest, GrantedGoadKeepsTheFullRead)
 {
     const auto may = [&](const char *key) {
@@ -2995,7 +2995,7 @@ TEST_F(RulesRecomputePerfTest, GrantedGoadKeepsTheFullRead)
     EXPECT_EQ(stateOf(flyer, true), stateOf(flyer, false));
 }
 
-// #4319: the live server hung on a board like this one. The limits count facts worked out from scratch, not time: the
+// The live server hung on a board like this one. The limits count facts worked out from scratch, not time: the
 // unfixed walk needed about 2 * 50^3 = 250000 for one recompute.
 TEST_F(RulesRecomputePerfTest, GrantedStaticStaysCheapOnABigBoard)
 {
@@ -3025,7 +3025,7 @@ TEST_F(RulesRecomputePerfTest, GrantedStaticStaysCheapOnABigBoard)
               << ", declare attacker=" << declared << ", recompute with goad and removal=" << full << "\n";
 }
 
-// #4319: confirming the attack judges every attacker in one scope, so ten of them don't each read the board again.
+// Confirming the attack judges every attacker in one scope, so ten of them don't each read the board again.
 TEST_F(RulesRecomputePerfTest, ConfirmingTenAttackersStaysCheapOnABigBoard)
 {
     constexpr quint64 kCommandLimit = 20000;
@@ -3073,7 +3073,7 @@ TEST_F(RulesRecomputePerfTest, AttackersAreJudgedBeforeAnyOfThemTaps)
     EXPECT_FALSE(bear->getTapped()) << "the Captain was untapped when both were declared";
 }
 
-// #4595: a Siege whose mode is not chosen gives nothing to anyone, so the combat damage step works out no more facts
+// A Siege whose mode is not chosen gives nothing to anyone, so the combat damage step works out no more facts
 // than with an enchantment that has no abilities in its place.
 TEST_F(RulesRecomputePerfTest, SelfOnlyGrantorWithoutItsModeCostsNoFactsInCombatDamage)
 {
@@ -3115,7 +3115,7 @@ TEST_F(RulesRecomputePerfTest, SelfOnlyGrantorWithoutItsModeCostsNoFactsInCombat
     EXPECT_LE(withSiege, plain);
 }
 
-// #4595: which cards a grantor's selector is judged for, for both kinds of grant. Only the grantor itself can match a
+// Which cards a grantor's selector is judged for, for both kinds of grant. Only the grantor itself can match a
 // Self-only selector; every other selector is still judged for every receiver.
 TEST_F(RulesRecomputePerfTest, OnlyASelectorThatNamesOtherCardsIsJudgedForEveryReceiver)
 {
@@ -3184,7 +3184,7 @@ TEST_F(RulesRecomputePerfTest, OnlyASelectorThatNamesOtherCardsIsJudgedForEveryR
     }
 }
 
-// #4595: the mode as the game sets it: open, chosen, taken back by undo, chosen again and changed.
+// The mode as the game sets it: open, chosen, taken back by undo, chosen again and changed.
 TEST_F(RulesRecomputePerfTest, SelfOnlyGrantorFollowsItsModeCachedAndUncached)
 {
     Server_Card *flyer = putQuiet(players[0], QStringLiteral("Test Flyer"));
@@ -3235,7 +3235,7 @@ TEST_F(RulesRecomputePerfTest, SelfOnlyGrantorFollowsItsModeCachedAndUncached)
     expectState(plain);
 }
 
-// #4724: a live combat with 9 blocked attackers and 66 permanents took 12 s to preview and 25 s to deal, because each
+// A live combat with 9 blocked attackers and 66 permanents took 12 s to preview and 25 s to deal, because each
 // source, target and pair read the board again. The facts built for the damage don't grow with the pairs.
 TEST_F(RulesRecomputePerfTest, CombatDamageReadsTheBoardOnceWhateverThePairs)
 {
@@ -3289,7 +3289,7 @@ TEST_F(RulesRecomputePerfTest, CombatDamageReadsTheBoardOnceWhateverThePairs)
     }
 }
 
-// #4724: the same combat gives the same preview, damage, deaths and life with the board cache on and off, and dealing
+// The same combat gives the same preview, damage, deaths and life with the board cache on and off, and dealing
 // after a preview is the same as dealing at once.
 TEST_F(RulesRecomputePerfTest, CombatDamageCacheParity)
 {
@@ -3348,7 +3348,7 @@ TEST_F(RulesRecomputePerfTest, CombatDamageCacheParity)
     EXPECT_TRUE(cached.second.contains(QStringLiteral("B life=37")));
 }
 
-// #4724: shields, a shield counter, wither, lifelink, both damage steps and damage triggers in one combat. The hits
+// Shields, a shield counter, wither, lifelink, both damage steps and damage triggers in one combat. The hits
 // after a used-up shield are judged again, and the trigger events are made after the last hit.
 TEST_F(RulesRecomputePerfTest, CombatDamageShieldsKeywordsAndTriggersCacheParity)
 {
@@ -3447,10 +3447,10 @@ TEST_F(RulesRecomputePerfTest, CombatDamageShieldsKeywordsAndTriggersCacheParity
 
 } // namespace
 
-/// #4651 (Principle 11): what a read inside a BoardEvalScope answers must not depend on whether the scope caches. With
-/// the cache off the scope used to keep nothing at all, so greatestPower (which reads the board through the open scope)
-/// saw no board: the power extremes stayed unknown and Test Mightiest Crown's grant was never judged (CR 613.1d: the
-/// grant is a layer 4 type change, judged from the battlefield as it is).
+/// What a read inside a BoardEvalScope answers must not depend on whether the scope caches. With the cache off, a scope
+/// that kept nothing at all would make greatestPower (which reads the board through the open scope) see no board: the
+/// power extremes would stay unknown and Test Mightiest Crown's grant unjudged (CR 613.1d: the grant is a layer 4 type
+/// change, judged from the battlefield as it is).
 TEST_F(RulesRecomputePerfTest, GreatestPowerReadsTheSameBoardWithTheCacheOff)
 {
     struct ResetGuard
@@ -3503,7 +3503,7 @@ TEST_F(RulesRecomputePerfTest, GreatestPowerReadsTheSameBoardWithTheCacheOff)
     EXPECT_EQ(uncached.watcherTypes, cached.watcherTypes);
 }
 
-/// #4651: the board greatestPower reads is built with the power extremes left out of its own cards' facts (so it
+/// The board greatestPower reads is built with the power extremes left out of its own cards' facts (so it
 /// can't read itself). What was judged there (a type grant whose Affected$ is Creature.greatestPower, which can't be
 /// decided without them) used to be kept in the scope's per-card caches and handed to the next plain read, so the
 /// greatest creature lost its Giant type for the rest of the scope (CR 613.1d).
@@ -3534,7 +3534,7 @@ TEST_F(RulesRecomputePerfTest, TheGreatestPowerBoardDoesNotLeakIntoLaterReads)
     EXPECT_EQ(afterAnotherRead, fresh) << afterAnotherRead.join(' ').toStdString();
 }
 
-/// #4651: the board greatestPower reads is built with the board comparisons left out of its cards' facts; a later
+/// The board greatestPower reads is built with the board comparisons left out of its cards' facts; a later
 /// plain board of the same scope must not be served that one. The bear is still the creature with the greatest power
 /// on the board it lists (CR 613.1d: the crown's type grant applies in layer 4).
 TEST_F(RulesRecomputePerfTest, TheGreatestPowerBoardIsNotServedAsAPlainBoard)
@@ -3575,7 +3575,7 @@ TEST_F(RulesRecomputePerfTest, TheGreatestPowerBoardIsNotServedAsAPlainBoard)
     EXPECT_EQ(afterAnotherRead, fresh) << afterAnotherRead.join(' ').toStdString();
 }
 
-/// #4651: putting a snapshot back (undo) changes the cards under an open BoardEvalScope; the facts the scope kept from
+/// Putting a snapshot back (undo) changes the cards under an open BoardEvalScope; the facts the scope kept from
 /// before must not be served after it. Here the bear's tapped status (CR 110.5) goes back to untapped.
 TEST_F(RulesRecomputePerfTest, RestoringASnapshotDropsTheScopesFacts)
 {
@@ -3591,7 +3591,7 @@ TEST_F(RulesRecomputePerfTest, RestoringASnapshotDropsTheScopesFacts)
     EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).tapped);
 }
 
-/// #4651: a resolve that names Remembered (or Sacrificed, Discarded, Exiled, a trigger's cards) plans under a
+/// A resolve that names Remembered (or Sacrificed, Discarded, Exiled, a trigger's cards) plans under a
 /// RefCardsScope, where the BoardView cache keeps no board. Fumigate (`X:Remembered$Amount`) judges every permanent;
 /// greatestPower's board must still be read once for the scope, not once per card judged, with the cache on or off.
 /// The answers are the ones a plain read gives (CR 613.1d: the crown's grant is judged from the battlefield as it is).
@@ -3663,7 +3663,7 @@ TEST_F(RulesRecomputePerfTest, AResolveNamingRememberedReadsTheGreatestPowerBoar
     }
 }
 
-// #4651: a type grant whose Affected$ reads a card's mana abilities (CR 605.1a) judges that selector inside a
+// A type grant whose Affected$ reads a card's mana abilities (CR 605.1a) judges that selector inside a
 // type-grant walk. With no static that changes abilities on the board, the printed ability is what the card has
 // (CR 613.1f), with the cache on or off: the cache-off read used to call every such ability unknown.
 TEST_F(RulesRecomputePerfTest, AbilityFactsInsideATypeGrantWalkAreTheSameWithTheCacheOff)
@@ -3700,7 +3700,7 @@ TEST_F(RulesRecomputePerfTest, AbilityFactsInsideATypeGrantWalkAreTheSameWithThe
     EXPECT_EQ(typesOf(false, bear), cachedBear);
 }
 
-// #4651: a name static's Affected$ (CR 613.1c, layer 3) is matched with the name it sets left out, so a keyword grant
+// A name static's Affected$ (CR 613.1c, layer 3) is matched with the name it sets left out, so a keyword grant
 // that reads the name (CR 613.1f, layer 6) is judged then from the printed name. That answer is halfway: the cache
 // must not keep it for the plain read that follows, which sees the name and the keyword the name brings.
 TEST_F(RulesRecomputePerfTest, KeywordsJudgedWhileANameStaticIsMatchedAreNotKept)
@@ -3730,7 +3730,7 @@ TEST_F(RulesRecomputePerfTest, KeywordsJudgedWhileANameStaticIsMatchedAreNotKept
     EXPECT_EQ(cached, uncached) << std::get<0>(cached).toStdString();
 }
 
-/// #4651: under a RefCardsScope the BoardView cache keeps no board, so a static's gate (`IsPresent$`, CR 604.2) judged
+/// Under a RefCardsScope the BoardView cache keeps no board, so a static's gate (`IsPresent$`, CR 604.2) judged
 /// for every card a resolve looks at built the whole board once per card. The board is now kept for that RefCardsScope,
 /// as greatestPower's is: the resolve reads about what a plain one does, and gets the same answers (CR 613.1d: the
 /// banner's grant applies while its gate holds).
@@ -3790,7 +3790,7 @@ TEST_F(RulesRecomputePerfTest, AResolveNamingRememberedReadsAGateBoardOnce)
     }
 }
 
-/// #4651: a RepeatEach pass sets the Remembered list to that pass's card, inside the same RefCardsScope, so every pass
+/// A RepeatEach pass sets the Remembered list to that pass's card, inside the same RefCardsScope, so every pass
 /// has one Remembered card. A board kept for the scope must not be served to the next pass with the first card's
 /// `rememberedRef` (CR 608.2c: each pass reads the objects it was given).
 TEST_F(RulesRecomputePerfTest, ABoardKeptForARefCardsScopeFollowsItsRememberedCards)
@@ -3816,7 +3816,7 @@ TEST_F(RulesRecomputePerfTest, ABoardKeptForARefCardsScopeFollowsItsRememberedCa
     EXPECT_EQ(secondPass, QStringList{QStringLiteral("Test Bear")}) << secondPass.join(',').toStdString();
 }
 
-// #4651: keying every facts cache by the whole walk state made MassTokenCreationLatency build about twice the facts it
+// Keying every facts cache by the whole walk state made MassTokenCreationLatency build about twice the facts it
 // did before. An answer that never looked at the keyword walk or the ability-change judging is now shared with the
 // reads in them, which brings the count back. Keyed by the whole walk state this board builds about 2300 and 2100.
 TEST_F(RulesRecomputePerfTest, WalkKeyedFactsCachesBuildNoMoreThanBefore)
@@ -3838,7 +3838,7 @@ TEST_F(RulesRecomputePerfTest, WalkKeyedFactsCachesBuildNoMoreThanBefore)
     EXPECT_LE(targets, 800u);
 }
 
-// #4651: an answer shared between walk states goes with the cache like any other. Read under one open scope, on a board
+// An answer shared between walk states goes with the cache like any other. Read under one open scope, on a board
 // where every walk runs, then take away what the answers hang on: each read must follow the board.
 TEST_F(RulesRecomputePerfTest, SharedWalkAnswersAreDroppedWhenTheBoardChanges)
 {
@@ -3894,7 +3894,7 @@ TEST_F(RulesRecomputePerfTest, SharedWalkAnswersAreDroppedWhenTheBoardChanges)
     EXPECT_FALSE(types(flyer).contains("Ooze"));
 }
 
-// #4651: the sharing itself. An answer that looked at neither bit is found with either set; one that looked is found
+// The sharing itself. An answer that looked at neither bit is found with either set; one that looked is found
 // only in the walk state it was read in, and finding it counts as the same look.
 TEST(WalkCacheTest, AnAnswerIsSharedOnlyAcrossTheBitsItNeverRead)
 {
@@ -3914,7 +3914,7 @@ TEST(WalkCacheTest, AnAnswerIsSharedOnlyAcrossTheBitsItNeverRead)
     EXPECT_EQ(reads.bits(), serverrules::kKeywordWalkBit);
 }
 
-// #4651: a read under the guard that sets a bit finds it set whatever the caller's walk, so the caller doesn't inherit
+// A read under the guard that sets a bit finds it set whatever the caller's walk, so the caller doesn't inherit
 // it.
 TEST(WalkCacheTest, AReadBelowTheGuardThatSetsABitIsForgotten)
 {

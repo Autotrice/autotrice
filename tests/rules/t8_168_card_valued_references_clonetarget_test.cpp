@@ -1,4 +1,4 @@
-// T8-168: card-valued references, CloneTarget.
+// Card-valued references, CloneTarget.
 // `CloneTarget$ Valid <selector>` names the permanents that become a copy. The card they copy is
 // named elsewhere on the link: this link's own target, or the target an earlier link of the chain
 // chose (`Defined$ Targeted`). The selector goes through the shared DefinedSpec/ValidSelector
@@ -94,7 +94,7 @@ TEST(T8_168CardValuedReferencesCloneTarget, ValidWithoutACopiedCardStaysManual)
     EXPECT_TRUE(hasReason(script, QStringLiteral("param:Clone.CloneTarget"))) << reasonsOf(script).toStdString();
 }
 
-// A Choices$ pick beside the Valid form (t8-1053): the caster picks, every other matching permanent becomes a copy.
+// A Choices$ pick beside the Valid form: the caster picks, every other matching permanent becomes a copy.
 TEST(T8_168CardValuedReferencesCloneTarget, ChoicesWithValidIsPlanned)
 {
     const QString script =

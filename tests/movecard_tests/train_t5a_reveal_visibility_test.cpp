@@ -1,5 +1,5 @@
 /** @file train_t5a_reveal_visibility_test.cpp
- *  @brief t5a-reveal-visibility: Hidden / Reveal / NoReveal / AlreadyRevealed / NoLooking on ChangeZone(All) and Dig.
+ *  @brief Hidden / Reveal / NoReveal / AlreadyRevealed / NoLooking on ChangeZone(All) and Dig.
  *         The parameters say who is shown the moved cards, never which cards move; a shape is supported when the
  *         server can honour the value, and the move itself still runs. Uses made-up scripts only.
  *  @ingroup Tests

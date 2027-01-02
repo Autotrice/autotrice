@@ -1,5 +1,5 @@
 /** @file t8_350_condition_gates_smaller_keys_p4_test.cpp
- *  @brief T8-350 condition gates, smaller keys (part 4): Dragon Whelp's `ConditionActivationLimit$ GE4` on an
+ *  @brief Condition gates, smaller keys: Dragon Whelp's `ConditionActivationLimit$ GE4` on an
  *         EndOfTurn link counts this turn's activations of an ability that has no ActivationLimit$. Made-up cards.
  *  @ingroup Tests
  */

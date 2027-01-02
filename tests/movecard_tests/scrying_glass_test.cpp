@@ -1,6 +1,6 @@
 /** @file scrying_glass_test.cpp
  *  @brief Scrying Glass (ChooseNumber, ChooseColor, RevealHand with RememberRevealed, then a draw that counts the
- *         remembered cards of the chosen colour), run from its real script (#4241).
+ *         remembered cards of the chosen colour), run from its real script.
  *  @ingroup Tests
  */
 

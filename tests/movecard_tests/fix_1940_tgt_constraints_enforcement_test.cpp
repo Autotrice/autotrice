@@ -1,5 +1,5 @@
 /** @file fix_1940_tgt_constraints_enforcement_test.cpp
- *  @brief Shared target constraints: prove rejection per API and attribute TargetingPlayerControls (#1940).
+ *  @brief Shared target constraints: prove rejection per API and attribute TargetingPlayerControls.
  *         The shared target reader judges TargetsWithSameController$, TargetsWithDifferentControllers$,
  *         TargetsForEachPlayer$ and TargetUnique$ for every API with ValidTgts$, so a violating set must be
  *         refused when the targets are read - also for the family effects (CopyPermanent, Assimilate, ...) that

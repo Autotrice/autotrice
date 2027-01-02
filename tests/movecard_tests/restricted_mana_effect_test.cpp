@@ -1,5 +1,5 @@
 /** @file restricted_mana_effect_test.cpp
- *  @brief F4-S5: mana a resolving effect adds with RestrictValid$ becomes a lot in the receiver's ledger; undo of the
+ *  @brief Mana a resolving effect adds with RestrictValid$ becomes a lot in the receiver's ledger; undo of the
  *         resolve removes the lot with the mana, or is refused if it was spent. Scripts are made-up cards.
  *  @ingroup Tests
  */

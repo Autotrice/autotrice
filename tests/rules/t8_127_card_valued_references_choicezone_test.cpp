@@ -1,4 +1,4 @@
-// T8-127: card-valued references, ChoiceZone.
+// Card-valued references, ChoiceZone.
 // `ChoiceZone$` names the zone a pick is made from. It is read where the effect already reads that zone: a
 // ChangeZone whose ChoiceZone$ is exactly its Origin$ moves from that same zone either way, and a plain
 // Manifest with `Choices$ Card.YouCtrl | ChoiceZone$ Hand` manifests cards of the caster's own hand. A zone the

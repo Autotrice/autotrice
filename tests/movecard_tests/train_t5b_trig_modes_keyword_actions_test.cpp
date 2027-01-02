@@ -1,6 +1,6 @@
 /**
  * @file train_t5b_trig_modes_keyword_actions_test.cpp
- * @brief The keyword-action trigger modes (T5b): a creature saddles a Mount (Saddled), a Mount becomes saddled
+ * @brief The keyword-action trigger modes: a creature saddles a Mount (Saddled), a Mount becomes saddled
  *        (BecomesSaddled), a creature stations a Spacecraft (Stationed) and cards are devoured (Devoured). Made-up
  *        cards in Forge syntax.
  * @ingroup Tests

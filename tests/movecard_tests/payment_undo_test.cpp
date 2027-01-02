@@ -481,7 +481,7 @@ TEST_F(PaymentUndoTest, APaidCyclingIsUndoneOnlyAfterTheManaMadeSince)
     EXPECT_EQ(green(p), 1);
 }
 
-/// #3695 case 5: undoing a cycling takes out only its own payment from the mana history and keeps newer stuck mana.
+/// Undoing a cycling takes out only its own payment from the mana history and keeps newer stuck mana.
 TEST_F(PaymentUndoTest, UndoingAPaidCyclingKeepsANewerStuckManaAction)
 {
     startGame();

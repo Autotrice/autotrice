@@ -1,4 +1,4 @@
-// Attach: Defined host with targets, computed TargetMax: Attach: Defined host with targets, computed TargetMax
+// Attach: Defined host with targets, computed TargetMax
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

@@ -1,5 +1,5 @@
 /** @file tap_anynumber_explore_test.cpp
- *  @brief W23-TAP-ANYNUMBER-EXPLORE: "tap any number of untapped lands" (Tap with CardChoices$ / AnyNumber$ /
+ *  @brief "tap any number of untapped lands" (Tap with CardChoices$ / AnyNumber$ /
  *         ChoiceAmount$ / RememberTapped$) and the targeted Explore support check.
  *  @ingroup Tests
  */

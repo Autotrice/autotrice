@@ -93,12 +93,12 @@ TEST(TriggerSpellCast, ActivatingPlayerAndOptional)
         specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Opponent | Execute$ X");
     EXPECT_EQ(playerOpp.activator, TriggerSpec::PlayerFilter::Opponent);
     EXPECT_EQ(playerOpp.unsupported, QStringList{});
-    // #1929 reads Player.Other as an opponent: no team formats are modelled, so every other player is an opponent.
+    // Player.Other is read as an opponent: no team formats are modelled, so every other player is an opponent.
     const TriggerSpec playerOther =
         specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Other | Execute$ X");
     EXPECT_EQ(playerOther.activator, TriggerSpec::PlayerFilter::Opponent);
     EXPECT_EQ(playerOther.unsupported, QStringList{});
-    // #3870 reads Player.Chosen: the player the watcher chose.
+    // Player.Chosen is the player the watcher chose.
     const TriggerSpec playerChosen =
         specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Chosen | Execute$ X");
     EXPECT_EQ(playerChosen.activator, TriggerSpec::PlayerFilter::Chosen);
@@ -179,7 +179,7 @@ TEST(TriggerSpellCast, UnsupportedShapesNameTheirReason)
     EXPECT_TRUE(specOf("Mode$ SpellCast | ValidCard$ Card.wasCastFromExile | Execute$ X").unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card.notARealProperty | Execute$ X").unsupported,
               (QStringList{"trigger-valid:Card.notARealProperty"}));
-    // Exile watchers are automated by #1929 and hand watchers by #2721; an ante watcher stays manual.
+    // Exile and hand watchers are automated; an ante watcher stays manual.
     EXPECT_TRUE(specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Exile | Execute$ X").unsupported.isEmpty());
     EXPECT_TRUE(specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Hand | Execute$ X").unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Ante | Execute$ X").unsupported,

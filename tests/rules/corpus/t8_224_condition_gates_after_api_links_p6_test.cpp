@@ -1,4 +1,4 @@
-// T8-224: Condition gates after an earlier link of the same chain (parts 6 and 7 of the mechanism slice).
+// Condition gates after an earlier link of the same chain.
 // The made-up scripts pin the shared reader changes; the real-card tests (FORGE_CARDSFOLDER) pin the cards the
 // coverage dump listed for this part.
 
@@ -129,7 +129,7 @@ TEST(T8224ConditionGatesAfterApiLinksP6, RealEdgarMarkovsCoffinLeavesTheTokenGat
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
     // The gated RemoveCounter remembers how many it removed, and the later SetState is gated on that remembered size:
-    // the guard measures 0 when the removal was skipped, so the chain is supported (#3622).
+    // the guard measures 0 when the removal was skipped, so the chain is supported.
     const QStringList reasons = reasonsOf(QStringLiteral("Edgar Markov's Coffin"));
     EXPECT_FALSE(reasons.contains(afterToken)) << reasons.join(' ').toStdString();
     EXPECT_FALSE(reasons.contains(afterPutCounter)) << reasons.join(' ').toStdString();

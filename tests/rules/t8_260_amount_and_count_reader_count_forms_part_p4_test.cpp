@@ -1,5 +1,5 @@
 // Count forms (part 4): the targeted spell's mana value, the target's targets, remembered players' controllers.
-// Scripts are trimmed copies of the cards this slice measures.
+// Scripts are trimmed copies of the cards measured here.
 
 #include "test_helpers.h"
 

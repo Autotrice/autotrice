@@ -1,5 +1,5 @@
 /** @file t8_1039_tainted_pact_chain_gates_test.cpp
- *  @brief t8-1039: Tainted Pact's chain gates read inside its repeat pass (the CheckName gate on the exiled card, the
+ *  @brief Tainted Pact's chain gates read inside its repeat pass (the CheckName gate on the exiled card, the
  *         empty-library check after the Dig). The real card script, plus made-up scripts for the refusals.
  *  @ingroup Tests
  */
@@ -228,7 +228,7 @@ protected:
         answerEvents.sendToGame(game);                                                                                 \
     } while (false)
 
-/// t8-1039b: the CheckName gate reads the remembered set the pass's Bookkeeping link filled, on the board the resolver
+/// The CheckName gate reads the remembered set the pass's Bookkeeping link filled, on the board the resolver
 /// pauses at (before the imprinted move), so the real script is supported.
 TEST(T81039TaintedPactSupport, RealScriptIsSupported)
 {

@@ -1,5 +1,5 @@
 /** @file t8_184_copypermanent_subjects_sacrificed_remembered_z_test.cpp
- *  @brief t8-184: CopyPermanent copies its `Defined$` subjects Sacrificed (a cost's card), RememberedLKI (the same
+ *  @brief CopyPermanent copies its `Defined$` subjects Sacrificed (a cost's card), RememberedLKI (the same
  *         remembered set) and the zone-scoped `Valid<Zone>` forms (graveyard, exile, `Card.ExiledWithSource`), with
  *         undo; a no-duration `PumpKeywords$` is a permanent copy exception. Made-up cards.
  *  @ingroup Tests

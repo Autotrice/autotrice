@@ -1,13 +1,13 @@
 /**
  * @file server_morph.cpp
- * @brief KW-MORPH: turning a face-down Morph or Disguise permanent face up for its cost (CR 702.37e, 702.168d).
+ * @brief Turning a face-down Morph or Disguise permanent face up for its cost (CR 702.37e, 702.168d).
  *
  * A special action: no stack, any time the player has priority. Command_FlipCard with `pay_cost` pays the card's
  * turn-face-up cost from the pool with CostPayer (the payment goes on the mana history, so Command_UndoMana refunds it
  * and turns the permanent face down again), then runs the ordinary flip, which fires TurnFaceUp triggers. Casting the
  * card face down for {3} is priced by CostPayer itself (a face-down spell of a card with Morph or Disguise).
  *
- * KW-CLOAK (CR 701.58): a face-down card put there by Cloak has no morph cost, but its controller may turn it face up
+ * CR 701.58: a face-down card put there by Cloak has no morph cost, but its controller may turn it face up
  * for its mana cost if it is a creature card. The same Command_FlipCard pay_cost path prices that cost.
  */
 
@@ -75,7 +75,7 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
     QString refusal;
     bool unsupported = false;
     rules::AltCastSpec spec;
-    // KW-CLOAK (CR 701.58): a cloaked card is turned face up for its mana cost, if it is a creature card.
+    // CR 701.58: a cloaked card is turned face up for its mana cost, if it is a creature card.
     rules::Cost cloakCost;
     bool cloakTurnUp = false;
     const rules::CardFace *face = serverrules::printedFaceOf(*library, card);

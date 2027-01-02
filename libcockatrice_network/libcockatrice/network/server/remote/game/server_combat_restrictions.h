@@ -34,13 +34,13 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                            const QList<CombatAttack> &attacks,
                                            bool blockersDeclared);
 
-/// ATTACK-REQ (#4306): only the attack requirements the current @p attacks leave unmet (goaded creatures, MustAttack
+/// Only the attack requirements the current @p attacks leave unmet (goaded creatures, MustAttack
 /// statics, PlayerMustAttack statics and MustAttackPlayer$ buffs), with or without declared attacks. Read by the same
 /// pass where combatRestrictionIssues() reads them, including the "check by hand" warning when able-ness is unknown.
 QList<CombatIssue>
 attackRequirementIssues(Server_Game *game, const rules::CardScriptLibrary &library, const QList<CombatAttack> &attacks);
 
-/// ATTACK-REQ (#4306): the marker a client shows on one permanent for its attack requirements.
+/// The marker a client shows on one permanent for its attack requirements.
 struct AttackRequirementMarker
 {
     QStringList goadedBy;    ///< names of the players goading it, in seat order
@@ -48,12 +48,12 @@ struct AttackRequirementMarker
     bool mustAttack = false; ///< a MustAttack static, a MustAttackPlayer$ buff or a goad applies
 };
 
-/// ATTACK-REQ (#4306): attack-requirement markers for every face-up permanent on the battlefield, keyed by the card.
+/// Attack-requirement markers for every face-up permanent on the battlefield, keyed by the card.
 /// Computed in one pass over the goad buffs and Goad statics and the MustAttack / PlayerMustAttack statics.
 QHash<const Server_Card *, AttackRequirementMarker> attackRequirementMarkers(Server_Game *game,
                                                                              const rules::CardScriptLibrary &library);
 
-/// ILLEGAL-BLOCKS: whether @p blocker may block @p attacker. Illegal only when the server is certain (a static can't
+/// Whether @p blocker may block @p attacker. Illegal only when the server is certain (a static can't
 /// block / can't be blocked by it could read in full, flying, protection, shadow, landwalk), with the reason; Unknown
 /// when a restriction or a keyword couldn't be read; Legal otherwise. Menace and blocker counts are not judged here
 /// (they are judged when blocks are confirmed). @p attack is the attack @p attacker is in.
@@ -83,7 +83,7 @@ bool landwalkIgnored(Server_Game *game,
                      const QString &keyword,
                      const Server_Card *blocker = nullptr);
 
-/// DECLARES-COMBAT: the player who declares @p ownerId's attackers (@p attackers true) or blockers because of a
+/// The player who declares @p ownerId's attackers (@p attackers true) or blockers because of a
 /// `DeclaresAttackers$` / `DeclaresBlockers$` static, or @p ownerId itself when none applies. `You` makes the
 /// static's controller the declarer; `AttackingPlayer` makes the active player the declarer.
 int declarationController(Server_Game *game, const rules::CardScriptLibrary &library, int ownerId, bool attackers);

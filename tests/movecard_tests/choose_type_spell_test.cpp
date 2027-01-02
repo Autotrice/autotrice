@@ -1,7 +1,8 @@
 /** @file choose_type_spell_test.cpp
- *  @brief Tests for CHOOSE-TYPE-SPELLS: `ChooseType` in an instant or sorcery. The type lasts for that one resolve and
- *         is read by its later links (a mass move, a mass pump, a count); a link the server can't give it to is refused
- *         before anything is asked. Made-up cards; the last tests read the real scripts (FORGE_CARDSFOLDER).
+ *  @brief Tests for choosing a type in spells: `ChooseType` in an instant or sorcery. The type lasts for that one
+ *         resolve and is read by its later links (a mass move, a mass pump, a count); a link the server can't give it
+ *         to is refused before anything is asked. Made-up cards; the last tests read the real scripts
+ *         (FORGE_CARDSFOLDER).
  *  @ingroup Tests
  */
 
@@ -90,7 +91,7 @@ const char *kScripts[][2] = {
     {"shifter", "Name:Test Shifter\nManaCost:2\nTypes:Creature Shapeshifter\nPT:1/1\nK:Changeling\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
     {"goblin", "Name:Test Goblin\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"},
-    // t8-925: Banner of Kinship's own text, and the same with the counter amount made up.
+    // Banner of Kinship's own text, and the same with the counter amount made up.
     {"banner", "Name:Test Banner\nManaCost:5\nTypes:Artifact\n"
                "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ChooseCT | "
                "ReplacementResult$ Updated | Description$ As this enters, choose a creature type.\n"
@@ -133,7 +134,7 @@ const char *kScripts[][2] = {
                "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
                "SVar:DBNext:DB$ GainLife | LifeAmount$ X\n"
                "SVar:X:Count$Valid Permanent.ChosenType+YouCtrl/Times.2\n"},
-    // t8-823: a random type from the targeted player's deck, then the life it counts.
+    // A random type from the targeted player's deck, then the life it counts.
     {"jaguar", "Name:Test Jaguar\nManaCost:2\nTypes:Sorcery\n"
                "A:SP$ ChooseType | ValidTgts$ Opponent | AtRandom$ True | Type$ CreatureInTargetedDeck | "
                "SubAbility$ DBNext\n"
@@ -142,14 +143,14 @@ const char *kScripts[][2] = {
     // No choice of its own: it must not read the one an earlier spell made.
     {"leech", "Name:Test Leech\nManaCost:2\nTypes:Sorcery\n"
               "A:SP$ ChangeZoneAll | ChangeType$ Creature.IsNotChosenType | Origin$ Battlefield | Destination$ Hand\n"},
-    // J8: the mass destroy reads the type (kept apart from the refused ones below).
+    // The mass destroy reads the type (kept apart from the refused ones below).
     {"purge", "Name:Test Purge\nManaCost:2\nTypes:Sorcery\n"
               "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
               "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.IsNotChosenType\n"},
     {"cull", "Name:Test Cull\nManaCost:2\nTypes:Sorcery\n"
              "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
              "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.ChosenType\n"},
-    // Q3a: the dig-until, the discard pick and the animation read the type too.
+    // The dig-until, the discard pick and the animation read the type too.
     {"delve", "Name:Test Delve\nManaCost:2\nTypes:Sorcery\n"
               "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
               "SVar:DBNext:DB$ DigUntil | Valid$ Creature.ChosenType | ValidDescription$ creature | "
@@ -653,7 +654,7 @@ TEST_F(ChooseTypeSpellTest, TheRealScriptsOfTheShape)
     }
 }
 
-// Coordinated Barrage and Roar of the Crowd count X after the type is chosen (#2083).
+// Coordinated Barrage and Roar of the Crowd count X after the type is chosen.
 TEST_F(ChooseTypeSpellTest, RoarOfTheCrowdDealsDamageCountedByTheChosenType)
 {
     if (realScript("r/roar_of_the_crowd.txt").isEmpty()) {
@@ -715,7 +716,7 @@ TEST_F(ChooseTypeSpellTest, PactOfTheSerpentCountsTheTargetPlayersCreatures)
 
 } // namespace
 
-// t8-925: `R:Event$ Moved ... ReplaceWith$ <ChooseType | SubAbility$ PutCounter>` (Banner of Kinship).
+// `R:Event$ Moved ... ReplaceWith$ <ChooseType | SubAbility$ PutCounter>` (Banner of Kinship).
 namespace
 {
 /// Puts a card in hand and moves it to the battlefield with a client's move, so the enter replacements run.

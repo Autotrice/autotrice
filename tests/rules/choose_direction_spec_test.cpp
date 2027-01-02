@@ -1,5 +1,5 @@
-// Focused rules-level tests for the Aminatou-ultimate shaped APIs: ChooseDirection (CHOOSE-DIRECTION) and
-// GainControlVariant (CTRL-S1a), which reuse ChooseDirectionSpec/ChooseSpec and ControlSpec's GainControl parse
+// Focused rules-level tests for the Aminatou-ultimate shaped APIs: ChooseDirection and
+// GainControlVariant, which reuse ChooseDirectionSpec/ChooseSpec and ControlSpec's GainControl parse
 // under a different Api value. The cards below are made up, written in Forge's script syntax.
 
 #include <gtest/gtest.h>

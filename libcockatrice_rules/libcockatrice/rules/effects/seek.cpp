@@ -71,7 +71,7 @@ namespace
 void seekInContext(const CheckContext &context, CheckResult &out)
 {
     const ScriptAbility &ability = context.ability;
-    // SEEK-DEFINED: a Seek reads the earlier target's player's library (seek_handler), so its player reason goes
+    // A Seek reads the earlier target's player's library (seek_handler), so its player reason goes
     // for the forms the handler resolves (Defined$ Targeted / ParentTarget / TargetedController).
     if (context.hasTarget && !ability.has(QStringLiteral("ValidTgts"))) {
         const QString who = ability.param(QStringLiteral("Defined")).trimmed();
@@ -88,7 +88,7 @@ void registerSeekChecks(EffectRegistry &registry)
     EffectCheck seek;
     seek.check = inContext(listCheck(checkSeek), seekInContext);
     seek.changesHand = true;
-    seek.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
+    seek.definedNamesPlayers = true; // Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("Seek"), seek);
 }
 

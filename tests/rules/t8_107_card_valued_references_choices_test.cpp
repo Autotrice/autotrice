@@ -1,4 +1,4 @@
-// T8-107: card-valued references, Choices.
+// Card-valued references, Choices.
 // `Choices$ <selector>` on a SetState link means "pick the permanent from this selector instead of targeting it".
 // The support side reads it for Mode$ TurnFaceUp only (Bustle, Ugin's Mastery, Zimone): the server's plan asks the
 // caster and turns the picked permanent face up. A transform/flip/turn-down with Choices, a selector term the

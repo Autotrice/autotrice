@@ -58,7 +58,7 @@ bool toughnessOf(const rules::CardScriptLibrary &library, const Server_Card *car
     if (!face || !face->basePowerToughness(power, toughness)) {
         return false;
     }
-    serverrules::applyCopyPt(card, power, toughness); // ETB-CLONE-MODS
+    serverrules::applyCopyPt(card, power, toughness);
     return true;
 }
 
@@ -122,7 +122,7 @@ bool cantBeRegenerated(Server_Game *game,
         }
         return true;
     };
-    // AG2: an Animate's `staticAbilities$` can give a permanent a CantRegenerate line; its SVars are the grantor's.
+    // An Animate's `staticAbilities$` can give a permanent a CantRegenerate line; its SVars are the grantor's.
     const StaticGrants grantedStatics(game, library, false, true);
     for (Server_Player *controller : players) {
         for (const Server_Card *source : serverrules::permanentsOf(controller)) {
@@ -160,7 +160,7 @@ bool cantBeRegenerated(Server_Game *game,
     return false;
 }
 
-/// Whether a regeneration shield (MASS-S5) or the card's own "if it would be destroyed, regenerate it" replacement
+/// Whether a regeneration shield or the card's own "if it would be destroyed, regenerate it" replacement
 /// would replace the destruction of @p card on @p controller's battlefield, with no CantRegenerate static covering it.
 bool wouldRegenerate(Server_Game *game,
                      const rules::CardScriptLibrary &library,
@@ -208,7 +208,7 @@ void regenerateCard(Server_Game *game,
         }
         game->buffs().removeEotBuffs({shield});
     }
-    // REGEN-THIS-TURN: the shield was used (or the card regenerates itself), so this permanent regenerated once more
+    // The shield was used (or the card regenerates itself), so this permanent regenerated once more
     // this turn. The resolve's history snapshot puts it back if the resolve is undone.
     game->noteRegenerated(qMakePair(card->getSerial(), card->getZoneChanges()));
     ResolveUndoStep undoStep = effecthandlers::handlerStep(QStringLiteral("Regenerate"), playerId, card->getId());
@@ -240,7 +240,7 @@ void regenerateCard(Server_Game *game,
         mutators::setCardDamage(controller, ges, card->getId(), 0);
     }
     record.steps.append(undoStep);
-    // t8-488: the shield's `RegenerationAbility$` follow-up is queued, not run here: a destroy-all may regenerate
+    // The shield's `RegenerationAbility$` follow-up is queued, not run here: a destroy-all may regenerate
     // several creatures, and each follow-up runs once the destroy finished (drained after the steps).
     if (found && !shield.regenFollowUpSvar.isEmpty()) {
         RegenFollowUp followUp;
@@ -540,7 +540,7 @@ struct DyingGroups
     {
         const Server_Card *redirector = nullptr;
         DyingMap cards;
-        /// S2a1: the follow-up links of the Moved replacement that sent these cards elsewhere (one per card).
+        /// The follow-up links of the Moved replacement that sent these cards elsewhere (one per card).
         QList<std::shared_ptr<PlannedEffect>> followUps;
     };
     QMap<std::pair<QString, int>, Redirected> redirected;
@@ -591,7 +591,7 @@ QString planDying(Server_Game *game,
 /// step appended to @p record, with one notice per redirected group. @p dealt is the damage this resolve marked
 /// (undone with the move; null leaves the snapshot's damage alone). @p noticePlayerId is the event's player for those
 /// notices. @p destroyed: the creatures are destroyed (lethal damage or deathtouch, CR 704.5g-h), not put into the
-/// graveyard for zero toughness (CR 704.5f), so their Dies events are marked for Mode$ Destroyed (#2269).
+/// graveyard for zero toughness (CR 704.5f), so their Dies events are marked for Mode$ Destroyed.
 void moveDying(GameEventStorage &ges,
                ResolveRecord &record,
                const DyingGroups &groups,
@@ -662,7 +662,7 @@ void moveDying(GameEventStorage &ges,
     if (!undoStep.leftBattlefield.isEmpty()) {
         record.steps.append(undoStep);
     }
-    // S2a1: the links after each redirect's move (their undo steps follow the move's, so undo takes them back first).
+    // The links after each redirect's move (their undo steps follow the move's, so undo takes them back first).
     for (auto it = groups.redirected.cbegin(); it != groups.redirected.cend(); ++it) {
         for (const auto &effect : it.value().followUps) {
             effect->execute(ges, record.steps);
@@ -851,7 +851,7 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
         for (Damaged &m : merged) {
             if (m.card == d.card) {
                 m.dealt += d.dealt;
-                // t8-542: deathtouch damage dealt as -1/-1 counters marks no damage but is still lethal.
+                // Deathtouch damage dealt as -1/-1 counters marks no damage but is still lethal.
                 m.deathtouch |= d.deathtouch;
                 found = true;
             }
@@ -880,7 +880,7 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
         bool sacrifice;
     };
     QList<UmbraSaved> umbraSaved; // saved by an Aura with Umbra armor
-    // #4724: who dies is decided before anything moves, so all of them are judged from one reading of the board.
+    // who dies is decided before anything moves, so all of them are judged from one reading of the board.
     std::optional<serverrules::BoardEvalScope> judging;
     judging.emplace(game, library);
     for (const Damaged &m : merged) {
@@ -962,7 +962,7 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
             flags.append({saved.card, reason});
         }
     }
-    // t8-488: the shields' follow-ups run once the whole lethal pass finished, not between the creatures.
+    // The shields' follow-ups run once the whole lethal pass finished, not between the creatures.
     runRegenFollowUps(game, library, record, ges);
 
     for (const Flag &flag : flags) {
@@ -1153,7 +1153,7 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             {
                 // Back on the slot it had, not the first free slot of its column.
                 Server_CardZone::ExactPlacementScope exact(controllerTable);
-                // An undo restores the old controller; it is not a new enter that picks one (issue #4434).
+                // An undo restores the old controller; it is not a new enter that picks one.
                 // A library position is in ret.card_id() for the DECK; getCard() reads that position for a hidden zone.
                 const Server_Card *undoneCard = destZone->getCard(ret.card_id());
                 std::optional<Server_AbstractPlayer::EnterControlHonoured> honoured;
@@ -1251,7 +1251,7 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
         return table ? table->getCard(restoredIds.value({controllerId, oldId}, oldId)) : nullptr;
     };
-    // #3617: their places in the combat, the last one that left first.
+    // Their places in the combat, the last one that left first.
     for (int i = int(step.leftBattlefield.size()) - 1; i >= 0; --i) {
         const ResolveSnapshotCard &snap = step.leftBattlefield.at(i);
         if (!snap.combatPlace || !restoredIds.contains({snap.playerId, snap.cardId})) {
@@ -1275,7 +1275,7 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         }
     }
     game->restoreLeftEffects(back);
-    // D4: a permanent put back by an end-step duty gets its duty back, so ending the step does it again. The same goes
+    // A permanent put back by an end-step duty gets its duty back, so ending the step does it again. The same goes
     // for a permanent that left before that moment and is put back later.
     if (const int moment = step.data.value(QStringLiteral("moment"), -1).toInt(); moment >= 0) {
         game->takeDutyMomentBack(moment);

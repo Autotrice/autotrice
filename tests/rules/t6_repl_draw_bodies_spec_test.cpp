@@ -1,4 +1,4 @@
-// T6-REPL-DRAW-BODIES: second pass over the Draw run-chain allow-list. Each case quotes the shape a
+// Second pass over the Draw run-chain allow-list. Each case quotes the shape a
 // real Forge card uses (the SVar names are the cards' own), with made-up card text around it.
 
 #include <gtest/gtest.h>

@@ -289,7 +289,7 @@ TEST_F(StickerPutTest, ResolveAndUndoFindTheSheetInTheSideboard)
     EXPECT_EQ(tickets(), 5);
 }
 
-/// #4247: a bounce clears the sticker; undoing the bounce puts it back, and the older PutSticker undo still works.
+/// A bounce clears the sticker; undoing the bounce puts it back, and the older PutSticker undo still works.
 TEST_F(StickerPutTest, BounceUndoRestoresTheStickerAndPutStickerStillUndoes)
 {
     startGame(5);

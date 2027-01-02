@@ -257,11 +257,11 @@ void NamedCounterOp::execute(Step &step, StepRun &run) const
     auto &tokenGroupCards = run.tokenGroupCards;
     auto &noteDamage = run.noteDamage;
     if (step.tokenGroup >= 0) {
-        // TOKEN-ATEOT: counters on the tokens a RememberTokens link of this resolve made.
+        // Counters on the tokens a RememberTokens link of this resolve made.
         const QList<Server_Card *> groupTokens = tokenGroupCards.value(step.tokenGroup);
         for (int tokenIndex = 0; tokenIndex < groupTokens.size(); ++tokenIndex) {
             if (step.x < 0 && tokenIndex != -1 - step.x) {
-                continue; // PER-DEFINED-KIND: this step is for one token of the group
+                continue; // This step is for one token of the group
             }
             Server_Card *token = groupTokens.at(tokenIndex);
             Server_CardZone *tokenZone = token->getZone();
@@ -312,7 +312,7 @@ void NamedCounterOp::execute(Step &step, StepRun &run) const
     }
     if (Server_CardZone *cardZone = step.card->getZone();
         cardZone && cardZone->getName() != QLatin1String(ZoneNames::TABLE)) {
-        // KW-SUSPEND / L6c: a card in exile or a graveyard (no coordinates, so no client command): set it
+        // Suspend: a card in exile or a graveyard (no coordinates, so no client command): set it
         // directly.
         if (cardZone->getPlayer() != step.controller) {
             return; // the card moved since the plan; nothing to change
@@ -371,7 +371,7 @@ void NamedCounterOp::execute(Step &step, StepRun &run) const
         record.steps.append(undoStep);
     }
     if (step.dealsDamage && delta > 0) {
-        // T8-543: counters from Infect or Wither are still damage dealt (CR 120.3d), so DamageDone
+        // Counters from Infect or Wither are still damage dealt (CR 120.3d), so DamageDone
         // triggers see the damage amount, not the (possibly replaced) counter count.
         noteDamage(step, step.controller, step.card, step.damageAmount > 0 ? step.damageAmount : delta);
     }
@@ -459,7 +459,7 @@ void CreateTokensOp::execute(Step &step, StepRun &run) const
             if (step.tapped) {
                 mutators::setCardTapped(owner, ges, token->getId(), true, false);
             }
-            // TOKEN-COUNTERS: `WithCountersType$`: the counters go on in this same step, before the
+            // `WithCountersType$`: the counters go on in this same step, before the
             // token is checked for lethal damage, so a 0/0 token with +1/+1 counters survives, and undo
             // removes them with the token.
             if (!step.tokenCounterType.isEmpty() && step.tokenCounterAmount > 0) {
@@ -498,7 +498,7 @@ void CreateTokensOp::execute(Step &step, StepRun &run) const
     }
     factsTogether.reset();
     if (step.blockIn && !undoStep.createdTokenIds.isEmpty()) {
-        // TOKEN-BLOCKING: each new token blocks the named attacker; the block reaches its whole band and
+        // Each new token blocks the named attacker; the block reaches its whole band and
         // the block triggers are offered after.
         CombatState &combatState = game->getCombat();
         QList<combat::BlockChange> changes;
@@ -512,7 +512,7 @@ void CreateTokensOp::execute(Step &step, StepRun &run) const
         }
     }
     if (step.imprintOnSource) {
-        // IMPRINT-TOKENS: the made tokens join the source permanent's imprinted set (Defined$ Imprinted),
+        // The made tokens join the source permanent's imprinted set (Defined$ Imprinted),
         // the policy CopyPermanent shares (effectsupport::imprintMadeTokens). Undo puts the earlier set
         // back.
         QList<Server_Card *> tokens;
@@ -534,7 +534,7 @@ void CreateTokensOp::execute(Step &step, StepRun &run) const
         serverrules::invalidateActiveEvalCache(game);
     }
     if (step.rememberSourceOnTokens && sourcePermanent) {
-        // TOKEN-REMEMBER-SOURCE: each token remembers the permanent that made it, so the token's own
+        // Each token remembers the permanent that made it, so the token's own
         // static reads that card as `Remembered` (`Remembered$CardCounters.<KIND>`). Undo removes the
         // tokens, so the memory goes with them.
         for (int tokenId : undoStep.createdTokenIds) {
@@ -592,7 +592,7 @@ void PumpOp::execute(Step &step, StepRun &run) const
     auto &record = run.record;
     auto &tokenGroupCards = run.tokenGroupCards;
     if (step.tokenGroup >= 0) {
-        // W16-REMEMBER-TOKENS & PumpAll after CreateTokens: each matching token still on the battlefield
+        // PumpAll after CreateTokens: each matching token still on the battlefield
         // gets a copy of the template buff.
         Step grant{stepkind::Pump, {}, 0};
         for (Server_Card *token : tokenGroupCards.value(step.tokenGroup)) {
@@ -659,7 +659,7 @@ void HandlerOp::execute(Step &step, StepRun &run) const
         }
     }
     if (step.effect->tokenGroup >= 0) {
-        // Q5b: a handler's tokens (a CopyPermanent's) are filed like a Token link's.
+        // A handler's tokens (a CopyPermanent's) are filed like a Token link's.
         tokenGroupCards[step.effect->tokenGroup].append(step.effect->madeTokens());
     }
 }

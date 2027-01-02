@@ -1,5 +1,5 @@
 /** @file train_t8_635_counts_over_hands_libraries_and_statics_test.cpp
- *  @brief t8-635: a static P/T amount counted over the controller's own library (`Count$ValidLibrary Creature.YouOwn`)
+ *  @brief A static P/T amount counted over the controller's own library (`Count$ValidLibrary Creature.YouOwn`)
  *         is read by the server, which lists that library for the static.
  *  @ingroup Tests
  */

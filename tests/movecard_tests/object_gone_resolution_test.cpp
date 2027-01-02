@@ -441,7 +441,7 @@ TEST_F(ObjectGoneResolutionTest, CountersOfASacrificedSourceAreReadFromItsLastKn
     EXPECT_EQ(counterOf(bear, "P1P1"), 1);
 }
 
-// CR 603.7 / 113.7a: the ability resolves without its source, so its delayed trigger is made (issue #4527).
+// CR 603.7 / 113.7a: the ability resolves without its source, so its delayed trigger is made.
 TEST_F(ObjectGoneResolutionTest, ASourceThatDiedStillMakesItsDelayedTriggerAndUndoTakesItBack)
 {
     startGame();

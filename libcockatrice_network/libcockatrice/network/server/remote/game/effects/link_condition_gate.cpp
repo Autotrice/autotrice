@@ -90,7 +90,7 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
         case Kind::TriggeredBlocker:
         case Kind::TriggeredSource:
         case Kind::TriggeredTarget: {
-            // LKI-TRIGGERED: read from the offer token's record, as defined_resolver does. The plural spelling names
+            // Read from the offer token's record, as defined_resolver does. The plural spelling names
             // every object of the event, not only the one the singular field keeps.
             if (!ctx.spell || !ctx.spell->isOfferedTrigger()) {
                 return manual;
@@ -122,7 +122,7 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             return {};
         }
         case Kind::TriggeredSpellAbilityTargets: {
-            // TRIGGERED-SA-TARGETS: the triggering spell's targets, from the arrows it has while it is still on the
+            // The triggering spell's targets, from the arrows it has while it is still on the
             // stack (the same reader as defined_resolver).
             Server_Card *spell =
                 ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().spellPtr() : nullptr;
@@ -151,11 +151,11 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             return {};
         }
         case Kind::StackObject:
-            // STACK-OBJECTS: the spell a SpellCast trigger is about, or the source spell ability of the event.
+            // The spell a SpellCast trigger is about, or the source spell ability of the event.
             return one(gate.defined.stackRef == rules::DefinedSpec::StackRef::TriggeredSourceSA ? ctx.triggeredSourceSa
                                                                                                 : ctx.triggeredSpell);
         case Kind::Sacrificed:
-            // T8-935: the cards an earlier link of this resolve sacrificed and remembered (a switched `UnlessCost$ Sac`
+            // The cards an earlier link of this resolve sacrificed and remembered (a switched `UnlessCost$ Sac`
             // payment); none when it was declined. Cost-paid facts are read before this is reached.
             if (ctx.remembered && ctx.remembered->produced) {
                 remembered = true;
@@ -165,7 +165,7 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             return manual;
         case Kind::Remembered:
             if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty()) {
-                // t8-927: tokens a targeted CopyPermanent will make copy the target's types: read those. Every
+                // Tokens a targeted CopyPermanent will make copy the target's types: read those. Every
                 // pending group must be one of them, and nothing else may have been remembered.
                 QList<Server_Card *> predicted;
                 for (int group : ctx.remembered->pendingTokenGroups) {
@@ -218,7 +218,7 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
                 out.append(ctx.remembered->cards);
                 return {};
             }
-            // F3-5: no earlier link of this resolve remembered: the source permanent's stored cards, when it is on the
+            // No earlier link of this resolve remembered: the source permanent's stored cards, when it is on the
             // battlefield and its memory is known.
             if (ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
                 ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE) && ctx.library) {
@@ -243,7 +243,7 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
                 out.append(ctx.sourcePermanent->getChosenCards());
                 return {};
             }
-            // t8-1060 / IMPRINT-TOKENS: a spell has no permanent to keep them, but an earlier look or ImprintTokens$
+            // A spell has no permanent to keep them, but an earlier look or ImprintTokens$
             // link of this resolve that imprinted (possibly nothing) holds the set in the resolve's memory; otherwise
             // the source permanent's full set.
             if (const auto imprinted = definedresolver::imprintedSet(ctx)) {
@@ -253,7 +253,7 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             return manual;
         }
         case Kind::TopOfLibrary: {
-            // ZO1: the top card of the caster's library as the link resolves; none when it is empty (the count is 0).
+            // The top card of the caster's library as the link resolves; none when it is empty (the count is 0).
             Server_CardZone *deck = ctx.caster ? ctx.caster->getZones().value(ZoneNames::DECK) : nullptr;
             if (!deck) {
                 return manual;
@@ -388,7 +388,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                          (effectEarlier && api != QLatin1String("ChangeZone") && api != QLatin1String("TargetOnly") &&
                           api != QLatin1String("ChoosePlayer") && api != QLatin1String("Cleanup") &&
                           api != QLatin1String("DamageResolve") && api != QLatin1String("Nothing"));
-        // T8-816: a gate on the chosen card reads the recorded moves of it, not the board they have not reached.
+        // A gate on the chosen card reads the recorded moves of it, not the board they have not reached.
         const bool lookOrChoice =
             links.at(i).api == QLatin1String("ChooseCard") || links.at(i).api == QLatin1String("PeekAndReveal");
         if (!((rules::readsChosenMoves(link) && rules::leavesChosenCardZone(links.at(i))) ||
@@ -403,7 +403,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     if (!gate.present) {
         return {};
     }
-    // t8-1060: a look earlier in the chain that imprints what it reveals fixes the imprinted set of a spell's resolve,
+    // A look earlier in the chain that imprints what it reveals fixes the imprinted set of a spell's resolve,
     // also when its own gate skipped it (nothing imprinted): the later gate on `Imprinted` reads that set.
     if (ctx.remembered && !ctx.sourcePermanent &&
         rules::LinkConditionGateLinkSpec(link).conditionDefined().trimmed() == QLatin1String("Imprinted")) {
@@ -417,7 +417,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     if (!gate.isSupported() || !ctx.library || !ctx.caster) {
         return manual;
     }
-    // T8-643: a gate on the chain's target behind the Destroy of that target is read now, before the Destroy runs: the
+    // A gate on the chain's target behind the Destroy of that target is read now, before the Destroy runs: the
     // target is judged as it was (CR 608.2h). The Destroy then doesn't count as a write, as in the support check
     // (script_support.cpp). Only when it is the one link that chooses targets, and the target holds no regeneration
     // shield (a regenerated permanent stays, tapped, out of combat and without damage).
@@ -600,7 +600,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             return skip();
         }
     }
-    // LINK-FACTS-FIX: a type or colour test is only as good as the board's types. When a static ability on the board
+    // A type or colour test is only as good as the board's types. When a static ability on the board
     // adds, removes or sets card types (a Spacecraft that is a creature from N counters, a permanent that is one from
     // a life total), an earlier link may change them without writing anything the table lists, so the test reads
     // everything and any earlier effect disturbs it. On an ordinary board a creature count stays automatic.
@@ -608,7 +608,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     if (reads.facts.types && writes.any && serverrules::anyTypeChangingStatic(ctx.players, *ctx.library)) {
         reads.facts = rules::linkfacts::Facts::everything();
     }
-    // H8: a trigger that hands over only the card's last-known facts and controller (a counter put on a creature that
+    // A trigger that hands over only the card's last-known facts and controller (a counter put on a creature that
     // may be dead by now): the gate judges that record, which no earlier link can change.
     const std::optional<rules::CardFacts> *recorded = nullptr;
     if (gate.defined.kind == rules::DefinedSpec::Kind::Triggered && !gate.parentTarget && !ctx.triggeredCard &&
@@ -626,7 +626,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
            rules::LinkGate::xStableAfter(ctx.svars->value(gate.selector.xVar), !nonMoveEarlier, writes)))) {
         return dependsOnEarlier();
     }
-    // T5A: `Condition$ <named>` is the named condition a static ability reads (StaticCondition): measure it from the
+    // `Condition$ <named>` is the named condition a static ability reads (StaticCondition): measure it from the
     // caster's side of the board. Its reads are everything (storyUndisturbed aside), so an earlier link makes it depend
     // on earlier.
     if (!gate.named.named.isEmpty()) {
@@ -646,10 +646,10 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         }
         if (ctx.spell && ctx.spell->getAnnouncedNumber() >= 0 && !ctx.spell->isOfferedAbility() &&
             !ctx.spell->isOfferedTrigger() && !board.chosenNumber) {
-            board.chosenNumber = ctx.spell->getAnnouncedNumber(); // ANNOUNCED-NUMBER
+            board.chosenNumber = ctx.spell->getAnnouncedNumber();
         }
         if (ctx.spell && !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger()) {
-            board.announcedCounts = ctx.spell->getAnnouncedCounts(); // ANNOUNCED-COST
+            board.announcedCounts = ctx.spell->getAnnouncedCounts();
         }
         if (ctx.spell && ctx.spell->getTimesCostRepeated() >= 0) {
             board.timesCostRepeated = ctx.spell->getTimesCostRepeated();
@@ -659,7 +659,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         }
         if (ctx.spell && ctx.spell->getZone() && ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
             !ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility()) {
-            // KW-FORETELL: the spell keeps its foretell epoch while it is cast, so on the stack it says whether the
+            // The spell keeps its foretell epoch while it is cast, so on the stack it says whether the
             // card was foretold (CR 702.143a), which is what `Condition$ Foretold` asks; a card never foretold has -1.
             board.foretold = ctx.spell->getForetoldEpoch() >= 0;
         }
@@ -672,7 +672,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             return skip();
         }
     }
-    // TOKEN-CHOSEN-COLOR: `ConditionChosenColor$` reads the colour the source permanent chose as it entered (a
+    // `ConditionChosenColor$` reads the colour the source permanent chose as it entered (a
     // ChooseColor answer kept on the card). No chosen colour means the choice is unknown: manual, never a guess.
     if (!gate.chosenColor.isEmpty()) {
         const QString stored = ctx.sourcePermanent ? ctx.sourcePermanent->getChosenColor().trimmed() : QString();
@@ -700,7 +700,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             return skip();
         }
     }
-    // T5A: `ConditionNoDifferentColors$`: every named card must share one colour set.
+    // `ConditionNoDifferentColors$`: every named card must share one colour set.
     if (gate.noDifferentColors.kind != rules::DefinedSpec::Kind::Unsupported) {
         rules::LinkGate named = gate;
         named.defined = gate.noDifferentColors;
@@ -734,7 +734,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
         }
     }
-    // T5A: `ConditionPlayerContains$` names players that must all be in the `ConditionPlayerDefined$` set.
+    // `ConditionPlayerContains$` names players that must all be in the `ConditionPlayerDefined$` set.
     if (!gate.playerContains.isEmpty()) {
         if (!ctx.definedPlayers) {
             return manual;
@@ -750,7 +750,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
         }
     }
-    // T5A: `ConditionLifeTotal$` read against `ConditionLifeAmount$` (a literal or an SVar/X operand).
+    // `ConditionLifeTotal$` read against `ConditionLifeAmount$` (a literal or an SVar/X operand).
     if (!gate.lifeTotal.isEmpty()) {
         if (!ctx.definedPlayers) {
             return manual;
@@ -792,7 +792,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             facts.offBattlefield = true; // `Permanent` must not match an instant or sorcery
             facts.ownerKnown = true;     // off the battlefield a card is in its owner's zone
             facts.youOwn = holder == ctx.caster;
-            // T8-816: an earlier recorded move of the chosen card puts it onto the battlefield (its step has not run
+            // An earlier recorded move of the chosen card puts it onto the battlefield (its step has not run
             // yet); the resolver notes it in movedFromLibrary, and only such a move leaves the writes unjudged here.
             if (rules::readsChosenMoves(link) && ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) {
                 facts.offBattlefield = false;
@@ -810,7 +810,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             facts.isImprinted = imprinted.contains(card);
             rules::CardFacts::ManaValueRef &values = facts.imprintedNames.manaValues;
             values.known = true;
-            // T8-675: `sharesCardTypeWith Imprinted` reads the types of the same cards (Creeping Dread).
+            // `sharesCardTypeWith Imprinted` reads the types of the same cards (Creeping Dread).
             rules::CardFacts::CreatureTypeRef &types = facts.imprintedTypeRef;
             types.known = true;
             for (const Server_Card *each : imprinted) {
@@ -869,13 +869,13 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
             sel.bindX(x);
         }
-        // T8-935: no cost recorded a sacrifice, but an earlier link of this resolve remembered the card it sacrificed
+        // No cost recorded a sacrifice, but an earlier link of this resolve remembered the card it sacrificed
         // (a switched `UnlessCost$ Sac<..>` payment): read that memory like any remembered card, an empty one meaning
         // nothing was sacrificed.
         const bool sacrificedFromMemory = gate.sacrificed && !(ctx.spell && ctx.spell->getPaidSacrificed()) &&
                                           ctx.remembered && ctx.remembered->produced;
         if (!sacrificedFromMemory && (gate.sacrificed || gate.returned || gate.discarded || gate.tapped)) {
-            // COST-PAID-LKI: the facts recorded when the spell or ability's cost was paid (`ConditionDefined$
+            // The facts recorded when the spell or ability's cost was paid (`ConditionDefined$
             // Sacrificed|Returned|Discarded`). Not recorded (a cost the picker didn't take, a payment by hand):
             // manual, never false.
             if (!ctx.spell || (gate.returned && !ctx.spell->isOfferedAbility())) {
@@ -898,12 +898,12 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                 }
             }
         } else if (!gate.zone.isEmpty()) {
-            // H8: `ConditionZone$ Graveyard|Hand|Exile|Library|Stack`: the matching cards of every player's zone. The
+            // `ConditionZone$ Graveyard|Hand|Exile|Library|Stack`: the matching cards of every player's zone. The
             // resolving spell is itself on the stack and is not counted; a `Self` test over any zone list that
             // includes the stack is left to the players.
             const QStringList zones = gate.zone.split(QLatin1Char(','));
             if (zones.contains(QLatin1String("Stack")) && raw.contains(QLatin1String("Self"))) {
-                // KW-TEAMWORK: `ConditionZone$ Stack | ConditionPresent$ Card.Self+Teamwork` asks the resolving spell
+                // `ConditionZone$ Stack | ConditionPresent$ Card.Self+Teamwork` asks the resolving spell
                 // about itself: its own cast flags. Any other Self test over the stack is left to the players.
                 const bool onStack = zones.size() == 1 && ctx.spell && !ctx.spell->isOfferedAbility() &&
                                      !ctx.spell->isOfferedTrigger() && ctx.spell->getZone() &&
@@ -1095,7 +1095,7 @@ bool typeGrantsReadable(const EffectPlanContext &ctx)
 
 QString measureNow(const QList<rules::ScriptAbility> &links, int index, const EffectPlanContext &ctx)
 {
-    // F1-5: a gate on the spell's own target, behind a link that may have moved it, can't be read at step time: the
+    // A gate on the spell's own target, behind a link that may have moved it, can't be read at step time: the
     // guard would see the card where it is now (a destroyed tapped creature, untapped in the graveyard), not as it was
     // when it left (CR 608.2h). It stays with the players.
     if (const rules::LinkGate gate = rules::LinkGate::parse(links.at(index));
@@ -1133,7 +1133,7 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
             }
         }
     }
-    // F1-5: the guard reads types at step time, which is only right when the statics that give them can be read.
+    // The guard reads types at step time, which is only right when the statics that give them can be read.
     if (rules::LinkConditionGateLinkSpec(links.at(index)).hasConditionPresent() && !typeGrantsReadable(ctx)) {
         return manual;
     }

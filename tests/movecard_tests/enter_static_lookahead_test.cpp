@@ -1,5 +1,5 @@
 /** @file enter_static_lookahead_test.cpp
- *  @brief S4-5: CR 614.12 static lookahead during ETB planning.
+ *  @brief CR 614.12 static lookahead during ETB planning.
  *         Projects existing battlefield continuous statics (Blood Moon / Urborg / Mycosynth Lattice /
  *         RemoveAllAbilities / SetColor / AddColor) and the entering permanent's own static abilities onto EnterPlan
  *         before choosing ETB replacements, ignoring simultaneous newcomers, and leaving Unknown static interactions
@@ -965,7 +965,7 @@ TEST_F(EnterStaticLookaheadTest, ColourAndZoneListLinesAreRead)
     EXPECT_TRUE(forest->getTapped());
 }
 
-// #3958: a God already in play doesn't leave the types on the board in doubt while something enters, as long as its
+// A God already in play doesn't leave the types on the board in doubt while something enters, as long as its
 // devotion says the same with the entering permanent counted. The remover asks for three creatures you control.
 TEST_F(EnterStaticLookaheadTest, AGodThatStaysNoCreatureLeavesTheEnteringCardAutomatic)
 {

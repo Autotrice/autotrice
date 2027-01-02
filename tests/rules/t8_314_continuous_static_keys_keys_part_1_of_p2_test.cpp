@@ -1,5 +1,5 @@
 // Made-up Forge-syntax cards (no card names are special-cased); the shapes are the ones the
-// continuous AddAbility$ lines of the slice use.
+// continuous AddAbility$ lines use.
 //
 // A reason that is still raised is asserted as such: the parser must not accept a line the server
 // cannot run yet (the activation path pays the cost). Each such test names what is missing.
@@ -60,7 +60,7 @@ bool hasReason(const QStringList &reasons, const QString &reason)
 } // namespace
 
 // A granted Pump that unattaches the granting card and grants a prevention keyword (Blinding Powder):
-// t8-313 taught the grant to run an `Unattach<OriginalHost/...>` cost.
+// the grant runs an `Unattach<OriginalHost/...>` cost.
 TEST(ContinuousGrantedCosts, PumpWithUnattachCostAndPreventionKeyword)
 {
     const CardFace f =
@@ -95,7 +95,7 @@ TEST(ContinuousGrantedCosts, LoyaltyEffectWithStaticGrant)
 }
 
 // A granted Pump paid with the untap symbol: `{3}, {Q}` (Umbral Mantle).
-// The activation untaps the receiving creature for the `Q` (#3657).
+// The activation untaps the receiving creature for the `Q`.
 TEST(ContinuousGrantedCosts, PumpWithUntapCost)
 {
     const CardFace f =
@@ -106,7 +106,7 @@ TEST(ContinuousGrantedCosts, PumpWithUntapCost)
 }
 
 // A granted Token paid by removing two counters of a named type from the receiving permanent
-// (Sporoloth Ancient). The activation takes the counters off the receiver (#3657). Two such parts in one cost
+// (Sporoloth Ancient). The activation takes the counters off the receiver. Two such parts in one cost
 // are not paid, so that line stays manual.
 TEST(ContinuousGrantedCosts, TokenWithCounterCost)
 {
@@ -124,7 +124,7 @@ TEST(ContinuousGrantedCosts, TokenWithCounterCost)
 }
 
 // A granted Effect that hosts a prevention replacement for the cards it imprints and remembers
-// (Torrent of Lava): the granting card is imprinted (`ImprintCards$ OriginalHost`, #3546), the receiving
+// (Torrent of Lava): the granting card is imprinted (`ImprintCards$ OriginalHost`), the receiving
 // creature is remembered, and the line prevents 1 damage from the one to the other. An imprint form no
 // reader knows keeps the grant manual.
 TEST(ContinuousGrantedCosts, EffectWithPreventionReplacementReadsTheGrantorAsImprint)

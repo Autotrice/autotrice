@@ -1,5 +1,5 @@
 /** @file t8_771_trigger_always_event_test.cpp
- *  @brief T8-771: an Effect's `Mode$ Always | Static$ True` line that exiles the Effect once a remembered player has
+ *  @brief An Effect's `Mode$ Always | Static$ True` line that exiles the Effect once a remembered player has
  *         (no) counters of a kind, the line Miss Highwater writes.
  *  @ingroup Tests
  */

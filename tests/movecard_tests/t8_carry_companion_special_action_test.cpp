@@ -393,7 +393,7 @@ static void expectNamedOnlyToTheActor(const GameEventStorage &ges)
     EXPECT_FALSE(others.first().has_card_id()) << "it would tell which card is played later";
 }
 
-/// #3884: the card can come from a wish done by hand, so the others may not know it.
+/// The card can come from a wish done by hand, so the others may not know it.
 TEST_F(CompanionTest, ARefusalNamesTheCardOnlyToItsPlayer)
 {
     startGame();
@@ -426,7 +426,7 @@ TEST_F(CompanionTest, ThePaidActionIsToldWithoutTheCard)
     EXPECT_FALSE(paid.first().has_card_id());
 }
 
-/// #3885: once per game, so the next game in the same room starts afresh.
+/// Once per game, so the next game in the same room starts afresh.
 TEST_F(CompanionTest, TheNextGameChargesAgain)
 {
     startGame();
@@ -461,7 +461,7 @@ TEST_F(CompanionTest, FreshZonesGiveTheActionBack)
     EXPECT_NE(sideCard(QStringLiteral("Test Companion")), nullptr);
 }
 
-/// #3885: a rewind to before the action gives it back with the card and the mana.
+/// A rewind to before the action gives it back with the card and the mana.
 TEST_F(CompanionTest, ARestoredSnapshotGivesTheActionBack)
 {
     startGame();

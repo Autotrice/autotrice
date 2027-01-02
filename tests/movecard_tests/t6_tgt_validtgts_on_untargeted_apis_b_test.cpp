@@ -1,5 +1,5 @@
 /** @file t6_tgt_validtgts_on_untargeted_apis_b_test.cpp
- *  @brief TGT-VALIDTGTS-ON-UNTARGETED second pass: `ValidTgts$ Player` on Shuffle and Scry. The targeted player is who
+ *  @brief ValidTgts$ on untargeted APIs: `ValidTgts$ Player` on Shuffle and Scry. The targeted player is who
  *         shuffles or scries, so the arrow is read and the prompt goes to them. Card targets, a mixed selector and
  *         an optional arrow stay manual. Scripts are made-up cards.
  *  @ingroup Tests

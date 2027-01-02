@@ -59,7 +59,7 @@ public:
         shield.sourceName = sourceName;
         shield.preventAmount = amount;
         shield.preventCombatOnly = combatOnly;
-        // S5a: the shield's follow-up, run when it actually prevents damage (the amount is known then).
+        // The shield's follow-up, run when it actually prevents damage (the amount is known then).
         if (followUp.present) {
             shield.preventFollowUpPlayerId = followUpPlayerId;
             if (followUp.api == rules::ReplacementSpec::ShieldFollowUp::Api::GainLife) {
@@ -333,7 +333,7 @@ public:
                 return {};
             }
         }
-        // S5a: the shield's follow-up (`PreventionSubAbility$` with `ShieldEffectTarget$`), run when it prevents
+        // The shield's follow-up (`PreventionSubAbility$` with `ShieldEffectTarget$`), run when it prevents
         // damage. Its subject is worked out now: the shield is on one target.
         rules::ReplacementSpec::ShieldFollowUp followUp;
         int followUpPlayerId = -1;

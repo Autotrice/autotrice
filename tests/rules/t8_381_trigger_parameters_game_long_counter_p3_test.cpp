@@ -1,4 +1,4 @@
-// t8-381 p3: trigger parameters of the game-long counter (part 3): the remaining per-mode forms
+// Trigger parameters of the game-long counter (part 3): the remaining per-mode forms
 // `SacrificedOnce.BoonAmount`, `SpellCast.GameActivationLimit`, `SpellCast.OneOff`,
 // `TurnFaceUp.GameActivationLimit` and `Untaps.OneOff`. Scripts are made-up cards in Forge syntax; no card names are
 // branched on.

@@ -1,5 +1,5 @@
 /** @file gap_queue_test.cpp
- *  @brief GAP-QUEUE: a finished game's gap report goes into the submission queue as a gap_report item (not
+ *  @brief A finished game's gap report goes into the submission queue as a gap_report item (not
  *         rate limited, capped), and nothing is queued when nothing was recorded or automation is off.
  *  @ingroup Tests
  */

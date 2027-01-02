@@ -1,5 +1,5 @@
 /** @file t8_650_repeat_loops_optional_passes_and_defined_cards_test.cpp
- *  @brief T8-650: RepeatEach over `DefinedCards$ Remembered.<type>` and `RememberedLKI`. Made-up scripts only.
+ *  @brief RepeatEach over `DefinedCards$ Remembered.<type>` and `RememberedLKI`. Made-up scripts only.
  *  @ingroup Tests
  */
 

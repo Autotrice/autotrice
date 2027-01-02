@@ -1,4 +1,4 @@
-// Q7a: symbolic stat comparisons (cmcEQX / cmcLEY / powerEQX ...), negated attributes, shares-color references and
+// Symbolic stat comparisons (cmcEQX / cmcLEY / powerEQX ...), negated attributes, shares-color references and
 // the Remembered / IsTriggerRemembered / TriggeredCards selectors. Facts are made up; no card names from any set.
 
 #include <gtest/gtest.h>

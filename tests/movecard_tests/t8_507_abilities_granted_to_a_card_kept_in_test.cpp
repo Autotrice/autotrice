@@ -1,5 +1,5 @@
 /** @file t8_507_abilities_granted_to_a_card_kept_in_test.cpp
- *  @brief t8-507: a card kept in exile keeps the trigger or activated ability an Animate granted it until it next
+ *  @brief A card kept in exile keeps the trigger or activated ability an Animate granted it until it next
  *         changes zones. The granted trigger's controller is the card's owner, a face-down card gets nothing, and
  *         undo takes the grant back. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

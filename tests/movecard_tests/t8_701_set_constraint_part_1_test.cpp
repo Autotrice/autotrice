@@ -543,7 +543,7 @@ TEST_F(SetConstraintTest, OneSearchedCreaturePerCreatureControlled)
     EXPECT_EQ(countIn(p, ZoneNames::TABLE, "Test Bear"), 1);
 }
 
-// #4302: SameNameAsEach$ matches a card's printings by its real name, whichever of them is on the battlefield.
+// SameNameAsEach$ matches a card's printings by its real name, whichever of them is on the battlefield.
 TEST_F(SetConstraintTest, AnAlternateTitleSharesItsNameWithTheRealCard)
 {
     server.library.addEdition("1 C Test Bear @Some Artist ${\"flavorName\": \"Test Cub\"}\n");

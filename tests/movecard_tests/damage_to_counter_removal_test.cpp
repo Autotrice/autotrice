@@ -1,5 +1,5 @@
 /** @file damage_to_counter_removal_test.cpp
- *  @brief F2-7: "if damage would be dealt to this, prevent that damage and remove a +1/+1 counter from it". Damage of
+ *  @brief "if damage would be dealt to this, prevent that damage and remove a +1/+1 counter from it". Damage of
  *         one combat step is one event (CR 510.2), damage that can't be prevented still costs the counter (CR 615.12),
  *         and the creature's controller orders the line with a prevention shield before anything changes (CR 616.1).
  *         Made-up cards.
@@ -344,7 +344,7 @@ protected:
         return deal(ges);
     }
 
-    /// #2347: a multi-blocker attack first asks the attacking player to divide its damage (CR 510.1c), which blocks
+    /// A multi-blocker attack first asks the attacking player to divide its damage (CR 510.1c), which blocks
     /// the deal. Answers that question with the first division offered; the blockers' damage is what these tests read.
     Response::ResponseCode dealDividing()
     {
@@ -523,7 +523,7 @@ TEST_F(DamageToCounterRemovalTest, CombatAsksBeforeDealing)
     EXPECT_NE(onTable(0, "Test Bear"), nullptr);
 
     const int prompt = game->getPendingResolve()->promptId;
-    EXPECT_EQ(deal(), Response::RespOk); // G14: asking again while the choice waits is no refusal
+    EXPECT_EQ(deal(), Response::RespOk); // Asking again while the choice waits is no refusal
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(game->getPendingResolve()->promptId, prompt);
 
@@ -760,7 +760,7 @@ TEST_F(DamageToCounterRemovalTest, TheCounterGoingMakesTheDamageLethal)
     EXPECT_EQ(ghost->getDamage(), 0);
 }
 
-// A line about damage to its own card says nothing about damage to anything else (#4372).
+// A line about damage to its own card says nothing about damage to anything else.
 TEST_F(DamageToCounterRemovalTest, ALineAboutItsOwnCardLeavesOtherDamageAlone)
 {
     startGame();

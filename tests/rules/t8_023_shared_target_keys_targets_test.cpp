@@ -1,4 +1,4 @@
-// t8-023-shared-target-keys-targets: the shared target reader judges a link's target shape once for every API.
+// The shared target reader judges a link's target shape once for every API.
 // The player terms a mass effect may target are the ones the shared picker enforces (whose turn it is, more lands),
 // an effect whose handler acts on each arrow may take several targets, and `Defined$ Targeted` beside `ValidTgts$`
 // names the same arrow. Scripts are made-up cards.
@@ -40,7 +40,7 @@ TEST(T8_023SharedTargetKeysTargetsTest, MassEffectTargetsThePlayersThePickerRest
     EXPECT_TRUE(supported("DestroyAll | ValidTgts$ Player.Opponent+Active | ValidCards$ Creature"));
     EXPECT_TRUE(supported("DamageAll | ValidTgts$ Player.withMoreLandsThanYou | ValidCards$ Creature | NumDmg$ 1"));
     EXPECT_TRUE(supported("PumpAll | ValidTgts$ Player.Opponent+Active | ValidCards$ Creature | NumAtt$ 1"));
-    // #2759: DestroyAll takes one card target too (Strip Bare), but not a list naming both kinds.
+    // DestroyAll takes one card target too (Strip Bare), but not a list naming both kinds.
     EXPECT_FALSE(hasReason("DestroyAll | ValidTgts$ Creature | ValidCards$ Creature", "targets:DestroyAll"));
     EXPECT_TRUE(hasReason("DestroyAll | ValidTgts$ Creature,Player | ValidCards$ Creature", "targets:DestroyAll"));
     // On the other mass effects a card target is still something else: they act on the targeted player's permanents.

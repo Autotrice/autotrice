@@ -1,5 +1,5 @@
 /** @file divided_damage_test.cpp
- *  @brief Divided damage (PROMPT-S5): DividedAsYouChoose$ asks the caster to split the damage among the targets
+ *  @brief Divided damage: DividedAsYouChoose$ asks the caster to split the damage among the targets
  *         through a DIVIDE prompt; bad splits are refused, undo is one unit. Made-up cards.
  *  @ingroup Tests
  */
@@ -249,7 +249,7 @@ TEST_F(DividedDamageTest, SplitAmongCardsAndPlayerThenUndo)
     EXPECT_EQ(life(players[1]), 40);
 }
 
-/// #4372: each hit is asked about on its own while the damage is planned. One creature the server can't damage leaves
+/// Each hit is asked about on its own while the damage is planned. One creature the server can't damage leaves
 /// all of it to the players, and the same creature where it isn't hit leaves none.
 TEST_F(DividedDamageTest, DamageToEachCreatureIsAllOrNothing)
 {

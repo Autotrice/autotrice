@@ -81,7 +81,7 @@ const char *kScripts[][2] = {
                         "A:SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | ExileFaceDown$ True | "
                         "RememberChanged$ True | SubAbility$ DBMan\n"
                         "SVar:DBMan:DB$ Manifest | Defined$ Remembered | Amount$ 2\n"},
-    // KW-CLOAK: a face-down 2/2 with ward {2} that a creature card can be turned face up from for its mana cost.
+    // A face-down 2/2 with ward {2} that a creature card can be turned face up from for its mana cost.
     {"cloak", "Name:Test Cloaker\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Cloak | Amount$ 1\n"},
     {"cloaktop", "Name:Test Cloak Top\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Cloak | Defined$ TopOfLibrary\n"},
     {"cloakremember",
@@ -91,7 +91,7 @@ const char *kScripts[][2] = {
                         "A:SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | ExileFaceDown$ True | "
                         "RememberChanged$ True | SubAbility$ DBCloak\n"
                         "SVar:DBCloak:DB$ Cloak | Defined$ Remembered | Amount$ 2\n"},
-    // CHOICE-ZONE: Scroll of Fate's pick from the caster's own hand.
+    // Scroll of Fate's pick from the caster's own hand.
     {"manifesthand", "Name:Test Manifest Hand\nManaCost:2 U\nTypes:Sorcery\n"
                      "A:SP$ Manifest | Choices$ Card.YouCtrl | ChoiceZone$ Hand\n"},
     // The pick is a Remembered producer: a later link reads the picked cards.
@@ -308,7 +308,7 @@ TEST_F(ManifestTest, SupportChecks)
     // Defined$ Remembered is read by the chain check (an earlier link must have remembered), not by a lone link.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Manifest | Defined$ Remembered")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Manifest | Defined$ Self")).isEmpty());
-    // #2236 made Shuffle$ True on a remembered pile a no-op (supported); shuffling the library after taking its top
+    // Shuffle$ True on a remembered pile is a no-op (supported); shuffling the library after taking its top
     // card still stays manual.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Manifest | Defined$ Remembered | Shuffle$ True")),
               QStringList{});
@@ -316,7 +316,7 @@ TEST_F(ManifestTest, SupportChecks)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ManifestDread | RememberManifested$ True")), QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ ManifestDread | DefinedPlayer$ TargetedController")).isEmpty());
-    // #2148 made Incubate Times$ N supported (one Incubator per repeat); a negative repeat count stays manual.
+    // Incubate Times$ N is supported (one Incubator per repeat); a negative repeat count stays manual.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Incubate | Amount$ 2 | Times$ 2")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Incubate | Amount$ 2 | Times$ -1")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Manifest")), nullptr);
@@ -665,7 +665,7 @@ TEST_F(ManifestTest, ManifestRememberedCardsFromExileHonoursAmountAndUndoes)
     EXPECT_EQ(sizeOf(players[0], ZoneNames::EXILE), 0);
 }
 
-// ---- KW-CLOAK: DB$ Cloak puts a card onto the battlefield face down as a 2/2 with ward {2}; a creature card can be
+// ---- DB$ Cloak puts a card onto the battlefield face down as a 2/2 with ward {2}; a creature card can be
 // turned face up for its mana cost (CR 701.58). ----
 
 namespace
@@ -716,7 +716,7 @@ TEST_F(ManifestTest, CloakSupportChecks)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | RememberCloaked$ True")), QStringList{});
     // Forms the server does not resolve stay manual with a reason.
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Choices$ Card.OppCtrl")).isEmpty());
-    // #2148 made Cloak Tapped$ True supported (the cloaked card enters tapped); a non-flag value stays manual.
+    // Cloak Tapped$ True is supported (the cloaked card enters tapped); a non-flag value stays manual.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Tapped$ True")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Tapped$ Maybe")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Defined$ Self")).isEmpty());
@@ -829,7 +829,7 @@ TEST_F(ManifestTest, CloakedNonCreatureCannotBeTurnedFaceUp)
     EXPECT_EQ(poolOf(players[0], QStringLiteral("u")), 1) << "nothing is paid";
 }
 
-// #4124: everyone is sent the row, so it must not tell what kind of card lies there.
+// Everyone is sent the row, so it must not tell what kind of card lies there.
 TEST_F(ManifestTest, AFaceDownNonCreatureGoesToTheCreatureRow)
 {
     startGame();
@@ -843,7 +843,7 @@ TEST_F(ManifestTest, AFaceDownNonCreatureGoesToTheCreatureRow)
     EXPECT_EQ(down[0]->getY(), 0);
 }
 
-// CHOICE-ZONE: Scroll of Fate's `Choices$ Card.YouCtrl | ChoiceZone$ Hand` asks only the caster, manifests the
+// Scroll of Fate's `Choices$ Card.YouCtrl | ChoiceZone$ Hand` asks only the caster, manifests the
 // picked hand card face down and undoes as one unit.
 TEST_F(ManifestTest, ManifestFromHandChoicesAsksTheCasterAndUndoes)
 {
@@ -872,7 +872,7 @@ TEST_F(ManifestTest, ManifestFromHandChoicesAsksTheCasterAndUndoes)
     EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand);
 }
 
-// CLOAK-CHOICES: `Cloak | Choices$ Card.YouCtrl` asks the caster, cloaks the picked hand card and undoes as one unit.
+// `Cloak | Choices$ Card.YouCtrl` asks the caster, cloaks the picked hand card and undoes as one unit.
 TEST_F(ManifestTest, CloakFromHandChoicesCloaksThePickAndUndoes)
 {
     startGame();
@@ -895,7 +895,7 @@ TEST_F(ManifestTest, CloakFromHandChoicesCloaksThePickAndUndoes)
     EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand);
 }
 
-// CHOICE-ZONE: the hand pick is a Remembered producer, so a later link reads the picked card (the produced flag is
+// The hand pick is a Remembered producer, so a later link reads the picked card (the produced flag is
 // set like the library path's) and the whole resolve undoes as one unit.
 TEST_F(ManifestTest, ManifestFromHandChoicesFeedsALaterRememberedLinkAndUndoes)
 {

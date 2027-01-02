@@ -1,5 +1,5 @@
 /** @file t5_repl_dmg_body_b_test.cpp
- *  @brief t5b-repl-dmg-body-b: a DamageDone run chain still binds `ReplaceCount$DamageAmount` and now also runs
+ *  @brief A DamageDone run chain still binds `ReplaceCount$DamageAmount` and now also runs
  *         DealDamage (reflect), ImmediateTrigger, ChangeZone and RemoveCounter links, with undo.
  *         Uses made-up scripts only.
  *  @ingroup Tests
