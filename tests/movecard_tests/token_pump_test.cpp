@@ -1,5 +1,5 @@
 /** @file token_pump_test.cpp
- *  @brief W11-TOKEN-PUMP: PumpKeywords/PumpDuration on Token, and a TokenAmount read from an earlier target.
+ *  @brief PumpKeywords/PumpDuration on Token, and a TokenAmount read from an earlier target.
  *  @ingroup Tests
  */
 

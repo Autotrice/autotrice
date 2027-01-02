@@ -12,7 +12,7 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
-/// A8: the one place a sacrifice cost's candidate list is built from a player's battlefield.
+/// The one place a sacrifice cost's candidate list is built from a player's battlefield.
 namespace costparts
 {
 

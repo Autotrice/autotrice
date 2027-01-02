@@ -459,7 +459,7 @@ TEST_F(AnimateImprintedTriggerTest, ASecondResolveDoesNotGrantTheEarlierTokenThe
     EXPECT_EQ(offers(players[0]).size(), 1) << "the earlier token's trigger is offered once, not once per resolve";
 }
 
-// #4395: the second resolve's Animate acts only on the token it made; each token returns its own exiled card.
+// The second resolve's Animate acts only on the token it made; each token returns its own exiled card.
 TEST_F(AnimateImprintedTriggerTest, EachResolveGrantsOnlyItsOwnTokenTheTrigger)
 {
     BARON_AND_DEAD_BEAR()
@@ -506,7 +506,7 @@ TEST_F(AnimateImprintedTriggerTest, EachResolveGrantsOnlyItsOwnTokenTheTrigger)
     EXPECT_EQ(count(players[0], ZoneNames::EXILE, QStringLiteral("Test Bear")), 0);
 }
 
-// #4395: a later resolve that asks for every imprinted card still gets the permanent's full set.
+// A later resolve that asks for every imprinted card still gets the permanent's full set.
 TEST_F(AnimateImprintedTriggerTest, ALaterResolveStillSeesEveryTokenThePermanentImprinted)
 {
     startGame();

@@ -80,7 +80,7 @@ TEST(TriggerSpec, WatcherShapesTheServerCannotJudgeNameTheirReason)
     EXPECT_EQ(
         specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.nonPurple | Execute$ X").unsupported,
         QStringList{"valid:nonPurple"});
-    // ATTACHED-BY-VALID: EnchantedBy is judged now.
+    // EnchantedBy is judged now.
     EXPECT_TRUE(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.EnchantedBy | Execute$ X")
                     .unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | Execute$ X").unsupported,
@@ -92,7 +92,7 @@ TEST(TriggerSpec, WatcherShapesTheServerCannotJudgeNameTheirReason)
                      "TriggerZones$ Ante | Execute$ X")
                   .unsupported,
               QStringList{"trigger-zone:TriggerZones.Ante"});
-    // A graveyard or command-zone watcher is judged (TRIGGER-PARAMS-REST); the zone list says where it may sit.
+    // A graveyard or command-zone watcher is judged; the zone list says where it may sit.
     const TriggerSpec grave = specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature | "
                                      "TriggerZones$ Graveyard | NoResolvingCheck$ True | Execute$ X");
     EXPECT_TRUE(grave.unsupported.isEmpty());
@@ -203,7 +203,7 @@ TEST(TriggerSpecPhase, UntapIsNotReadyButCleanupIs)
     EXPECT_EQ(untap.phase, -1);
     EXPECT_FALSE(untap.phaseReady);
     EXPECT_TRUE(untap.unsupported.contains("trigger-param:Phase.Phase"));
-    // t8-500: the server waits in cleanup for its triggers, so an ordinary line there is read.
+    // The server waits in cleanup for its triggers, so an ordinary line there is read.
     const TriggerSpec cleanup = phaseSpec("Phase$ Cleanup");
     EXPECT_EQ(cleanup.phase, 11);
     EXPECT_TRUE(cleanup.phaseReady);
@@ -219,7 +219,7 @@ TEST(TriggerSpecPhase, OtherParametersAreNotReady)
     EXPECT_FALSE(presentSecond.phaseReady);
     EXPECT_TRUE(presentSecond.unsupported.contains("trigger-param:Phase.IsPresent3"));
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | PlayerTurn$ True").phaseReady);
-    // #1954: OpponentTurn$ True is the shared gate's Condition$ NotPlayerTurn, so the mode may read it.
+    // OpponentTurn$ True is the shared gate's Condition$ NotPlayerTurn, so the mode may read it.
     const TriggerSpec opponentTurn = phaseSpec("Phase$ Upkeep | OpponentTurn$ True");
     EXPECT_TRUE(opponentTurn.phaseReady);
     EXPECT_TRUE(opponentTurn.unsupported.isEmpty()) << opponentTurn.unsupported.join(", ").toStdString();
@@ -333,10 +333,6 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
             }
         }
     }
-    // #4282 added Championed, #4297 the ExcessDamage spelling of DamageDone.
-    // #4136 added DamagePreventedOnce. #3436 added Vote. #3460 added BecomesPlotted. #2793 added PayCumulativeUpkeep.
-    // #2496 added Foretell and PayLife. #2138 added Destroyed, ManifestDread and SearchedLibrary, and the
-    // AttackerUnblockedOnce, BlockersDeclared, ManaAdded and SpellAbilityCopy spellings of existing modes.
     EXPECT_EQ(lines(names), lines(QSet<QString>{"AbilityCast",
                                                 "Adapt",
                                                 "Always",
@@ -593,7 +589,7 @@ TEST(TriggerModeTable, CycledReadsItsParametersAndKeepsLimitsManual)
     EXPECT_TRUE(first.unsupported.isEmpty());
     EXPECT_EQ(first.activationLimit, 1);
     EXPECT_TRUE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").unsupported.isEmpty());
-    // A hand watcher is a watcher too (t8-147): a card can carry a static trigger while it waits in hand.
+    // A hand watcher is a watcher too: a card can carry a static trigger while it waits in hand.
     EXPECT_TRUE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Hand | Execute$ X").unsupported.isEmpty());
     EXPECT_FALSE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Ante | Execute$ X").unsupported.isEmpty());
 }
@@ -620,7 +616,7 @@ TEST(TriggerModeTable, ChangesZoneAllReadsZonesAndKeepsLimitsManual)
     EXPECT_TRUE(any.destinationZones.isEmpty());
     const TriggerSpec limited = specOf("Mode$ ChangesZoneAll | ValidCards$ Card.YouOwn | Destination$ Battlefield | "
                                        "ActivationLimit$ 1 | Execute$ X");
-    // ACTIVATION-LIMIT (#240): the spec lets ActivationLimit$ through; checkTrigger keeps the trigger manual.
+    // The spec lets ActivationLimit$ through; checkTrigger keeps the trigger manual.
     EXPECT_TRUE(limited.supported());
     const TriggerSpec ante = specOf("Mode$ ChangesZoneAll | ValidCards$ Card | Destination$ Ante | Execute$ X");
     EXPECT_TRUE(ante.unsupported.contains("trigger-zone:Destination.Ante"));
@@ -747,7 +743,7 @@ TEST(TriggerModeTable, DiscardedReadsCardAndPlayerAndKeepsCauseManual)
     EXPECT_EQ(other.player, TriggerSpec::PlayerFilter::Opponent);
     EXPECT_TRUE(other.supported()) << other.unsupported.join(",").toStdString();
     EXPECT_TRUE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").supported());
-    // A hand watcher is a watcher too (t8-147); Ante is a Forge zone the server has no place for.
+    // A hand watcher is a watcher too; Ante is a Forge zone the server has no place for.
     EXPECT_TRUE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Hand | Execute$ X").supported());
     EXPECT_FALSE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Ante | Execute$ X").supported());
 }
@@ -824,10 +820,10 @@ TEST(TriggerModeTable, BecomesTargetValiantTrueIsOncePerTurnOtherValuesStayManua
     EXPECT_TRUE(odd.unsupported.contains("trigger-param:BecomesTarget.Valiant"));
     EXPECT_EQ(odd.activationLimit, 0);
     const TriggerSpec first = specOf("Mode$ BecomesTarget | ValidTarget$ Card.Self | FirstTime$ True | Execute$ X");
-    EXPECT_FALSE(first.unsupported.contains("trigger-param:BecomesTarget.FirstTime")); // supported since H9b
+    EXPECT_FALSE(first.unsupported.contains("trigger-param:BecomesTarget.FirstTime")); // supported
 }
 
-// M1-3 / t8-500: Phase$ Untap is read only on `Static$ True` lines (and an Effect's own ending line); Phase$
+// Phase$ Untap is read only on `Static$ True` lines (and an Effect's own ending line); Phase$
 // Cleanup is read for ordinary lines too, since the server waits there for the step's triggers.
 TEST(TriggerSpec, UntapNeedsStaticTrue)
 {

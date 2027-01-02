@@ -1,6 +1,6 @@
 // Branch BranchConditionSVar, cards A: Faramir's "attacked you this turn" count reads the triggered player's attacks;
 // Grisly Sigil and Haunting Voyage are accepted; Goblin Welder (a Remembered/Imprinted SVar$ sum) is accepted
-// (t8-1032). Scripts are trimmed copies of the Forge cards.
+//. Scripts are trimmed copies of the Forge cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

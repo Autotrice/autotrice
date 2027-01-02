@@ -1,5 +1,5 @@
 /** @file t8_367_card_valued_references_choosecard_forms_p1_test.cpp
- *  @brief T8-367 (part 1): the ChooseCard forms read through the shared card and player references, resolved by the
+ *  @brief The ChooseCard forms read through the shared card and player references, resolved by the
  *         server: a graveyard pool of the cards an earlier link targeted with the chosen player choosing, each
  *         chooser limited to the cards of their left neighbour, and an amount counted from the targeted player.
  *         Uses made-up scripts only.

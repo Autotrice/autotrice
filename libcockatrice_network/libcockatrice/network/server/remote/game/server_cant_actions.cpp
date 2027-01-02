@@ -16,6 +16,7 @@
 #include <libcockatrice/rules/cant_action_static.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/link_specs/cant_actions_link_spec.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules
@@ -39,7 +40,7 @@ bool anyStatic(Server_Game *game,
         return false;
     }
     BoardEvalScope evalScope(game, library);
-    // The scope's static index lists every face-up permanent printing a static line (#4654), so a board of
+    // The scope's static index lists every face-up permanent printing a static line, so a board of
     // vanilla permanents costs nothing here.
     if (const BoardEvalCache *index = scopeStaticIndex(game, library)) {
         for (const BoardEvalCache::StaticCardRef &ref : index->cardsWithStatics) {
@@ -118,7 +119,7 @@ int drawLimit(const Server_Player *player)
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *card, const EffectStaticSource *effect) {
-                  const rules::CantDrawStatic spec = rules::CantDrawStatic::parse(ability);
+                  const rules::CantDrawStatic spec = rules::cachedCantDrawStatic(face, ability);
                   if (!spec.isSupported() || !spec.affects(controller == player)) {
                       return false;
                   }
@@ -149,7 +150,7 @@ bool drawsFromBottom(const Server_Player *player)
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *card, const EffectStaticSource *) {
-                  const rules::DrawFromBottomStatic spec = rules::DrawFromBottomStatic::parse(ability);
+                  const rules::DrawFromBottomStatic spec = rules::cachedDrawFromBottomStatic(face, ability);
                   if (!spec.isSupported() || !spec.affects(controller == player)) {
                       return false;
                   }
@@ -203,7 +204,7 @@ bool canLeave(const Server_Card *card,
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *effect) {
-                  const rules::CantSacrificeStatic spec = rules::CantSacrificeStatic::parse(ability);
+                  const rules::CantSacrificeStatic spec = rules::cachedCantSacrificeStatic(face, ability);
                   // `Mode$ CantSacrifice` stops a sacrifice, `Mode$ CantExile` an exile.
                   if (!spec.isSupported() || spec.exile != exile) {
                       return false;
@@ -251,7 +252,9 @@ bool canLeave(const Server_Card *card,
             if (line.uncertain || line.ability.api != QLatin1String("CantSacrifice")) {
                 continue;
             }
-            const rules::CantSacrificeStatic spec = rules::CantSacrificeStatic::parse(line.ability);
+            const rules::CantSacrificeStatic spec = line.face
+                                                        ? rules::cachedCantSacrificeStatic(*line.face, line.ability)
+                                                        : rules::CantSacrificeStatic::parse(line.ability);
             Server_Player *controller = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
             const bool causeMatches = spec.cause == rules::CantSacrificeStatic::Cause::Any ||
                                       (forCost && spec.cause == rules::CantSacrificeStatic::Cause::ForCost) ||
@@ -299,17 +302,15 @@ bool canCrew(const Server_Card *card)
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *effect) {
                   // Crew and Saddle share the payment: a `CantCrew` in a combined combat mode stops both.
-                  if (!ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts).contains(QLatin1String("CantCrew"))) {
+                  const rules::CantModeCardStatic spec = rules::cachedCantCrewStatic(face, ability);
+                  if (!spec.present) {
                       return false;
                   }
-                  const rules::ValidSelector selector = rules::ValidSelector::parse(
-                      rules::CantActionsLinkSpec(ability).validCard(QStringLiteral("Card")));
-                  if (!selector.unsupported.isEmpty() ||
-                      !selectorMatches(selector, *library, card, controller, source, effect)) {
+                  if (!spec.card.unsupported.isEmpty() ||
+                      !selectorMatches(spec.card, *library, card, controller, source, effect)) {
                       return false;
                   }
-                  if (!conditionHolds(game, *library, players, rules::StaticCondition::parseParams(ability), face,
-                                      controller, source)) {
+                  if (!conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
                       return false;
                   }
                   stopped = true;
@@ -338,7 +339,7 @@ bool canPhase(const Server_Card *card, bool phaseOut)
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *effect) {
-                  const rules::CantPhaseStatic spec = rules::CantPhaseStatic::parse(ability);
+                  const rules::CantPhaseStatic spec = rules::cachedCantPhaseStatic(face, ability);
                   if (!spec.isSupported() || spec.phaseOut != phaseOut ||
                       !selectorMatches(spec.card, *library, card, controller, source, effect)) {
                       return false;
@@ -378,26 +379,23 @@ bool canTransform(const Server_Card *card)
     }
     const QList<Server_Player *> players = livePlayers(game);
     bool stopped = false;
-    anyStatic(
-        game, *library,
-        [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
-            const Server_Card *source, const EffectStaticSource *effect) {
-            if (!ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts).contains(QLatin1String("CantTransform"))) {
-                return false;
-            }
-            const rules::ValidSelector selector =
-                rules::ValidSelector::parse(rules::CantActionsLinkSpec(ability).validCard(QStringLiteral("Card")));
-            if (!selector.unsupported.isEmpty() ||
-                !selectorMatches(selector, *library, card, controller, source, effect)) {
-                return false;
-            }
-            if (!conditionHolds(game, *library, players, rules::StaticCondition::parseParams(ability), face, controller,
-                                source)) {
-                return false;
-            }
-            stopped = true;
-            return true;
-        });
+    anyStatic(game, *library,
+              [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
+                  const Server_Card *source, const EffectStaticSource *effect) {
+                  const rules::CantModeCardStatic spec = rules::cachedCantTransformStatic(face, ability);
+                  if (!spec.present) {
+                      return false;
+                  }
+                  if (!spec.card.unsupported.isEmpty() ||
+                      !selectorMatches(spec.card, *library, card, controller, source, effect)) {
+                      return false;
+                  }
+                  if (!conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                      return false;
+                  }
+                  stopped = true;
+                  return true;
+              });
     return !stopped;
 }
 
@@ -419,7 +417,7 @@ bool canPutCounter(const Server_Card *card, const QString &counterType)
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *effect) {
-                  const rules::CantPutCounterStatic spec = rules::CantPutCounterStatic::parse(ability);
+                  const rules::CantPutCounterStatic spec = rules::cachedCantPutCounterStatic(face, ability);
                   if (!spec.isSupported() || !spec.hasCard || !spec.stopsCounter(counterType)) {
                       return false;
                   }
@@ -448,7 +446,7 @@ bool canPutPlayerCounter(const Server_Player *player, const QString &counterName
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *effect) {
-                  const rules::CantPutCounterStatic spec = rules::CantPutCounterStatic::parse(ability);
+                  const rules::CantPutCounterStatic spec = rules::cachedCantPutCounterStatic(face, ability);
                   if (!spec.isSupported() || !spec.hasPlayer || !spec.stopsCounter(counterName)) {
                       return false;
                   }
@@ -483,7 +481,7 @@ bool canBecomeMonarch(const Server_Player *player)
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *) {
-                  const rules::CantBecomeMonarchStatic spec = rules::CantBecomeMonarchStatic::parse(ability);
+                  const rules::CantBecomeMonarchStatic spec = rules::cachedCantBecomeMonarchStatic(face, ability);
                   if (!spec.isSupported() || !spec.affects(controller == player) ||
                       !conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
                       return false;
@@ -555,7 +553,7 @@ bool canBeCopied(const Server_Card *card)
     }
     const QList<Server_Player *> players = livePlayers(game);
     for (const rules::ScriptAbility &ability : face->statics) {
-        const rules::CantBeCopiedStatic spec = rules::CantBeCopiedStatic::parse(ability);
+        const rules::CantBeCopiedStatic spec = rules::cachedCantBeCopiedStatic(*face, ability);
         if (spec.isSupported() && conditionHolds(game, *library, players, spec.condition, *face, controller, card)) {
             return false;
         }
@@ -578,7 +576,7 @@ bool canDiscard(const Server_Player *player, const Server_Player *causePlayer)
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *) {
-                  const rules::CantDiscardStatic spec = rules::CantDiscardStatic::parse(ability);
+                  const rules::CantDiscardStatic spec = rules::cachedCantDiscardStatic(face, ability);
                   if (!spec.isSupported() || !spec.affects(controller == player) ||
                       !conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
                       return false;
@@ -612,7 +610,7 @@ bool legendRuleApplies(const Server_Card *card)
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *effect) {
-                  const rules::IgnoreLegendRuleStatic spec = rules::IgnoreLegendRuleStatic::parse(ability);
+                  const rules::IgnoreLegendRuleStatic spec = rules::cachedIgnoreLegendRuleStatic(face, ability);
                   if (!spec.isSupported()) {
                       return false;
                   }

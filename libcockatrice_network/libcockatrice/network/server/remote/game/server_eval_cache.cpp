@@ -263,7 +263,7 @@ void ensureStaticIndex(BoardEvalCache &cache)
             cache.anyAbilityChange = true;
         }
     }
-    // CS6: the effects bound to one spell on the stack are not in effectStaticSources, but a walk of that spell has
+    // The effects bound to one spell on the stack are not in effectStaticSources, but a walk of that spell has
     // them.
     for (const EffectStaticSource &effect : scopedEffectStaticSources(cache.game, *cache.library)) {
         if (effect.face && rules::staticMayCarry(*effect.face, effect.ability, QStringLiteral("RemoveKeyword"))) {

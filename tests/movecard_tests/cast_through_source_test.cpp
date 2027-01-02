@@ -1,5 +1,5 @@
 /** @file cast_through_source_test.cpp
- *  @brief M1-4: SpellCast through this permanent's permission, MayPlaySource (16 cards)
+ *  @brief SpellCast through this permanent's permission, MayPlaySource (16 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

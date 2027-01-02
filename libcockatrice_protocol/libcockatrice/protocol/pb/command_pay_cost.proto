@@ -37,13 +37,13 @@ message Command_PayCost {
     // ability token) remembers it for `Count$xPaid` when it resolves. Absent with an X cost: the server can't price
     // it (reason `cost:X`) and amounts that read X stay manual.
     optional sint32 x = 6;
-    // KICKER (ALT-S3): how many times the spell is kicked (Kicker: 0 or 1; Multikicker: any number). The kicker cost is
+    // KICKER: how many times the spell is kicked (Kicker: 0 or 1; Multikicker: any number). The kicker cost is
     // added that many times and the spell remembers the count for `Count$Kicked` / `Count$TimesKicked`. Absent: kicked
     // is unknown and amounts or conditions that read it stay manual.
     optional sint32 kicks = 7;
     // Pay the spell's Buyback cost too; when it resolves it returns to its owner's hand instead of the graveyard.
     optional bool buyback = 8;
-    // ALT-COST: pay the spell's `Mode$ AlternativeCost` static (a free cast "if you control a commander", a life
+    // Pay the spell's `Mode$ AlternativeCost` static (a free cast "if you control a commander", a life
     // payment, ...) instead of its mana cost. The server checks the static's condition and refuses when it doesn't
     // hold; commander tax, cost modifiers, kicker and Buyback still apply on top. Absent: the full mana cost.
     optional bool alt_cost = 9;
@@ -53,12 +53,12 @@ message Command_PayCost {
     // The client can show Response_PayCost.restriction_refusals. Without it the server never refuses a chosen
     // payment for its restriction (it warns instead).
     optional bool understands_restriction_refusal = 11;
-    // PREVIEW-ZONE: when `preview` is true, price a card still in another zone of the sender (e.g. `hand`,
+    // When `preview` is true, price a card still in another zone of the sender (e.g. `hand`,
     // `command`, `grave`, `rfg`) without moving it to the stack. Ignored unless `preview` is true.
     optional string zone = 12;
     // Active face name to price for split/adventure/MDFC cards during a `preview` from another zone.
     optional string active_face = 13;
-    // CAST-OPTION: the cast option chosen for this cast, by the key a card's cast-option list gave it
+    // The cast option chosen for this cast, by the key a card's cast-option list gave it
     // (Response_CardSupport.alt_costs[].option: "normal", "alt:0", "granted-alt:0", "kw:Flashback:0", "perm:...",
     // "cleave").
     // The server prices only that option and stores it on the spell. Absent or empty: the normal cost when it is
@@ -67,6 +67,6 @@ message Command_PayCost {
     // never guessed; only an unresolved choice between several options is refused ("choose how to cast it, or pay it
     // by hand"). `alt_cost` remains a shorthand for the sole alternative cost when there is exactly one.
     optional string cast_option = 14;
-    // AUTO-TAP: permanent card IDs the caster pinned/excluded from the server's auto-tap suggestion (preview only).
+    // Permanent card IDs the caster pinned/excluded from the server's auto-tap suggestion (preview only).
     repeated sint32 excluded_source_ids = 15;
 }

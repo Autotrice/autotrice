@@ -1,6 +1,6 @@
 /** @file cumulative_upkeep_test.cpp
- *  @brief K:Cumulative upkeep expands to an Upkeep trigger: age counter, then sacrifice unless the cost x counters is paid
- *         (KW-CUMULATIVE-UPKEEP). Scripts are made-up cards in Forge syntax plus real cards when FORGE_CARDSFOLDER is set.
+ *  @brief K:Cumulative upkeep expands to an Upkeep trigger: age counter, then sacrifice unless the cost x counters is
+ *paid . Scripts are made-up cards in Forge syntax plus real cards when FORGE_CARDSFOLDER is set.
  *  @ingroup Tests
  */
 
@@ -391,7 +391,7 @@ TEST(CumulativeUpkeepParse, ExpandsToAnUpkeepTriggerWithAgeCounterThenSacrificeU
     EXPECT_TRUE(support.keywordLines[0].parsed);
     EXPECT_TRUE(support.keywordLines[1].parsed);
     EXPECT_FALSE(support.keywordLines[2].parsed);
-    // Both triggers are supported: S3a1 owes a life cost once for each age counter (PayLife<N> x counters).
+    // Both triggers are supported: an unless cost owes a life cost once for each age counter (PayLife<N> x counters).
     QList<rules::AbilitySupport> triggerSupport;
     for (const rules::AbilitySupport &ability : support.abilities) {
         if (ability.source.startsWith(QStringLiteral("T:"))) {
@@ -446,7 +446,7 @@ TEST_F(CumulativeUpkeepTest, AgeCounterEachUpkeepAndThePaymentScalesWithIt)
 
 TEST_F(CumulativeUpkeepTest, ManaAndLifeCostRepeatsWithTheAgeCounters)
 {
-    // t8-077: "Pay {B} and 1 life" is the whole cost once per age counter, mana included.
+    // "Pay {B} and 1 life" is the whole cost once per age counter, mana included.
     startGame();
     Server_Card *wall = put(players[0], "Test Dark Wall");
     ASSERT_NE(wall, nullptr);
@@ -563,7 +563,7 @@ TEST_F(CumulativeUpkeepTest, ALifeCostIsOwedOncePerAgeCounterAndUndoReturnsIt)
     EXPECT_EQ(players[0]->getLifeTotal(), 39) << "the life comes back";
 }
 
-// t8-644: a counter put on another permanent is paid once per age counter, each time with its own pick.
+// A counter put on another permanent is paid once per age counter, each time with its own pick.
 TEST_F(CumulativeUpkeepTest, ACounterOnAnotherPermanentIsPaidOncePerAgeCounter)
 {
     startGame();
@@ -598,7 +598,7 @@ TEST_F(CumulativeUpkeepTest, ACounterOnAnotherPermanentIsPaidOncePerAgeCounter)
     EXPECT_EQ(bonus(), 1) << "undo takes both back as one unit";
 }
 
-// t8-319: the upkeep cost is flipping a coin; flipping pays it, so the permanent stays and the flip undoes with it.
+// The upkeep cost is flipping a coin; flipping pays it, so the permanent stays and the flip undoes with it.
 TEST_F(CumulativeUpkeepTest, FlippingACoinPaysTheUpkeepAndUndoes)
 {
     startGame();
@@ -616,7 +616,7 @@ TEST_F(CumulativeUpkeepTest, FlippingACoinPaysTheUpkeepAndUndoes)
     EXPECT_EQ(ageOf(wall), 0);
 }
 
-// t8-319: the upkeep cost is exiling the top card of the library, once per age counter.
+// The upkeep cost is exiling the top card of the library, once per age counter.
 TEST_F(CumulativeUpkeepTest, ExilingTheTopCardPaysTheUpkeepPerAgeCounter)
 {
     startGame();
@@ -644,7 +644,7 @@ TEST_F(CumulativeUpkeepTest, ExilingTheTopCardPaysTheUpkeepPerAgeCounter)
     EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
 }
 
-// t8-319: the upkeep cost is gaining control of a land the payer does not control.
+// The upkeep cost is gaining control of a land the payer does not control.
 TEST_F(CumulativeUpkeepTest, GainingControlOfALandPaysTheUpkeepAndUndoes)
 {
     startGame();
@@ -667,7 +667,7 @@ TEST_F(CumulativeUpkeepTest, GainingControlOfALandPaysTheUpkeepAndUndoes)
     EXPECT_TRUE(taken) << "the opponent's land is now under the payer's control";
 }
 
-// t8-319: with two age counters each pick takes a different land, so the payer ends up with all three.
+// With two age counters each pick takes a different land, so the payer ends up with all three.
 TEST_F(CumulativeUpkeepTest, GainingControlIsPaidOncePerAgeCounterWithDifferentLands)
 {
     startGame();
@@ -698,7 +698,7 @@ TEST_F(CumulativeUpkeepTest, GainingControlIsPaidOncePerAgeCounterWithDifferentL
     EXPECT_EQ(forestsOf(1), 0);
 }
 
-// t8-319: two age counters owe two lands; with only one left the cost can't be paid and the permanent is sacrificed.
+// Two age counters owe two lands; with only one left the cost can't be paid and the permanent is sacrificed.
 TEST_F(CumulativeUpkeepTest, GainingControlNeedsAsManyLandsAsAgeCounters)
 {
     startGame();

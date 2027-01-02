@@ -1,5 +1,5 @@
 /** @file play_permission_grants_test.cpp
- *  @brief FLASHBACK-GRANT: effects and statics that give graveyard cards Flashback, `ReplaceGraveyard$ Exile`, and the
+ *  @brief Effects and statics that give graveyard cards Flashback, `ReplaceGraveyard$ Exile`, and the
  *         play permissions of an Effect that remember a chosen, imprinted or graveyard card, carry a gate or last as
  *         long as their source is controlled. Made-up cards in Forge syntax.
  *  @ingroup Tests
@@ -356,7 +356,7 @@ TEST(PlayPermissionGrantsSupport, NearMissesStayManual)
     const QString yard = "S:Mode$ Continuous | Affected$ Sorcery.YouOwn | AffectedZone$ Graveyard | ";
     EXPECT_TRUE(card(yard + "AddKeyword$ Flashback").isEmpty());
     EXPECT_TRUE(card(yard + "AddKeyword$ Flashback:R").isEmpty()) << "a plain-mana flashback cost is read (R2b)";
-    // A granted Flashback whose cost the server can't pay is no longer carried as informational (#4248): it reports
+    // A granted Flashback whose cost the server can't pay is no longer carried as informational: it reports
     // the family by name, and another keyword beside it still stays manual.
     const QStringList sacrificeCost = card(yard + "AddKeyword$ Flashback:Sac<1/Creature>");
     EXPECT_TRUE(sacrificeCost.contains(QStringLiteral("zone-keyword:Flashback")))

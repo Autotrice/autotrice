@@ -66,7 +66,7 @@ const QString kPlusCounter = QStringLiteral("P1P1");
 const QString kDrawKey = QStringLiteral("draw");
 const QString kRecruit = QStringLiteral("Recruit");
 const QString kSoldierScript = QStringLiteral("w_1_1_human_soldier");
-// CY3: the discard half of a connive whose draw a replacement body changed. The resolver inserts this link after the
+// The discard half of a connive whose draw a replacement body changed. The resolver inserts this link after the
 // draw's effects and pauses before it, so it reads the hand the draw really left. It crosses the pause as ids.
 const QString kStage = QStringLiteral("ConniveStage");
 const QString kStageCtrl = QStringLiteral("ConniveCtrl");
@@ -76,25 +76,20 @@ const QString kStageSubject = QStringLiteral("ConniveSubject");
 const QString kStageRest = QStringLiteral("ConniveRest");
 
 // The stage link: which half of one creature's connive runs next, and the creatures still to connive after it.
-rules::LinkBuilder stageLink(const QString &stage, int controllerId, int subjectId, int num)
+rules::ConniveStageLink stageLink(const QString &stage, int controllerId, int subjectId, int num)
 {
-    return rules::LinkBuilder::db("Connive")
-        .param(kStage, stage)
-        .param(kStageCtrl, controllerId)
-        .param(kStageSubject, subjectId)
-        .param("ConniveNum", num);
+    return rules::ConniveStageLink{
+        .stage = stage,
+        .controllerId = controllerId,
+        .subjectId = subjectId,
+        .num = num,
+    };
 }
 
-rules::ScriptAbility withRest(rules::LinkBuilder builder, const QList<int> &rest)
+rules::ScriptAbility withRest(rules::ConniveStageLink link, const QList<int> &rest)
 {
-    if (!rest.isEmpty()) {
-        QStringList ids;
-        for (int id : rest) {
-            ids.append(QString::number(id));
-        }
-        builder.param(kStageRest, ids.join(QLatin1Char(',')));
-    }
-    return builder.build();
+    link.rest = rest;
+    return link.toAbility();
 }
 
 QList<int> restOf(const rules::ScriptAbility &link)
@@ -288,7 +283,7 @@ public:
         return {QStringLiteral("Connive"), kRecruit};
     }
 
-    // CY3: the draw half of a connive whose draw a body replaces. Each outcome is a body run that reads the real top of
+    // The draw half of a connive whose draw a body replaces. Each outcome is a body run that reads the real top of
     // the library, so a draw replaced by the same body several times runs one body per stage: this link plans the
     // first and a draw stage plans the rest against the library the first left. The last stage ends in the discard.
     QString planReplacedDraw(const rules::ScriptAbility &link,
@@ -329,10 +324,12 @@ public:
                                                                drawPlan.loseLife));
         }
         if (split) {
-            out.continuation =
-                stageLink("Draw", controller->getPlayerId(), subjectId, num).param("ConniveLeft", left - 1).build();
+            rules::ConniveStageLink next = stageLink(QStringLiteral("Draw"), controller->getPlayerId(), subjectId, num);
+            next.left = left - 1;
+            out.continuation = next.toAbility();
         } else {
-            out.continuation = stageLink("Discard", controller->getPlayerId(), subjectId, num).build();
+            out.continuation =
+                stageLink(QStringLiteral("Discard"), controller->getPlayerId(), subjectId, num).toAbility();
         }
         out.continuationRefusal =
             QStringLiteral("a draw replacement changes the cards %1 draws before discarding, and this chain can't "
@@ -341,7 +338,7 @@ public:
         return {};
     }
 
-    // CY3: the later draws of a connive N whose draw was replaced more than once, planned on the live library.
+    // The later draws of a connive N whose draw was replaced more than once, planned on the live library.
     QString planDrawStage(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
         const rules::ConniveLinkSpec linkSpec{link};
@@ -403,7 +400,7 @@ public:
         return planReplacedDraw(link, ctx, controller, subjectId, num, left, counters, drawPlan, out);
     }
 
-    // CY3: discard N against the live hand, then a +1/+1 counter per nonland card discarded (CR 701.50a). The creature
+    // Discard N against the live hand, then a +1/+1 counter per nonland card discarded (CR 701.50a). The creature
     // may have left since; the cards' types are still read from the discarded cards (CR 701.50b).
     QString planDiscardStage(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
@@ -635,7 +632,7 @@ public:
                                    QStringLiteral("resolve"));
             return text;
         }
-        // CY3: a replacing body changes the hand the draw leaves in ways that are not known while planning, so with
+        // A replacing body changes the hand the draw leaves in ways that are not known while planning, so with
         // outcomes the discard is a continuation link the resolver pauses before. Recruit keeps refusing bodies.
         const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
             ctx.game, *ctx.library, controller, num + extra,
@@ -709,10 +706,8 @@ public:
                 return why;
             }
             if (replaced > 0) {
-                const rules::ScriptAbility tokenLink = rules::LinkBuilder::db("Token")
-                                                           .param("TokenScript", kSoldierScript)
-                                                           .param("TokenAmount", replaced)
-                                                           .build();
+                const rules::ScriptAbility tokenLink =
+                    rules::TokenLink{.tokenScript = kSoldierScript, .tokenAmount = replaced}.toAbility();
                 effectsupport::TokenPlan tokenPlan;
                 tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
                 if (const QString reason = effectsupport::planTokens(*ctx.library, tokenLink, tokenPlan);
@@ -728,9 +723,9 @@ public:
         }
         const bool canDraw = drawPlan.draws > 0 && !deck->getCards().isEmpty();
         if (!recruit && canDraw && ctx.canPauseAfter) {
-            // P1b: draw first, then ask the discard against the hand the draw really left (CR 701.50a), so the drawn
-            // card is a card the player sees and can pick like any other. The discard stage is the same link CY3 uses
-            // for a replaced draw; the draw, the discard and the counter stay separate undo steps.
+            // Draw first, then ask the discard against the hand the draw really left (CR 701.50a), so the drawn
+            // card is a card the player sees and can pick like any other. The discard stage is the same link a replaced
+            // connive draw uses for a replaced draw; the draw, the discard and the counter stay separate undo steps.
             out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, nullptr, QList<int>(), 0, 0,
                                                                drawPlan.draws, drawPlan.loseLife));
             out.continuation = withRest(stageLink("Discard", controller->getPlayerId(), subject->getId(), num), rest);

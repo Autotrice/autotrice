@@ -1,5 +1,5 @@
 /** @file equipforms_test.cpp
- *  @brief Equip keyword cost forms: Equip keyword cost forms
+ *  @brief Equip keyword cost forms
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -60,7 +60,7 @@ bool AttachSpec::Enchant::allowsPlayer(int playerId, int controllerId) const
 bool AttachSpec::parseEquip(const QString &keyword, Equip &out)
 {
     const QStringList f = keyword.split(QLatin1Char(':'));
-    // KW-FORTIFY (CR 702.67): `Fortify:<cost>` is the Equip shape aimed at a land you control.
+    // CR 702.67: `Fortify:<cost>` is the Equip shape aimed at a land you control.
     const bool fortify = !f.isEmpty() && f.first() == QLatin1String("Fortify");
     if (f.size() < 2 || (f.first() != QLatin1String("Equip") && !fortify) || f.at(1).trimmed().isEmpty()) {
         return false;
@@ -102,6 +102,8 @@ bool AttachSpec::parseEquip(const QString &keyword, Equip &out)
             out.activationLimit = value.toInt();
         } else if (key == QLatin1String("ReduceCost") || key == QLatin1String("RaiseCost")) {
             out.hasReduceCost = true;
+        } else if (key == QLatin1String("Alternate")) {
+            out.alternate = true;
         }
     }
     return true;
@@ -143,6 +145,53 @@ void AttachSpec::synthesizeReconfigure(CardFace &face)
         face.statics.append(ScriptAbility::parse(
             QStringLiteral("Mode$ Continuous | Affected$ Card.Self | RemoveType$ Creature | "
                            "IsPresent$ Card.Self+Attached | Description$ Reconfigure: not a creature while attached")));
+    }
+}
+
+void AttachSpec::synthesizeAlternateCosts(CardFace &face)
+{
+    const QString key = QStringLiteral("AlternateCost");
+    const qsizetype lines = face.abilities.size();
+    for (qsizetype i = 0; i < lines; ++i) {
+        if (face.abilities[i].kind != QLatin1String("AB") || !face.abilities[i].has(key)) {
+            continue;
+        }
+        const QString cost = face.abilities[i].param(key).trimmed();
+        face.abilities[i].params.removeIf([&key](const auto &param) { return param.first == key; });
+        ScriptAbility other = face.abilities[i];
+        for (auto &param : other.params) {
+            if (param.first == QLatin1String("Cost")) {
+                param.second = cost;
+            } else if (param.first == QLatin1String("SpellDescription")) {
+                param.second += QStringLiteral(" (alternate cost)");
+            }
+        }
+        face.abilities.append(other);
+    }
+    const qsizetype keywords = face.keywords.size();
+    for (qsizetype i = 0; i < keywords; ++i) {
+        Equip equip;
+        if (!parseEquip(face.keywords[i], equip)) {
+            continue;
+        }
+        QString cost;
+        QStringList kept;
+        const QStringList pairs = equip.extras.split(QStringLiteral(" | "), Qt::SkipEmptyParts);
+        for (const QString &pair : pairs) {
+            if (pair.section(QLatin1Char('$'), 0, 0).trimmed() == key) {
+                cost = pair.section(QLatin1Char('$'), 1).trimmed();
+            } else {
+                kept.append(pair);
+            }
+        }
+        if (cost.isEmpty()) {
+            continue;
+        }
+        QStringList fields = face.keywords[i].split(QLatin1Char(':'));
+        fields[1] = cost;
+        kept.append(QStringLiteral("Alternate$ True"));
+        fields[4] = kept.join(QStringLiteral(" | "));
+        face.keywords.append(fields.join(QLatin1Char(':')));
     }
 }
 
@@ -223,7 +272,7 @@ bool AttachSpec::parseAbility(const CardFace *face, const ScriptAbility &line, A
         out.cost = Cost::forSpell(*face, line);
     }
     out.validTgts = line.param(QStringLiteral("ValidTgts")).trimmed();
-    // CURSE-ATTACH: a bare `Player`/`Opponent` ValidTgts (a Curse's synthetic ability) names a player, not a card
+    // A bare `Player`/`Opponent` ValidTgts (a Curse's synthetic ability) names a player, not a card
     // type; ValidSelector::parse would call it unsupported (as parseEnchant already knows for `K:Enchant:Player`).
     if (!out.validTgts.isEmpty() && ValidSelector::parsePlayerWord(out.validTgts) == ValidSelector::PlayerWord::None) {
         out.tgts = ValidSelector::parse(out.validTgts);
@@ -282,7 +331,7 @@ bool AttachSpec::activatedAbility(const CardFace &face, int index, ScriptAbility
             return true;
         }
     }
-    // KW-CREW: the Crew keywords follow the Equip ones.
+    // The Crew keywords follow the Equip ones.
     for (const QString &keyword : face.keywords) {
         int power = 0;
         int limit = 0;
@@ -291,14 +340,14 @@ bool AttachSpec::activatedAbility(const CardFace &face, int index, ScriptAbility
             return true;
         }
     }
-    // KW-STATION: the Station keywords follow the Crew ones.
+    // The Station keywords follow the Crew ones.
     for (const QString &keyword : face.keywords) {
         if (isStation(keyword) && n-- == 0) {
             out = stationAsAbility();
             return true;
         }
     }
-    // KW-SADDLE: the Saddle keywords follow the Station ones.
+    // The Saddle keywords follow the Station ones.
     for (const QString &keyword : face.keywords) {
         int power = 0;
         if (parseSaddle(keyword, power) && n-- == 0) {
@@ -306,7 +355,7 @@ bool AttachSpec::activatedAbility(const CardFace &face, int index, ScriptAbility
             return true;
         }
     }
-    // KW-CRAFT: the Craft keywords follow the Saddle ones.
+    // The Craft keywords follow the Saddle ones.
     for (const QString &keyword : face.keywords) {
         const CraftSpec craft = CraftSpec::parse(keyword);
         if (craft.present && n-- == 0) {

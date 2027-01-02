@@ -1,4 +1,4 @@
-// B3: ChangeZone WithCounters and AttachedTo, in the parser's support check.
+// ChangeZone WithCounters and AttachedTo, in the parser's support check.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -65,9 +65,9 @@ TEST(ChangezoneCountersAttachedSpecTest, LibrarySearchOtherAttachedShapesStayMan
     const char *search = "Origin$ Library | Destination$ Battlefield | ChangeType$ Aura.YouOwn | ChangeNum$ 1 | ";
     EXPECT_FALSE(supported(QByteArray(search).append("AttachedTo$ ChosenCard").constData()));
     EXPECT_FALSE(supported(QByteArray(search).append("AttachedTo$ Self | Tapped$ True").constData()));
-    // AttachedToPlayer$ Targeted on a library search is supported since B5 (#1425).
+    // AttachedToPlayer$ Targeted on a library search is supported.
     EXPECT_TRUE(supported(QByteArray(search).append("AttachedToPlayer$ Targeted").constData()));
-    // B5 reads AttachedToPlayer$ Targeted; another host is manual.
+    // The parser reads AttachedToPlayer$ Targeted; another host is manual.
     EXPECT_FALSE(supported(QByteArray(search).append("AttachedToPlayer$ You").constData()));
     EXPECT_FALSE(
         supported("Origin$ Library | Destination$ Hand | ChangeType$ Aura.YouOwn | ChangeNum$ 1 | AttachedTo$ Self"));

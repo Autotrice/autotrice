@@ -1,5 +1,5 @@
 /** @file t8_296_urza_lands_server_test.cpp
- *  @brief t8-296: `Count$UrzaLands.A.B` reads land subtypes (CR 205.3i) from the battlefield facts, so a face-down
+ *  @brief `Count$UrzaLands.A.B` reads land subtypes (CR 205.3i) from the battlefield facts, so a face-down
  *         permanent (CR 708.2) counts as typeless, a phased-out one (CR 702.26b) is not on the board, and a copy
  *         (CR 707.2) or a type-changing static is judged by what the permanent is now. `Count$Initiative.A.B` reads the
  *         designation (CR 725). Both run through the real Urza's Mine / Tower / Power Plant and Sarevok's Tome mana

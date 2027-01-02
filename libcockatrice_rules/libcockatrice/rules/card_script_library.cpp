@@ -230,7 +230,7 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
     QStringList nonLandSubtypes;
     QString mode;
     QList<QPair<QString, QString>> flavorNames; ///< (face name, alternate name) of each FlavorName variant
-    QList<FaceStub> stubs;                      ///< Q3c: the type line and mana cost of each face
+    QList<FaceStub> stubs;                      ///< The type line and mana cost of each face
     for (const QString &raw : text.split(QLatin1Char('\n'))) {
         const QString line = raw.trimmed();
         if (line == QLatin1String("ALTERNATE") || line.startsWith(QLatin1String("SPECIALIZE:"))) {

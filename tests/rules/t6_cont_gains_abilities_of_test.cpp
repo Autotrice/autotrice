@@ -1,7 +1,6 @@
-// t6-cont-gains-abilities-of: a Continuous `GainsAbilitiesOf$` line names only the keys it cannot read. The first
-// pass read `GainsAbilitiesOfDefined$ Self|ChosenCard`, the `GainsValidAbilities$ Activated...` filters and the
-// Battlefield / Graveyard / Exile zones; this pass attributes each refusal to its own key instead of reporting every
-// Gains* key on the line. Scripts are made-up cards.
+// A Continuous `GainsAbilitiesOf$` line names only the keys it cannot read: `GainsAbilitiesOfDefined$
+// Self|ChosenCard`, the `GainsValidAbilities$ Activated...` filters and the Battlefield / Graveyard / Exile zones are
+// read, and each refusal is attributed to its own key, not to every Gains* key on the line. Scripts are made-up cards.
 
 #include <algorithm>
 #include <gtest/gtest.h>
@@ -48,7 +47,7 @@ TEST(T6ContGainsAbilitiesOfTest, EveryKeyTheGainReadsIsQuiet)
 
 TEST(T6ContGainsAbilitiesOfTest, AnUnreadSiblingKeyNamesOnlyItself)
 {
-    // The gain reads ManaConversion$ (#3750), but not this value: the keys it did read stay quiet.
+    // The gain reads ManaConversion$, but not this value: the keys it did read stay quiet.
     const QStringList reasons =
         reasonsOf(kGains + QStringLiteral("GainsAbilitiesOf$ Creature | GainsValidAbilities$ Activated | "
                                           "ManaConversion$ Nonsense"));
@@ -58,7 +57,7 @@ TEST(T6ContGainsAbilitiesOfTest, AnUnreadSiblingKeyNamesOnlyItself)
 
 TEST(T6ContGainsAbilitiesOfTest, ALinkSelectorNamesTheLink)
 {
-    // Since #2904 the cards exiled with the source are read in exile (Dark Impostor), and only there.
+    // The cards exiled with the source are read in exile (Dark Impostor), and only there.
     const QStringList exiled = reasonsOf(kGains + QStringLiteral("GainsAbilitiesOf$ Creature.ExiledWithSource | "
                                                                  "GainsAbilitiesOfZones$ Exile"));
     EXPECT_TRUE(exiled.isEmpty()) << exiled.join(',').toStdString();
@@ -77,7 +76,7 @@ TEST(T6ContGainsAbilitiesOfTest, AZoneOutsideTheWalkNamesTheZone)
 
 TEST(T6ContGainsAbilitiesOfTest, GainsFormsTheServerDoesNotRunStillNameTheirKey)
 {
-    // #2494 reads GainsTriggerAbsOf$, so it is no longer one of these.
+    // GainsTriggerAbsOf$ is read, so it is not one of these.
     EXPECT_TRUE(
         reasonsOf(kGains + QStringLiteral("GainsAbilitiesOf$ Creature | GainsTriggerAbsOf$ Creature")).isEmpty());
     // GainsAbilitiesLimitPerTurn$ N is read (the activate path counts it), so it is no longer one of these.

@@ -1,5 +1,5 @@
-// B4: ChangeZone Origin.Stack, Defined Parent, Origin.Command/Exile.
-// Q2c: an Effect exiles itself from the command zone (its triggers live there by default), and ExileFaceDown moves
+// ChangeZone Origin.Stack, Defined Parent, Origin.Command/Exile.
+// An Effect exiles itself from the command zone (its triggers live there by default), and ExileFaceDown moves
 // from the hand, the library or the top of the library. Scripts are made-up cards.
 
 #include "test_helpers.h"
@@ -77,7 +77,7 @@ TEST(ChangezoneStackParentSpecTest, CommandZoneCommanderPickStillWorks)
 TEST(ChangezoneStackParentSpecTest, CommandZoneExileSelfStaysManual)
 {
     // The ChangeZone handler moves a card out of the command zone only onto the battlefield (or as a commander pick),
-    // so a `Defined$ Self` exile from there stays manual (#2298). An Effect's end-of-life exile is read separately
+    // so a `Defined$ Self` exile from there stays manual. An Effect's end-of-life exile is read separately
     // (EffectStaticSelfExileEndsTheEffect below).
     EXPECT_FALSE(supported("ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile"));
     EXPECT_TRUE(supported("ChangeZone | Defined$ Self | Origin$ Command | Destination$ Battlefield"));
@@ -126,7 +126,7 @@ TEST(ChangezoneStackParentSpecTest, LibrarySearchExilesFaceDown)
 {
     EXPECT_TRUE(supported("ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
                           "ExileFaceDown$ True | Mandatory$ True"));
-    // ZO1: the named top card could already be exiled face down.
+    // The named top card could already be exiled face down.
     EXPECT_TRUE(supported("ChangeZone | Defined$ TopOfLibrary | Origin$ Library | Destination$ Exile | "
                           "ExileFaceDown$ True"));
 }

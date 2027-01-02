@@ -1,4 +1,4 @@
-// t5b-cont-gains-abilities-of: the Continuous `GainsAbilitiesOf$` family. The offer path reads
+// The Continuous `GainsAbilitiesOf$` family. The offer path reads
 // `GainsAbilitiesOfDefined$ Self|ChosenCard` and the `GainsValidAbilities$ Activated...` filter; the forms it cannot
 // run (per-turn limits, triggered abilities, full-text copies, remembered/exiled links) keep a reason.
 // Scripts are made-up cards; the shapes are the ones Forge cards use.
@@ -104,7 +104,7 @@ TEST(T5ContGainsAbilitiesOfTest, EveryOtherFormStaysManual)
 
 TEST(T5ContGainsAbilitiesOfTest, GainsTriggerAbsOfIsRead)
 {
-    // #2494 reads the trigger half of the gain; its selector is judged like GainsAbilitiesOf$.
+    // The trigger half of the gain is read; its selector is judged like GainsAbilitiesOf$.
     const QStringList reasons =
         reasonsOf(kGains + QStringLiteral("GainsAbilitiesOf$ Creature | GainsTriggerAbsOf$ Creature"));
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();

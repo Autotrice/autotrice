@@ -1,5 +1,5 @@
 /** @file undo_authority_guard_test.cpp
- *  @brief #4657: the state delta undoes a resolve, not the effect handlers (docs/undo-authority.md). Counts the
+ *  @brief The state delta undoes a resolve, not the effect handlers (docs/undo-authority.md). Counts the
  *         handlers that still override checkUndo()/undo(); the limit only goes down.
  *  @ingroup Tests
  */

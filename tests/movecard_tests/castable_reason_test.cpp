@@ -1,5 +1,5 @@
 /** @file castable_reason_test.cpp
- *  @brief CASTABLE-REASON: ServerInfo_PlayPermission.reason for cards the controller may cast from exile and the
+ *  @brief ServerInfo_PlayPermission.reason for cards the controller may cast from exile and the
  *         graveyard right now (impulse, foretell, adventure, plot, flashback, escape), and none when they may not.
  *         Warp is not tracked by the server, so it is not listed.
  *  @ingroup Tests

@@ -805,7 +805,7 @@ private:
                 ctx.remembered->produced = true;
             }
             if (imprint) {
-                // CHOSEN-STATE: the revealed hand cards stay readable as `Imprinted` (on the source permanent, or in
+                // The revealed hand cards stay readable as `Imprinted` (on the source permanent, or in
                 // this resolve's memory when the source is a spell).
                 for (Server_Card *c : cards) {
                     if (!ctx.remembered->imprinted.contains(c)) {

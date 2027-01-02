@@ -1,4 +1,4 @@
-// t8-399 Condition gates (part 3): the shared gate reads `Condition$ Foretold` as a cast flag (the spell was cast
+// Condition gates (part 3): the shared gate reads `Condition$ Foretold` as a cast flag (the spell was cast
 // after being foretold). `Condition$ Surge` is one too (the surge cost was paid). Paliano's draft-chosen colour stays
 // manual: the server has no draft. Scripts are made-up Forge syntax, except the card shapes the coverage dump listed
 // (Poison the Cup, A-Alrund's Epiphany, Crush of Tentacles, Paliano, the High City).

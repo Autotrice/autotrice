@@ -1,5 +1,5 @@
 /** @file t8_513_loops_that_change_a_different_player_each_test.cpp
- *  @brief T8-513: a RepeatEach over players whose body discards and/or sacrifices changes a different player each
+ *  @brief A RepeatEach over players whose body discards and/or sacrifices changes a different player each
  *         pass. The second pass must not be refused because the first pass changed another player's hand or board.
  *         Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
@@ -83,13 +83,13 @@ const char *kScripts[][2] = {
      "EQ1 | RepeatSubAbility$ DBSac\n"
      "SVar:DBSac:DB$ LoseLife | LifeAmount$ 5 | Defined$ Player.IsRemembered\n"
      "SVar:X:Count$Blessing.1.0\n"},
-    // #2451: a count of the player's creatures, then a sacrifice of a fixed size.
+    // A count of the player's creatures, then a sacrifice of a fixed size.
     {"toll", "Name:Test Toll\nManaCost:B\nTypes:Sorcery\n"
              "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBLose\n"
              "SVar:DBLose:DB$ LoseLife | LifeAmount$ X | Defined$ Player.IsRemembered | SubAbility$ DBSac\n"
              "SVar:DBSac:DB$ Sacrifice | SacValid$ Creature | Defined$ Player.IsRemembered\n"
              "SVar:X:Count$Valid Creature.RememberedPlayerCtrl\n"},
-    // #2451, Pox's end: the same player sacrifices twice in one pass.
+    // Pox's end: the same player sacrifices twice in one pass.
     {"twice", "Name:Test Twice\nManaCost:B\nTypes:Sorcery\n"
               "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBCreature\n"
               "SVar:DBCreature:DB$ Sacrifice | SacValid$ Creature | Defined$ Player.IsRemembered | "
@@ -236,8 +236,8 @@ protected:
     }
 };
 
-// Fraying's shape: pass 1 discards and sacrifices; pass 2 asks the same of a different player. Before T8-513 the
-// second pass was refused because pass 1 had changed another player's hand/board.
+// Fraying's shape: pass 1 discards and sacrifices; pass 2 asks the same of a different player. The
+// second pass is not refused just because pass 1 changed another player's hand/board.
 TEST_F(T8_513LoopsTest, DiscardThenSacrificeRunsForEveryPlayer)
 {
     startGame();
@@ -385,7 +385,7 @@ TEST_F(T8_513LoopsTest, VonaAscendingOnResolutionTakesTheLoop)
     }
 }
 
-// #2451: losing life leaves the board alone, so the sacrifice after the count still runs for every player.
+// Losing life leaves the board alone, so the sacrifice after the count still runs for every player.
 TEST_F(T8_513LoopsTest, ASacrificeAfterALifeLossCountRunsForEveryPlayer)
 {
     startGame();
@@ -400,7 +400,7 @@ TEST_F(T8_513LoopsTest, ASacrificeAfterALifeLossCountRunsForEveryPlayer)
     }
 }
 
-// #2451: the second sacrifice can't be asked, so the card is called manual up front and resolving it changes nothing.
+// The second sacrifice can't be asked, so the card is called manual up front and resolving it changes nothing.
 TEST_F(T8_513LoopsTest, ASecondSacrificeByTheSamePlayerIsManualAndChangesNothing)
 {
     startGame();

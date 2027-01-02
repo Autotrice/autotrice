@@ -1,4 +1,4 @@
-// T8-265 (part 4): sub-ability keys of a loop body, and remembered card stats as amounts. A RepeatEach body
+// Sub-ability keys of a loop body, and remembered card stats as amounts. A RepeatEach body
 // that branches (FlipCoin heads/win, ImmediateTrigger execute) or reads a static named by an Effect must be judged
 // by what the branch or static reads, not as an amount of the link that names it. Scripts are card shapes, not
 // card names.

@@ -287,7 +287,7 @@ TEST(WheelsSupportTest, ModeHandAndTheActivatorPayerAreSupported)
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ Hand | Defined$ Player")), QStringList{});
-    // #2413 made Mode$ RevealTgtChoose supported (the link's target picks); a mode with no reader stays manual.
+    // Mode$ RevealTgtChoose is supported (the link's target picks); a mode with no reader stays manual.
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ RevealTgtDiscard | Defined$ You")).isEmpty());
     // Outside a SpellCast trigger nobody is the activator.

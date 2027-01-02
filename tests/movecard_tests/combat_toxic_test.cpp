@@ -1,5 +1,5 @@
 /** @file combat_toxic_test.cpp
- *  @brief Combat damage from a creature with Toxic: Combat damage from a creature with Toxic
+ *  @brief Combat damage from a creature with Toxic
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -313,12 +313,12 @@ TEST_F(CombatToxicTest, ExplicitAssignmentsAddThePoisonToo)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdDealCombatDamage(cmd, rc, ges), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
-    EXPECT_EQ(poisonOf(players[1]), 1); // CR 702.164, #4679
+    EXPECT_EQ(poisonOf(players[1]), 1); // CR 702.164
 }
 
 TEST_F(CombatToxicTest, ToxicPoisonsOutsideCommanderToo)
 {
-    startGame(false); // #2282: the poison counter exists in every format
+    startGame(false); // The poison counter exists in every format
     ASSERT_NE(players[1]->getPoisonCounterId(), -1);
     Server_Card *rat = attacker("Test Rat", "2/2");
     attackAndAdvance({rat});

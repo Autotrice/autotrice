@@ -1,4 +1,4 @@
-// t8-142: other amounts, small support-check pieces. Inline Count$ text is read where a named SVar was expected
+// Other amounts, small support-check pieces. Inline Count$ text is read where a named SVar was expected
 // (static P/T), and a leading '+' amount reads like the bare name. Scripts are made-up cards; no card names are
 // branched on.
 
@@ -82,7 +82,7 @@ TEST(T8142OtherAmounts, NegatedInlineCountStillNegates)
 }
 
 // The supported form did not widen to everything: a name that is no SVar is still named, and a count the server
-// cannot run stays manual. (The caster's own library is read since t8-635.)
+// cannot run stays manual. (The caster's own library is read.)
 TEST(T8142OtherAmounts, UnreadableAmountsStayManual)
 {
     const PtStatic missing =

@@ -305,7 +305,7 @@ TEST(ManaCostLoyaltyMillParseTest, FixedFormsAreRunAndTheRestStayManual)
     EXPECT_TRUE(reasons("T PayEnergy<1>").isEmpty());
     EXPECT_TRUE(reasons("T Mill<X>").size() == 1);
     EXPECT_FALSE(reasons("T PayEnergy<X>").isEmpty());
-    // automated by #1800 (MANA-BATTERY): a fixed counter of another type put on the source is paid too; X is not.
+    // automated: a fixed counter of another type put on the source is paid too; X is not.
     EXPECT_TRUE(reasons("AddCounter<1/CHARGE>").isEmpty());
     EXPECT_FALSE(reasons("AddCounter<X/CHARGE>").isEmpty());
     EXPECT_FALSE(reasons("AddCounter<X/LOYALTY>").isEmpty());
@@ -567,7 +567,7 @@ TEST_F(ManaCostLoyaltyMillTest, MillIsRefusedWithAShortLibraryAndNothingChanges)
     EXPECT_EQ(pool(players[0], "u"), 0);
 }
 
-// Pin (review-G5): a replacement that sends the milled cards elsewhere (a graveyard-to-exile line) refuses the tap,
+// A replacement that sends the milled cards elsewhere (a graveyard-to-exile line) refuses the tap,
 // and nothing is milled, tapped or added.
 TEST_F(ManaCostLoyaltyMillTest, MillIsRefusedWhenAReplacementChangesWhereTheCardsGo)
 {

@@ -1,4 +1,4 @@
-// t8-445: mana ability triggers and mana options. A `T:Mode$ TapsForMana` trigger whose effect is a mana link with a
+// Mana ability triggers and mana options. A `T:Mode$ TapsForMana` trigger whose effect is a mana link with a
 // `SubAbility$` rider (Barbflare Gremlin's damage, the `DB$ Mana | SubAbility$` shape) is now read: the rider runs with
 // the mana, judged by the same rider checks as an activated mana ability (riderRunnable). A rider the server cannot run
 // (a Pump, a conditional Mana chain, a RepeatEach loop, an OptionalDecider$, or a RestrictValid$ on the bonus) stays

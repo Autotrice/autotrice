@@ -1,4 +1,4 @@
-// t8-128: dynamic card/state predicates, the "count as" hidden keyword: a graveyard Continuous static adds a hidden
+// Dynamic card/state predicates, the "count as" hidden keyword: a graveyard Continuous static adds a hidden
 // keyword to its own card (`Pardic Firecat`: "CARDNAME count as Flame Burst."), and a `hasKeyword` selector reads it
 // (`Flame Burst`: `Count$ValidGraveyard Card.hasKeywordCARDNAME count as Flame Burst.`). Scripts are made-up cards.
 

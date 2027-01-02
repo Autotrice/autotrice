@@ -1,5 +1,5 @@
 /** @file t8_626_mana_triggers_with_effects_test.cpp
- *  @brief MANA-QW: TapsForMana triggers whose effect is `ManaReflected | ReflectProperty$ Produced` (Kinnan, Dictate of
+ *  @brief TapsForMana triggers whose effect is `ManaReflected | ReflectProperty$ Produced` (Kinnan, Dictate of
  *         Karametra) and `ManaReflected | ReflectProperty$ Is` abilities (Mox Amber, Plaza of Heroes), with the real
  *         Forge scripts; undo restores.
  *  @ingroup Tests

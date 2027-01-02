@@ -592,7 +592,7 @@ TEST_F(T8674Test, BothDrawsReplacedResolvesWithNothingRemembered)
     EXPECT_EQ(p0->getZones().value(ZoneNames::DECK)->getCards().size(), deck);
 }
 
-// The body names the other players but uses nobody's library (#4441).
+// The body names the other players but uses nobody's library.
 TEST_F(T8674Test, OtherPlayersDrawsAreRememberedAfterABodyThatOnlyNamesThem)
 {
     Server_Player *p0 = players[0];
@@ -633,7 +633,7 @@ TEST_F(T8674Test, OtherPlayersDrawsStayByHandAfterABodyThatDrawsFromTheirLibrari
     }
 }
 
-// #4441: Explosion of Riches with one player's draw replaced, whichever player that is: the draws before and after it
+// Explosion of Riches with one player's draw replaced, whichever player that is: the draws before and after it
 // are made and remembered, and undo takes everything back.
 TEST_F(T8674Test, OneReplacedDrawLeavesTheOthersRememberedInEveryPlayerOrder)
 {

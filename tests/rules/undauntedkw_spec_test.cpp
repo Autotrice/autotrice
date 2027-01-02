@@ -1,4 +1,4 @@
-// Undaunted keyword: Undaunted keyword
+// Undaunted keyword
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

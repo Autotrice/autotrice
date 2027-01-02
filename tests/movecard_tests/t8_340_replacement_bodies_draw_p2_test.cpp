@@ -1,5 +1,5 @@
 /** @file t8_340_replacement_bodies_draw_p2_test.cpp
- *  @brief t8-340-replacement-bodies-draw-p2: the Effect-held once-only Draw line ("the next time you would draw a
+ *  @brief The Effect-held once-only Draw line ("the next time you would draw a
  *         card this turn, ... instead", ending in the self-exile tail). The draw gate runs the body and then uses the
  *         Effect up; undo restores the draw, the body's result and the Effect as one unit. Uses made-up scripts only.
  *  @ingroup Tests

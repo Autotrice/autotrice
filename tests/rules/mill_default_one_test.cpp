@@ -1,4 +1,4 @@
-// MILL-DEFAULT-ONE: Forge mills one card when a Mill ability has no NumCards$. The parser writes that out.
+// Forge mills one card when a Mill ability has no NumCards$. The parser writes that out.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

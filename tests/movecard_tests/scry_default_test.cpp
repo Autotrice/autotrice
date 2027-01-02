@@ -180,11 +180,11 @@ TEST_F(ScryDefaultTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 0")), unreadable);
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 21")),
               QStringList{QStringLiteral("cap:Scry.ScryNum")});
-    // #2231 gave Surveil the same default (surveil 1); Dig still has none.
+    // Surveil has the same default (surveil 1); Dig still has none.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Surveil")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | ChangeNum$ 1")),
               QStringList{QStringLiteral("expr:Dig.DigNum")});
-    // M374: each opponent is asked their own "may"; a player the server can't ask one by one stays manual.
+    // Each opponent is asked their own "may"; a player the server can't ask one by one stays manual.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Scry | Defined$ Opponent | Optional$ True")), QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Scry | Defined$ TriggeredPlayer | Optional$ True"))
                     .contains(QStringLiteral("param:Scry.Optional")));
@@ -241,7 +241,7 @@ TEST_F(ScryDefaultTest, ManualShapesAskNothing)
     }
 }
 
-// M374: "each opponent may scry 1" asks each opponent their own question; a "no" scries nothing for them.
+// "each opponent may scry 1" asks each opponent their own question; a "no" scries nothing for them.
 TEST_F(ScryDefaultTest, EachOpponentIsAskedTheirOwnMay)
 {
     startGame();

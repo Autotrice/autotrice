@@ -1,5 +1,5 @@
 /** @file t8_628_zone_moves_entering_under_control_or_attacking_test.cpp
- *  @brief T8-628: a library search puts the found card onto the battlefield under a named player's control
+ *  @brief A library search puts the found card onto the battlefield under a named player's control
  *  (`GainControl$ Targeted`, Yavimaya Dryad).
  *  @ingroup Tests
  */

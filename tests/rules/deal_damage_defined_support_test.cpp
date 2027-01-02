@@ -1,5 +1,5 @@
 /** @file deal_damage_defined_support_test.cpp
- *  @brief DAMAGE-DEFINED: the card-valued `Defined$` forms DealDamage reads besides Targeted and TriggeredTarget
+ *  @brief The card-valued `Defined$` forms DealDamage reads besides Targeted and TriggeredTarget
  *         (Self, Enchanted, Equipped, Remembered, TriggeredCard, TriggeredAttacker; resolved by
  *         definedresolver::resolveCards in the server library). This covers the support-side gating in
  *         script_support.cpp; the resolve side is tests/movecard_tests/deal_damage_defined_test.cpp.
@@ -95,7 +95,7 @@ TEST(DealDamageDefinedTest, RememberedNeedsAnEarlierProducerInTheSameChain)
 
 TEST(DealDamageDefinedTest, RememberDamagedIsAProducerForDefinedRemembered)
 {
-    // DR2g: Defined$ Remembered after a RememberDamaged$ True link reads the damaged permanents.
+    // Defined$ Remembered after a RememberDamaged$ True link reads the damaged permanents.
     EXPECT_TRUE(reasonsForChain("A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | RememberDamaged$ True | "
                                 "SubAbility$ B\nSVar:B:DB$ Pump | Defined$ Remembered | NumAtt$ 1 | SubAbility$ C\n"
                                 "SVar:C:DB$ Cleanup | ClearRemembered$ True\n")

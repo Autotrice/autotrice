@@ -1,4 +1,4 @@
-// RevealHand Optional and remember params: RevealHand Optional and remember params
+// RevealHand Optional and remember params
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

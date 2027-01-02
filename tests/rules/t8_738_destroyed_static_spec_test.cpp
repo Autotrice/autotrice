@@ -1,4 +1,4 @@
-// T8-738 S4: a `Mode$ Destroyed | Static$ True` line (Cobra Trap) with ValidCauser$. Scripts are copies of the real
+// A `Mode$ Destroyed | Static$ True` line (Cobra Trap) with ValidCauser$. Scripts are copies of the real
 // card.
 
 #include <gtest/gtest.h>

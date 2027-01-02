@@ -355,7 +355,7 @@ TEST_F(RestartKeepTest, OwnerActivatorNotesTheEnterOnce)
     EXPECT_LE(offers, 1);
 }
 
-// #3932: a restart is for the players still in the game (CR 727.1).
+// A restart is for the players still in the game (CR 727.1).
 TEST_F(RestartKeepTest, APlayerWhoConcededStaysOutOfTheNewGame)
 {
     ResponseContainer rc(0);
@@ -404,7 +404,7 @@ TEST_F(RestartKeepTest, AnOrdinaryNewGameBringsAPlayerWhoConcededBack)
     EXPECT_EQ(players[2]->getLifeTotal(), 20);
 }
 
-// #3932: no command follows a restart, so the kept cards came in without loyalty and counters.
+// No command follows a restart, so the kept cards came in without loyalty and counters.
 TEST_F(RestartKeepTest, KeptCardsEnterWithTheirLoyaltyAndCounters)
 {
     const RestartRequest request = keeping({"Walker", "Hydra"});

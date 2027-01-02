@@ -43,7 +43,7 @@ bool movesRememberedCard(const ResolveUndoStep &step)
     return step.kind == ResolveUndoStep::Handler && step.data.contains(QStringLiteral("fromId"));
 }
 
-/// Whose zone a move step took its card from (CAST-OTHERS: not always the mover's).
+/// Whose zone a move step took its card from (not always the mover's).
 int originPlayerOf(const ResolveUndoStep &step)
 {
     return step.data.value(QStringLiteral("originPlayer"), step.playerId).toInt();
@@ -91,7 +91,7 @@ bool withoutRestored(ResolveUndoStep &step, const QSet<CardIdKey> &restored)
             return !any || !kept.isEmpty();
         }
         case ResolveUndoStep::Draw: {
-            QList<int> kept; // PROMPT-AFTER: a drawn card a later link moved on is put back in hand first
+            QList<int> kept; // A drawn card a later link moved on is put back in hand first
             for (int id : step.drawnCardIds) {
                 if (!restored.contains(cardKey(step.playerId, QString::fromLatin1(ZoneNames::HAND), id))) {
                     kept.append(id);
@@ -112,7 +112,7 @@ bool withoutRestored(ResolveUndoStep &step, const QSet<CardIdKey> &restored)
                 }
                 step.data.insert(QStringLiteral("exile"), kept);
             }
-            // CY3: a Dig's cards that a later discard (a connive's, after a replaced draw) moved on are put back in
+            // A Dig's cards that a later discard (a connive's, after a replaced draw) moved on are put back in
             // hand before the Dig is undone.
             if (step.data.contains(QStringLiteral("hand"))) {
                 QVariantList kept;
@@ -127,7 +127,7 @@ bool withoutRestored(ResolveUndoStep &step, const QSet<CardIdKey> &restored)
                 cardKey(step.playerId, step.data.value(QStringLiteral("zone")).toString(), step.cardId));
         }
         case ResolveUndoStep::CardCounter:
-            // KW-SUSPEND: a suspended card cast later in the same resolve comes back to exile before this is undone.
+            // A suspended card cast later in the same resolve comes back to exile before this is undone.
             return step.counterZone.isEmpty() ||
                    !restored.contains(cardKey(step.playerId, step.counterZone, step.cardId));
         case ResolveUndoStep::DayTime:
@@ -137,9 +137,9 @@ bool withoutRestored(ResolveUndoStep &step, const QSet<CardIdKey> &restored)
     }
 }
 
-/// #2790: a ChangeZoneAll's cards that went into a library may have been drawn or milled by a later step of the same
+/// A ChangeZoneAll's cards that went into a library may have been drawn or milled by a later step of the same
 /// resolve (Time Reversal). Undoing that step puts them back in the library first, and it is checked on its own, so
-/// step @p at is checked without them. #3061: the same for permanents that left the battlefield for a library.
+/// step @p at is checked without them. The same for permanents that left the battlefield for a library.
 void withoutTakenFromLibrary(ResolveUndoStep &step, const QList<ResolveUndoStep> &steps, int at)
 {
     const bool left = step.kind == ResolveUndoStep::LeaveBattlefield;
@@ -227,7 +227,7 @@ void markTapDrainedLater(ResolveUndoStep &step, const QList<ResolveUndoStep> &st
     step.data.insert(QStringLiteral("laterTaps"), laterTaps);
 }
 
-/// #2790: the cards a ChangeZoneAll took out of a hand or graveyard. Undoing it puts them back there first, so an
+/// The cards a ChangeZoneAll took out of a hand or graveyard. Undoing it puts them back there first, so an
 /// earlier draw or mill of the same resolve is checked without them.
 void addSweptCards(const ResolveUndoStep &step, QSet<CardIdKey> &restored)
 {
@@ -379,7 +379,7 @@ QString CardEffectResolver::checkUndo(Server_Game *game, const ResolveRecord &re
         return record.undoBlockedBy;
     }
     if (const CombatAdvance *advance = record.advance.get()) {
-        // #2967: the server moved on by itself after this resolve; the snapshot says whether that can be taken back.
+        // The server moved on by itself after this resolve; the snapshot says whether that can be taken back.
         if (const QString problem = combatadvance::check(game, *advance); !problem.isEmpty()) {
             return problem;
         }
@@ -436,7 +436,7 @@ QString CardEffectResolver::checkUndo(Server_Game *game, const ResolveRecord &re
             }
         }
         addSweptCards(later, restoredByLater);
-        if (later.kind == ResolveUndoStep::Discard) { // F1-4: a discard of cards an earlier step put in hand
+        if (later.kind == ResolveUndoStep::Discard) { // A discard of cards an earlier step put in hand
             for (const QVariant &id : later.data.value(QStringLiteral("fromIds")).toList()) {
                 restoredByLater.insert(cardKey(later.playerId, QString::fromLatin1(ZoneNames::HAND), id.toInt()));
             }
@@ -459,7 +459,7 @@ QString CardEffectResolver::checkUndo(Server_Game *game, const ResolveRecord &re
                     return QStringLiteral("%1's zones are unavailable").arg(p->getPlayerName());
                 }
                 // A card this resolve drew and then discarded is in the graveyard; the later Discard step's
-                // undo puts it back in hand before this step runs (PROMPT-AFTER).
+                // undo puts it back in hand before this step runs.
                 QSet<int> discardedLater;
                 for (int later = stepIndex + 1; later < int(record.steps.size()); ++later) {
                     const ResolveUndoStep &laterStep = record.steps.at(later);
@@ -528,7 +528,7 @@ QString CardEffectResolver::checkUndo(Server_Game *game, const ResolveRecord &re
             case ResolveUndoStep::CardCounter: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 if (!step.counterZone.isEmpty()) {
-                    // KW-SUSPEND: counters taken off a card in exile.
+                    // Counters taken off a card in exile.
                     Server_CardZone *holder = p ? p->getZones().value(step.counterZone) : nullptr;
                     if (!holder || !holder->getCard(step.cardId)) {
                         return QStringLiteral("a card whose counters changed has left %1").arg(step.counterZone);
@@ -683,14 +683,14 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     Server_Card *spellBack = nullptr;   // the spell once it is back on the stack
     QMap<QPair<int, int>, int> leftIds; // (controller, id) of a permanent that left -> the id it has again
     if (record.noSpell) {
-        // A state-based action has no spell. F1-6: one that only ran in part never left the stack, but may have lost
+        // A state-based action has no spell. One that only ran in part never left the stack, but may have lost
         // the arrows at what its first part moved.
         spellBack = record.spellCardId >= 0 ? casterStack->getCard(record.spellCardId) : nullptr;
     } else if (record.spellPlaced) {
         // The handler that placed the spell brings it back to the stack when its own step is undone.
     } else if (record.spellGroupAdvanced && casterStack->getCard(record.spellCardId) &&
                casterStack->getCard(record.spellCardId)->isOfferedTrigger()) {
-        // G1a: the group's token stayed on the stack; the member this resolve took goes back in front of the others.
+        // The group's token stayed on the stack; the member this resolve took goes back in front of the others.
         Server_Card *group = casterStack->getCard(record.spellCardId);
         group->restoreOfferedMember(record.groupMember);
         effectsupport::refreshOfferGroupText(stackOwner, group, ges);
@@ -710,7 +710,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         Server_Card *returning = casterGrave->getCard(spellNowAt);
         {
             const Server_AbstractPlayer::CrossOwnerMoves cross(stackOwner);
-            const Server_AbstractPlayer::RestoringSpell restoring(stackOwner); // G6: an undo is not a second cast
+            const Server_AbstractPlayer::RestoringSpell restoring(stackOwner); // An undo is not a second cast
             mutators::moveCard(stackOwner, ges, casterGrave, {&spellReturn}, casterStack, stackPos, 0, false);
         }
         // Coming back from another player's zone gives the card a new id.
@@ -761,7 +761,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                 if (step.data.contains(QStringLiteral("imprintSourceId"))) {
-                    // IMPRINT-TOKENS: take the tokens off the source's imprinted set again.
+                    // Take the tokens off the source's imprinted set again.
                     Server_Player *holder =
                         findLivePlayer(game, step.data.value(QStringLiteral("imprintSourcePlayerId")).toInt());
                     Server_Card *source =
@@ -802,7 +802,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 QList<int> removedTokenIds;
                 removedTokenIds.reserve(step.createdTokenIds.size());
                 for (int k = step.createdTokenIds.size() - 1; k >= 0; --k) {
-                    game->removeEndStepDuty(step.playerId, step.createdTokenIds.at(k)); // TOKEN-ATEOT
+                    game->removeEndStepDuty(step.playerId, step.createdTokenIds.at(k));
                     if (Server_Card *token = findPhysicalCard(p, step.createdTokenIds.at(k))) {
                         tokensToRemove.append(token);
                         removedTokenIds.prepend(token->getId());
@@ -816,7 +816,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 if (step.combatBefore) {
                     effectsupport::withdrawOffers(game, step.blockOffers, ges);
-                    // TOKEN-BLOCKING: the blocks the tokens made. Removing a token keeps its attacker flagged as
+                    // The blocks the tokens made. Removing a token keeps its attacker flagged as
                     // blocked, so the snapshot goes back; steps are undone last-first, so the earliest one wins.
                     game->getCombat() = *step.combatBefore;
                     combat::sendChanged(game, ges);
@@ -832,7 +832,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     handBefore.insert(c->getId());
                 }
                 resolvearms::undoDiscardStep(game, step, ges);
-                // F1-4: the cards are back in hand under new ids; an earlier step that put them there is undone next.
+                // The cards are back in hand under new ids; an earlier step that put them there is undone next.
                 // Cards come back last-discarded first, so they are matched by the order they were discarded in.
                 if (hand && fromIds.size() == step.discardedCardIds.size()) {
                     QList<int> fresh;
@@ -916,7 +916,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             case ResolveUndoStep::CardCounter: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 if (!step.counterZone.isEmpty()) {
-                    // KW-SUSPEND: a card in exile has no client command for counters; set it directly.
+                    // A card in exile has no client command for counters; set it directly.
                     Server_CardZone *holder = p ? p->getZones().value(step.counterZone) : nullptr;
                     if (Server_Card *held = holder ? holder->getCard(step.cardId) : nullptr) {
                         const int curId = (step.counterType.isEmpty() || step.counterIdExact)
@@ -930,7 +930,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     break;
                 }
                 Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-                // F2-7: a permanent that died in this resolve was put back above, under a new id.
+                // A permanent that died in this resolve was put back above, under a new id.
                 const int cardId = leftIds.value({step.playerId, step.cardId}, step.cardId);
                 Server_Card *c = findPhysicalCard(p, cardId);
                 if (c && step.counterIdExact) {
@@ -1022,7 +1022,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     }
     undoslots::restore(game, tableSlots, ges);
 
-    // KW-SUSPEND: an offer whose source sat outside the battlefield and was moved by this resolve (the suspend cast
+    // An offer whose source sat outside the battlefield and was moved by this resolve (the suspend cast
     // takes the card from exile) came back before its source did; point it at the card it is again. The same holds
     // for a source that left the battlefield as the ability resolved (Sensei's Divining Top puts itself on the
     // library): an empty zone name means the battlefield.
@@ -1072,7 +1072,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         const QList<Server_Arrow *> drawn = arrowsFrom(drawer, spell);
         if (std::any_of(drawn.cbegin(), drawn.cend(),
                         [targetItem](const Server_Arrow *arrow) { return arrow->getTargetItem() == targetItem; })) {
-            return; // F1-6: a spell that stayed on the stack still has this one
+            return; // A spell that stayed on the stack still has this one
         }
         int arrowId = arrowSnap.id;
         if (arrowId < 0 || drawer->getArrows().contains(arrowId)) {

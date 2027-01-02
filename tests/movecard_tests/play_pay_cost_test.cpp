@@ -1,5 +1,5 @@
 /** @file forget_played_test.cpp
- *  @brief PLAY-PAY: a `Play` without WithoutManaCost$ True moves the card to the stack (the caster pays by
+ *  @brief A `Play` without WithoutManaCost$ True moves the card to the stack (the caster pays by
  *         hand); a copy still needs WithoutManaCost$ True.
  *  @ingroup Tests
  */

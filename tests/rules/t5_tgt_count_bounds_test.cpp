@@ -1,4 +1,4 @@
-// t5a-tgt-count-bounds: a TargetMin$ / TargetMax$ is read on more APIs than takesSeveralTargets'
+// A TargetMin$ / TargetMax$ is read on more APIs than takesSeveralTargets'
 // built-in list, and a bound that is a count the resolve works out is read too (computed TargetMax).
 // Scripts are made-up cards.
 

@@ -1,5 +1,5 @@
 /** @file train_t8_601_zone_moves_with_shuffles_and_defined_players_test.cpp
- *  @brief t8-601: after a ChangeZoneAll shuffles exiled cards back, a Play of the imprinted cards may follow. Uses
+ *  @brief After a ChangeZoneAll shuffles exiled cards back, a Play of the imprinted cards may follow. Uses
  * made-up scripts only.
  *  @ingroup Tests
  */

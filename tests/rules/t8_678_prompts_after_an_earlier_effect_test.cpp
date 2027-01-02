@@ -1,4 +1,4 @@
-// t8-678: a Charm that opens the chain is spliced out for the modes the caster chose, so a pick in a later mode
+// A Charm that opens the chain is spliced out for the modes the caster chose, so a pick in a later mode
 // pauses after the earlier mode ran (Lorehold Command, Kolaghan's Command, Rankle and Torbran, Depth Defiler).
 // Scripts are made-up cards.
 

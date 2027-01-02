@@ -1,4 +1,4 @@
-// A library search (SEARCH-S3): the resolve side. The support side is libcockatrice/rules/effects/library_search.cpp.
+// A library search: the resolve side. The support side is libcockatrice/rules/effects/library_search.cpp.
 // An untargeted ChangeZone out of the caster's own library. The caster picks up to ChangeNum$ cards (one by default; an
 // integer, or an X / Count$ amount worked out here) among those matching ChangeType$ through a PICK_CARDS prompt that
 // only they receive (everyone else gets the prompt without options), or picks none, since failing to find is always
@@ -108,8 +108,8 @@ bool cardMayBeCastWhileSearching(const rules::CardScriptLibrary &library, const 
 enum class SearchMode
 {
     Move,     ///< to the battlefield, hand, graveyard or exile
-    Remember, ///< RAMP-SEARCH: they stay in the library (revealed); the plan remembers them for the next links
-    Position  ///< RAMP-SEARCH: shuffle, then put them on top (or at the bottom) of the library
+    Remember, ///< They stay in the library (revealed); the plan remembers them for the next links
+    Position  ///< Shuffle, then put them on top (or at the bottom) of the library
 };
 
 /// The search itself: moves the picked card (if any), shuffles, and tells the table.
@@ -145,7 +145,7 @@ public:
     {
     }
 
-    /// SEARCH-RESTRICT: this instruction looks through the library (@p forbidden false: a SearchedLibrary event) or
+    /// This instruction looks through the library (@p forbidden false: a SearchedLibrary event) or
     /// would, but a static forbids it (the shuffle still happens). Never called for a move of already known cards or a
     /// random take, which are no search.
     void setSearch(bool forbidden)
@@ -153,7 +153,7 @@ public:
         search = forbidden ? Search::Forbidden : Search::Done;
     }
 
-    /// #4301: the finds a hidden zone keeps (hand or library) are shown to everyone, not only named in the log.
+    /// The finds a hidden zone keeps (hand or library) are shown to everyone, not only named in the log.
     void setShowFinds(bool show)
     {
         showFinds = show;
@@ -168,7 +168,7 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-        // Q2d `GainControl$ True`: the found card enters the caster's battlefield, not the library owner's.
+        // `GainControl$ True`: the found card enters the caster's battlefield, not the library owner's.
         Server_Player *receiver = enterer ? enterer : player;
         Server_CardZone *to = receiver->getZones().value(destination);
         if (!deck || !to) {
@@ -246,7 +246,7 @@ public:
                 // hidden zones (library, sideboard) address cards by position, the others by id
                 move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? pos : cardId);
                 if (faceDown) {
-                    move.set_face_down(true); // Q2c: exiled face down, known to its owner alone
+                    move.set_face_down(true); // Exiled face down, known to its owner alone
                 }
                 const int x = mode == SearchMode::Position ? libraryX : 0;
                 if (mutators::moveCard(receiver, ges, from, {&move}, to, x,
@@ -286,13 +286,13 @@ public:
                     }
                 }
                 if (entered && attachHost) {
-                    // B3 `AttachedTo$`: the pick enters the battlefield, then is attached to the host. Undo needs no
+                    // `AttachedTo$`: the pick enters the battlefield, then is attached to the host. Undo needs no
                     // step of its own: the card leaving the battlefield detaches it.
                     effecthandlers::attachEnteredCard(ges, receiver, player, const_cast<Server_Card *>(entered),
                                                       attachHost, hostController);
                 }
                 if (entered && attachPlayer) {
-                    // B5 `AttachedToPlayer$`: a Curse enters, then is attached to the player. Leaving the battlefield
+                    // `AttachedToPlayer$`: a Curse enters, then is attached to the player. Leaving the battlefield
                     // clears the attachment, so undo needs no step of its own.
                     const_cast<Server_Card *>(entered)->setEnchantedPlayerId(attachPlayer->getPlayerId());
                     Event_AttachCard attach;
@@ -385,14 +385,14 @@ private:
     int libraryX;
     bool announceEmpty;
     int castFirstId = -1;                   ///< cast-in-search: the library card put on the stack first
-    QStringList alsoFrom;                   ///< ORIGIN-ALT: zones searched besides the library
+    QStringList alsoFrom;                   ///< Zones searched besides the library
     QHash<int, QString> manualTableReasons; ///< card id -> manual follow-up notice after entering the battlefield
-    Server_Card *attachHost;                ///< B3 `AttachedTo$`: the permanent the pick is attached to, or null
+    Server_Card *attachHost;                ///< `AttachedTo$`: the permanent the pick is attached to, or null
     Server_Player *hostController;          ///< whose battlefield attachHost is on
-    Server_Player *attachPlayer;            ///< B5 `AttachedToPlayer$`: the player the Curse is attached to, or null
-    bool faceDown;                          ///< Q2c `ExileFaceDown$ True`: the picked cards are exiled face down
-    Server_Player *enterer; ///< Q2d `GainControl$ True`: who receives the found cards on the battlefield
-    QString counterType;    ///< ZONE-MOVE-OPTIONS `WithCountersType$`: counters each found card enters with.
+    Server_Player *attachPlayer;            ///< `AttachedToPlayer$`: the player the Curse is attached to, or null
+    bool faceDown;                          ///< `ExileFaceDown$ True`: the picked cards are exiled face down
+    Server_Player *enterer;                 ///< `GainControl$ True`: who receives the found cards on the battlefield
+    QString counterType;                    ///< `WithCountersType$`: counters each found card enters with.
     int counterAmount;      ///< `WithCountersAmount$` (1 when only the type is given).
     enum class Search
     {
@@ -400,15 +400,15 @@ private:
         Done,
         Forbidden,
     };
-    Search search = Search::None; ///< SEARCH-RESTRICT: see setSearch
+    Search search = Search::None; ///< See setSearch
 };
 
-/// ZO1: one named library card (`Defined$ TopOfLibrary`) goes to the hand, graveyard or exile (face down on request),
+/// One named library card (`Defined$ TopOfLibrary`) goes to the hand, graveyard or exile (face down on request),
 /// or to the bottom of the library. No shuffle, so the undo records where the card lay and puts it back there.
 class NamedLibraryMoveEffect : public PlannedEffect
 {
 public:
-    /// @p _remembered (Q6b `RememberChanged$ True`): the card moved is remembered as it runs, for the later links of
+    /// @p _remembered (`RememberChanged$ True`): the card moved is remembered as it runs, for the later links of
     /// the resolve (the top card is picked when the effect runs, not when it is planned). @p _planned is the card the
     /// planning pass remembered: if another link changed the top since, it is swapped for the one really moved.
     NamedLibraryMoveEffect(Server_Player *_player,
@@ -429,7 +429,7 @@ public:
         if (!to || !deck || deck->getCards().isEmpty()) {
             return; // "the top card of your library" as the line resolves: an earlier link may have taken it
         }
-        // T8-811: `Defined$ BottomOfLibrary` takes the last card; the undo puts it back at that index.
+        // `Defined$ BottomOfLibrary` takes the last card; the undo puts it back at that index.
         const int pos = fromBottom ? int(deck->getCards().size()) - 1 : 0;
         Server_Card *card = deck->getCards().at(pos);
         const int oldId = card->getId();
@@ -466,9 +466,9 @@ private:
     Server_Player *player;
     QString destination;
     bool faceDown;
-    RememberedCards *remembered; ///< Q6b: where a moved top card is remembered, or null
-    Server_Card *planned;        ///< Q6b: the top card the planning pass remembered, or null
-    bool fromBottom;             ///< T8-811: the card is the bottom of the library, not the top
+    RememberedCards *remembered; ///< Where a moved top card is remembered, or null
+    Server_Card *planned;        ///< The top card the planning pass remembered, or null
+    bool fromBottom;             ///< The card is the bottom of the library, not the top
 };
 
 /// `DB$ Shuffle`: the caster shuffles their library.
@@ -553,7 +553,7 @@ QString referencedNames(const QString &value, const EffectPlanContext &ctx, QStr
     return {};
 }
 
-/// One search of @p searcher's library (the whole of a `ChangeZone` out of a library for that player). B2: @p chooser
+/// One search of @p searcher's library (the whole of a `ChangeZone` out of a library for that player). @p chooser
 /// picks the cards (the library's owner unless `Chooser$` names another player); then only a plain move into the
 /// owner's hand, graveyard or exile is read, and only the chooser sees the library's cards.
 QString planSearchBy(const rules::ScriptAbility &link,
@@ -567,7 +567,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // `FoundSearchingLibrary$` lines concern a player searching their own library (not one whose library another
     // player searches): judged before the control static below swaps the chooser.
     const bool searchesOwnLibrary = !chooser || chooser == searcher;
-    // SEARCH-CONTROL (CR 722.2): while a player searches their own library, a battlefield static (Opposition Agent)
+    // CR 722.2: while a player searches their own library, a battlefield static (Opposition Agent)
     // makes its controller answer the choices; the searcher still shuffles. The controller also sees the searcher's
     // view while the search question is open.
     Server_Player *searchController = nullptr;
@@ -587,20 +587,20 @@ QString planSearchBy(const rules::ScriptAbility &link,
     const QString manual = QStringLiteral("this library search is not resolved by the server yet");
     using Zone = rules::ZoneMoveSpec::Zone;
     const bool otherChooser = chooser && chooser != searcher;
-    // Q2a: another chooser may pick a card that stays in the library and is remembered for a later link
+    // Another chooser may pick a card that stays in the library and is remembered for a later link
     // (Knowledge Exploitation: `Reveal$ True`, no position).
     const bool remembersInLibrary =
         spec.destination == Zone::Library && spec.rememberChanged && !spec.hasLibraryPosition && !spec.tapped;
     // Another chooser: the owner's hand, graveyard, exile or library top/bottom. The battlefield (who controls the
     // card, ETB for the owner) and other origin zones stay manual; so does a library move that isn't a position.
-    // Q2d: the chooser taking the found card onto their own battlefield (`GainControl$ True`) is read below.
+    // The chooser taking the found card onto their own battlefield (`GainControl$ True`) is read below.
     if (otherChooser && (!spec.originAlternatives.isEmpty() ||
                          (spec.destination == Zone::Library && !remembersInLibrary &&
                           (!spec.hasLibraryPosition || spec.rememberChanged)) ||
                          (spec.reorder && spec.destination != Zone::Library))) {
         return manual;
     }
-    // RAMP-SEARCH: a search may end with the cards left in the library (remembered for the next links: "reveal them,
+    // A search may end with the cards left in the library (remembered for the next links: "reveal them,
     // put one onto the battlefield and the other into your hand") or with the pick put on top or at the bottom after
     // the shuffle.
     SearchMode mode = SearchMode::Move;
@@ -624,7 +624,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         !spec.defined.isEmpty()) {
         return manual;
     }
-    // Q2d `GainControl$ True`: the caster takes the found card onto their own battlefield (Acquire, Bribery).
+    // `GainControl$ True`: the caster takes the found card onto their own battlefield (Acquire, Bribery).
     Server_Player *receiver = nullptr;
     if (spec.gainControl && spec.destination == Zone::Battlefield) {
         receiver = ctx.caster;
@@ -659,7 +659,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     bool shuffle = linkSpec.shuffle().trimmed() != QLatin1String("False") && !spec.noShuffle;
     Zone destinationZone = spec.destination;
     if (!spec.destAltSVar.isEmpty() && spec.alternativeDestination) {
-        // T8-131: `DestAltSVar$ [MANDATORY] <expr>` picks between the two destinations when the search is planned.
+        // `DestAltSVar$ [MANDATORY] <expr>` picks between the two destinations when the search is planned.
         // Without MANDATORY the searcher chooses; the answer is kept, so a re-plan asks nothing again.
         int value = 0;
         if (!effectsupport::evalAmount(spec.destAltSVar, ctx, &value)) {
@@ -684,7 +684,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             destinationZone = *spec.alternativeDestination;
         }
     } else if (spec.hasAlternative && spec.alternativeGraveyard && spec.destination == Zone::Hand) {
-        // Q6c `DestinationAlternative$ Graveyard` ("put it into your hand or graveyard"): the searcher picks now.
+        // `DestinationAlternative$ Graveyard` ("put it into your hand or graveyard"): the searcher picks now.
         PromptSpec prompt = twoOptionPrompt(PromptSpec::PickMode, searcher ? searcher->getPlayerId() : 0,
                                             QStringLiteral("Put the found card into your hand or graveyard?"),
                                             QStringLiteral("hand"), QStringLiteral("graveyard"),
@@ -710,7 +710,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     if (!deck) {
         return QStringLiteral("the library is unavailable");
     }
-    // B3 `AttachedTo$ Self | ParentTarget`: the permanent the found card enters attached to, worked out now. T6: an
+    // `AttachedTo$ Self | ParentTarget`: the permanent the found card enters attached to, worked out now. An
     // alternative origin (graveyard/hand beside the library) changes nothing: the host is fixed before the search.
     Server_Card *attachHost = nullptr;
     Server_Player *attachController = nullptr;
@@ -731,7 +731,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             return QStringLiteral("the permanent to attach to is gone or can't be told; resolve it by hand");
         }
     }
-    // B5 `AttachedToPlayer$ Targeted`: the player the parent link targeted; `EnchantedPlayer`: the player the source
+    // `AttachedToPlayer$ Targeted`: the player the parent link targeted; `EnchantedPlayer`: the player the source
     // Aura (a Curse) is attached to. Every card the search can find must be a Curse that can enchant them (checked
     // against the candidates below).
     Server_Player *attachPlayer = nullptr;
@@ -762,7 +762,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         }
     }
     const QString valid = spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType;
-    // ORIGIN-ALT: the library first, then the other zones the search may take from.
+    // The library first, then the other zones the search may take from.
     QList<Server_CardZone *> sources{deck};
     QStringList alsoFrom;
     QString searched = QStringLiteral("library");
@@ -784,7 +784,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         }
         return deck;
     };
-    // SEARCH-RESTRICT (Mindlock Orb, Aven Mindcensor, Ashiok): read for the player doing the searching, on every link
+    // Search restrictions (Mindlock Orb, Aven Mindcensor, Ashiok) are read for the searching player, on every link
     // that looks through the library. `NoLooking$ True` (the later links of a split search pick among what the first
     // one found) and a random take are no search.
     const bool looks = !spec.atRandom && !paramTrue(link, QStringLiteral("NoLooking"));
@@ -819,7 +819,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         }
         pool.append(zone->getCards().mid(0, depth));
     }
-    // SEARCH-EACH: `EACH A & B` asks once per type (failing to find any of them is allowed); a card is taken only once.
+    // `EACH A & B` asks once per type (failing to find any of them is allowed); a card is taken only once.
     const QStringList each = rules::eachChangeTypes(valid);
     const bool fromRemembered = each.isEmpty() && (valid.contains(QLatin1String("IsRemembered")) || defaultRemembered);
     // `SameNameAsEach$`: the names of the referenced permanents, one found card for each.
@@ -912,7 +912,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         QList<Server_Card *> candidates;
         QSet<const Server_Card *> unchecked; // candidates the server couldn't check: offered by hand, marked
         int considered = 0;
-        // SHARES-VALID-REF: a filter that shares with a nested `Valid <selector>` reads that reference once.
+        // A filter that shares with a nested `Valid <selector>` reads that reference once.
         rules::CardFacts selectorRefs;
         serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
                                           searcher ? searcher->getPlayerId() : -1, ctx.sourcePermanent);
@@ -937,7 +937,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             facts.rememberedKnown = ctx.remembered != nullptr;
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
             effectsupport::applyEffectTargetFacts(facts, ctx, card);
-            effectsupport::applySpellChosenType(facts, ctx.remembered); // N2: `Card.NamedCard` from a spell's name
+            effectsupport::applySpellChosenType(facts, ctx.remembered); // `Card.NamedCard` from a spell's name
             if (ctx.sourcePermanent && !ctx.sourcePermanent->getChosenNames().isEmpty()) {
                 // Double agenda (Summoner's Bond): `NamedCard` reads every name the source permanent chose.
                 facts.sourceChosenKnown = true;
@@ -1014,7 +1014,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             return QStringLiteral("more than %1 cards match; search by hand").arg(kMaxSearchOptions);
         }
         // Picking among known, remembered cards with `Mandatory$ True`: the player must take as many as the link
-        // allows. Unchecked cards are never taken on the player's behalf. #1916: an unqualified search ("search your
+        // allows. Unchecked cards are never taken on the player's behalf. An unqualified search ("search your
         // library for a card", `ChangeType$ Card`) can't fail to find either (701.19b allows that only for a search
         // naming a quality), and Forge marks exactly those Mandatory.
         const bool mandatory = linkSpec.mandatory().trimmed() == QLatin1String("True");
@@ -1024,7 +1024,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             mandatory && (fromRemembered ||
                           (each.isEmpty() && valid == QLatin1String("Card") && !spec.differentNames && !constrained &&
                            (spec.chooseFromDefined.isEmpty() || topDivisor > 0 || defaultRemembered)));
-        // WITH-TOTAL-CMC: the found cards' mana values may add up to this at most.
+        // The found cards' mana values may add up to this at most.
         bool hasCmcLimit = false;
         int cmcLimit = 0;
         if (!effectsupport::totalCmcLimit(link, ctx, &hasCmcLimit, &cmcLimit) || (hasCmcLimit && !each.isEmpty())) {
@@ -1350,10 +1350,10 @@ QString planSearchBy(const rules::ScriptAbility &link,
             }
         }
     }
-    // ORIGIN-ALT: "reveal it": a restricted search of several zones to the hand names what it took.
+    // "reveal it": a restricted search of several zones to the hand names what it took.
     // "Reveal them, then shuffle and put those cards on top": a restricted search that orders its finds names them.
-    // B1: `NoReveal$ True` (the support check refuses it beside Reveal$ True) keeps the finds private.
-    // G8 (#1249): the card text says "reveal it" for a restricted search to the hand or the top of the library, though
+    // `NoReveal$ True` (the support check refuses it beside Reveal$ True) keeps the finds private.
+    // The card text says "reveal it" for a restricted search to the hand or the top of the library, though
     // most scripts carry no Reveal$; an unrestricted tutor ("Card") stays private. `Reveal$ False` opts out.
     const bool restricted = valid != QLatin1String("Card");
     const bool revealOptOut =
@@ -1404,7 +1404,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     } else if (spec.rememberChanged) {
         return manual;
     }
-    // Q6b: `Imprint$ True` keeps the found cards on the source for `Defined$ Imprinted` later, and `ForgetChanged$
+    // `Imprint$ True` keeps the found cards on the source for `Defined$ Imprinted` later, and `ForgetChanged$
     // True` drops them from the remembered set.
     if (spec.imprint) {
         if (!ctx.remembered || mode != SearchMode::Move) {
@@ -1424,7 +1424,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             ctx.remembered->imprinted.removeAll(const_cast<Server_Card *>(chosen));
         }
     }
-    // ZONE-MOVE-OPTIONS: `WithCountersType$` / `WithCountersAmount$`: the found cards enter with these counters (the
+    // `WithCountersType$` / `WithCountersAmount$`: the found cards enter with these counters (the
     // support check judges the names and the amount).
     QString counterType;
     int counterAmount = 0;
@@ -1451,7 +1451,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         }
     }
     if (linkSpec.shuffleChangedPile().trimmed() == QLatin1String("True")) {
-        // T8-778: the exiled pile's order says nothing about the order the cards were picked in.
+        // The exiled pile's order says nothing about the order the cards were picked in.
         randompick::shuffle(chosenIds);
     }
     auto effect = std::make_shared<LibrarySearchEffect>(
@@ -1481,11 +1481,11 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
 {
     const QString manual = QStringLiteral("this move of remembered library cards is not resolved by the server yet");
     using Zone = rules::ZoneMoveSpec::Zone;
-    // ZO1: `Defined$ TopOfLibrary` names the caster's top card as the line resolves, so nothing earlier has to
+    // `Defined$ TopOfLibrary` names the caster's top card as the line resolves, so nothing earlier has to
     // remember it (only a `ConditionDefined$ Remembered` gate reads the earlier link's cards).
     const bool fromBottom = spec.defined == QLatin1String("BottomOfLibrary");
     const bool top = spec.defined == QLatin1String("TopOfLibrary") || fromBottom;
-    // T8-778: `Defined$ Imprinted` (a pick's unchosen rest), and cards going to the library's bottom in random order.
+    // `Defined$ Imprinted` (a pick's unchosen rest), and cards going to the library's bottom in random order.
     const bool imprinted = spec.defined == QLatin1String("Imprinted");
     const bool randomBottom = rules::isRandomLibraryBottom(link);
     if (!top && !imprinted && (!ctx.remembered || !ctx.remembered->produced)) {
@@ -1542,7 +1542,7 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
             return {}; // the condition fails: the link does nothing
         }
     }
-    // T8-778: `DestAltSVar$` picks the second destination when its test passes; the mover is asked unless the
+    // `DestAltSVar$` picks the second destination when its test passes; the mover is asked unless the
     // script says MANDATORY.
     Zone target = spec.destination;
     if (!spec.destAltSVar.isEmpty() && spec.alternativeDestination) {
@@ -1614,14 +1614,14 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         ids.append(card->getId());
         moving.append(card);
     }
-    // FORGET-PLAYED: a conditional "you may" move is asked here, once there is a card to move. "No" moves and forgets
+    // A conditional "you may" move is asked here, once there is a card to move. "No" moves and forgets
     // nothing.
     if (rules::movesRememberedFromLibraryIf(link) && paramTrue(link, QStringLiteral("Optional")) && !moving.isEmpty()) {
         QStringList names;
         bool hidesAmounts = false;
         for (const Server_Card *card : moving) {
             names.append(card->getName());
-            // #3761: a library card that isn't shown to everyone is named only to the player who is asked.
+            // A library card that isn't shown to everyone is named only to the player who is asked.
             hidesAmounts = hidesAmounts || !effectsupport::isPublicCard(card);
         }
         const QString question =
@@ -1645,7 +1645,7 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     if (top) {
         if (!moving.isEmpty()) {
             // The card is picked when the effect runs: an earlier link of the chain (a mill) may have changed the top.
-            // Q6b: `RememberChanged$ True` remembers it for the later links of the resolve; the planning pass
+            // `RememberChanged$ True` remembers it for the later links of the resolve; the planning pass
             // remembers the top it sees now so those links can be planned, and the effect swaps it if it changed.
             Server_Card *planned = nullptr;
             if (spec.rememberChanged && ctx.remembered) {
@@ -1668,7 +1668,7 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
             ctx.remembered->cards.removeAll(const_cast<Server_Card *>(card));
         }
     }
-    // Q6b: `Imprint$ True` keeps the moved cards on the source for `Defined$ Imprinted` later.
+    // `Imprint$ True` keeps the moved cards on the source for `Defined$ Imprinted` later.
     if (spec.imprint && !moving.isEmpty()) {
         if (!ctx.remembered) {
             return manual;
@@ -1728,7 +1728,7 @@ public:
         }
         Server_Player *shuffler = nullptr;
         if (ctx.targeted) {
-            // T6-VALIDTGTS: `ValidTgts$ Player` names the player who shuffles their library.
+            // `ValidTgts$ Player` names the player who shuffles their library.
             if (!ctx.targetPlayer) {
                 return QStringLiteral("this Shuffle needs a player target; resolve it by hand");
             }
@@ -1822,9 +1822,9 @@ QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
         }
         return planSearchBy(link, spec, ctx, ctx.targetController, chooser, out);
     }
-    // CHANGEZONE-V5: `DefinedPlayer$ Player` (each player), `Player.Opponent` / `Player.Other` and the like: each named
+    // `DefinedPlayer$ Player` (each player), `Player.Opponent` / `Player.Other` and the like: each named
     // player searches their own library and answers their own prompt.
-    // J4a: "search target player's library": the caster searches the targeted player's library, unless Chooser$ names
+    // "search target player's library": the caster searches the targeted player's library, unless Chooser$ names
     // someone else (the library's owner then shuffles it).
     const bool targetedLibrary = ctx.targeted && linkSpec.hasValidTgts() && definedPlayer.isEmpty() &&
                                  !effecthandlers::targetedPlayers(ctx).isEmpty();

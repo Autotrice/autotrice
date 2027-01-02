@@ -1,5 +1,5 @@
 /** @file line_filters_test.cpp
- *  @brief #4372: what a counter replacement line's own filters say about one placement.
+ *  @brief What a counter replacement line's own filters say about one placement.
  *  @ingroup Tests
  */
 

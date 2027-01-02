@@ -246,7 +246,7 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         "AddColor", "Goad", "Secondary", "TopCardOfLibraryIs"}; // SetColor$: ColorStatic's, Goad$: GoadStatic's
     static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected",          "SetPower",
                                                "SetToughness",           "SetColor",   "TopCardOfLibraryIs"};
-    // SET-PT-STATION: a non-defining SetPower$/SetToughness$ sets the base P/T of the cards it affects (layer 7b). It
+    // A non-defining SetPower$/SetToughness$ sets the base P/T of the cards it affects (layer 7b). It
     // can't also add (AddPower$ belongs to 7c, a later sublayer of the same line) and may be gated by `Station$ N`.
     const bool sets =
         !result.defining && (ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness")));
@@ -262,27 +262,27 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     }
     const QSet<QString> &allowed = result.defining ? definingKeys : sets ? setKeys : additiveKeys;
     for (const auto &[key, value] : ability.params) {
-        // STATION-ADDSTATIC, GRANT-STATIC: AddStaticAbility$ is AbilityGrant's to judge (never on a defining static).
+        // AddStaticAbility$ is AbilityGrant's to judge (never on a defining static).
         const bool stationGrant = key == QLatin1String("AddStaticAbility") && !result.defining;
-        // AG1: `Secondary$ True` is a text marker on any P/T static.
+        // `Secondary$ True` is a text marker on any P/T static.
         const bool marker = key == QLatin1String("Secondary") && value.trimmed() == QLatin1String("True");
-        // CDA-CONDITION: a defining static may also carry a `Condition$` gate, read the same as an additive one.
+        // A defining static may also carry a `Condition$` gate, read the same as an additive one.
         const bool gate = StaticCondition::isGateKey(key, ability);
-        // REMOVE-TYPES: the Remove keys are TypeGrant's; a line it refuses changes no P/T either.
+        // The Remove keys are TypeGrant's; a line it refuses changes no P/T either.
         const bool typeRemoval =
             TypeRemoval::isKey(key) && !result.defining && TypeGrant::parse(ability, svars).supported();
-        // CONT-GRANTS-4: AddAllCreatureTypes$ (layer 4) is TypeGrant's too; the P/T half still applies.
+        // AddAllCreatureTypes$ (layer 4) is TypeGrant's too; the P/T half still applies.
         const bool allCreatureTypes = key == QLatin1String("AddAllCreatureTypes") && !result.defining &&
                                       TypeGrant::parse(ability, svars).supported();
-        // LOSE-ABILITIES: RemoveAllAbilities$ True shares a line with P/T when LoseAbilitiesStatic supports it.
+        // RemoveAllAbilities$ True shares a line with P/T when LoseAbilitiesStatic supports it.
         const bool loseAbilities = key == QLatin1String("RemoveAllAbilities") && !result.defining &&
                                    LoseAbilitiesStatic::parse(ability, svars).supported();
-        // HIDDEN-KW-PT: a combat hidden keyword beside additive P/T ("gets +3/+0 and can only attack alone") is
+        // A combat hidden keyword beside additive P/T ("gets +3/+0 and can only attack alone") is
         // CombatRestriction's to read; any other hidden keyword text keeps the line manual.
         const bool combatKeyword =
             key == QLatin1String("AddHiddenKeyword") && !result.defining && !sets &&
             CombatRestriction::fromHiddenKeyword(value, ValidSelector()).kind != CombatRestriction::None;
-        // CDA-LAYERS: a defining static may share its line with another layer's keys (a type, keyword or ability
+        // A defining static may share its line with another layer's keys (a type, keyword or ability
         // grant): those readers judge their own keys, and the P/T half is still read here.
         const bool otherLayer =
             result.defining &&
@@ -299,7 +299,7 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
             return result;
         }
     }
-    // TOP-CARD-GATE: "as long as the top card of your library is a creature card" (Mul Daya Channelers). The server
+    // "as long as the top card of your library is a creature card" (Mul Daya Channelers). The server
     // matches the selector against the controller's live top card.
     if (ability.has(QStringLiteral("TopCardOfLibraryIs"))) {
         result.hasTopCard = true;
@@ -316,7 +316,7 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
              ability.param(QStringLiteral("Affected")).trimmed() != QLatin1String("Card.Self"))) {
             return result;
         }
-        // CDA-CONDITION: `Condition$ PlayerTurn | SetPower$ X ... ` and a second line with `Condition$
+        // `Condition$ PlayerTurn | SetPower$ X ... ` and a second line with `Condition$
         // NotPlayerTurn` are how Forge writes "X/X during your turn, 2/2 otherwise"; the server reads each
         // line's gate the same way as an additive static's.
         result.condition = StaticCondition::parse(ability);
@@ -366,7 +366,7 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     if (sets) {
         result.setsPower = ability.has(QStringLiteral("SetPower"));
         result.setsToughness = ability.has(QStringLiteral("SetToughness"));
-        // SET-PT-AFFECTEDX: `SetPower$ AffectedX` (Opalescence, March of the Machines) is read per affected card.
+        // `SetPower$ AffectedX` (Opalescence, March of the Machines) is read per affected card.
         if (!result.affected.isSupported() ||
             !parseAmount(ability, QStringLiteral("SetPower"), svars, result.power, result.reasons, true) ||
             !parseAmount(ability, QStringLiteral("SetToughness"), svars, result.toughness, result.reasons, true)) {
@@ -431,13 +431,13 @@ ColorStatic ColorStatic::parse(const ScriptAbility &ability, const QMap<QString,
         }
         result.affected = ValidSelector::parse(QStringLiteral("Card.Self"));
     } else {
-        // #2302: the server's colour walk (applyColorStatics) hosts a non-defining colour static from the battlefield
+        // The server's colour walk (applyColorStatics) hosts a non-defining colour static from the battlefield
         // and from the effects in the command zone only. `All` still applies while its card is on the battlefield, and
         // `Command` on an effect's line; as a printed line either would do nothing from the zones it names.
         const QString hostZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
         if (hostZone != QLatin1String("Battlefield")) {
             const QString reason = QStringLiteral("zone:Continuous.EffectZone.") + hostZone;
-            // T8-761: `EffectZone$ All` on a line that changes only its own card (CR 113.6b: it works in all zones,
+            // `EffectZone$ All` on a line that changes only its own card (CR 113.6b: it works in all zones,
             // Fallaji Wayfarer). The server reads it on the battlefield through the colour walk and from every other
             // zone, and the stack, as the card's own colour (selfAllZones), like a defining one.
             const bool selfAllZones = hostZone == QLatin1String("All") && result.zones.battlefieldOnly() &&
@@ -474,6 +474,68 @@ ColorStatic ColorStatic::parse(const ScriptAbility &ability, const QMap<QString,
             result.unsupported.append(result.condition.unmeasurable(svars));
         }
     }
+    return result;
+}
+
+AddColorStatic AddColorStatic::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    AddColorStatic result;
+    if (!ability.isValid() || ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("AddColor"))) {
+        return result;
+    }
+    // Layer 5 is applied on its own: the other keys of the line are read by their own readers (P/T, types, keywords,
+    // grants), so a line that changes several layers still adds its colour. Only a defining colour (layer 5a) or a
+    // second SetColor$ (taken by the branch above) is not this reader's.
+    static const QSet<QString> forbidden = {QStringLiteral("SetColor"), QStringLiteral("CharacteristicDefining")};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (forbidden.contains(key)) {
+            return result;
+        }
+    }
+    result.present = true;
+    result.zones = AffectedZones::parse(ability);
+    if (!result.zones.isSupported() || !result.zones.names(QStringLiteral("Battlefield"))) {
+        return result; // the battlefield reader, and the cross-zone one reads All on the card's facts
+    }
+    if (!effectZoneNames(ability, QStringLiteral("Battlefield"))) {
+        return result;
+    }
+    const QStringList &known = wubrgNames();
+    const QString text = ability.param(QStringLiteral("AddColor")).trimmed();
+    if (text == QLatin1String("All")) {
+        result.all = true;
+    } else if (text == QLatin1String("ChosenColor")) {
+        result.chosen = true;
+    } else {
+        for (const QString &name : splitTrimmed(text, QLatin1Char('&'))) {
+            if (!known.contains(name)) {
+                return result;
+            }
+            if (!result.colors.contains(name)) {
+                result.colors.append(name);
+            }
+        }
+        if (result.colors.isEmpty()) {
+            return result;
+        }
+    }
+    QStringList why;
+    if (ability.has(QStringLiteral("AffectedDefined"))) {
+        result.affected = ValidSelector::parse(continuousAffectedSelector(ability, why));
+    } else if (ability.has(QStringLiteral("Affected"))) {
+        result.affected = ValidSelector::parse(ability.param(QStringLiteral("Affected")));
+    } else {
+        return result;
+    }
+    if (!why.isEmpty() || !result.affected.isSupported()) {
+        return result;
+    }
+    result.condition = StaticCondition::parse(ability);
+    if (result.condition.conditional && !result.condition.measurable(svars)) {
+        return result;
+    }
+    result.supported = true;
     return result;
 }
 

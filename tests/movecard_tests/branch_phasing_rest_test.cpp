@@ -1,5 +1,5 @@
 /** @file branch_phasing_rest_test.cpp
- *  @brief BRANCH-PHASING: a Branch with its own target or an attacking-creature condition, the Phases forms "each
+ *  @brief A Branch with its own target or an attacking-creature condition, the Phases forms "each
  *         creature target player controls", the phasing swap and the blocking creature, and ProtectionAll for a player
  *         and for the colours of a target. The scripts are invented cards that reuse the Forge text.
  *  @ingroup Tests
@@ -546,7 +546,7 @@ TEST(BranchPhasingRestSupport, NearbyFormsStayManual)
     const auto reasons = [](const char *text) {
         return rules::checkAbilityLink(rules::ScriptAbility::parse(QString::fromLatin1(text)));
     };
-    // A plain selector is read since #3170; one that reads the source card itself is not.
+    // A plain selector is read; one that reads the source card itself is not.
     EXPECT_EQ(reasons("DB$ Phases | AllValid$ Creature"), QStringList{});
     EXPECT_TRUE(reasons("DB$ Phases | AllValid$ Creature.Self").contains("param:Phases.AllValid"));
     EXPECT_TRUE(reasons("DB$ Phases | Defined$ Self | PhaseInOrOut$ True").contains("param:Phases.PhaseInOrOut"));

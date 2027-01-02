@@ -1,4 +1,4 @@
-// t8-495 Casting with blitz or surge from other zones: a MayPlay permission may name one cast mode
+// Casting with blitz or surge from other zones: a MayPlay permission may name one cast mode
 // (`ValidSA$ Spell.Blitz` / `Spell.Surge`), `K:Surge` is priced as an alternative cost gated on a spell already cast
 // this turn, and `K:Blitz` expands into its alternative cost plus the haste / dies-draw / end-step sacrifice riders.
 // `Condition$ Surge` and `Condition$ Blitzed` are cast flags read from the card, like `Condition$ Evoked`.
@@ -168,7 +168,7 @@ TEST(T8_495CastingWithBlitzOrSurgeFromOther, BlitzKeywordExpandsIntoCostAndRider
     EXPECT_TRUE(face.svars.contains(rules::keywordSVar(u"BlitzSchedule")));
     EXPECT_TRUE(face.svars.contains(rules::keywordSVar(u"BlitzSac")));
     EXPECT_TRUE(face.svars.contains(rules::keywordSVar(u"BlitzDraw")));
-    // The card has left by the time the draw resolves, so the link has no gate of its own (#2982).
+    // The card has left by the time the draw resolves, so the link has no gate of its own.
     EXPECT_FALSE(face.svars.value(rules::keywordSVar(u"BlitzDraw")).contains(QStringLiteral("Condition$")));
     // The enters trigger and the dies trigger, both only for a permanent that was blitzed.
     ASSERT_EQ(face.triggers.size(), 2);

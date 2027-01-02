@@ -1,5 +1,5 @@
 /** @file t8_458_moves_and_tokens_with_counters_and_after_test.cpp
- *  @brief t8-458: a Token link's `WithCountersType$` / `WithCountersAmount$`: the tokens enter with those counters (a
+ *  @brief A Token link's `WithCountersType$` / `WithCountersAmount$`: the tokens enter with those counters (a
  *         0/0 token with +1/+1 counters survives), the amount may be computed, and undo takes the counters back with
  *         the tokens. Uses made-up scripts only.
  *  @ingroup Tests

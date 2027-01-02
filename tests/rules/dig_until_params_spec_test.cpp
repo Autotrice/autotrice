@@ -41,7 +41,7 @@ TEST(DigUntilParamsSpecTest, ImprintFoundAndRevealedAcceptedFromAPermanent)
 
 TEST(DigUntilParamsSpecTest, ImprintFromASpellIsRead)
 {
-    // A spell keeps the imprinted cards in the resolve's memory (t5a #1953).
+    // A spell keeps the imprinted cards in the resolve's memory.
     EXPECT_TRUE(check("SP", "FoundDestination$ Exile | ImprintFound$ True").isEmpty());
     EXPECT_TRUE(check("SP", "FoundDestination$ Exile | ImprintRevealed$ True").isEmpty());
 }

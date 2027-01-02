@@ -1,4 +1,4 @@
-// t8-131: `DestAltSVar$ [MANDATORY] <count expression>` / `DestAltSVarCompare$` on ChangeZone: the alternative
+// `DestAltSVar$ [MANDATORY] <count expression>` / `DestAltSVarCompare$` on ChangeZone: the alternative
 // destination (`DestinationAlternative$`) is taken when the expression passes the compare (default: not zero).
 // Scripts are made-up cards.
 
@@ -58,7 +58,7 @@ TEST(T8_131KeyDestaltsvarParam, LibrarySearchReadsTheAlternative)
 
 TEST(T8_131KeyDestaltsvarParam, TargetedReturnFromAGraveyardIsRead)
 {
-    // T8-442: the zone handler picks the destination of a targeted return while planning.
+    // The zone handler picks the destination of a targeted return while planning.
     EXPECT_FALSE(hasReason("SP$ ChangeZone | ValidTgts$ Creature.YouOwn | Origin$ Graveyard | Destination$ Hand | "
                            "DestinationAlternative$ Battlefield | DestAltSVar$ MANDATORY X | Tapped$ True",
                            "param:ChangeZone.DestAltSVar", "SVar:X:Count$Kicked.1.0\n"));

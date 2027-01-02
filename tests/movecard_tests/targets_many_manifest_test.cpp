@@ -1,5 +1,5 @@
 /** @file targets_many_manifest_test.cpp
- *  @brief Manifest with several targets: Manifest with several targets
+ *  @brief Manifest with several targets
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

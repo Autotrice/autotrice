@@ -1,4 +1,4 @@
-// t8-822: a chain-ending ChooseNumber whose number is read by Count$ChosenNumber on the face (a static) rather than by
+// A chain-ending ChooseNumber whose number is read by Count$ChosenNumber on the face (a static) rather than by
 // a later link is kept on the source permanent. Scripts are made-up cards in Forge's script syntax.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

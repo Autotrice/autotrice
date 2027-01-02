@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
 // Mode$ DamageDone / DamageDoneOnce / DamageDealtOnce (damage_done.h): offered by the server for combat damage and the
-// Damage effect (TRIG-S7b). Shapes DamageDoneSpec does not parse stay manual with their reasons.
+// Damage effect. Shapes DamageDoneSpec does not parse stay manual with their reasons.
 
 #include "damage_done.h"
 
@@ -81,7 +81,7 @@ bool DamageDoneSpec::amountMatches(int amount, const CardFacts *damagedTarget) c
 namespace
 {
 
-/// T6-PLAYER-BASE: the shared player reader reads a player term, also when it is written with the every-player base
+/// The shared player reader reads a player term, also when it is written with the every-player base
 /// (`Player.TriggeredDefendingPlayer` is the bare property).
 PlayerSpec playerForm(const QString &term)
 {
@@ -203,9 +203,9 @@ QStringList parseParty(const QString &text, DamageParty &out, bool allowAttacked
         const QString joined = cardTerms.join(QLatin1Char(','));
         out.selfOnly = joined == QLatin1String("Card.Self");
         // A damage source may be a spell on the stack (`Spell.Instant+YouCtrl`): the Spell base reads the stack flag
-        // the facts carry, and matches nothing off the stack. COMBAT-REFS: the source is also a card in play, so
+        // the facts carry, and matches nothing off the stack. The source is also a card in play, so
         // its combat-reference forms (blocking, ...) are read; one no server fact fills yet (goaded, enlisted,
-        // had-to-attack) keeps its reason, as on every trigger selector (#2426).
+        // had-to-attack) keeps its reason, as on every trigger selector.
         out.card = ValidSelector::parse(joined, {.allowCombatRefs = true});
         unreadable.append(out.card.unsupported);
         for (const QString &prop : eventparams::unfilledCombatProps(out.card, true)) {

@@ -1,5 +1,5 @@
 /** @file draw_numcards_test.cpp
- *  @brief DRAW-NUMCARDS: Draw NumCards from colour counts and the biggest graveyard.
+ *  @brief Draw NumCards from colour counts and the biggest graveyard.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file copy_count_test.cpp
- *  @brief Tests for `CopyPermanent | NumCopies$ <SVar>` (COPY-COUNT): the number is worked out once at resolve, 0 makes
+ *  @brief Tests for `CopyPermanent | NumCopies$ <SVar>`: the number is worked out once at resolve, 0 makes
  *         nothing, the per-resolve token cap holds, undo removes every copy, and trigger-valued or missing SVars are
  *         refused by the support check and at resolve. Made-up cards.
  *  @ingroup Tests

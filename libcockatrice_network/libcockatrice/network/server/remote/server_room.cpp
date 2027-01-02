@@ -429,7 +429,7 @@ void Server_Room::say(const QString &userName, const QString &userMessage, const
             return;
         }
         accessLevel = channel->access_level();
-        // V1 does not relay restricted channels across ISL (plan N5).
+        // V1 does not relay restricted channels across ISL.
         if (accessLevel != ServerInfo_RoomChannel::Public) {
             sendToIsl = false;
         }

@@ -1,7 +1,7 @@
 #ifndef SERVER_LATE_REPEAT_H
 #define SERVER_LATE_REPEAT_H
 
-// The late Repeat and RepeatEach markers of a resolve plan (RP1 / t8-818a): once the links before a marker are
+// The late Repeat and RepeatEach markers of a resolve plan: once the links before a marker are
 // planned, the marker reads the planned state and splices its passes in (a Repeat also splices the marker again).
 // They plan, execute and undo nothing: they rewrite the segment's links, and may pause the plan.
 

@@ -1,4 +1,4 @@
-// t8-380 p2: trigger parameters of the game-long counter (part 2): `BoonAmount$ N` on the trigger of a boon Effect
+// Trigger parameters of the game-long counter (part 2): `BoonAmount$ N` on the trigger of a boon Effect
 // (the boon offers N times before the Effect is spent). Scripts are made-up cards in Forge syntax; no card names are
 // branched on.
 

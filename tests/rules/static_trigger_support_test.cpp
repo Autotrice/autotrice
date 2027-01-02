@@ -1,5 +1,5 @@
 /** @file static_trigger_support_test.cpp
- *  @brief W22-5 slice 1: which `Static$ True` ChangesZone lines the support check treats as doing nothing (forget a
+ *  @brief Which `Static$ True` ChangesZone lines the support check treats as doing nothing (forget a
  *         card that left exile, or Cleanup), and that every other chain still reports its own blockers.
  *  @ingroup Tests
  */
@@ -127,7 +127,7 @@ TEST(StaticTriggerSupport, OtherChainReportsItsOwnBlockers)
 
 namespace
 {
-// M1-1: made-up Effect links whose static triggers exile the Effect itself.
+// Made-up Effect links whose static triggers exile the Effect itself.
 const QMap<QString, QString> kEndSvars{
     {"STPlay", "Mode$ Continuous | Affected$ Card.IsRemembered | MayPlay$ True | AffectedZone$ Exile"},
     {"STPump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1"},
@@ -138,14 +138,14 @@ const QMap<QString, QString> kEndSvars{
     {"ExileSelf", "DB$ ChangeZone | Origin$ Command | Destination$ Exile"},
     {"ExileSelfDefined", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile"},
     {"ExileMore", "DB$ ChangeZone | Origin$ Command | Destination$ Exile | SubAbility$ ExileSelf"},
-    // #2161 reads an origin-less `Origin$ Command` move as the caster's commander pick, so the near miss names the
+    // An origin-less `Origin$ Command` move is read as the caster's commander pick, so the near miss names the
     // Effect itself.
     {"ExileHand", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Hand"},
     {"AnyCast", "Mode$ SpellCast | ValidActivatingPlayer$ You | TriggerZones$ Command | Execute$ ExileSelfDefined | "
                 "Static$ True"},
     {"CastMore", "Mode$ SpellCast | TriggerZones$ Command | Execute$ ExileMore | Static$ True"},
     {"CastHand", "Mode$ SpellCast | TriggerZones$ Command | Execute$ ExileHand | Static$ True"},
-    // P3b: an Effect-hosted static line whose body can run without asking, and one that asks.
+    // An Effect-hosted static line whose body can run without asking, and one that asks.
     {"HostedRun", "Mode$ SpellCast | ValidCard$ Card | Static$ True | Execute$ DBRun"},
     {"HostedAsk", "Mode$ SpellCast | ValidCard$ Card | Static$ True | Execute$ DBAsk"},
     {"HostedExile", "Mode$ SpellCast | ValidCard$ Card | Static$ True | Execute$ DBExileAfterDraw"},
@@ -205,7 +205,7 @@ TEST(StaticTriggerSupport, NearMissEndsStayRefused)
     EXPECT_EQ(noPermission.triggers, QStringList{"Play1"});
 }
 
-// ---- P3b: Effect-hosted static triggers the runner resolves ------------------------------------------------
+// ---- Effect-hosted static triggers the runner resolves ------------------------------------------------
 
 TEST(StaticTriggerSupport, EffectHostedStaticLineThatAsksNothingIsSupported)
 {
@@ -236,7 +236,7 @@ TEST(StaticTriggerSupport, EffectHostedStaticThatExilesTheEffectIsSupported)
     EXPECT_EQ(spec.triggers, QStringList{"HostedExile"});
 }
 
-// ---- M1-2: static lines the runner resolves at the end of the command --------------------------------------------
+// ---- Static lines the runner resolves at the end of the command --------------------------------------------
 
 namespace
 {
@@ -298,8 +298,8 @@ TEST(StaticTriggerSupport, TargetedOrChosenStaticStaysManual)
 
 TEST(StaticTriggerSupport, OtherModesKeepTheirReason)
 {
-    // A mode the runner does not cover keeps the static reason; a Phase line runs in every step since M1-3, and a
-    // Drawn line is noted while the drawing command runs so its chain decides (T5B-TRIG-STATIC-CHAIN).
+    // A mode the runner does not cover keeps the static reason; a Phase line runs in every step, and a
+    // Drawn line is noted while the drawing command runs so its chain decides.
     EXPECT_TRUE(reasonsFor("Mode$ BecomesTarget | ValidSource$ Card.Self | Static$ True | Execute$ DBRun",
                            {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
                     .contains(kStaticReason.arg("BecomesTarget")));
@@ -334,7 +334,7 @@ TEST(StaticTriggerSupport, EffectBorneStaticLineIsStillRefused)
     EXPECT_FALSE(checkTriggerLine(face, line, false).isEmpty());
 }
 
-// ---- P3b rest: ExcludedDestinations$ and TriggerController$ TriggeredCardController on ChangesZone ---------------
+// ---- ExcludedDestinations$ and TriggerController$ TriggeredCardController on ChangesZone ---------------
 
 namespace
 {
@@ -404,7 +404,7 @@ TEST(StaticTriggerSupport, EffectEndingOnAnExcludedDestinationIsSupported)
 
 TEST(StaticTriggerSupport, PhasesBodyWithTappedIsRead)
 {
-    // t8-691 v2: Oubliette's "phase it in tapped" body is run.
+    // Oubliette's "phase it in tapped" body is run.
     const QMap<QString, QString> svars = {
         {"Moved", "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.IsRemembered | "
                   "TriggerZones$ Command | Static$ True | Execute$ PhaseIn"},
@@ -425,7 +425,7 @@ TEST(StaticTriggerSupport, MovedCardsControllerRunsAStaticLine)
 
 TEST(StaticTriggerSupport, MovedCardsControllerOnAnOrdinaryOfferIsRead)
 {
-    // #2487 puts the offer on the moved card's controller's stack (ChangeZoneTriggerControllerTest).
+    // The offer goes on the moved card's controller's stack (ChangeZoneTriggerControllerTest).
     EXPECT_EQ(reasonsFor("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Creature | "
                          "TriggerController$ TriggeredCardController | Execute$ DBRun",
                          {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"}),

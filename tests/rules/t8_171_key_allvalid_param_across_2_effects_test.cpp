@@ -1,4 +1,4 @@
-// T8-171: `AllValid$` on Phases is a ValidSelector over the battlefield (mass phase-out), not two hard-coded shapes.
+// `AllValid$` on Phases is a ValidSelector over the battlefield (mass phase-out), not two hard-coded shapes.
 // Scripts are made-up cards; the selectors are the ones the coverage dump named.
 
 #include <gtest/gtest.h>
@@ -33,7 +33,7 @@ TEST(AllValidPhases, SelectorFormsAreSupported)
 
 TEST(AllValidPhases, SelectorsNeedingSourceKeywordOrRememberedContextStayManual)
 {
-    // planMass supplies no keyword facts (it reads `Other` and `IsRemembered`, t8-759), so these are refused.
+    // planMass supplies no keyword facts (it reads `Other` and `IsRemembered`), so these are refused.
     for (const char *selector : {"Creature.Self", "Creature.withFlying", "Creature.hasKeywordPhasing"}) {
         const QStringList reasons =
             reasonsOf(QStringLiteral("SP$ Phases | AllValid$ %1 | Cost$ 1").arg(QString::fromLatin1(selector)));

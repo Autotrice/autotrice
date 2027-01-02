@@ -1,5 +1,5 @@
 /** @file train_t8_456_choices_and_for_each_loop_keys_test.cpp
- *  @brief Tests for the choices and for-each loop keys of T8-456: `RepeatOptionalForEachPlayer$`, `ChooseOrder$
+ *  @brief Tests for the choices and for-each loop keys: `RepeatOptionalForEachPlayer$`, `ChooseOrder$
  *         True` on a loop over an earlier link's targets, and `ControlledBy Player.IsRemembered` in a loop pass.
  *         Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

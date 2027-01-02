@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
-// RemoveCounter and MoveCounter where the player picks the kind of counter (CNT-S5): the support side. The resolve
+// RemoveCounter and MoveCounter where the player picks the kind of counter: the support side. The resolve
 // side is game/effects/counter_pick_handler.cpp in the network library.
 //
 // RemoveCounter | UpTo$ True with a fixed CounterNum$ N (any kind or one fixed kind) is ours too: zero to N counters.
 // RemoveCounter takes the family over for `CounterType$ Any` and for `CounterNum$ All` or `Any` (a fixed kind with an
-// amount stays with the entry's linkParams, see EffectCheck::coversLink). `All` takes every counter of the kind (kind
+// amount stays with the generic branch inside checkCounterPickEntry()). `All` takes every counter of the kind (kind
 // `All`: every counter); `Any` lets the player say how many. MoveCounter is new: a fixed kind or Any, a fixed or
 // computed amount, from the effect's own permanent onto a target permanent, from a target permanent onto it, or between
 // two targets (`TargetMin$ 2 | TargetMax$ 2`, the first gives and the second gets, optionally with
@@ -25,7 +25,7 @@
 namespace rules
 {
 
-/// E1: `RemoveCounter | ValidTgts$ Player` takes a player counter (or every counter, `CounterType$ All`) off the
+/// `RemoveCounter | ValidTgts$ Player` takes a player counter (or every counter, `CounterType$ All`) off the
 /// targeted player. The support check and the resolve handler both read this.
 bool removesPlayerCounters(const ScriptAbility &ability)
 {
@@ -92,7 +92,7 @@ bool rememberRemovedTrue(const ScriptAbility &ability)
            ability.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True");
 }
 
-/// PLAYER-OR-PERMANENT-REMOVE: `RemoveCounter | CounterType$ Any | CounterNum$ N` (optionally `UpTo$ True`) aimed at a
+/// `RemoveCounter | CounterType$ Any | CounterNum$ N` (optionally `UpTo$ True`) aimed at a
 /// permanent-or-player target ("remove up to five counters from target artifact, creature, planeswalker, or
 /// opponent"). A permanent target takes the card path; a player target loses counters of the player counter kinds it
 /// holds, the kind(s) picked by the caster. One target, a fixed positive number, nothing remembered.
@@ -114,7 +114,7 @@ bool removesFromPermanentOrPlayer(const ScriptAbility &ability)
     return spec.players != TargetSpec::None && spec.hasCards && spec.isSupported();
 }
 
-/// E1: the player-counter removal (removesPlayerCounters). `CounterNum$ N` is a positive number; `All` (or no
+/// The player-counter removal (removesPlayerCounters). `CounterNum$ N` is a positive number; `All` (or no
 /// number) with a kind takes all of that kind, and with `CounterType$ All` every counter.
 QStringList
 checkRemoveCounterFromPlayer(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
@@ -162,7 +162,7 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
             }
         }
         const QString type = ability.param(QStringLiteral("CounterType")).trimmed();
-        // EACH-EXISTING-ADDREMOVE: `EachExistingCounter$ True` makes the add-or-remove choice once for every kind the
+        // `EachExistingCounter$ True` makes the add-or-remove choice once for every kind the
         // permanent holds. No fixed kind goes with it (the kinds are the ones already there).
         if (ability.has(QStringLiteral("EachExistingCounter")) &&
             (ability.param(QStringLiteral("EachExistingCounter")).trimmed() != QLatin1String("True") ||
@@ -214,7 +214,7 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
     if (anyNum || allNum) {
         settle(reasons, RefusalReason::expr(ability.api, QStringLiteral("CounterNum")));
     }
-    // CHOICES-PICK: a Choices$ pool of permanents to take counters off (the resolve side picks them and takes
+    // A Choices$ pool of permanents to take counters off (the resolve side picks them and takes
     // CounterNum$ of one fixed kind off each). The pool is the battlefield, where the counters are.
     const bool choices = !move && ability.has(QStringLiteral("Choices"));
     if (choices) {
@@ -231,7 +231,7 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         const bool exileCountIsFixed = num.isEmpty() || fixedNumber;
         if (ability.has(QStringLiteral("ChoiceZone")) &&
             ability.param(QStringLiteral("ChoiceZone")).trimmed() != QLatin1String("Battlefield") &&
-            // CHOICE-ZONE-EXILE: the server reads exiled cards too (a fixed kind and number, see planChoicesRemoval).
+            // The server reads exiled cards too (a fixed kind and number, see planChoicesRemoval).
             !(ability.param(QStringLiteral("ChoiceZone")).trimmed() == QLatin1String("Exile") &&
               counterType != QLatin1String("Any") && exileCountIsFixed)) {
             reasons.append(QStringLiteral("param:RemoveCounter.ChoiceZone"));
@@ -413,7 +413,7 @@ namespace
 void counterPickInContext(const CheckContext &context, CheckResult &out)
 {
     const ScriptAbility &ability = context.ability;
-    // T8-632: `DefinedPlayer$ TriggeredPlayer` on an AddOrRemoveCounter is read from the offered trigger's record,
+    // `DefinedPlayer$ TriggeredPlayer` on an AddOrRemoveCounter is read from the offered trigger's record,
     // so it is refused where this trigger's event does not name a player (a spell or activated ability).
     if (ability.api == QLatin1String("AddOrRemoveCounter") &&
         ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TriggeredPlayer") &&
@@ -421,33 +421,46 @@ void counterPickInContext(const CheckContext &context, CheckResult &out)
         out.raise(QStringLiteral("param:AddOrRemoveCounter.DefinedPlayer"));
     }
 }
+bool isExtendedRemoveCounter(const ScriptAbility &ability)
+{
+    return removesPlayerCounters(ability) || isAnyKind(ability) || isWordNum(ability) || upToTrue(ability) ||
+           ability.has(QStringLiteral("Choices")) ||
+           // True is ours; `False` stays with the generic branch; any other value is refused here with a reason.
+           (ability.has(QStringLiteral("RememberRemoved")) &&
+            ability.param(QStringLiteral("RememberRemoved")).trimmed() != QLatin1String("False")) ||
+           (ability.has(QStringLiteral("RememberAmount")) &&
+            ability.param(QStringLiteral("RememberAmount")).trimmed() != QLatin1String("False"));
+}
+
+void checkCounterPickEntry(const CheckContext &context, CheckResult &out)
+{
+    if (context.ability.api == QLatin1String("RemoveCounter") && !isExtendedRemoveCounter(context.ability)) {
+        // Generic RemoveCounter branch: fixed counter kind and amount, with RememberRemoved$/RememberAmount$ absent
+        // or False.
+        static const QSet<QString> genericParams = {"CounterType", "CounterNum", "Defined",
+                                                    "ValidTgts",   "TargetMin",  "TargetMax"};
+        checkGenericLink(context, genericParams, out);
+        return;
+    }
+    // Extended RemoveCounter branch plus all MoveCounter and AddOrRemoveCounter links.
+    out.refuse(checkCounterPick(context.ability, context.playerChosen, context.svars));
+    if (context.scope) {
+        counterPickInContext(context, out);
+    }
+}
 } // namespace
 
 void registerCounterPickChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = inContext(listCheck(checkCounterPick), counterPickInContext);
-    check.coversLink = [](const ScriptAbility &ability) {
-        return ability.api == QLatin1String("MoveCounter") || ability.api == QLatin1String("AddOrRemoveCounter") ||
-               removesPlayerCounters(ability) || isAnyKind(ability) || isWordNum(ability) || upToTrue(ability) ||
-               (ability.api == QLatin1String("RemoveCounter") && ability.has(QStringLiteral("Choices"))) ||
-               // True is ours; `False` stays with the entry's linkParams; any other value is refused here with a
-               // reason.
-               (ability.has(QStringLiteral("RememberRemoved")) &&
-                ability.param(QStringLiteral("RememberRemoved")).trimmed() != QLatin1String("False")) ||
-               (ability.api == QLatin1String("RemoveCounter") && ability.has(QStringLiteral("RememberAmount")) &&
-                ability.param(QStringLiteral("RememberAmount")).trimmed() != QLatin1String("False"));
-    };
-    // #2283: the handler reads card-valued Defined$ forms only (definedresolver::resolveCards); counters on a
+    check.check = checkCounterPickEntry;
+    // The handler reads card-valued Defined$ forms only (definedresolver::resolveCards); counters on a
     // Defined$ player stay manual.
     check.readsDefined = [](const ScriptAbility &, const QString &form) {
         return DefinedSpec::parse(form).isSupported();
     };
-    EffectCheck whole = check;
-    whole.coversLink = nullptr; // every link of these two is the family's
-    registry.add(QStringLiteral("MoveCounter"), whole);
-    registry.add(QStringLiteral("AddOrRemoveCounter"), whole);
-    check.linkParams = QSet<QString>{"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"};
+    registry.add(QStringLiteral("MoveCounter"), check);
+    registry.add(QStringLiteral("AddOrRemoveCounter"), check);
     registry.add(QStringLiteral("RemoveCounter"), check);
 }
 

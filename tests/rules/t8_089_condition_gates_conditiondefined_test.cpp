@@ -1,4 +1,4 @@
-// t8-089 Condition gates: `ConditionDefined$` forms. One whitelist (LinkGate::definedForm) is shared by the
+// Condition gates: `ConditionDefined$` forms. One whitelist (LinkGate::definedForm) is shared by the
 // generic link gate, the ImmediateTrigger condition reader and the Effect (DelayedTrigger) condition reader, so a
 // form the resolve can name as cards is added once. Scripts are made-up Forge syntax; the ImmediateTrigger shapes
 // are the ones the coverage dump listed (Ajani, Nacatl Avenger; Yes Man, Personal Securitron).
@@ -55,7 +55,7 @@ TEST(T8_089ConditionDefined, ImmediateTriggerWithoutConditionDefinedCountsTheBat
 TEST(T8_089ConditionDefined, ImmediateTriggerReadsWhoControlsSelfAfterAnEarlierStep)
 {
     // Yes Man, Personal Securitron: `Self` is the source permanent and who controls it is read after the target
-    // opponent gained control in the same chain (t8-1043).
+    // opponent gained control in the same chain.
     const auto svars = chain("DB$ Draw | NumCards$ 2");
     const QStringList reasons =
         reasonsFor("DB$ ImmediateTrigger | ConditionDefined$ Self | ConditionPresent$ Card.ControlledBy ParentTarget | "

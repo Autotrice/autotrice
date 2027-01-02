@@ -1,4 +1,4 @@
-// T8-969: TriggeredPlayer$NumPowerSurgeLands reads the untapped lands that player controlled as their turn began
+// TriggeredPlayer$NumPowerSurgeLands reads the untapped lands that player controlled as their turn began
 // (Power Surge), recorded on the turn history before the untap step
 // (the live Server_Game recording is covered in movecard_tests/t8_969_power_surge_live_test.cpp).
 

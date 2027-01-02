@@ -1,4 +1,4 @@
-// A2: Counter.Defined and Counter.TargetType: `Defined$ TriggeredSpellAbility` and the dotted TargetType forms.
+// Counter.Defined and Counter.TargetType: `Defined$ TriggeredSpellAbility` and the dotted TargetType forms.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -64,7 +64,7 @@ TEST(CounterDefinedTargetSpecTest, OtherDefinedFormsStayManual)
     EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ Parent"));
 }
 
-// STACK-OBJECTS: the triggering spell ability is read from the event that set the trigger off.
+// The triggering spell ability is read from the event that set the trigger off.
 TEST(CounterDefinedTargetSpecTest, TriggeredSourceSAReadsTheTriggeringAbility)
 {
     EXPECT_TRUE(triggerSupported("DB$ Counter | Defined$ TriggeredSourceSA"));
@@ -115,7 +115,7 @@ TEST(CounterDefinedTargetSpecTest, DottedTargetTypeForms)
 
 TEST(CounterDefinedTargetSpecTest, UnreadableDottedFormsStayManual)
 {
-    // #2170 reads a bare card word as a spell of that type (`TargetType$ Instant,Sorcery,Triggered`); one with a
+    // A bare card word is read as a spell of that type (`TargetType$ Instant,Sorcery,Triggered`); one with a
     // word the selector can't read stays manual.
     EXPECT_TRUE(CounterKinds::parse(QStringLiteral("Instant")).isSupported());
     for (const char *type : {"Spell.bogusWord", "Activated.nonCreature", "Triggered.YouCtrl.YouDontCtrl",

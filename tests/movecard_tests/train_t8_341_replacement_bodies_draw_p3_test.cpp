@@ -1,5 +1,5 @@
 /** @file train_t8_341_replacement_bodies_draw_p3_test.cpp
- *  @brief t8-341-replacement-bodies-draw-p3: a Draw replacement granted by a Continuous static
+ *  @brief A Draw replacement granted by a Continuous static
  *         (`AddReplacementEffect$`, Vnwxt, Verbose Host) is read by the draw gate and doubles the draw. Uses made-up
  *         scripts only.
  *  @ingroup Tests

@@ -1,5 +1,5 @@
 /** @file enters_untapped_test.cpp
- *  @brief F2-6 ENTERS-UNTAPPED: "enter untapped" lines win over every "enter tapped" line (MTG 616.1: the affected
+ *  @brief Entering untapped: "enter untapped" lines win over every "enter tapped" line (MTG 616.1: the affected
  * permanent's controller orders them, tapped first). Made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -316,7 +316,7 @@ TEST_F(EntersUntappedTest, ATokenUnderATappedLineAndAnUntappedLineEntersUntapped
         token.set_pt("1/1");
         EXPECT_EQ(players[0]->cmdCreateToken(token, rc, ges), Response::RespOk);
         Server_Card *made = zone(players[0], ZoneNames::TABLE)->getCards().last();
-        game->noteEntered(made); // what a resolving effect does for each token it creates (TOKEN-ETB)
+        game->noteEntered(made); // what a resolving effect does for each token it creates
         game->applyEnterReplacements(ges);
         game->clearTriggerEvents();
         return made;

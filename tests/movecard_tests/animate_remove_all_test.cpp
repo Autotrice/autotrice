@@ -1,5 +1,5 @@
 /** @file animate_remove_all_test.cpp
- *  @brief Animate RemoveAllAbilities$ True: Animate RemoveAllAbilities$ True
+ *  @brief Animate RemoveAllAbilities$ True
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

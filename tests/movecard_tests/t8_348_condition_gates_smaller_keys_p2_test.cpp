@@ -1,5 +1,5 @@
 /** @file t8_348_condition_gates_smaller_keys_p2_test.cpp
- *  @brief T8-348 condition gates, smaller keys (part 2 of 4): the ChangeTargets conditions
+ *  @brief Condition gates, smaller keys: the ChangeTargets conditions
  *         (`ConditionTargetValidTargeting$`, `ConditionTargetsSingleTarget$`) and a fight's mark a later activation
  *         reads (`FoughtThisTurn`). Made-up cards and SVars.
  *  @ingroup Tests

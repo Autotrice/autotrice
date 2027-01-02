@@ -1,5 +1,5 @@
 /** @file draw_params_test.cpp
- *  @brief DRAW-PARAMS: Draw RememberDrawn, and CheckSVar / SVarCompare on activated draws.
+ *  @brief Draw RememberDrawn, and CheckSVar / SVarCompare on activated draws.
  *         Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -229,11 +229,11 @@ TEST_F(DrawParamsTest, SupportCoversCountReadersOnly)
 {
     EXPECT_EQ(reasonsFor(server.library, "Test Remember Draw"), QStringList());
     EXPECT_EQ(reasonsFor(server.library, "Test Gated Tome"), QStringList());
-    // S4c2: a plain discard after the remembered draw is asked against the hand as the draw leaves it.
+    // A plain discard after the remembered draw is asked against the hand as the draw leaves it.
     EXPECT_EQ(reasonsFor(server.library, "Test Remember Loot"), QStringList());
     EXPECT_EQ(reasonsFor(server.library, "Test Sift Drawn"), QStringList());
     EXPECT_EQ(reasonsFor(server.library, "Test Excavate"), QStringList());
-    // #2232 reads any Remembered$ property from the planned remembered list; the gate after the draw is measured
+    // The server reads any Remembered$ property from the planned remembered list; the gate after the draw is measured
     // again when its step runs, so a zone-filtered count of the drawn cards is supported too.
     EXPECT_FALSE(reasonsFor(server.library, "Test Remember Zone").contains("param:Draw.RememberDrawn"));
     // Two remembered draws in a row are each read past the cards the plan has already taken.

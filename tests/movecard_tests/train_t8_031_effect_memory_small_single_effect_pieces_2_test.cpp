@@ -1,5 +1,5 @@
 /** @file train_t8_031_effect_memory_small_single_effect_pieces_2_test.cpp
- *  @brief T8-031 (part 2): the small single-effect memory pieces the support check reads. Scripts are made-up
+ *  @brief The small single-effect memory pieces the support check reads. Scripts are made-up
  *         cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -46,7 +46,7 @@ TEST(T8_031MemorySupport, ChosenNumberReadByACostStaticThroughAnSVar)
                   "SVar:X:Count$LifeYouLostThisTurn\n"
                   "SVar:Num:Count$ChosenNumber\n")),
               QStringList{});
-    // A trigger the Effect hosts reads the number too (#2605): its resolve carries the number the Effect was given.
+    // A trigger the Effect hosts reads the number too: its resolve carries the number the Effect was given.
     // molten_impact_test plays this in a game.
     EXPECT_EQ(faceReasons(QStringLiteral(
                   "Name:Test Chosen Trigger\nManaCost:1 R\nTypes:Sorcery\n"

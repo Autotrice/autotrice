@@ -1,5 +1,5 @@
 /** @file opposition_agent_fixture.h
- *  @brief Shared fixture for the Opposition Agent tests (t8-985, t8-986): three players, the card's real Forge lines,
+ *  @brief Shared fixture for the Opposition Agent tests: three players, the card's real Forge lines,
  *         made-up search, mill and creature cards. Each test file defines the `rng` global the server library reads.
  *  @ingroup Tests
  */

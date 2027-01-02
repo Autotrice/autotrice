@@ -15,7 +15,7 @@ namespace rules
 {
 
 /**
- * What a `K:Craft` line says (KW-CRAFT, CR 702.167): the mana cost, the materials it exiles and how many.
+ * What a `K:Craft` line says (CR 702.167): the mana cost, the materials it exiles and how many.
  * Parsing only: nothing here exiles or transforms. Forge's shape is
  * `Craft:<mana cost> [XMin<N>] ExileCtrlOrGrave<<amount>/<selector>[/<description>]>...[:<materials>:<count>]`.
  * `ExileCtrlOrGrave` picks from permanents the crafter controls and cards in their graveyard; other material

@@ -16,7 +16,7 @@ namespace rules
 {
 
 /**
- * What one control-changing script line says (CTRL-S1a). Parsing only: nothing here moves control, untaps or
+ * What one control-changing script line says. Parsing only: nothing here moves control, untaps or
  * grants keywords. It reads the `GainControl`, `ExchangeControl` and `ControlPlayer` ability APIs (`AB$`,
  * `SP$` and `DB$`) and `S:Mode$ Continuous | GainControl$ <player>` statics.
  *
@@ -31,7 +31,7 @@ struct ControlSpec
     {
         None,
         GainControl,
-        /// `GainControlVariant`: the same shape as GainControl (CTRL-S1a), under a Forge AbilityKey some cards use
+        /// `GainControlVariant`: the same shape as GainControl, under a Forge AbilityKey some cards use
         /// for a `NewController$` other than `You` (a chosen or targeted player instead of the caster).
         GainControlVariant,
         ExchangeControl,
@@ -98,9 +98,9 @@ struct ControlSpec
     QStringList sharedTypes;
     QString relatedProperty;
 
-    /// GAINCONTROL-DIRECTION: `GainControlVariant | AllValid$ <selector> | ChangeController$
+    /// `GainControlVariant | AllValid$ <selector> | ChangeController$
     /// NextPlayerInChosenDirection`: each player gains control of the matching permanents of the next player in the
-    /// direction an earlier ChooseDirection link picked. GAINCONTROL-OWNER: with `ChangeController$ CardOwner` each
+    /// direction an earlier ChooseDirection link picked. With `ChangeController$ CardOwner` each
     /// matching permanent goes to its owner instead (`toOwner`). Empty for every other line.
     QString allValid;
     ValidSelector allSelector;
@@ -148,7 +148,7 @@ struct ControlSpec
 bool isSinglePlayerRef(const QString &value);
 
 /**
- * `ControlSpell` (T8-494): taking control of a spell on the stack. The target is one stack object (a spell), named
+ * `ControlSpell`: taking control of a spell on the stack. The target is one stack object (a spell), named
  * by `ValidTgts$` (with `TargetType$ Spell`) or by `Defined$` (`Targeted`, `TriggeredSpellAbility`, `Remembered`).
  * `NewController$` names who takes it (`You` when absent), `Mode$ Gain` moves it and `Mode$ Exchange` swaps it with
  * the source permanent, `Remember$` / `RememberTargets$` keep it for the later links of the resolve. Anything else

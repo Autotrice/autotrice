@@ -1,4 +1,4 @@
-// t5a-effect-remember-objects-b: `ForgetOnCast$ <selector> | Duration$ Permanent` is the same "next spell you cast"
+// `ForgetOnCast$ <selector> | Duration$ Permanent` is the same "next spell you cast"
 // effect as the form without a Duration (Permanent is the life it has until its spell binds), so it is supported.
 // Any other Duration, a remembered set or a target still keeps the binding manual. Scripts are made-up cards.
 

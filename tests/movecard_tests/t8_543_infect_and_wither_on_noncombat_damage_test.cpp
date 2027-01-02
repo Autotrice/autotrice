@@ -1,5 +1,5 @@
 /** @file t8_543_infect_and_wither_on_noncombat_damage_test.cpp
- *  @brief T8-543: noncombat damage from a source with Infect or Wither. Infect deals damage to a creature as
+ *  @brief Noncombat damage from a source with Infect or Wither. Infect deals damage to a creature as
  *         -1/-1 counters and to a player as poison counters (CR 120.3a, 120.3d); Wither deals damage to a
  *         creature as -1/-1 counters and leaves a player's damage alone (CR 120.3h). Covers DealDamage and
  *         EachDamage, and that Deathtouch and Lifelink apply to the same noncombat damage. Made-up cards.
@@ -75,7 +75,7 @@ const char *kScripts[][2] = {
                    "Description$ redirect it\n"
                    "SVar:Redir:DB$ ReplaceEffect | VarName$ Affected | VarValue$ ReplacedSourceController | "
                    "VarType$ Player\n"},
-    // #2992: counter lines the server can't apply. The first is Melira, the Living Cure's.
+    // Counter lines the server can't apply. The first is Melira, the Living Cure's.
     {"cure", "Name:Test Cure\nManaCost:G W\nTypes:Creature Human\nPT:3/3\n"
              "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ValidCounterType$ POISON | "
              "ReplaceWith$ OnlyOnePoison | Description$ only one\n"
@@ -263,7 +263,7 @@ protected:
         return refusalOf(ges);
     }
 
-    /// #2992: @p name cast at @p target is left to the players because of @p replacer, and changes nothing.
+    /// @p name cast at @p target is left to the players because of @p replacer, and changes nothing.
     void expectLeftToThePlayers(const QString &name, Server_ArrowTarget *target, const char *replacer)
     {
         const QString refusal = castAndResolve(name, target);

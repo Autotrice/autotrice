@@ -1,4 +1,4 @@
-// t8-747: a Phase trigger's ValidPlayer$ reads `Player.Chosen` (the player the source chose as it entered) and
+// A Phase trigger's ValidPlayer$ reads `Player.Chosen` (the player the source chose as it entered) and
 // `Player.EnchantedController`; the chosen player is judged from the turn player's facts.
 
 #include <gtest/gtest.h>

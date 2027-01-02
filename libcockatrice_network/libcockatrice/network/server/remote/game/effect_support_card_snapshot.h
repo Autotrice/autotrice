@@ -15,7 +15,7 @@ class Server_Player;
 
 /**
  * Moving cards, finding owners and option keys, and snapshotting and restoring a card's state for undo.
- * Part of effect_support.h (#4657); include this header for these helpers alone.
+ * Part of effect_support.h; include this header for these helpers alone.
  */
 namespace effectsupport
 {
@@ -61,7 +61,7 @@ Response::ResponseCode moveCards(GameEventStorage &ges,
 /// left that zone.
 [[nodiscard]] Server_Card *cardOfOptionKey(Server_Game *game, const QString &key, const QString &zoneName);
 
-/// CHANGEZONE-V3: where a card put in a library at @p destinationX (0 top, -1 bottom, n from the top) sits now, in a
+/// Where a card put in a library at @p destinationX (0 top, -1 bottom, n from the top) sits now, in a
 /// library of @p size cards (the position clamps to the last card when the library was short).
 inline int libraryIndexOf(int destinationX, int size)
 {
@@ -92,7 +92,7 @@ void restoreMovedCardId(Server_Game *game, Server_Card *card, const Server_CardZ
 Server_Card *
 recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapshotCard &snap, GameEventStorage &ges);
 
-/// IMPRINT-TOKENS: `ImprintTokens$ True` on a Token or CopyPermanent link. The @p tokens a CreateTokens step made
+/// `ImprintTokens$ True` on a Token or CopyPermanent link. The @p tokens a CreateTokens step made
 /// join @p source's imprinted set, as Forge's TokenEffectBase does (`host.addImprintedCard`): a set is never cleared
 /// here, only by the script's own `Cleanup | ClearImprinted$`. Only a source on the battlefield holds them. Writes the
 /// undo keys the CreateTokens undo reads into @p undoStep, so undoing the step takes the tokens off again and puts the

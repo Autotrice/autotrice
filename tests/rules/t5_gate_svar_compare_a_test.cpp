@@ -1,4 +1,4 @@
-// T5a gate SVar compare: the resolver's generic ConditionCheckSVar$ / ConditionSVarCompare$ /
+// Gate SVar compare: the resolver's generic ConditionCheckSVar$ / ConditionSVarCompare$ /
 // OrOtherConditionSVarCompare$ gate runs for every registered effect family (not a hand-kept list),
 // the shared parsers leave those parameters to it, and the OrOther form is read as an alternative
 // comparison of the same SVar. Scripts are made-up cards.

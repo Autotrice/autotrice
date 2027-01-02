@@ -1,4 +1,4 @@
-// T5B-TRIG-MODES-KEYWORD-ACTIONS: the keyword-action trigger modes. Saddled watches a creature that saddles a Mount,
+// The keyword-action trigger modes. Saddled watches a creature that saddles a Mount,
 // BecomesSaddled the Mount, Stationed the Spacecraft a creature stationed, and Devoured each card sacrificed to a
 // Devour question. Scripts are made-up cards.
 

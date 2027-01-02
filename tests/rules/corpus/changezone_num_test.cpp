@@ -1,4 +1,4 @@
-// CHANGEZONE-NUM: ChangeNum$ amounts that look inside the caster's hand or compare land counts between players.
+// ChangeNum$ amounts that look inside the caster's hand or compare land counts between players.
 
 #include <QMap>
 #include <gtest/gtest.h>

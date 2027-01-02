@@ -1,4 +1,4 @@
-// T8-275 (part 1, p2): a player the permanent chose as it entered is readable by its later abilities.
+// A player the permanent chose as it entered is readable by its later abilities.
 // An "as it enters, choose a player" line keeps the player on the permanent, so a trigger or ability of that
 // permanent may name `Defined$ ChosenPlayer` without an earlier ChoosePlayer link in the same chain.
 // Scripts are made-up cards.

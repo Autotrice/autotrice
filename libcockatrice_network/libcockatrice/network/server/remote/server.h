@@ -86,7 +86,7 @@ public:
         return rooms;
     }
 
-    /** Prerelease event pools (webatrice#262), one per (event, player). */
+    /** Prerelease event pools, one per (event, player). */
     Server_PrereleasePools &getPrereleasePools()
     {
         return prereleasePools;
@@ -218,12 +218,12 @@ public:
     }
     /// Forge card scripts for games that automate card effects (docs/forge-rules.md), or null when
     /// no cardsfolder is configured. Such games are refused without one.
-    /// GAP-LOG: where a finished game's record of unautomated places goes, or null when recording is off.
+    /// Where a finished game's record of unautomated places goes, or null when recording is off.
     virtual gaplog::GapSink *getGapSink() const
     {
         return nullptr;
     }
-    /// GAP-LOG: random per-server salt for pseudonymous player keys in gap records; empty means no player key.
+    /// Random per-server salt for pseudonymous player keys in gap records; empty means no player key.
     virtual QByteArray getGapSalt() const
     {
         return {};
@@ -242,18 +242,18 @@ public:
     {
         return 50;
     }
-    /// G1a: how many triggers one grouped offer holds; past it the rest are omitted like a flood-capped offer.
+    /// How many triggers one grouped offer holds; past it the rest are omitted like a flood-capped offer.
     virtual int getTriggerOfferMemberLimit() const
     {
         return 1000;
     }
-    /// #2325: admins may seat test players (Command_AddTestPlayer) and act for them. Off unless the server's config
+    /// Admins may seat test players (Command_AddTestPlayer) and act for them. Off unless the server's config
     /// turns it on ([game] allow_test_players); meant for development deployments only.
     virtual bool getAllowTestPlayers() const
     {
         return false;
     }
-    /// L1: the most repeats one Command_ProposeShortcut may run.
+    /// The most repeats one Command_ProposeShortcut may run.
     virtual int getShortcutIterationLimit() const
     {
         return 1000;

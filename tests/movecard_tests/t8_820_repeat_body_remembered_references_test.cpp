@@ -1,4 +1,4 @@
-// t8-820: RepeatEach bodies that remember, imprint or reference the iteration object. Eye of Singularity runs; the
+// RepeatEach bodies that remember, imprint or reference the iteration object. Eye of Singularity runs; the
 // other target cards stay refused with their reason until the server reads their per-pass memory.
 
 #include "game/game_config.h"
@@ -262,7 +262,7 @@ TEST(RepeatBodyRememberedT8820, EyeOfSingularity)
     EXPECT_EQ(r.join(",").toStdString(), std::string());
 }
 
-// Supported since #3081 (the per-pass Fight partner).
+// The per-pass Fight partner is supported.
 TEST(RepeatBodyRememberedT8820, EzurisPredationIsSupported)
 {
     EXPECT_FALSE(reasonsOfCard(kEzurisPredation).contains(QStringLiteral("repeat:Fight.Defined")));

@@ -1,4 +1,4 @@
-// t6-cont-addability: a Continuous `AddAbility$` grant whose granted line is an ordinary activated or mana
+// A Continuous `AddAbility$` grant whose granted line is an ordinary activated or mana
 // ability must be judged by the same readers the activation path uses. Two shared seams are covered here:
 //  - `ConditionDefined$ Self | ConditionPresent$ <selector> | ConditionCompare$` on a granted line is the
 //    activation gate of the permanent that received the ability, so StaticCondition reads it.

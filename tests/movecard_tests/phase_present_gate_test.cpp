@@ -1,5 +1,5 @@
 /** @file phase_present_gate_test.cpp
- *  @brief W11-TRIGGER-PHASE-ISPRESENT: Phase triggers gated by PresentDefined$, PresentPlayer$, PresentZone$ Hand and
+ *  @brief Phase triggers gated by PresentDefined$, PresentPlayer$, PresentZone$ Hand and
  *         IsPresent2$. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -270,7 +270,7 @@ protected:
         return card;
     }
 
-    /// Offers made when player 0's upkeep begins. @p afterUntap runs once player 0's untap step is done: since #2013
+    /// Offers made when player 0's upkeep begins. @p afterUntap runs once player 0's untap step is done:
     /// the server untaps player 0's permanents there (CR 502.3), so a tapped state the gate reads is set after it.
     int offersAtUpkeep(const std::function<void()> &afterUntap = {})
     {

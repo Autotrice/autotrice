@@ -1,5 +1,5 @@
 /** @file fix_1933_repeateach_frame_test.cpp
- *  @brief RepeatEach: frame each pass with its own subject and the real imprinted set (#1933): a pass reads only its
+ *  @brief RepeatEach: frame each pass with its own subject and the real imprinted set: a pass reads only its
  *         own iteration card through Remembered (not cards an earlier link remembered), UseImprinted puts the
  *         iteration card in the imprinted set while Remembered keeps the real set, and a single-object key that sees
  *         more than one framed card is refused. Uses made-up scripts only.

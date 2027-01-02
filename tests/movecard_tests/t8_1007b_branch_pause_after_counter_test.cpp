@@ -1,5 +1,5 @@
 /** @file t8_1007b_branch_pause_after_counter_test.cpp
- *  @brief t8-1007b: a Branch after a counter whose arm asks nothing but cannot be guarded is planned after a pause,
+ *  @brief A Branch after a counter whose arm asks nothing but cannot be guarded is planned after a pause,
  *         so the count includes the counter just put on (CR 608.2c). The plan loop refuses with branch:after-<api>
  *         when the pause is needed but cannot be taken. Strixhaven Stadium itself stays manual: its arm ends in a
  *         LosesGame. Scripts are made-up cards in Forge syntax.

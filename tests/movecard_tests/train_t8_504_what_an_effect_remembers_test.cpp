@@ -1,5 +1,5 @@
 /** @file train_t8_504_what_an_effect_remembers_test.cpp
- *  @brief T8-504: what an Effect remembers. The colour a spell chose (`ChooseColor`) is kept by the Effect it makes
+ *  @brief What an Effect remembers. The colour a spell chose (`ChooseColor`) is kept by the Effect it makes
  *         and read by its prevention line (`ValidSource$ Card.ChosenColor`): only that colour's damage is stopped,
  *         the shield ends with the turn and the resolve undoes as one unit. Made-up scripts only.
  *  @ingroup Tests

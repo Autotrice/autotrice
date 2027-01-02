@@ -1,5 +1,5 @@
 /** @file t8_789_dealdamage_divide_forms_v2_test.cpp
- *  @brief T8-789 S1: Master of the Wild Hunt's tap-and-strike shape (TapAll remembering the Wolves, RepeatEach over
+ *  @brief Master of the Wild Hunt's tap-and-strike shape (TapAll remembering the Wolves, RepeatEach over
  *         them with DamageMap$, each Wolf dealing damage equal to its power), played as a spell.
  *  @ingroup Tests
  */

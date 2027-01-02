@@ -1,5 +1,5 @@
 /** @file t8_691b_cantphasein_effect_source_gate_test.cpp
- *  @brief T8-691b: an Effect-hosted CantPhaseIn / CantPhaseOut line may be gated on `EffectSource` (canPhase knows the
+ *  @brief An Effect-hosted CantPhaseIn / CantPhaseOut line may be gated on `EffectSource` (canPhase knows the
  *         source); the same gate stays refused for the other table-only readers. Made-up SVars, no real card.
  *  @ingroup Tests
  */

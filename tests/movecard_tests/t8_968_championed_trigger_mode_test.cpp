@@ -1,5 +1,5 @@
 /** @file t8_968_championed_trigger_mode_test.cpp
- *  @brief t8-968: Mode$ Championed (Mistbind Clique). The cards are made-up scripts.
+ *  @brief Mode$ Championed (Mistbind Clique). The cards are made-up scripts.
  *  @ingroup Tests
  */
 

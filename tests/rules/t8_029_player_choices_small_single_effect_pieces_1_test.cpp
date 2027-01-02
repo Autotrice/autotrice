@@ -1,5 +1,5 @@
-// t8-029: Player choices, small single-effect pieces 1 of 2 (Choose- forms, Random picks, Choose-source
-// forms). One test per coverage reason this slice is measured on: the form the server reads, or the exact
+// Player choices, small single-effect pieces 1 of 2 (Choose- forms, Random picks, Choose-source
+// forms). One test per coverage reason: the form the server reads, or the exact
 // reason that keeps it manual. Scripts are made-up cards unless the shape is a real card's.
 
 #include <QMap>
@@ -59,7 +59,7 @@ TEST(T8_029PlayerChoices, DealDamageRandomStaysManual)
 
 // choose:defined: another player making the type/colour/name choice (Conundrum Sphinx, Gollum, Scheming
 // Guide, Hall of Gemstone, Sphinx Ambassador). The handler prompts the source's controller and stores the
-// answer on the source. A RepeatEach pass player is read instead (t8-201): the prompt goes to them.
+// answer on the source. A RepeatEach pass player is read instead: the prompt goes to them.
 TEST(T8_029PlayerChoices, ChooseTypeByAnotherPlayerStaysManual)
 {
     for (const char *defined : {"Opponent", "Targeted", "TriggeredPlayer"}) {
@@ -72,7 +72,7 @@ TEST(T8_029PlayerChoices, ChooseTypeByAnotherPlayerStaysManual)
 
 // choosenumber:defined (Alliance of Arms, Collective Voyage, Errant Minion, Expert-Level Safe, Goblin
 // Game, ...): the number is chosen by the player Defined$ names, but the handler only prompts the caster.
-// A RepeatEach pass player is read instead (t8-201): the prompt goes to them.
+// A RepeatEach pass player is read instead: the prompt goes to them.
 TEST(T8_029PlayerChoices, ChooseNumberByAnotherPlayerStaysManual)
 {
     EXPECT_TRUE(numberReasons("DB$ ChooseNumber | Defined$ Player.IsRemembered | Min$ 0 | Max$ 5").isEmpty());
@@ -81,7 +81,7 @@ TEST(T8_029PlayerChoices, ChooseNumberByAnotherPlayerStaysManual)
     EXPECT_TRUE(
         numberReasons("DB$ ChooseNumber | Defined$ TargetedAndYou | Min$ 1 | Max$ 3").contains("choosenumber:defined"));
     EXPECT_TRUE(numberReasons("DB$ ChooseNumber | Defined$ You | Min$ 1 | Max$ 3").isEmpty());
-    // t8-594: the enchanted permanent's controller is one player, found when the choice is made.
+    // The enchanted permanent's controller is one player, found when the choice is made.
     EXPECT_TRUE(numberReasons("DB$ ChooseNumber | Defined$ EnchantedController | ChooseAnyNumber$ True").isEmpty());
 }
 

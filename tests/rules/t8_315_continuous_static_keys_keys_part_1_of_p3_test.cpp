@@ -1,5 +1,5 @@
 // Made-up Forge-syntax cards (no card names are special-cased); the shapes are the ones the
-// continuous-static lines of the slice use.
+// continuous-static lines here use.
 
 #include "test_helpers.h"
 
@@ -106,7 +106,7 @@ TEST(ContinuousStaticKeys315, CreatureTypeRemovalOnCreatureSelectorStaysManual)
 
 // A card-type and artifact-type removal beside an AddType$ of two types and a cost-bearing keyword: the affected set
 // is the attached permanent, which no type change can un-match. The cost-bearing keyword itself is not run from the
-// static grant, so it reports its manual family (GRANTED-KW-MANUAL) without refusing the type change on its account.
+// static grant, so it reports its manual family without refusing the type change on its account.
 TEST(ContinuousStaticKeys315, RemoveCardAndArtifactTypesBesideTypeAndKeywordGrant)
 {
     const CardFace f = parseFace("Name:Test Reconfiguration\n"

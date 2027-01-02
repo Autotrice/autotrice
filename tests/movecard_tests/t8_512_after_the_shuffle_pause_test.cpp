@@ -1,5 +1,5 @@
 /** @file t8_512_after_the_shuffle_pause_test.cpp
- *  @brief t8-512-after-the-shuffle-pause: after a ChangeZoneAll shuffles a library, the resumed part may Dig (exile
+ *  @brief After a ChangeZoneAll shuffles a library, the resumed part may Dig (exile
  *         the top cards of the shuffled library) and Draw, and RememberChanged$ keeps only the moved cards a
  *         selector matches. Uses made-up scripts only.
  *  @ingroup Tests

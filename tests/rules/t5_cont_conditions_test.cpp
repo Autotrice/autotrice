@@ -1,4 +1,4 @@
-// t5b-cont-conditions: the gate parameters of a Continuous static (Condition$, CheckSVar$/SVarCompare$,
+// The gate parameters of a Continuous static (Condition$, CheckSVar$/SVarCompare$,
 // IsPresent$/PresentCompare$/PresentZone$) are owned by StaticCondition. A gate the condition parser can measure is
 // not the line's blocker just because another part of the same line is refused, and a gate it cannot measure still
 // names itself. Scripts are made-up cards; the shapes are the ones Forge cards use.
@@ -82,7 +82,7 @@ TEST(T5ContConditionsTest, AGateTheConditionCannotMeasureKeepsItsReason)
 }
 
 // No reader on the line evaluates the gate, so it stays a blocker even though the condition itself is readable.
-// The hand-size reader reads the gate of a line it can run (#3756), but it refuses this line for its player.
+// The hand-size reader reads the gate of a line it can run, but it refuses this line for its player.
 TEST(T5ContConditionsTest, AGateNoReaderEvaluatesStaysManual)
 {
     const QStringList read =

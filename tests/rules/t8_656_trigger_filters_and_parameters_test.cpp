@@ -1,4 +1,4 @@
-// t8-656: trigger filters and parameters. LandPlayed NotFirstLand$ (Fastbond) and a SpellCast ValidCard$ naming a
+// Trigger filters and parameters. LandPlayed NotFirstLand$ (Fastbond) and a SpellCast ValidCard$ naming a
 // keyword with an apostrophe (Rose Noble). Scripts are made-up copies of the Forge shapes.
 
 #include <gtest/gtest.h>

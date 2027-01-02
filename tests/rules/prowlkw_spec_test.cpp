@@ -1,4 +1,4 @@
-// Prowl keyword: Prowl keyword
+// Prowl keyword
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

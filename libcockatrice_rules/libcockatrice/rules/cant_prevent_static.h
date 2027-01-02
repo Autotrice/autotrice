@@ -26,13 +26,13 @@ struct CantPreventStatic
     bool present = false;
     bool combatOnly = false;
     Source source = Any;
-    /// S5a: `EffectZone$ Stack`: the line works while the card carrying it is on the stack (a spell's own line,
+    /// `EffectZone$ Stack`: the line works while the card carrying it is on the stack (a spell's own line,
     /// Banefire: "if X is 5 or more, the damage can't be prevented"). Only `Stack` is read.
     bool stackOnly = false;
     /// `Affected$ Creature.IsRemembered`: only damage dealt to a card the carrying Effect remembers can't be prevented
     /// (Whippoorwill). Meaningful on an Effect's line only; the damaged card is read from the Effect's remembered set.
     bool affectedRemembered = false;
-    /// S5a: the `CheckSVar$` / `SVarCompare$` gate, measured when the damage is dealt (the spell's X, the cards in a
+    /// The `CheckSVar$` / `SVarCompare$` gate, measured when the damage is dealt (the spell's X, the cards in a
     /// player's hand, ...). A gate that can't be measured keeps the line manual.
     StaticCondition condition;
     QStringList reasons; ///< why the static stays manual

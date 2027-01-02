@@ -1,4 +1,4 @@
-// STACK-OBJECTS: Defined$ names a spell or ability on a stack (TriggeredSpellAbility, TriggeredSourceSA, Parent,
+// Defined$ names a spell or ability on a stack (TriggeredSpellAbility, TriggeredSourceSA, Parent,
 // ValidStack <selector>, Targeted) for Counter and CopySpellAbility. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

@@ -1,4 +1,4 @@
-// Source guard for links (#4656): server code reads a link through its family's spec and builds one with LinkBuilder,
+// Source guard for links: server code reads a link through its family's spec and builds one with LinkBuilder,
 // so a key is spelled in one place and no ability text is written and re-read.
 #include "source_guard.h"
 
@@ -37,4 +37,21 @@ TEST(LinkParamGuard, ServerWritesNoAbilityText)
 {
     const QRegularExpression text(QStringLiteral("\"(DB|SP|AB)\\$ "));
     EXPECT_EQ(sourceMatches(kServer, text), QStringList());
+}
+
+TEST(LinkParamGuard, LinkBuilderDoesNotConcatenateOrReparse)
+{
+    const QDir repo(QStringLiteral(COCKATRICE_SOURCE_DIR));
+    static const QRegularExpression comment(QStringLiteral("//[^\\n]*|/\\*[\\s\\S]*?\\*/"));
+    const QRegularExpression forbiddenConcat(QStringLiteral("\"(DB|SP|AB)\\$ |\"\\$ \"|\" \\| \""));
+    const QRegularExpression forbiddenParse(QStringLiteral("ScriptAbility::parse\\("));
+    for (const char *rel : {"libcockatrice_rules/libcockatrice/rules/link_builder.h",
+                            "libcockatrice_rules/libcockatrice/rules/link_builder.cpp"}) {
+        QFile file(repo.absoluteFilePath(QString::fromLatin1(rel)));
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << rel;
+        QString text = QString::fromUtf8(file.readAll());
+        text.remove(comment);
+        EXPECT_FALSE(forbiddenConcat.match(text).hasMatch()) << rel;
+        EXPECT_FALSE(forbiddenParse.match(text).hasMatch()) << rel;
+    }
 }

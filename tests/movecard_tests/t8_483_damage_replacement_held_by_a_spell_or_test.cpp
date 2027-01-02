@@ -1,5 +1,5 @@
 /** @file t8_483_damage_replacement_held_by_a_spell_or_test.cpp
- *  @brief t8-483: a DamageDone replacement held by an Effect runs its body, not only a redirect
+ *  @brief A DamageDone replacement held by an Effect runs its body, not only a redirect
  *         (Soul Echo's "remove an echo counter instead"). Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -78,7 +78,7 @@ const char *kScripts[][2] = {
              "SVar:DBTurn:DB$ DealDamage | CombatDamage$ True | NumDmg$ TurnX | Defined$ Remembered | "
              "DamageSource$ Imprinted\n"
              "SVar:TurnX:ReplaceCount$DamageAmount\n"},
-    // t8-919 (Zhalfirin Crusader): the next 1 damage to this creature is dealt to the chosen target instead.
+    // Zhalfirin Crusader: the next 1 damage to this creature is dealt to the chosen target instead.
     {"crusader", "Name:Test Crusader\nManaCost:1 W\nTypes:Creature Knight\nPT:1/4\n"
                  "A:AB$ Effect | Cost$ 0 | ValidTgts$ Any | ReplacementEffects$ Zhal | RememberObjects$ Targeted | "
                  "Duration$ UntilHostLeavesPlayOrEOT | ExileOnMoved$ Battlefield\n"
@@ -408,7 +408,7 @@ TEST_F(DamageReplacementHeldTest, OnceOnlyRedirectCoversOnlyTheFirstDamageOfASpe
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
-// t8-919 Zhalfirin Crusader aimed at a player: 1 of the next damage to the Crusader goes to that player, the rest
+// Zhalfirin Crusader aimed at a player: 1 of the next damage to the Crusader goes to that player, the rest
 // stays, and the Effect is spent after that damage.
 TEST_F(DamageReplacementHeldTest, SplitRedirectToRememberedPlayerMovesOneDamageAndIsSpent)
 {

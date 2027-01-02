@@ -1,4 +1,4 @@
-// T6U-ANIMATE-PUMP-EFFECT-B: Animate / Pump / Effect / Continuous params
+// Animate / Pump / Effect / Continuous params
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

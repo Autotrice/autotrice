@@ -1,5 +1,5 @@
-// t8-183: CopyPermanent subjects the handler now plans: Enchanted (the host of the source's attachment), Exiled
-// (the card a cost exiled) and Imprinted (already planned since #2415). Scripts are made-up cards.
+// CopyPermanent subjects the handler now plans: Enchanted (the host of the source's attachment), Exiled
+// (the card a cost exiled) and Imprinted (already planned). Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

@@ -1,5 +1,5 @@
 /** @file train_t5b_repl_untap_turn_test.cpp
- *  @brief t5b-repl-untap-turn: a permanent's "doesn't untap" line holds only while its gate
+ *  @brief A permanent's "doesn't untap" line holds only while its gate
  *         (`CheckSVar$`/`SVarCompare$`) holds and when the card attacked during its controller's last turn
  *         (`attackedLastTurn`). Uses made-up scripts only.
  *  @ingroup Tests

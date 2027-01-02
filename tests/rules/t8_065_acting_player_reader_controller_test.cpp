@@ -1,4 +1,4 @@
-// t8-065: the shared acting-player reader for Controller values. Player-valued keys go through PlayerSpec, so a
+// The shared acting-player reader for Controller values. Player-valued keys go through PlayerSpec, so a
 // new controller form is added once instead of per effect. These scripts are made-up cards in Forge's syntax,
 // copied from the shape the example cards use; no card names are branched on.
 

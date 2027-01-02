@@ -1,10 +1,10 @@
 // Attach: the resolve side for an Aura spell. The support side is libcockatrice/rules/effects/attach.cpp.
 // Resolving an Aura puts it on the battlefield attached to its one target, which is the card's own parent link
 // (the same thing dragging it there by hand does).
-// ATTACH-NONSPELL: a `DB$ Attach` step attaches each permanent `Object$` names (default: the source permanent) to
+// A `DB$ Attach` step attaches each permanent `Object$` names (default: the source permanent) to
 // its target or to the one card `Defined$` names. A host an earlier link of the same resolve puts onto the
 // battlefield (`Defined$ Remembered` after a ChangeZone) is read when the step runs; elsewhere it does nothing.
-// TOKEN-ATTACHED: a `DB$ Token | AttachedTo$ <host>` link (Roles, Equipment tokens) makes the token and attaches it in
+// A `DB$ Token | AttachedTo$ <host>` link (Roles, Equipment tokens) makes the token and attaches it in
 // the same step, so it enters attached; the recorded step is the ordinary CreateTokens one the resolver undoes.
 
 #include "../defined_resolver.h"
@@ -191,7 +191,7 @@ private:
     Server_Player *hostPlayer;
 };
 
-/// GRAVE-HOST: moves an Aura (Animate Dead, Dance of the Dead) from the stack to the battlefield attached to a card in
+/// Moves an Aura (Animate Dead, Dance of the Dead) from the stack to the battlefield attached to a card in
 /// a graveyard, recorded as ids on the Aura (there is no parent card). Nothing moves when that card has left the
 /// graveyard (the resolver binns the spell, 608.3b). Undo clears the host and puts the Aura back on the stack.
 class AttachToGraveCardEffect : public PlannedEffect
@@ -288,7 +288,7 @@ public:
         sourceMayMove = true;
     }
 
-    /// t8-411: effects that run only once the attach really happened (an `Event$ Attached` replacement's choice, CR
+    /// Effects that run only once the attach really happened (an `Event$ Attached` replacement's choice, CR
     /// 701.3b: attaching to what it is already attached to does nothing, so nothing is chosen either).
     void setFollowUps(QList<std::shared_ptr<PlannedEffect>> effects)
     {
@@ -319,7 +319,7 @@ public:
             }
         }
         if (!hostController) {
-            // ATTACH-NONSPELL: a host an earlier link moved; it must be on a battlefield by now, else nothing happens.
+            // A host an earlier link moved; it must be on a battlefield by now, else nothing happens.
             Server_CardZone *zone = host->getZone();
             hostController = zone && zone->getName() == QLatin1String(ZoneNames::TABLE)
                                  ? qobject_cast<Server_Player *>(zone->getPlayer())
@@ -340,7 +340,7 @@ public:
         undoStep.data.insert(QStringLiteral("hostCard"), host->getId());
         undoStep.data.insert(QStringLiteral("timestampBefore"), source->getTimestamp());
         if (!before && source->getEnchantedGraveCardId() >= 0) {
-            // GRAVE-HOST: an Aura attached to a graveyard card moves to a real host; undo puts the graveyard host back.
+            // An Aura attached to a graveyard card moves to a real host; undo puts the graveyard host back.
             undoStep.data.insert(QStringLiteral("graveCard"), source->getEnchantedGraveCardId());
             undoStep.data.insert(QStringLiteral("graveOwner"), source->getEnchantedGraveOwnerId());
             undoStep.data.insert(QStringLiteral("graveZoneChanges"), source->getEnchantedGraveZoneChanges());
@@ -381,7 +381,7 @@ private:
     QList<std::shared_ptr<PlannedEffect>> followUps;
 };
 
-/// t8-411: appends @p equip to @p out. When its permanent has an `Event$ Attached` ChooseColor replacement (Sanctuary
+/// Appends @p equip to @p out. When its permanent has an `Event$ Attached` ChooseColor replacement (Sanctuary
 /// Blade), the choice is planned now (the player is asked) and rides on the equip, so it happens when its Equip or
 /// another card's `Attach` attaches the permanent, and only when the attach really takes place. The token-tail attach
 /// and `AttachedTo$` entering don't come through here: they refuse (attach by hand). Returns the refusal.
@@ -423,7 +423,7 @@ QString appendEquip(const EffectPlanContext &ctx,
     }
     choiceCtx.sourcePermanent = equip->attacher();
     choiceCtx.svars = &face->svars;
-    // t8-965: each link is planned on its own, in order (its SubAbility$ is the next link, planned here).
+    // Each link is planned on its own, in order (its SubAbility$ is the next link, planned here).
     EffectPlan choicePlan;
     for (const QString &svar : svars) {
         rules::ScriptAbility choice = rules::ScriptAbility::parse(face->svars.value(svar));
@@ -444,7 +444,7 @@ QString appendEquip(const EffectPlanContext &ctx,
     return {};
 }
 
-/// KW-RECONFIGURE: an activated `AB$ Unattach | Defined$ Self`: the source permanent comes off its host. Undo puts it
+/// An activated `AB$ Unattach | Defined$ Self`: the source permanent comes off its host. Undo puts it
 /// back on that host and is refused once either card has left the battlefield or the source was moved on.
 class UnattachEffect : public PlannedEffect
 {
@@ -482,7 +482,7 @@ private:
     Server_Card *source;
 };
 
-/// M5c: what an earlier Animate link of this resolve plans @p card to become (see RememberedCards).
+/// What an earlier Animate link of this resolve plans @p card to become (see RememberedCards).
 QStringList plannedTypesOf(const EffectPlanContext &ctx, const Server_Card *card)
 {
     return ctx.remembered ? ctx.remembered->plannedTypes.value(card) : QStringList{};
@@ -492,7 +492,7 @@ QStringList plannedEnchantOf(const EffectPlanContext &ctx, const Server_Card *ca
     return ctx.remembered ? ctx.remembered->plannedEnchant.value(card) : QStringList{};
 }
 
-/// ATTACH-PLAYER: a `DB$ Attach` that puts Auras (Curses) on a player directly, moving them off a previous player or
+/// A `DB$ Attach` that puts Auras (Curses) on a player directly, moving them off a previous player or
 /// card host. Undo puts each one back where it was and is refused once it moved on.
 class AttachToPlayerStepEffect : public PlannedEffect
 {
@@ -553,9 +553,9 @@ private:
     Server_Player *host;
 };
 
-/// ATTACH-NONSPELL: why @p attacher can't be attached to @p host, or empty. An Equipment goes on a creature, a
+/// Why @p attacher can't be attached to @p host, or empty. An Equipment goes on a creature, a
 /// Fortification on a land, an Aura on what its Enchant keyword allows; anything else is attached by hand. @p game is
-/// read for the Enchant an animation gives the Aura (M5c).
+/// read for the Enchant an animation gives the Aura.
 QString attachRefusal(const Server_Game *game,
                       const rules::CardScriptLibrary &library,
                       const Server_Card *attacher,
@@ -588,7 +588,7 @@ QString attachRefusal(const Server_Game *game,
         if (face) {
             spec = rules::AttachSpec::parse(*face);
         }
-        // M5c: an animated Aura's `Enchant:<selector>` rides on its buff (or the plan of one), and an Animate may
+        // An animated Aura's `Enchant:<selector>` rides on its buff (or the plan of one), and an Animate may
         // take a printed one away: judge the effective list, not the printed keywords.
         spec.enchants.clear();
         for (const QString &keyword : serverrules::effectiveEnchantKeywords(game, attacher, face, plannedEnchant)) {
@@ -617,7 +617,7 @@ QString attachRefusal(const Server_Game *game,
         .arg(nameOf(attacher), nameOf(host));
 }
 
-/// KW-PROTECTION: protection from the attaching Aura or Equipment stops it enchanting or equipping the permanent.
+/// Protection from the attaching Aura or Equipment stops it enchanting or equipping the permanent.
 QString protectionRefusal(const rules::CardScriptLibrary &library,
                           const Server_Card *host,
                           const Server_Card *attacher,
@@ -725,7 +725,7 @@ QString cantAttachRefusal(Server_Game *game,
     return enteringFace && enterer ? refusalFrom(enterer, attacher, enteringFace) : QString();
 }
 
-/// TOKEN-TAIL: `DB$ Attach` after a `RememberTokens$` Token link. The token does not exist while the chain is planned,
+/// `DB$ Attach` after a `RememberTokens$` Token link. The token does not exist while the chain is planned,
 /// so the step finds it when it runs: the one token the nearest earlier CreateTokens step of this resolve made. Either
 /// the fixed permanent goes onto the token (`Defined$ Remembered`, the Equipment or Aura is `Object$`) or the token
 /// goes onto the fixed permanent (`Object$ Remembered`). Anything but exactly one token on the battlefield, or an
@@ -799,7 +799,7 @@ public:
         return {QStringLiteral("Attach"), QStringLiteral("Unattach")};
     }
 
-    /// KW-RECONFIGURE / UNATTACH-DEFINED: `AB$ Unattach | Defined$ Self` detaches the source permanent; a `DB$`
+    /// `AB$ Unattach | Defined$ Self` detaches the source permanent; a `DB$`
     /// step also detaches the cards `Defined$` names (an Aura's host, a card an earlier link chose). Changes
     /// nothing while planning.
     static QString planUnattach(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
@@ -857,7 +857,7 @@ public:
     {
         const rules::AttachLinkSpec linkSpec{link};
         QList<Server_Card *> hosts;
-        // ATTACH-UNTARGETED: no `Defined$` (and no target): the host is the source permanent.
+        // No `Defined$` (and no target): the host is the source permanent.
         if (!linkSpec.hasDefined()) {
             if (linkSpec.hasValidTgts() || ctx.targeted) {
                 return QStringLiteral(
@@ -953,7 +953,7 @@ public:
         return cantAttachRefusal(ctx.game, *ctx.library, attacher, host, &unsure);
     }
 
-    /// ATTACH-REMEMBER: `RememberAttached$ True` remembers the attached permanent for the later links of this resolve.
+    /// `RememberAttached$ True` remembers the attached permanent for the later links of this resolve.
     static bool remembersAttached(const rules::ScriptAbility &link, const EffectPlanContext &ctx)
     {
         const rules::AttachLinkSpec linkSpec{link};
@@ -967,7 +967,7 @@ public:
         }
     }
 
-    /// ATTACH-PLAYER: the players a `Defined$` host form names, for an Aura that enchants a player. @p shape says the
+    /// The players a `Defined$` host form names, for an Aura that enchants a player. @p shape says the
     /// value is a player form at all (so the card reader is not consulted); @p out is what it resolved to.
     static QString resolvePlayerHosts(const rules::ScriptAbility &link,
                                       const EffectPlanContext &ctx,
@@ -1002,7 +1002,7 @@ public:
         return definedresolver::resolvePlayers(rules::PlayerSpec::parse(value), ctx, out);
     }
 
-    /// ATTACH-PLAYER: `PlayerChoices$` picks the player an Aura (a Curse) is attached to. One legal player is taken
+    /// `PlayerChoices$` picks the player an Aura (a Curse) is attached to. One legal player is taken
     /// without asking; a candidate set the server can't judge refuses the step.
     QString planPlayerChoice(const rules::ScriptAbility &link,
                              const EffectPlanContext &ctx,
@@ -1010,7 +1010,7 @@ public:
                              EffectPlan &out) const
     {
         const rules::AttachLinkSpec linkSpec{link};
-        // ATTACH-CHOOSER: the picking player (Kudzu's TriggeredCardController), else the caster.
+        // The picking player (Kudzu's TriggeredCardController), else the caster.
         Server_Player *chooser = ctx.caster;
         bool chooserPending = false;
         if (const QString reason = effecthandlers::chooserOrAsk(link, ctx, ctx.caster, chooser, chooserPending);
@@ -1085,7 +1085,7 @@ public:
         return {};
     }
 
-    /// ATTACH-CHOICES: every Aura `Object$` names on the target moves to one chosen permanent with the target's
+    /// Every Aura `Object$` names on the target moves to one chosen permanent with the target's
     /// controller. An Aura that can't enchant the chosen permanent stays where it is (CR 701.3b); a permanent none
     /// of them can enchant is not offered.
     QString planMoveAllChoice(const rules::ScriptAbility &link,
@@ -1207,7 +1207,7 @@ public:
         return {};
     }
 
-    /// ATTACH-CHOICES: `Choices$` makes the caster pick a card from a valid selector (PickCards; `Optional$ True` is
+    /// `Choices$` makes the caster pick a card from a valid selector (PickCards; `Optional$ True` is
     /// the resolver's yes/no question before it). With `Object$` (default Self) the choice is the host; with only
     /// `Defined$` the host is fixed and the choice is the Aura or Equipment. `Move$ True` skips the object's current
     /// host. A candidate the server can't judge (attach rule, protection, CantAttach) refuses the step instead of being
@@ -1218,7 +1218,7 @@ public:
                        EffectPlan &out) const
     {
         const rules::AttachLinkSpec linkSpec{link};
-        // ATTACH-CHOOSER: the picking player (Kudzu's TriggeredCardController), else the caster.
+        // The picking player (Kudzu's TriggeredCardController), else the caster.
         Server_Player *chooser = ctx.caster;
         bool chooserPending = false;
         if (const QString reason = effecthandlers::chooserOrAsk(link, ctx, ctx.caster, chooser, chooserPending);
@@ -1233,7 +1233,7 @@ public:
         if (valid.endsWith(kSharesControllerWithTarget)) {
             return planMoveAllChoice(link, ctx, chooser, valid.chopped(kSharesControllerWithTarget.size()), out);
         }
-        // ATTACH-CHOICES: `Choices$ <sel>.sharesControllerWith AttachedBy Targeted` (Simic Guildmage) is the plain
+        // `Choices$ <sel>.sharesControllerWith AttachedBy Targeted` (Simic Guildmage) is the plain
         // selector plus "same controller as the card the target is attached to": the reference is judged here, from
         // the fixed card's host, not by ValidSelector (which has no facts for it).
         static const QString kSharesControllerWithHost = QStringLiteral(".sharesControllerWith AttachedBy Targeted");
@@ -1242,7 +1242,7 @@ public:
         if (sharesControllerWithHost) {
             choicesText.chop(kSharesControllerWithHost.size());
         }
-        // ATTACH-CHOICES: `<sel>.sharesCardTypeWith AttachedBy Targeted.<Type>` alternatives (Enchantment Alteration):
+        // `<sel>.sharesCardTypeWith AttachedBy Targeted.<Type>` alternatives (Enchantment Alteration):
         // a candidate counts when it matches an alternative's selector and the card the Aura is attached to has that
         // alternative's type. Judged below from the fixed card's host.
         const QList<rules::SharesTypeWithHostChoice> sameTypeAsHost = rules::parseSharesTypeWithHostChoices(valid);
@@ -1320,7 +1320,7 @@ public:
                     continue;
                 }
                 if (sharesControllerWithHost) {
-                    // ATTACH-CHOICES: only a permanent the controller of the Aura's host controls.
+                    // Only a permanent the controller of the Aura's host controls.
                     const Server_Card *host = fixed->getParentCard();
                     Server_Player *hostController =
                         host && host->getZone() ? qobject_cast<Server_Player *>(host->getZone()->getPlayer()) : nullptr;
@@ -1447,7 +1447,7 @@ public:
         return {};
     }
 
-    /// ATTACH-NONSPELL: a `DB$ Attach` step. Plans one attach per object; changes nothing.
+    /// A `DB$ Attach` step. Plans one attach per object; changes nothing.
     QString planStep(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
         const rules::AttachLinkSpec linkSpec{link};
@@ -1457,7 +1457,7 @@ public:
                 return QStringLiteral("this remembers an attach while tokens are pending; attach by hand");
             }
         }
-        // TOKEN-TAIL: attaches the token an earlier `RememberTokens$` Token link of this resolve makes.
+        // Attaches the token an earlier `RememberTokens$` Token link of this resolve makes.
         const bool tokenIsHost = linkSpec.defined().trimmed() == QLatin1String("Remembered");
         const bool tokenIsObject = linkSpec.object().trimmed() == QLatin1String("Remembered");
         if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty() && (tokenIsHost || tokenIsObject)) {
@@ -1483,7 +1483,7 @@ public:
             if (fixedCards.size() != 1 || !fixedCards.first().card || !fixedCards.first().controller) {
                 return QStringLiteral("this attaches several permanents; attach by hand");
             }
-            // t8-411: this step attaches without `appendEquip`, so an Equipment whose attach asks for a colour
+            // This step attaches without `appendEquip`, so an Equipment whose attach asks for a colour
             // (Sanctuary Blade) would be attached with no choice: attach it by hand.
             if (tokenIsHost && ctx.library) {
                 const rules::CardFace *fixedFace = serverrules::faceOf(*ctx.library, fixedCards.first().card);
@@ -1496,7 +1496,7 @@ public:
                                                                         fixedCards.first().controller, !tokenIsHost));
             return {};
         }
-        // ATTACH-PARAMS: `TargetMin$ 0` is "up to one target": with none chosen the step does nothing. `Object$
+        // `TargetMin$ 0` is "up to one target": with none chosen the step does nothing. `Object$
         // Targeted` makes the target the attached card and `Defined$` names the host.
         const bool hasTargetClause = linkSpec.hasValidTgts();
         if (hasTargetClause && !ctx.targetCard && linkSpec.targetMin().trimmed() == QLatin1String("0")) {
@@ -1516,7 +1516,7 @@ public:
         if (linkSpec.hasChoices()) {
             return planChoice(link, ctx, targetIsObject, out);
         }
-        // ATTACH-PLAYER: the host may be a player (a Curse) rather than a permanent.
+        // The host may be a player (a Curse) rather than a permanent.
         QList<Server_Player *> playerHosts;
         bool playerHostShape = false;
         if (const QString reason = resolvePlayerHosts(link, ctx, playerHosts, playerHostShape); !reason.isEmpty()) {
@@ -1624,7 +1624,7 @@ public:
         return {};
     }
 
-    /// GRAVE-HOST: an Aura whose `Enchant` names a graveyard card (`TgtZone$ Graveyard`) targets there, not on the
+    /// An Aura whose `Enchant` names a graveyard card (`TgtZone$ Graveyard`) targets there, not on the
     /// battlefield.
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
@@ -1639,7 +1639,7 @@ public:
         if (link.api == QLatin1String("Unattach")) {
             return planUnattach(link, ctx, out);
         }
-        // ATTACH-UNTARGETED: an `AB$ Attach` with only `Defined$` is a step too (mirrors attach.cpp checkAttach).
+        // An `AB$ Attach` with only `Defined$` is a step too (mirrors attach.cpp checkAttach).
         const bool untargetedAbility = link.kind == QLatin1String("AB") &&
                                        !rules::AttachLinkSpec(link).hasValidTgts() &&
                                        rules::AttachLinkSpec(link).hasDefined();
@@ -1701,7 +1701,7 @@ public:
             return QStringLiteral("this is not an Aura the server understands");
         }
         if (spec.enchants.first().playerTarget) {
-            // CURSE-ATTACH: a Curse (`K:Enchant:Player`/`Enchant:Opponent`) attaches to a player directly, not a
+            // A Curse (`K:Enchant:Player`/`Enchant:Opponent`) attaches to a player directly, not a
             // card; the card-only checks below (already-attached, protection, CantAttach statics) don't apply.
             if (!ctx.targetPlayer) {
                 return QStringLiteral("this Aura needs a player as its target");
@@ -1716,7 +1716,7 @@ public:
         }
         if (ctx.targetCard != aura && ctx.targetController && ctx.targetCard->getZone() &&
             ctx.targetCard->getZone() == ctx.targetController->getZones().value(ZoneNames::GRAVE)) {
-            // GRAVE-HOST: the Aura enters attached to a card in a graveyard.
+            // The Aura enters attached to a card in a graveyard.
             out.effects.append(std::make_shared<AttachToGraveCardEffect>(ctx.game, ctx.caster, aura, ctx.targetCard,
                                                                          ctx.targetController));
             out.placesSpell = true;
@@ -1934,7 +1934,7 @@ public:
     }
 };
 
-/// TOKEN-TAIL (rule 303.7): a Role token that stops being the newest Role one player controls on a permanent goes to
+/// Rule 303.7: a Role token that stops being the newest Role one player controls on a permanent goes to
 /// the graveyard (a token ceases to exist). Undone by the resolver's LeaveBattlefield undo, which makes the token again
 /// and attaches it back.
 class OlderRoleLeavesEffect : public PlannedEffect
@@ -1984,7 +1984,7 @@ private:
     Server_Player *controller;
 };
 
-/// TOKEN-ATTACHED: makes the planned Aura or Equipment tokens and attaches each to the host at once (no separate attach
+/// Makes the planned Aura or Equipment tokens and attaches each to the host at once (no separate attach
 /// trigger). The host must still be on the battlefield and the attach legal for the new token (Enchant restriction,
 /// protection, CantAttach); otherwise the token is left unattached, which the unattached-Aura state-based action
 /// reports, as for an Aura that can't legally enter attached. Undo is the CreateTokens step: the resolver removes the
@@ -2034,7 +2034,7 @@ public:
                 undoStep.createdTokenIds.append(token->getId());
                 made.append(token);
                 if (hostPlayer) {
-                    // t8-683: a Curse token enchants the player (the server checked it can when it planned the
+                    // A Curse token enchants the player (the server checked it can when it planned the
                     // tokens); a player who left meanwhile leaves the token unattached.
                     if (hostPlayer->getConceded()) {
                         continue;
@@ -2094,7 +2094,7 @@ private:
     Server_Card *host;
     Server_Player *hostController;
     QList<Server_Card *> made;
-    Server_Player *hostPlayer; ///< t8-683: the player a Curse token enchants instead of `host`, or null
+    Server_Player *hostPlayer; ///< The player a Curse token enchants instead of `host`, or null
     QList<Batch> batches;
     QString pt;
 };
@@ -2110,7 +2110,7 @@ static void fileRememberedTokens(const rules::TokenEffect &effect, const EffectP
     }
 }
 
-/// TOKEN-ATTACHED: the Token links that carry `AttachedTo$`. Every other Token link stays with the built-in arm.
+/// The Token links that carry `AttachedTo$`. Every other Token link stays with the built-in arm.
 class TokenAttachedHandler : public EffectHandler
 {
 public:
@@ -2150,7 +2150,7 @@ public:
         }
         Server_Player *owner = owners.first();
         if (effect.attachedToPlayer) {
-            // t8-683: `AttachedTo$ TriggeredDefendingPlayer`: every token must be an Aura that enchants a player.
+            // `AttachedTo$ TriggeredDefendingPlayer`: every token must be an Aura that enchants a player.
             QList<Server_Player *> hostPlayers;
             if (const QString reason =
                     definedresolver::resolvePlayers(rules::PlayerSpec::parse(effect.attachedTo), ctx, hostPlayers);

@@ -1,4 +1,4 @@
-// t5a-defplayer-selector-forms: the Player.<property> player words and ChosenPlayer / ChoosingPlayer /
+// The Player.<property> player words and ChosenPlayer / ChoosingPlayer /
 // SourceController / CardOwner / NextPlayerToYourRight across Defined$, NewController$ and TokenOwner$.
 // Fixtures are made-up cards written in Forge's script syntax.
 
@@ -94,7 +94,8 @@ TEST(DefplayerSelectorFormsTest, PlayerPropertyKeepsItsBase)
 
 TEST(DefplayerSelectorFormsTest, UnknownPropertiesStayUnsupported)
 {
-    // #2147 reads withMostType<Type> and a counted controls<Type>_EQ<n>; an _EQX count (an SVar) stays unsupported.
+    // The server reads withMostType<Type> and a counted controls<Type>_EQ<n>; an _EQX count (an SVar) stays
+    // unsupported.
     for (const char *form : {"Player.attackedBySourceThisCombat", "Player.Opponent+wasDealtDamageThisGameBy Self",
                              "Opponent.controlsElf_EQX"}) {
         EXPECT_EQ(kindOf(form), PlayerSpec::Kind::Unsupported) << form;

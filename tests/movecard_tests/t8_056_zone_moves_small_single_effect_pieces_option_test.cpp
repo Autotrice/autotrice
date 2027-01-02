@@ -1,5 +1,5 @@
 /** @file t8_056_zone_moves_small_single_effect_pieces_option_test.cpp
- *  @brief TRAIN-T8-056-ZONE-MOVES-SMALL-SINGLE-EFFECT-PIECES-OPTION: small single-effect options on a zone move.
+ *  @brief Small single-effect options on a zone move.
  *         ShowSacrificedCards$ on a Sacrifice, and the AttachedToPlayer / Transformed / WithCounters return shapes the
  *         server already runs. Uses made-up scripts only.
  *  @ingroup Tests
@@ -353,7 +353,7 @@ TEST_F(T8056ZoneMovesSmallSingleEffectPiecesOptionTest, SearchAttachedToEnchante
     EXPECT_TRUE(supportedLine(
         QStringLiteral("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Aura.Curse | "
                        "ChangeNum$ 1 | AttachedToPlayer$ EnchantedPlayer")));
-    // A player host this slice does not read stays manual.
+    // A player host that is not read stays manual.
     EXPECT_FALSE(supportedLine(
         QStringLiteral("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Aura.Curse | "
                        "ChangeNum$ 1 | AttachedToPlayer$ You")));
@@ -390,10 +390,10 @@ TEST_F(T8056ZoneMovesSmallSingleEffectPiecesOptionTest, TransformedGraveyardRetu
         << players[1]->getPlayerId() << " parent card " << (grace->getParentCard() ? "set" : "none");
 }
 
-// The pieces this slice leaves manual stay refused.
+// The pieces left manual stay refused.
 TEST_F(T8056ZoneMovesSmallSingleEffectPiecesOptionTest, UnhandledMoveOptionsStayManual)
 {
-    // AttachAfter$: one found card is attached after it enters (T8-505); the host of each of several isn't asked for.
+    // AttachAfter$: one found card is attached after it enters; the host of each of several isn't asked for.
     EXPECT_TRUE(supportedLine(
         QStringLiteral("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Equipment | "
                        "ChangeNum$ 1 | AttachAfter$ Creature.YouCtrl")));
@@ -403,7 +403,7 @@ TEST_F(T8056ZoneMovesSmallSingleEffectPiecesOptionTest, UnhandledMoveOptionsStay
     // SacEachValid$: one sacrificed card of each `&` part is picked; a single part asks like the normal pick.
     EXPECT_TRUE(
         supportedLine(QStringLiteral("SP$ Sacrifice | Defined$ Opponent | SacValid$ Creature | SacEachValid$ True")));
-    // Destroy$: the arm destroys the pick since #2639; a value that isn't a plain boolean is refused.
+    // Destroy$: the arm destroys the pick; a value that isn't a plain boolean is refused.
     EXPECT_TRUE(
         supportedLine(QStringLiteral("SP$ Sacrifice | ValidTgts$ Opponent | SacValid$ Creature | Destroy$ True")));
     EXPECT_FALSE(

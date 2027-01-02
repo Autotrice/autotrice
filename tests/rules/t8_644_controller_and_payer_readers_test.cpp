@@ -1,4 +1,4 @@
-// t8-644: controller and payer readers. Scripts are made-up cards except where the shape needs a full chain.
+// Controller and payer readers. Scripts are made-up cards except where the shape needs a full chain.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

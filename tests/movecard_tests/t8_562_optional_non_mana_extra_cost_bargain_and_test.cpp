@@ -1,7 +1,7 @@
 /** @file t8_562_optional_non_mana_extra_cost_bargain_and_test.cpp
- *  @brief T8-562 (block 18a): `K:Bargain` is an optional extra cost: the server asks sacrifice-or-not as the spell
+ *  @brief `K:Bargain` is an optional extra cost: the server asks sacrifice-or-not as the spell
  *         is cast, charges the sacrifice, records the bargained state, and does not ask again at resolve.
- *         Casualty stays manual (named in the PR). Made-up scripts only.
+ *         Casualty stays manual. Made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -461,7 +461,7 @@ TEST_F(T8562BargainTest, PayingAgainAfterUndoAsksForTheSacrificeAgain)
     }
 }
 
-// #4011: the only Treasure is spent for mana after answering "sacrifice". The payment asks the question again instead
+// The only Treasure is spent for mana after answering "sacrifice". The payment asks the question again instead
 // of leaving a bargained spell nobody sacrificed anything for.
 TEST_F(T8562BargainTest, SpendingTheOnlyTreasureForManaAsksTheQuestionAgain)
 {
@@ -616,7 +616,7 @@ TEST_F(T8562BargainTest, DecliningPaysOnlyTheManaAndResolveSkipsTheQuestion)
     EXPECT_EQ(p->getLifeTotal(), life);
 }
 
-// #3118: if the Bargain question goes unanswered (extraCostChoice == -1), paying mana charges only the normal cost,
+// If the Bargain question goes unanswered (extraCostChoice == -1), paying mana charges only the normal cost,
 // sacrifices nothing, and leaves bargained unknown (-1) so resolve can still ask "Was the bargain cost paid?".
 TEST_F(T8562BargainTest, UnansweredBargainPaysNormalCostAndLeavesBargainedUnknown)
 {
@@ -651,7 +651,7 @@ TEST_F(T8562BargainTest, UnansweredBargainPaysNormalCostAndLeavesBargainedUnknow
     EXPECT_EQ(p->getLifeTotal(), life);
 }
 
-// #3134: undoing a resolved Bargain spell keeps the sacrifice its payment recorded, so re-resolving still skips the
+// Undoing a resolved Bargain spell keeps the sacrifice its payment recorded, so re-resolving still skips the
 // question.
 TEST_F(T8562BargainTest, UndoResolvePreservesCastTimeBargainAnswer)
 {

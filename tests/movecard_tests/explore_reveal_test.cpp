@@ -1,7 +1,7 @@
 /** @file explore_reveal_test.cpp
  *  @brief Explore (CR 701.44) reveals the top card of the exploring controller's library to ALL players, not just
  *         the controller: the Event_GameLogNotice (LIBRARY_LOOKED) is sent with both recipient flags and names the
- *         actual revealed card (card_id/card_name), unlike a private library look. Issue #641.
+ *         actual revealed card (card_id/card_name), unlike a private library look.
  *  @ingroup Tests
  */
 

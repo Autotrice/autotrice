@@ -14,7 +14,7 @@ namespace rules
 {
 
 /**
- * The card-valued `Defined$` forms an untargeted effect names its subject with (DEFINED-S1). One parser the
+ * The card-valued `Defined$` forms an untargeted effect names its subject with. One parser the
  * card effects share (Pump, Destroy, ChangeZone); the server side reads the same spec in
  * game/defined_resolver.h.
  *
@@ -37,7 +37,7 @@ namespace rules
  *  - `Sacrificed` / `SacrificedCards`: the cards an activated ability's cost sacrificed, or an earlier
  *    `RememberSacrificed$` link.
  *  - `Discarded` / `DiscardedCards`: the cards an activated ability's discard cost paid, as the objects they
- *    became (COST-PAID-LKI). Only ChangeZone reads them.
+ *    became. Only ChangeZone reads them.
  *  - `Valid <selector>`: every battlefield permanent matching the selector (only where the caller allows it).
  *  - `ValidAll <selector>`: every card in the game matching the selector, in any zone (only where the caller allows
  *    it; the server scans each player's zones).
@@ -45,26 +45,26 @@ namespace rules
  *  - `ValidExile` / `ValidHand` / `ValidLibrary <selector>`: every card in that zone matching the selector;
  *    ChangeZone out of that zone reads them.
  *
- *  - `TriggeredCard`, `TriggeredCardLKICopy`, `TriggeredNewCard`, `TriggeredNewCardLKICopy` (TRIG-CTX-b: for an
+ *  - `TriggeredCard`, `TriggeredCardLKICopy`, `TriggeredNewCard`, `TriggeredNewCardLKICopy` (for an
  * entering permanent the card in its new zone is the card itself): the permanent whose entering set the trigger off,
- * while it is still on the battlefield (DEFINED-MORE). The `LKICopy` spelling names the same object: the live card
- * while it is still there, its last-known information otherwise (LKI-TRIGGERED). `Triggered<...>LKICopy.<selector>`
+ * while it is still on the battlefield. The `LKICopy` spelling names the same object: the live card
+ * while it is still there, its last-known information otherwise. `Triggered<...>LKICopy.<selector>`
  * keeps only the named cards matching the selector.
  *  - The plural spellings (`TriggeredAttackers`, `TriggeredBlockers`, `TriggeredSources`, `TriggeredTargets`) name
  *    every such object of the event, not the one; the record keeps the list.
  *  - `TriggeredCards`: the batch of a `ChangesZoneAll` trigger.
  *  - `TriggeredSpellAbilityTargets`: the targets of the triggering spell ability, from its arrows on the stack.
- *  - `A & B`: every card the parts name, in order, without duplicates (DEFINED-MORE). A part may be a player
+ *  - `A & B`: every card the parts name, in order, without duplicates. A part may be a player
  *    (`You`, `Player`, `Opponent`) for Pump only: it names no cards, and the server tracks no keyword on a player.
  *
  *  - `ChosenCard`: the cards a `ChooseCard` link of the same resolve chose, else the ones the source permanent keeps
- *    from an earlier resolve (CHOSEN-STATE).
- *  - `Imprinted`: the cards imprinted on the source permanent (`Imprint$ True` moves, `ImprintChosen$`; CHOSEN-STATE).
+ *    from an earlier resolve.
+ *  - `Imprinted`: the cards imprinted on the source permanent (`Imprint$ True` moves, `ImprintChosen$`).
  *  - `ExiledWith` / `ExiledWithSource`: the cards the source exiled that are still in exile (ChangeZone reads
  *    them).
  *
  *  - `TriggeredSpellAbility`, `TriggeredSourceSA`, `Parent`, `ValidStack <selector>`: a spell or ability on a
- *    stack, not a card in a zone (STACK-OBJECTS). Only Counter and CopySpellAbility read these; `Parent` is the
+ *    stack, not a card in a zone. Only Counter and CopySpellAbility read these; `Parent` is the
  *    ability that spawned the link, `TriggeredSourceSA` the source spell ability of the trigger's event.
  *
  *  - `Spawner>A`: the subject @p A names, read from the record of the trigger that spawned this link (a reflexive or
@@ -86,7 +86,7 @@ struct DefinedSpec
         /// selector (if any) matches it. `AttachedTo <defined>.<selector>`: the cards attached to the object the
         /// nested `<defined>` names (kept in `parts`), filtered by the selector.
         AttachedTo,
-        /// ATTACHED-BY-LKI: `AttachedBy <card>`: the permanent that card was attached to. The parts hold the one
+        /// `AttachedBy <card>`: the permanent that card was attached to. The parts hold the one
         /// card form; only the trigger-subject forms are read (an offer's record keeps the host of its card).
         AttachedBy,
         Remembered,
@@ -95,20 +95,20 @@ struct DefinedSpec
         /// player's zones). A caller that reads a Valid selector reads this one too.
         AllCards,
         Triggered,  ///< TriggeredCard / TriggeredCardLKICopy: the permanent whose entering set the trigger off
-        Combined,   ///< `A & B`: the union of the parts (DEFINED-MORE)
-        ChosenCard, ///< the cards a ChooseCard chose (CHOSEN-STATE)
-        Imprinted,  ///< the cards imprinted on the source permanent (CHOSEN-STATE)
+        Combined,   ///< `A & B`: the union of the parts
+        ChosenCard, ///< the cards a ChooseCard chose
+        Imprinted,  ///< the cards imprinted on the source permanent
         PlayerPart, ///< `You`, `Player`, `Opponent` as one part of a Combined value: names players, no cards
-        /// LKI-TRIGGERED: TriggeredNewCard / TriggeredNewCardLKICopy: the event card as the object it became in the
+        /// TriggeredNewCard / TriggeredNewCardLKICopy: the event card as the object it became in the
         /// zone it moved to (a dies trigger's card in the graveyard); for an entering permanent, the permanent itself
         TriggeredNew,
-        /// LKI-TRIGGERED: TriggeredAttacker / TriggeredAttackerLKICopy: the attacking creature of an attack or block
+        /// TriggeredAttacker / TriggeredAttackerLKICopy: the attacking creature of an attack or block
         /// trigger
         TriggeredAttacker,
-        /// TRIGGERED-TARGET-2: TriggeredTarget / TriggeredTargetLKICopy: the permanent a DamageDone trigger's damage
+        /// TriggeredTarget / TriggeredTargetLKICopy: the permanent a DamageDone trigger's damage
         /// went to
         TriggeredTarget,
-        /// EXILED-WITH: the cards the source's own abilities exiled that are still in exile (ChangeZone only)
+        /// The cards the source's own abilities exiled that are still in exile (ChangeZone only)
         ExiledWith,
         /// TriggeredSource / TriggeredSourceLKICopy: the object that dealt the damage of a DamageDone trigger. Only
         /// PutCounter reads it, gated by the trigger's scope in script_support; isSupported() keeps it from the rest.
@@ -116,10 +116,10 @@ struct DefinedSpec
         /// TriggeredBlocker / TriggeredBlocker(SLKICopy): the creature(s) whose block set this
         /// AttackerBlocked(ByCreature) trigger off. Every API reads the offer's record.
         TriggeredBlocker,
-        /// ZO1: the top card of the source controller's library when the line resolves (none if empty). Only
+        /// The top card of the source controller's library when the line resolves (none if empty). Only
         /// `ChangeZone | Origin$ Library` reads it (checkChangeZone); reasons() refuses it for every other API.
         TopOfLibrary,
-        /// ZO1: the bottom card of the caster's library when the line resolves (none if empty). Only
+        /// The bottom card of the caster's library when the line resolves (none if empty). Only
         /// `ChangeZone | Origin$ Library` reads it; reasons() refuses it for every other API.
         BottomOfLibrary,
         /// `ValidGraveyard <selector>`: every card in any player's graveyard matching the selector when the link
@@ -129,16 +129,16 @@ struct DefinedSpec
         /// when the link resolves; `zone` names which. ChangeZone out of that zone reads them, as do CopyPermanent
         /// and a Pump whose `PumpZone$` reaches it (reasons() refuses the rest).
         ValidZone,
-        /// COST-PAID-LKI: `DiscardedCards`: the cards the activated ability's discard cost paid, as the objects they
+        /// `DiscardedCards`: the cards the activated ability's discard cost paid, as the objects they
         /// became. Only ChangeZone reads it (reasons() refuses it for every other API).
         DiscardedCards,
-        /// R6a: `OriginalHost`: the card the ability was originally printed on. For a granted ability that is the
+        /// `OriginalHost`: the card the ability was originally printed on. For a granted ability that is the
         /// grantor (the static's source); for a printed one it is the ability's own source.
         OriginalHost,
-        /// COST-PAID-LKI: `Sacrificed`: the cards an activated ability's cost sacrificed, or the cards an earlier
+        /// `Sacrificed`: the cards an activated ability's cost sacrificed, or the cards an earlier
         /// `RememberSacrificed$` link of this resolve remembered, as the objects they became.
         Sacrificed,
-        /// PAID-TAPPED: `Tapped`: the permanents a `tapXType` cost tapped to pay for the spell or ability, as the
+        /// `Tapped`: the permanents a `tapXType` cost tapped to pay for the spell or ability, as the
         /// objects they are (PutCounter on the creature tapped to cast Swallow Whole).
         PaidTapped,
         /// `TriggeredSpellAbility>TappedCards`: the permanents the triggering ability's `tapXType` cost tapped (an
@@ -147,18 +147,18 @@ struct DefinedSpec
         /// `Convoked`: the creatures tapped to convoke the spell (Venerated Loxodon), as the objects they are. Only
         /// PutCounter reads it.
         Convoked,
-        /// COPY-BATCH: `TriggeredCards`: the matching cards of a `ChangesZoneAll` trigger's batch.
+        /// `TriggeredCards`: the matching cards of a `ChangesZoneAll` trigger's batch.
         TriggeredCards,
-        /// STACK-OBJECTS: a spell or ability on a stack, not a card in a zone: `TriggeredSpellAbility`,
+        /// A spell or ability on a stack, not a card in a zone: `TriggeredSpellAbility`,
         /// `TriggeredSourceSA`, `Parent` or `ValidStack <selector>`. Only Counter and CopySpellAbility read it
         /// (reasons() refuses it for every other API).
         StackObject,
-        /// TRIGGERED-SA-TARGETS: `TriggeredSpellAbilityTargets`: the permanents or players the triggering spell
+        /// `TriggeredSpellAbilityTargets`: the permanents or players the triggering spell
         /// ability targets, read from its arrows while it is still on the stack.
         TriggeredSpellAbilityTargets
     };
 
-    /// STACK-OBJECTS: the stack object a StackObject form names.
+    /// The stack object a StackObject form names.
     enum class StackRef
     {
         TriggeredSpellAbility, ///< the spell or ability that set the trigger off
@@ -176,20 +176,20 @@ struct DefinedSpec
     PlayerSpec player;          ///< for PlayerPart
     /// `ParentTarget`: the target of the targeted link just before this one, not this link's own target.
     bool parent = false;
-    /// STACK-OBJECTS: for StackObject, which stack object the form names.
+    /// For StackObject, which stack object the form names.
     StackRef stackRef = StackRef::TriggeredSpellAbility;
     /// `EffectSource`: the effect's source object, even when it has left the battlefield.
     bool effectSource = false;
-    /// LKI-TRIGGERED: the form was written `<base>LKICopy`. It names the same object as the base form: the live card
+    /// The form was written `<base>LKICopy`. It names the same object as the base form: the live card
     /// while it is still there, its last-known information otherwise, so no API's own live-object reader is required.
     bool lkiCopy = false;
-    /// LKI-TRIGGERED: the form was written in the plural (`TriggeredAttackers`, `TriggeredBlockers`,
+    /// The form was written in the plural (`TriggeredAttackers`, `TriggeredBlockers`,
     /// `TriggeredSources`, `TriggeredTargets`): it names every such object the event supplies, not the one.
     bool plural = false;
-    /// TARGETED-SOURCE: the form was written `TargetedSource`: the source of what the chain targeted. A targeted card
+    /// The form was written `TargetedSource`: the source of what the chain targeted. A targeted card
     /// (a spell on the stack) is its own source, so it names the targeted cards; only Pump reads it.
     bool targetedSource = false;
-    /// SPAWNER-REF: the form was written `Spawner>...`: it names a subject of the trigger that spawned this link (a
+    /// The form was written `Spawner>...`: it names a subject of the trigger that spawned this link (a
     /// reflexive trigger's or a delayed trigger's parent), whose record the offer carries beside its own. The rest of
     /// the spec is the inner form's, read from that record.
     bool spawner = false;
@@ -281,7 +281,7 @@ struct DefinedSpec
     {
         return kind == TriggeredCards || anyPart(&DefinedSpec::usesTriggeredCards);
     }
-    /// TRIGGER-POOL: the form names objects of the event that set the trigger off (`TriggeredCard`,
+    /// The form names objects of the event that set the trigger off (`TriggeredCard`,
     /// `TriggeredAttackers`, `TriggeredCards.<selector>`, ...), which the offer's record keeps. The shared resolver
     /// reads them; a caller that pools cards from a trigger reads these forms the same way.
     [[nodiscard]] bool isEventObject() const
@@ -299,7 +299,7 @@ struct DefinedSpec
                 return false;
         }
     }
-    /// SPAWNER-REF: whether some part reads a Triggered* object of the link's own event (written without the
+    /// Whether some part reads a Triggered* object of the link's own event (written without the
     /// `Spawner>` qualifier), so that event must supply it. A `Spawner>` part reads the spawning trigger's record,
     /// which the offer carries beside its own.
     [[nodiscard]] bool usesOwnTriggered() const
@@ -326,7 +326,7 @@ struct DefinedSpec
         }
         return false;
     }
-    /// SPAWNER-REF: whether some part reads the record of the trigger that spawned the link, so one must have.
+    /// Whether some part reads the record of the trigger that spawned the link, so one must have.
     [[nodiscard]] bool usesSpawner() const
     {
         for (const DefinedSpec &part : parts) {

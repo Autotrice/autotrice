@@ -1,4 +1,4 @@
-// t8-319 cost parts: unless cost (part 3): ExileFromStack beside a graveyard exile (Dragon's Approach, Sphinx's
+// Unless cost: ExileFromStack beside a graveyard exile (Dragon's Approach, Sphinx's
 // Approach), ExileFromTop (cumulative upkeep), FlipCoin (Karplusan Minotaur) and GainControl of a picked permanent
 // (Herald of Leshrac). Scripts are made-up links in Forge syntax, shaped like the real ones.
 

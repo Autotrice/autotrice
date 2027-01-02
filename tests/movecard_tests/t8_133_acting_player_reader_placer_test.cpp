@@ -301,7 +301,7 @@ TEST_F(T8_133ActingPlayerReaderPlacerTest, SeveralPlayersAsPlacerStayManual)
     EXPECT_EQ(theirs->getCounter(theirs->counterIdForType(QStringLiteral("+1/+1"))), 0);
 }
 
-// #3071: counter replacements read who puts the counters. The caster's Vorinclex sees an opponent put them.
+// Counter replacements read who puts the counters. The caster's Vorinclex sees an opponent put them.
 TEST_F(T8_133ActingPlayerReaderPlacerTest, TheCastersReplacementSeesAnOpponentPutTheCounters)
 {
     startGame();

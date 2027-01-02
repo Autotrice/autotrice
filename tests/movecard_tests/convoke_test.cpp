@@ -1,5 +1,5 @@
 /** @file cost_change_test.cpp
- *  @brief KW-CONVOKE: a spell with `K:Convoke` is paid partly by tapping creatures (CR 702.51), each one {1} or one
+ *  @brief A spell with `K:Convoke` is paid partly by tapping creatures (CR 702.51), each one {1} or one
  *         mana of its colour.
  *  @ingroup Tests
  */

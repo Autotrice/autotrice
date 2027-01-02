@@ -1,7 +1,7 @@
 #ifndef SERVER_LATE_LINK_H
 #define SERVER_LATE_LINK_H
 
-// review-G6-L3: the links of a planned chain that the plan expands late, when it reaches them, kept beside the chain
+// The links of a planned chain that the plan expands late, when it reaches them, kept beside the chain
 // instead of as marker params on the links. The link itself stays in the chain as written; the record says why it
 // waits. Every place that moves the chain's indexes (a splice, an insert, a pause) moves the records with them.
 
@@ -15,12 +15,12 @@ struct LateLink
 {
     enum class Why
     {
-        UnlessReadsPick, ///< t8-796a: its UnlessCost$ reads a number an earlier link picks (or an earlier card's cost)
-        UnlessPerPass,   ///< t8-796c: the same, on a RepeatEach pass body the chain walk judged (a store may carry it)
-        VoteAfterQuestion,  ///< t8-995b: a vote that waits for an earlier link's question (CR 608.2c)
-        RepeatPass,         ///< t8-818a: a Repeat marker whose later passes are expanded, not spliced raw
-        ClashAfterHandMove, ///< #4403: a clash that waits for an earlier link that moves cards out of a hand
-        RepeatGateReadsPick ///< #4241: a Repeat whose ConditionCheckSVar$ reads the number an earlier ChooseNumber
+        UnlessReadsPick,    ///< Its UnlessCost$ reads a number an earlier link picks (or an earlier card's cost)
+        UnlessPerPass,      ///< The same, on a RepeatEach pass body the chain walk judged (a store may carry it)
+        VoteAfterQuestion,  ///< A vote that waits for an earlier link's question (CR 608.2c)
+        RepeatPass,         ///< A Repeat marker whose later passes are expanded, not spliced raw
+        ClashAfterHandMove, ///< A clash that waits for an earlier link that moves cards out of a hand
+        RepeatGateReadsPick ///< A Repeat whose ConditionCheckSVar$ reads the number an earlier ChooseNumber
                             ///< picks
     };
     Why why = Why::UnlessReadsPick;

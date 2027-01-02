@@ -127,7 +127,7 @@ public:
         const bool onTable = !(ctx.leaving(subject));
         // The token side, planned the way Amass plans its Army.
         const rules::ScriptAbility tokenLink =
-            rules::LinkBuilder::db("Token").param("TokenScript", kSpiritScript).param("TokenAmount", "1").build();
+            rules::TokenLink{.tokenScript = kSpiritScript, .tokenAmount = 1}.toAbility();
         QString tokenWhy;
         effectsupport::TokenPlan tokenPlan;
         tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;

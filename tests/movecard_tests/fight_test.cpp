@@ -1,5 +1,5 @@
 /** @file fight_test.cpp
- *  @brief Tests for Fight (MASS-S4): two targeted creatures deal damage equal to their power to each other,
+ *  @brief Tests for Fight: two targeted creatures deal damage equal to their power to each other,
  *         the support check, unknown power and deathtouch refusals, the arrow count and undo. Made-up cards.
  *  @ingroup Tests
  */
@@ -183,22 +183,22 @@ TEST_F(FightTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2")),
               QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Fight | ValidTgts$ Creature")).isEmpty());
-    // TARGETS-NONE-2: Defined$ fighters, alone (two cards) or with one target.
+    // Defined$ fighters, alone (two cards) or with one target.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Fight | Defined$ Self | ValidTgts$ Creature")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "DB$ Fight | Defined$ Self | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1")),
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Targeted")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Remembered")), QStringList{});
-    // DEFINED-MORE (#221) resolves "A & B" Defined$ forms, so this link is accepted.
+    // The resolver reads "A & B" Defined$ forms, so this link is accepted.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Imprinted & Remembered")), QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ TriggeredCardLKICopy | ValidTgts$ Creature"))
             .isEmpty());
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Targeted | ValidTgts$ Creature")).isEmpty());
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight")), QStringList{}); // A1: reads Defined$ Self
-    // #2542: Rivals' Duel's TargetsWithoutSameCreatureType$ True is checked against the drawn targets; only the True
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight")), QStringList{}); // Reads Defined$ Self
+    // Rivals' Duel's TargetsWithoutSameCreatureType$ True is checked against the drawn targets; only the True
     // flag is read.
     EXPECT_EQ(
         checkAbilityLink(ScriptAbility::parse(
@@ -279,7 +279,7 @@ TEST_F(FightTest, UnknownPowerRefuses)
 
 TEST_F(FightTest, DeathtouchDamageIsLethal)
 {
-    // FIGHT-KEYWORDS: deathtouch is applied now (fight_keywords_test covers the other keywords).
+    // Deathtouch is applied now (fight_keywords_test covers the other keywords).
     startGame();
     Server_Card *snake = put(players[1], "Test Snake", ZoneNames::TABLE);
     Server_Card *golem = put(players[2], "Test Golem", ZoneNames::TABLE);
@@ -378,7 +378,7 @@ TEST_F(FightTest, PlannedCounterAndPumpAreCountedOnceInTheDamage)
 
 TEST(FightPlanContext, LeavingIsFalseWhenTheContextHasNoIsLeaving)
 {
-    // A4: a context built without isLeaving (a replacement body's) must answer false, not throw bad_function_call.
+    // A context built without isLeaving (a replacement body's) must answer false, not throw bad_function_call.
     EffectPlanContext bare;
     EXPECT_FALSE(bare.leaving(nullptr));
     EffectPlanContext marked;

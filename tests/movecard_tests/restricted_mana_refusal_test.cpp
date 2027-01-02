@@ -1,5 +1,5 @@
 /** @file restricted_mana_refusal_test.cpp
- *  @brief F4-S4: a client that sends understands_restriction_refusal has a chosen payment refused (paid = false, the
+ *  @brief A client that sends understands_restriction_refusal has a chosen payment refused (paid = false, the
  *         reasons in restriction_refusals, nothing changed) when it spends restricted mana on something that mana can't
  *         pay for; `force` pays anyway, publicly, and one undo restores the lots. Scripts are made-up cards in Forge
  *         syntax.

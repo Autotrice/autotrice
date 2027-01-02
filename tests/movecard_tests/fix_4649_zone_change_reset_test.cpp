@@ -1,5 +1,5 @@
 /** @file fix_4649_zone_change_reset_test.cpp
- *  @brief #4649: a card that changes zones is a new object (CR 400.7). What its last cast paid and a draw planned for
+ *  @brief A card that changes zones is a new object (CR 400.7). What its last cast paid and a draw planned for
  *  its last entry do not carry over to it.
  *  @ingroup Tests
  */

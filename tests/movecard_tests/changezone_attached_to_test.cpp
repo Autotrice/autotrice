@@ -56,7 +56,7 @@ const char *kLandAura = "Name:Test Land Aura\nManaCost:R\nTypes:Enchantment Aura
                         "SVar:TrigReturn:DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | "
                         "Destination$ Battlefield | AttachedTo$ TriggeredCardLKICopy\n";
 
-// t8-933 (Mantle of the Ancients): returns any number of Auras/Equipment that can enchant the creature this Aura
+// Mantle of the Ancients: returns any number of Auras/Equipment that can enchant the creature this Aura
 // enchants.
 const char *kMantle =
     "Name:Test Mantle\nManaCost:3\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
@@ -195,7 +195,7 @@ TEST_F(ChangeZoneAttachedToTest, SupportCheck)
     EXPECT_FALSE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | "
                          "AttachedTo$ TriggeredCardLKICopy")
                      .contains(attachedTo));
-    // Q2d: a card chosen earlier, and a targeted return attached to the source, are read too.
+    // A card chosen earlier, and a targeted return attached to the source, are read too.
     EXPECT_FALSE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | "
                          "AttachedTo$ ChosenCard")
                      .contains(attachedTo));
@@ -279,7 +279,7 @@ TEST_F(ChangeZoneAttachedToTest, AnIllegalHostLeavesTheAuraInTheGraveyard)
     EXPECT_TRUE(bear->getAttachedCards().isEmpty());
 }
 
-// t8-933: the Mantle of the Ancients return.
+// The Mantle of the Ancients return.
 TEST_F(ChangeZoneAttachedToTest, EnchantedCreatureHostIsSupported)
 {
     const auto link = rules::ScriptAbility::parse(
