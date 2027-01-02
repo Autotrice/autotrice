@@ -12,7 +12,6 @@
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
-#include "../refusal_reason.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -175,25 +174,37 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     // The face's SVars let a ConditionCheckSVar$ gate (the suspend cast's "last counter removed") be read.
     // `Defined$ RememberedLKI | CopyCard$ True` copies the cards this chain remembered, or the card noted
     // on the source permanent, wherever the original is now (so ZoneRegardless$ says nothing more).
-    const bool noted = ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("RememberedLKI") &&
-                       ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
-    if (noted) {
-        settle(reasons, RefusalReason::param(QStringLiteral("Play"), QStringLiteral("ZoneRegardless")));
-        settle(reasons, RefusalReason::defined(QStringLiteral("Play"), QStringLiteral("RememberedLKI")));
-    }
-    // Defined$ Remembered is validated below rather than as a player name; a filter the shared selector reads
-    // (`Remembered.!ChosenCard`: everything remembered but the card a ChooseCard chose) is the same subject.
     const QString playDefinedForm = ability.param(QStringLiteral("Defined")).trimmed();
     const DefinedSpec playDefined = DefinedSpec::parse(playDefinedForm);
+    const bool noted = playDefinedForm == QLatin1String("RememberedLKI") &&
+                       ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
+    if (noted) {
+        allowed.insert(QStringLiteral("ZoneRegardless"));
+    }
+    const TargetSpec playTarget = ability.has(QStringLiteral("ValidTgts"))
+                                      ? TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true)
+                                      : TargetSpec{};
+    const bool targetedPlay = ability.has(QStringLiteral("ValidTgts")) && playTarget.players == TargetSpec::None;
+    const bool hasDefined = ability.has(QStringLiteral("Defined"));
+    const bool hasValid = ability.has(QStringLiteral("Valid"));
+    static const QSet<QString> storedDefined = {"Self",       "ChosenCard",   "Imprinted",
+                                                "ExiledWith", "TopOfLibrary", "TriggeredCard",
+                                                "Enchanted",  "Equipped",     "Targeted"};
+    const bool plainDefined = !targetedPlay && !hasValid && hasDefined;
     // Only the one remembered list, filtered or not: a union (`Remembered & Imprinted`) would drop its other parts.
-    if (playDefined.isSupported() && playDefined.kind == DefinedSpec::Remembered) {
-        settle(reasons, RefusalReason::defined(QStringLiteral("Play"), playDefinedForm));
+    const bool stripDefined = noted || (playDefined.isSupported() && playDefined.kind == DefinedSpec::Remembered) ||
+                              (plainDefined && (storedDefined.contains(playDefinedForm) ||
+                                                playDefinedForm == QLatin1String("Remembered.ExiledWithSource") ||
+                                                playDefinedForm.startsWith(QLatin1String("ValidExile "))));
+    const bool stripAmount = ability.param(QStringLiteral("Amount")).trimmed() == QLatin1String("All");
+    ScriptAbility checked = ability;
+    if (stripDefined) {
+        checked = withoutParams(checked, {"Defined"});
     }
-    // Amount$ All is validated below rather than as an integer.
-    if (ability.param(QStringLiteral("Amount")).trimmed() == QLatin1String("All")) {
-        settle(reasons, RefusalReason::expr(QStringLiteral("Play"), QStringLiteral("Amount")));
+    if (stripAmount) {
+        checked = withoutParams(checked, {"Amount"});
     }
+    QStringList reasons = checkLinkParams(checked, allowed, playerChosen, svars);
     // `Mandatory$ True` is Play's default (no may question); it can't sit beside Optional$.
     if (ability.has(QStringLiteral("Mandatory")) &&
         (ability.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True") ||
@@ -381,10 +392,6 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     // `ValidTgts$` + `TgtZone$ Graveyard|Exile` targets the card to cast in that zone. It stands in for
     // Defined$ / Valid$; a copy or a target count other than one stays manual. A player target instead pools that
     // player's cards (`Valid$ ...TargetedPlayerCtrl`), read like any other zone pool.
-    const TargetSpec playTarget = ability.has(QStringLiteral("ValidTgts"))
-                                      ? TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true)
-                                      : TargetSpec{};
-    const bool targetedPlay = ability.has(QStringLiteral("ValidTgts")) && playTarget.players == TargetSpec::None;
     const bool targetedPlayerPlay = ability.has(QStringLiteral("ValidTgts")) && playTarget.players != TargetSpec::None;
     if (targetedPlay) {
         const QString zone = ability.param(QStringLiteral("TgtZone")).trimmed();
@@ -407,8 +414,6 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         reasons.append(QStringLiteral("param:Play.TgtZone"));
     }
 
-    const bool hasDefined = ability.has(QStringLiteral("Defined"));
-    const bool hasValid = ability.has(QStringLiteral("Valid"));
     if (targetedPlay) {
         // the target is the source
     } else if (hasDefined && hasValid) {
@@ -427,18 +432,15 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         // The source card, wherever it sits. The cards kept on the source or chosen earlier.
         // The top of the library, the trigger's card, the source's attachments and an earlier target are
         // named by the context (the shared Defined resolver reads them).
-        static const QSet<QString> stored = {"Self",          "ChosenCard", "Imprinted", "ExiledWith", "TopOfLibrary",
-                                             "TriggeredCard", "Enchanted",  "Equipped",  "Targeted"};
         // The remembered cards that are still exiled with the source (Spell Queller).
         const bool rememberedExiledWith = defined == QLatin1String("Remembered.ExiledWithSource");
-        if (stored.contains(defined) || rememberedExiledWith) {
-            settle(reasons, RefusalReason::defined(QStringLiteral("Play"), defined));
+        if (storedDefined.contains(defined) || rememberedExiledWith) {
+            // Stripped before checkLinkParams above.
         } else if (defined.startsWith(QLatin1String("ValidExile "))) {
             // A pool of the cards in exile the selector accepts (Spellweaver Helix casts an
             // imprinted card that does not share a name with the triggering spell). The shared Defined resolver
             // reads the pool; only exile is read, and the selector must be fully understood.
             const DefinedSpec spec = DefinedSpec::parse(defined);
-            settle(reasons, RefusalReason::defined(QStringLiteral("Play"), defined));
             if (spec.kind != DefinedSpec::ValidZone || spec.zone != QLatin1String("Exile") || !spec.isSupported()) {
                 reasons.append(QStringLiteral("defined:Play.") + defined);
             }

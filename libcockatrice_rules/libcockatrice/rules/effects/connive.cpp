@@ -33,10 +33,17 @@ bool isComputedNum(const ScriptAbility &ability, const QMap<QString, QString> *s
            !num.usesTriggerAmount() && !num.usesTriggeredCard();
 }
 
-QStringList checkConnive(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+void checkConnive(const CheckContext &context, CheckResult &out)
 {
+    const ScriptAbility &ability = context.ability;
+    const QMap<QString, QString> *svars = context.svars;
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Defined", "ConniveNum"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    // Connive reads `Defined$ TriggeredCard[LKICopy]` from the offer's record when this trigger's event fills it.
+    const bool triggeredCardOk =
+        context.scope && context.trigger().readsTriggeredCard() && !ability.has(QStringLiteral("ValidTgts")) &&
+        DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind == DefinedSpec::Triggered;
+    const ScriptAbility checked = triggeredCardOk ? withoutParams(ability, {"Defined"}) : ability;
+    QStringList reasons = checkLinkParams(checked, allowed, context.playerChosen, svars);
     if (ability.has(QStringLiteral("ConniveNum")) && !isComputedNum(ability, svars)) {
         bool ok = false;
         const int amount = ability.param(QStringLiteral("ConniveNum")).trimmed().toInt(&ok);
@@ -52,7 +59,7 @@ QStringList checkConnive(const ScriptAbility &ability, bool playerChosen, const 
         TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
         reasons.append(QStringLiteral("valid:Player"));
     }
-    return reasons;
+    out.refuse(reasons);
 }
 
 // Recruit: its controller draws, discards, and makes a 1/1 white Human Soldier if the discard was a nonland card. No
@@ -64,25 +71,10 @@ QStringList checkRecruit(const ScriptAbility &ability, bool playerChosen)
 
 } // namespace
 
-namespace
-{
-/// The triggering card, which only the offer's record names.
-void triggeredCardInContext(const CheckContext &context, CheckResult &out)
-{
-    const ScriptAbility &ability = context.ability;
-    // Connive / Endure read `Defined$ TriggeredCard[LKICopy]` from the offer's record. The family check ran
-    // without the trigger, so it refused the form; it stands when this trigger's event fills the triggering card.
-    if (context.trigger().readsTriggeredCard() && !ability.has(QStringLiteral("ValidTgts")) &&
-        DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind == DefinedSpec::Triggered) {
-        out.settle(RefusalReason::defined(ability.api, ability.param(QStringLiteral("Defined")).trimmed()));
-    }
-}
-} // namespace
-
 void registerConniveChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = inContext(listCheck(checkConnive), triggeredCardInContext);
+    check.check = checkConnive;
     check.changesBoard = true;
     check.changesHand = true;
     registry.add(QStringLiteral("Connive"), check);
