@@ -232,6 +232,17 @@ struct IgnoreLegendRuleStatic
     static IgnoreLegendRuleStatic parse(const ScriptAbility &ability);
 };
 
+/// A card-gated `Mode$ ...<modeName>... | ValidCard$ <sel>` static (e.g. `CantCrew`, `CantTransform`) that may appear
+/// alone or inside a comma-separated mode list.
+struct CantModeCardStatic
+{
+    bool present = false;
+    ValidSelector card;
+    StaticCondition condition;
+
+    static CantModeCardStatic parse(const ScriptAbility &ability, QLatin1String modeName);
+};
+
 /// Forge counter name -> the name the server stores counters under (lower case): `P1P1`/`M1M1` and their long forms
 /// become `+1/+1`/`-1/-1`, everything else is just case-folded. Matches Server_Card::normalizeCounterType.
 QString normalizedCounterName(const QString &forgeName);

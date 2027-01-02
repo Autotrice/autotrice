@@ -391,4 +391,16 @@ IgnoreLegendRuleStatic IgnoreLegendRuleStatic::parse(const ScriptAbility &abilit
     return out;
 }
 
+CantModeCardStatic CantModeCardStatic::parse(const ScriptAbility &ability, QLatin1String modeName)
+{
+    CantModeCardStatic out;
+    if (!ability.isValid() || !ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts).contains(modeName)) {
+        return out;
+    }
+    out.present = true;
+    out.card = ValidSelector::parse(ability.param(QStringLiteral("ValidCard"), QStringLiteral("Card")));
+    out.condition = StaticCondition::parseParams(ability);
+    return out;
+}
+
 } // namespace rules

@@ -181,7 +181,7 @@ void readNameStatics(const rules::CardScriptLibrary &library,
     }
     const auto read = [&](const Server_Player *owner, const Server_Card *source, const rules::CardFace &face) {
         for (const rules::ScriptAbility &ability : liveStaticsOf(source, face)) {
-            const rules::NameStatic line = rules::NameStatic::parse(ability);
+            const rules::NameStatic line = rules::cachedNameStatic(face, ability);
             if (!line.supported) {
                 continue;
             }
@@ -1922,81 +1922,6 @@ bool resolveStaticColors(const rules::ColorStatic &color, const Server_Card *sou
     return resolveColorSpec(color.all, color.chosen, color.colors, source, out);
 }
 
-struct AddColorStatic
-{
-    bool present = false;
-    bool supported = false;
-    bool all = false;
-    bool chosen = false;
-    QStringList colors;
-    rules::AffectedZones zones;
-    rules::ValidSelector affected;
-    rules::StaticCondition condition;
-};
-
-AddColorStatic parseAddColorStatic(const rules::ScriptAbility &ability, const QMap<QString, QString> &svars)
-{
-    AddColorStatic result;
-    if (!ability.isValid() || ability.api != QLatin1String("Continuous") ||
-        !rules::RulesSupportLinkSpec(ability).hasAddColor()) {
-        return result;
-    }
-    // Layer 5 is applied on its own: the other keys of the line are read by their own readers (P/T, types, keywords,
-    // grants), so a line that changes several layers still adds its colour. Only a defining colour (layer 5a) or a
-    // second SetColor$ (taken by the branch above) is not this reader's.
-    static const QSet<QString> forbidden = {QStringLiteral("SetColor"), QStringLiteral("CharacteristicDefining")};
-    for (const auto &[key, value] : ability.params) {
-        Q_UNUSED(value);
-        if (forbidden.contains(key)) {
-            return result;
-        }
-    }
-    result.present = true;
-    result.zones = rules::AffectedZones::parse(ability);
-    if (!result.zones.isSupported() || !result.zones.names(QStringLiteral("Battlefield"))) {
-        return result; // the battlefield reader, and the cross-zone one reads All on the card's facts
-    }
-    if (!rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
-        return result;
-    }
-    const QStringList &known = rules::wubrgNames();
-    const QString text = rules::RulesSupportLinkSpec(ability).addColor().trimmed();
-    if (text == QLatin1String("All")) {
-        result.all = true;
-    } else if (text == QLatin1String("ChosenColor")) {
-        result.chosen = true;
-    } else {
-        for (const QString &name : rules::splitTrimmed(text, QLatin1Char('&'))) {
-            if (!known.contains(name)) {
-                return result;
-            }
-            if (!result.colors.contains(name)) {
-                result.colors.append(name);
-            }
-        }
-        if (result.colors.isEmpty()) {
-            return result;
-        }
-    }
-    QStringList why;
-    if (rules::RulesSupportLinkSpec(ability).hasAffectedDefined()) {
-        result.affected = rules::ValidSelector::parse(rules::continuousAffectedSelector(ability, why));
-    } else if (rules::RulesSupportLinkSpec(ability).hasAffected()) {
-        result.affected = rules::ValidSelector::parse(rules::RulesSupportLinkSpec(ability).affected());
-    } else {
-        return result;
-    }
-    if (!why.isEmpty() || !result.affected.isSupported()) {
-        return result;
-    }
-    result.condition = rules::StaticCondition::parse(ability);
-    if (result.condition.conditional && !result.condition.measurable(svars)) {
-        return result;
-    }
-    result.supported = true;
-    return result;
-}
-
 void fillGateBoardStats(rules::BoardView &board, const QList<Server_Player *> &players, const Server_Player *controller)
 {
     if (controller) {
@@ -2119,7 +2044,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
         bool isSet = false;
         bool isAdd = false;
         rules::ColorStatic setColor;
-        AddColorStatic addColor;
+        rules::AddColorStatic addColor;
         if (rules::RulesSupportLinkSpec(ability).hasSetColor()) {
             setColor = rules::cachedColorStatic(*face, ability);
             if (!setColor.supported() || setColor.defining || !setColor.zones.names(zoneWord)) {
@@ -2130,7 +2055,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
             }
             isSet = true;
         } else if (rules::RulesSupportLinkSpec(ability).hasAddColor()) {
-            addColor = parseAddColorStatic(ability, face->svars);
+            addColor = rules::cachedAddColorStatic(*face, ability);
             if (!addColor.supported || !addColor.zones.names(zoneWord)) {
                 return;
             }
@@ -3568,7 +3493,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                             if (goaded || !rules::RulesSupportLinkSpec(*line.ability).hasGoad() || !line.player) {
                                 return;
                             }
-                            const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
+                            const rules::GoadStatic goad = rules::cachedGoadStatic(*line.face, *line.ability);
                             if (!goad.supported()) {
                                 unreadable = true;
                                 return;

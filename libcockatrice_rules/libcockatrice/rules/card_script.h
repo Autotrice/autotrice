@@ -166,6 +166,10 @@ struct CardFace
 /// and it then compares by value.
 bool sameFaceContent(const CardFace &a, const CardFace &b);
 
+/// A copy of @p face's content fields with an empty specCache, avoiding SpecCache::operator='s global write lock
+/// when a cache entry stores its snapshot face (#4650).
+CardFace copyFaceContent(const CardFace &face);
+
 /// Cleave (CR 702.148): the index in `face.abilities` of the `SP$` line a cast runs: the normal spell line, or the
 /// cleave line (a second `SP$` line marked `NonBasicSpell$ True`) when @p cleave is true. Returns -1 when the face has
 /// no such line; @p multiple says the face has several `SP$` lines in a shape this can't pair (normal and cleave).

@@ -1244,10 +1244,25 @@ const QSet<QString> &nameOnlyShareRefs()
 /// SHARES-VALID-REF: a reference that is itself a selector (`sharesCreatureTypeWith Valid Creature.YouCtrl`, and
 /// Forge's `ValidExile <selector>` spelling). The nested selector is parsed to know the form is supported; the cards
 /// it matches are filled into CardFacts::selectorRefs by the server.
-bool validShareRef(const QString &ref)
+bool validShareRef(const QString &ref,
+                   const QList<PrecompiledNested> *pre = nullptr,
+                   QHash<QString, std::shared_ptr<const ValidSelector>> *nestedCache = nullptr)
 {
     if (!ref.startsWith(QLatin1String("Valid ")) && !ref.startsWith(QLatin1String("ValidExile "))) {
         return false;
+    }
+    const QString inner = ref.section(QLatin1Char(' '), 1);
+    if (pre) {
+        for (const PrecompiledNested &n : *pre) {
+            if (n.text == inner) {
+                return n.selector && n.selector->isSupported();
+            }
+        }
+    }
+    if (nestedCache) {
+        if (const auto it = nestedCache->constFind(inner); it != nestedCache->constEnd()) {
+            return *it && (*it)->isSupported();
+        }
     }
     // A nested selector may name a shares reference again; a few levels are read, deeper text is refused.
     static thread_local int depth = 0;
@@ -1262,12 +1277,19 @@ bool validShareRef(const QString &ref)
             --depth;
         }
     } guard;
-    return ValidSelector::parse(ref.section(QLatin1Char(' '), 1)).isSupported();
+    const auto parsed = std::make_shared<const ValidSelector>(ValidSelector::parse(inner));
+    if (nestedCache) {
+        nestedCache->insert(inner, parsed);
+    }
+    return parsed->isSupported();
 }
 
-bool shareTypeRef(const QString &ref, const QSet<QString> &typeRefs)
+bool shareTypeRef(const QString &ref,
+                  const QSet<QString> &typeRefs,
+                  const QList<PrecompiledNested> *pre = nullptr,
+                  QHash<QString, std::shared_ptr<const ValidSelector>> *nestedCache = nullptr)
 {
-    return typeRefs.contains(ref) || validShareRef(ref);
+    return typeRefs.contains(ref) || validShareRef(ref, pre, nestedCache);
 }
 
 /// SHARES-VALID-REF: splits a property list on '+', but keeps a nested `Valid <selector>` / `ValidExile <selector>`
@@ -1292,7 +1314,11 @@ QStringList splitPropsKeepingValidRefs(const QString &text)
     return out;
 }
 
-bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
+bool parseSharesProp(const QString &rawProp,
+                     SharesKind &kind,
+                     QString &ref,
+                     const QList<PrecompiledNested> *pre = nullptr,
+                     QHash<QString, std::shared_ptr<const ValidSelector>> *nestedCache = nullptr)
 {
     // MEMORY-REFS: `Imprinted.ExiledWithSource` names the imprinted cards still in exile, the record `Imprinted`
     // keeps (an imprint forget trigger drops a card that leaves exile). Read the suffix as the plain reference.
@@ -1346,7 +1372,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("sharesNameWith "))) {
         ref = prop.mid(15).trimmed();
-        if (!nameRefs.contains(ref) && !validShareRef(ref)) {
+        if (!nameRefs.contains(ref) && !validShareRef(ref, pre, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesName;
@@ -1359,7 +1385,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("doesNotShareNameWith "))) {
         ref = prop.mid(21).trimmed();
-        if (!nameRefs.contains(ref) && !validShareRef(ref)) {
+        if (!nameRefs.contains(ref) && !validShareRef(ref, pre, nestedCache)) {
             return false;
         }
         kind = SharesKind::DoesNotShareName;
@@ -1379,7 +1405,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("sharesCreatureTypeWith "))) {
         ref = prop.mid(23).trimmed();
-        if (ref != QLatin1String("Commander") && !shareTypeRef(ref, typeRefs)) {
+        if (ref != QLatin1String("Commander") && !shareTypeRef(ref, typeRefs, pre, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesCreatureType;
@@ -1392,7 +1418,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("sharesCardTypeWith "))) {
         ref = prop.mid(19).trimmed();
-        if (!shareTypeRef(ref, typeRefs)) {
+        if (!shareTypeRef(ref, typeRefs, pre, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesCardType;
@@ -1400,7 +1426,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("sharesPermanentTypeWith "))) {
         ref = prop.mid(24).trimmed();
-        if (!shareTypeRef(ref, typeRefs)) {
+        if (!shareTypeRef(ref, typeRefs, pre, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesPermanentType;
@@ -1426,7 +1452,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
                                                 QStringLiteral("MostProminentColor"),
                                                 QStringLiteral("TopOfLibrary"),
                                                 QStringLiteral("TriggeredProduced")};
-        if (!colorRefs.contains(ref) && !validShareRef(ref)) {
+        if (!colorRefs.contains(ref) && !validShareRef(ref, pre, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesColor;
@@ -1439,7 +1465,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("sharesLandTypeWith "))) {
         ref = prop.mid(19).trimmed();
-        if (!shareTypeRef(ref, typeRefs)) {
+        if (!shareTypeRef(ref, typeRefs, pre, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesLandType;
@@ -1449,7 +1475,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     if (prop.startsWith(QLatin1String("SharesCMCWith")) || prop.startsWith(QLatin1String("sharesCMCWith"))) {
         const QString refText = prop.mid(13).trimmed();
         ref = refText.isEmpty() ? QStringLiteral("Self") : refText;
-        if (!shareTypeRef(ref, typeRefs)) {
+        if (!shareTypeRef(ref, typeRefs, pre, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesCMC;
@@ -2955,17 +2981,29 @@ namespace
 /// Parse, once, every selector a property of @p props holds, under the same text matchProp would parse, including
 /// under the generic `!` negation (matchProp strips the `!` and reads the rest). Matching a card then looks these
 /// up instead of parsing them; only a selector that is not held on a term is parsed at match time.
-QList<QList<PrecompiledNested>> compileNestedProps(const QStringList &props)
+QList<QList<PrecompiledNested>>
+compileNestedProps(const QStringList &props,
+                   QHash<QString, std::shared_ptr<const ValidSelector>> *nestedCache = nullptr)
 {
     QList<QList<PrecompiledNested>> out;
     out.reserve(props.size());
-    const auto add = [](QList<PrecompiledNested> &list, const QString &text) {
+    const auto add = [nestedCache](QList<PrecompiledNested> &list, const QString &text) {
         for (const PrecompiledNested &n : std::as_const(list)) {
             if (n.text == text) {
                 return;
             }
         }
-        list.append({text, std::make_shared<const ValidSelector>(ValidSelector::parse(text))});
+        if (nestedCache) {
+            if (const auto it = nestedCache->constFind(text); it != nestedCache->constEnd()) {
+                list.append({text, *it});
+                return;
+            }
+        }
+        const auto parsed = std::make_shared<const ValidSelector>(ValidSelector::parse(text));
+        if (nestedCache) {
+            nestedCache->insert(text, parsed);
+        }
+        list.append({text, parsed});
     };
     for (const QString &raw : props) {
         QList<PrecompiledNested> list;
@@ -2977,6 +3015,8 @@ QList<QList<PrecompiledNested>> compileNestedProps(const QStringList &props)
             bool negated = false;
             QString damagedSel;
             int count = 0;
+            SharesKind sharesKind = SharesKind::None;
+            QString sharesRef;
             if (parseIsTargetingProp(prop, nested)) {
                 add(list, isTargetingNestedText(nested));
             }
@@ -2988,6 +3028,10 @@ QList<QList<PrecompiledNested>> compileNestedProps(const QStringList &props)
             }
             if (splitControlledByProp(prop, who, negated) && splitDamagedController(who, damagedSel, count)) {
                 add(list, damagedSel);
+            }
+            if (parseSharesProp(prop, sharesKind, sharesRef, nullptr, nestedCache) &&
+                (sharesRef.startsWith(QLatin1String("Valid ")) || sharesRef.startsWith(QLatin1String("ValidExile ")))) {
+                add(list, sharesRef.section(QLatin1Char(' '), 1));
             }
             if (prop.size() <= 1 || !prop.startsWith(QLatin1Char('!'))) {
                 break;
@@ -3079,6 +3123,19 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
         "Teamwork", "bargained", "escaped", "surged", "IsSolved",
         // OPT-ATTACK-COST: the exert mark, read by Combat Celebrant's `IsPresent$ Creature.Self+notExertedThisTurn`.
         "exertedThisTurn", "notExertedThisTurn"};
+    // Reuse nested selectors parsed while validating this selector so compileNestedProps does not parse them twice.
+    QHash<QString, std::shared_ptr<const ValidSelector>> nestedCache;
+    QHash<QString, std::shared_ptr<const ValidSelector>> nestedCacheX;
+    const auto nestedSupported = [&nestedCache, &nestedCacheX](const QString &nestedText, bool withAllowX) {
+        auto &cache = withAllowX ? nestedCacheX : nestedCache;
+        if (const auto it = cache.constFind(nestedText); it != cache.constEnd()) {
+            return *it && (*it)->isSupported();
+        }
+        const auto parsed = std::make_shared<const ValidSelector>(
+            withAllowX ? ValidSelector::parse(nestedText, {.allowX = true}) : ValidSelector::parse(nestedText));
+        cache.insert(nestedText, parsed);
+        return parsed->isSupported();
+    };
     ValidSelector selector;
     selector.source = text.trimmed();
     // `\,` is a comma inside a card name (`namedToothy\, Imaginary Friend`); it is kept as kEscapedComma until the
@@ -3233,7 +3290,7 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
         // once, so the reason says which property was meant and not only the base.
         if (isPlayerBase(term.base)) {
             selector.unsupported.append(part);
-            term.nested = compileNestedProps(term.props);
+            term.nested = compileNestedProps(term.props, &nestedCache);
             selector.alternatives.append(term);
             continue;
         }
@@ -3288,10 +3345,9 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
                    parseManaFromProp(p, manaFromFact, manaFromAtLeast) ||
                    (parseIsTargetingProp(p, isTargetingNested) &&
                     (isTargetingPlayerForm(isTargetingNested) ||
-                     ValidSelector::parse(isTargetingNestedText(isTargetingNested)).isSupported())) ||
+                     nestedSupported(isTargetingNestedText(isTargetingNested), false))) ||
                    parseDealtCombatDamageProp(p, dealtToCreature, dealtToPlayer, dealtToYou) ||
-                   (parseDamagedByProp(p, damagedNested) &&
-                    ValidSelector::parse(damagedByNested(damagedNested), {.allowX = xOk}).isSupported()) ||
+                   (parseDamagedByProp(p, damagedNested) && nestedSupported(damagedByNested(damagedNested), xOk)) ||
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
                     attachmentSelectorSupported(attachNested, allowX, allowY, allowCombatRefs, allowNamedVar)) ||
                    parseOwnedByProp(p, ownedWho, ownedNegated) ||
@@ -3305,7 +3361,8 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
                    parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||
                    parseCanProduceManaColorProp(p, manaColor) || parseHasAbilityProp(p, abilitySpec) ||
                    p == QLatin1String("hasManaAbility") || p == QLatin1String("canProduceSameManaTypeWith") ||
-                   parseEnteredProp(p, ef, f) || parseNamedProp(p, named) || parseSharesProp(p, sk, sref);
+                   parseEnteredProp(p, ef, f) || parseNamedProp(p, named) ||
+                   parseSharesProp(p, sk, sref, nullptr, &nestedCache);
         };
         // `CastSa Spell.<prop>`: the card was cast as a spell; its properties are the cast record's, read as Card's.
         if (term.base == QLatin1String("CastSa Spell") && !term.props.isEmpty()) {
@@ -3449,7 +3506,7 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
                 selector.unsupported.append(prop);
             }
         }
-        term.nested = compileNestedProps(term.props);
+        term.nested = compileNestedProps(term.props, &nestedCache);
         selector.alternatives.append(term);
     }
     return selector;
@@ -5132,7 +5189,7 @@ static Match matchPropRest(const QString &prop,
             // Q1b: the card is that object of the offered trigger; `!` negates it generically below.
             m = matchTriggerObject(card, object);
         } else if (SharesKind sk = SharesKind::None; true) {
-            if (QString sref; parseSharesProp(prop, sk, sref)) {
+            if (QString sref; parseSharesProp(prop, sk, sref, pre)) {
                 m = sk == SharesKind::SharesName            ? matchSharesName(card, sref)
                     : sk == SharesKind::DoesNotShareName    ? detail::negateMatch(matchSharesName(card, sref))
                     : sk == SharesKind::SharesCardType      ? matchSharesTypeOf(card, sref, sharedCardTypeWords())
