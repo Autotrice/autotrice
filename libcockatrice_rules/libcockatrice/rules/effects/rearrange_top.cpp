@@ -22,7 +22,6 @@
 #include "../defined_spec.h"
 #include "../effect_limits.h"
 #include "../effect_registry.h"
-#include "../refusal_reason.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -148,7 +147,11 @@ QStringList checkReveal(const ScriptAbility &ability, bool playerChosen, const Q
 QStringList checkLookAt(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"Defined", "ValidTgts", "TgtPrompt", "TargetMin", "TargetMax"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // When untargeted, this family reads Defined$ as cards itself rather than letting checkLinkParams check it as a
+    // player name.
+    const ScriptAbility checked =
+        ability.has(QStringLiteral("ValidTgts")) ? ability : withoutParams(ability, {"Defined"});
+    QStringList reasons = checkLinkParams(checked, allowed, playerChosen);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         if (spec.players != TargetSpec::None || spec.cardTerms.isEmpty() || !spec.isSupported()) {
@@ -161,8 +164,6 @@ QStringList checkLookAt(const ScriptAbility &ability, bool playerChosen)
         // No Defined$ is Forge's `Defined$ You`: a player, not cards, so the Defined reader refuses it.
         const QString raw = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         const DefinedSpec defined = DefinedSpec::parse(raw);
-        // checkLinkParams refuses a card-valued Defined$ for APIs it doesn't know read cards; this family does.
-        settle(reasons, RefusalReason::defined(ability.api, raw));
         if (defined.kind == DefinedSpec::ValidZone) {
             // A hand or library set: the reader finds it in that zone, so only its selector has to be understood.
             for (const QString &part : defined.selectorErrors) {

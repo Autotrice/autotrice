@@ -4,7 +4,6 @@
 
 #include "defined_spec.h"
 #include "player_spec.h"
-#include "refusal_reason.h"
 #include "repeat_each.h"
 #include "valid_selector.h"
 
@@ -716,10 +715,7 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     }
     // Mana only: no tap, no life, sacrifice or discard parts. An X shard is fine when the trigger's
     // own cost can read it (xReadable); any other unpayable shard or part still refuses the whole cost.
-    QStringList manaReasons = spec.cost.unsupportedReasons();
-    if (xReadable) {
-        settle(manaReasons, RefusalReason::fromLegacy(QStringLiteral("cost:X")));
-    }
+    const QStringList manaReasons = spec.cost.unsupportedReasons(/*allowRollDice=*/false, xReadable);
     if (!spec.hasPart && !spec.variable && spec.unsupported.isEmpty() &&
         (spec.cost.empty || spec.cost.mana.isEmpty() || spec.cost.mana.noCost || spec.cost.tap || spec.cost.untap ||
          !spec.cost.parts.isEmpty() || !spec.cost.unknownTokens.isEmpty() || !manaReasons.isEmpty())) {

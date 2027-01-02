@@ -61,7 +61,7 @@ struct ManaCost
     void addGeneric(int n);
     /// Folds every Generic shard into one leading shard ("2 G", not "1 G 1"); none is left when the total is 0.
     void foldGeneric();
-    [[nodiscard]] int xCount() const;        ///< number of X shards
+    [[nodiscard]] int xCount() const; ///< number of X shards
     [[nodiscard]] int count(ManaShard::Kind kind) const;
     /// How many shards of exactly this colour letter (Colored shards only).
     [[nodiscard]] int coloredCount(QChar color) const;
@@ -215,7 +215,8 @@ struct Cost
     /// `cost:unknown`, ... Empty when v1 can pay it. Never needed to resolve a card.
     /// @p allowRollDice: the caller is paying an activated ability's cost itself, so a `RollDice<1/SIDES/NAME>` part
     /// is payable (alt, mana-ability, unless and mode costs leave it `cost:RollDice`).
-    [[nodiscard]] QStringList unsupportedReasons(bool allowRollDice = false) const;
+    /// @p allowX: the caller reads an `X` mana shard itself (a trigger's own unless cost).
+    [[nodiscard]] QStringList unsupportedReasons(bool allowRollDice = false, bool allowX = false) const;
     [[nodiscard]] bool isSupported() const
     {
         return unsupportedReasons().isEmpty();

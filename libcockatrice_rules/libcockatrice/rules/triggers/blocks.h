@@ -21,7 +21,8 @@ inline void parseBlock(const ScriptAbility &trigger,
                        TriggerSpec::Event event,
                        const QString &mode,
                        bool withBlocker,
-                       const QStringList &extraKnown = {})
+                       const QStringList &extraKnown = {},
+                       bool skipOptionalDecider = false)
 {
     spec.event = event;
     QSet<QString> known = {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"};
@@ -31,7 +32,7 @@ inline void parseBlock(const ScriptAbility &trigger,
     for (const QString &key : extraKnown) {
         known.insert(key);
     }
-    eventparams::checkParams(trigger, spec, mode, known);
+    eventparams::checkParams(trigger, spec, mode, known, skipOptionalDecider);
     QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     if (valid.isEmpty()) {
         valid = QStringLiteral("Card");

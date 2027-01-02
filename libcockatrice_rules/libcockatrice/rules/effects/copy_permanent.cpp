@@ -78,7 +78,8 @@ bool copyPermanentHandlesSubject(const QString &value)
            kind.kind == DefinedSpec::Sacrificed;
 }
 
-QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
+QStringList
+checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars, bool inheritsParentTarget = false)
 {
     const QMap<QString, QString> none;
     CopySpec spec;
@@ -140,8 +141,9 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     if (spec.api == CopySpec::Api::CopyPermanent) {
         if (spec.populate && (targeted || !spec.defined.isEmpty())) {
             reasons.append(QStringLiteral("param:CopyPermanent.Populate"));
-        } else if ((!targeted || spec.targetsController()) && spec.defined != QLatin1String("Self") && !spec.populate &&
-                   spec.definedName.isEmpty() && spec.choices.isEmpty() && spec.validSupportedCopy.isEmpty() &&
+        } else if (!inheritsParentTarget && (!targeted || spec.targetsController()) &&
+                   spec.defined != QLatin1String("Self") && !spec.populate && spec.definedName.isEmpty() &&
+                   spec.choices.isEmpty() && spec.validSupportedCopy.isEmpty() &&
                    !copyPermanentHandlesSubject(spec.defined)) {
             reasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(spec.defined));
         }
@@ -253,19 +255,20 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
 namespace
 {
 /// The Defined$ forms CopyPermanent reads from the trigger's event or an earlier target.
-void copyPermanentInContext(const CheckContext &context, CheckResult &out)
+void checkCopyInContext(const CheckContext &context, CheckResult &out)
 {
     const ScriptAbility &ability = context.ability;
-    if (ability.api != QLatin1String("CopyPermanent")) {
-        return;
-    }
-    const TriggerScope triggerScope = context.trigger();
     const QString what = ability.param(QStringLiteral("Defined")).trimmed();
     // `CopyPermanent | Defined$ Targeted` with no ValidTgts$ copies the permanent an earlier
     // targeted link chose (the handler refuses a player or a card that has left, per resolve).
-    if (context.hasTarget && !ability.has(QStringLiteral("ValidTgts")) && what == QLatin1String("Targeted")) {
-        out.settle(RefusalReason::defined(ability.api, what));
+    const bool inheritsParentTarget = context.scope && ability.api == QLatin1String("CopyPermanent") &&
+                                      context.hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+                                      what == QLatin1String("Targeted");
+    out.refuse(checkCopy(ability, context.playerChosen, context.svars, inheritsParentTarget));
+    if (!context.scope || ability.api != QLatin1String("CopyPermanent")) {
+        return;
     }
+    const TriggerScope triggerScope = context.trigger();
     // The copy family can't see the trigger. Only these events supply the card and its last-known facts.
     if (what == QLatin1String("TriggeredCards")) {
         // Defined$ TriggeredCards: only a ChangesZoneAll batch (one copy per matching card) supplies this.
@@ -283,7 +286,7 @@ void registerCopyPermanentChecks(EffectRegistry &registry)
 {
     for (const char *api : {"CopyPermanent", "Clone"}) {
         EffectCheck check;
-        check.check = inContext(listCheck(checkCopy), copyPermanentInContext);
+        check.check = checkCopyInContext;
         check.changesBoard = true;
         registry.add(QString::fromLatin1(api), check);
     }

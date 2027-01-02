@@ -214,14 +214,22 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
-            common.contains(key) || key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax") ||
-            key == QLatin1String("ValidSource") || key == validKey || key == targetKey ||
-            key == QLatin1String("FirstCombat") || (!spec.declaredBatch && attackOnly.contains(key)) ||
+            key == QLatin1String("CheckDefinedPlayer") || common.contains(key) || key == QLatin1String("TargetMin") ||
+            key == QLatin1String("TargetMax") || key == QLatin1String("ValidSource") || key == validKey ||
+            key == targetKey || key == QLatin1String("FirstCombat") ||
+            (!spec.declaredBatch && attackOnly.contains(key)) ||
             (spec.declaredBatch &&
              (key == QLatin1String("AttackingPlayer") || key == QLatin1String("ValidAttackersAmount")))) {
             continue;
         }
         spec.unsupported.append(prefix + key);
+    }
+    if (trigger.has(QStringLiteral("CheckDefinedPlayer"))) {
+        TriggerSpec::DesignationCondition designation = TriggerSpec::DesignationCondition::None;
+        if (!eventparams::designationCondition(trigger.param(QStringLiteral("CheckDefinedPlayer")), designation,
+                                               nullptr, mode)) {
+            spec.unsupported.append(prefix + QStringLiteral("CheckDefinedPlayer"));
+        }
     }
 
     // TargetMin$/TargetMax$ 1/1 (or 0/1): the chain's own ValidTgts does the targeting, so the key restates it.

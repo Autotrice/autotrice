@@ -594,7 +594,7 @@ ClassifiedCostPart classifyCostPart(const CostPart &part)
     return out;
 }
 
-QStringList Cost::unsupportedReasons(bool allowRollDice) const
+QStringList Cost::unsupportedReasons(bool allowRollDice, bool allowX) const
 {
     QStringList reasons;
     auto add = [&reasons](const QString &r) {
@@ -605,7 +605,9 @@ QStringList Cost::unsupportedReasons(bool allowRollDice) const
     for (const ManaShard &s : mana.shards) {
         switch (s.kind) {
             case ManaShard::X:
-                add(QStringLiteral("cost:X"));
+                if (!allowX) {
+                    add(QStringLiteral("cost:X"));
+                }
                 break;
             case ManaShard::Hybrid:
                 if (s.colors.size() != 2) {
