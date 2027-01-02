@@ -18,6 +18,8 @@
 namespace rules
 {
 
+class BoardOverlay;
+
 /// The public numbers of one player, for counts that compare players (`PlayerCountOpponents$HighestCardsInHand`).
 struct PlayerStats
 {
@@ -350,6 +352,12 @@ struct BoardView
     /// amount stays manual.
     std::optional<int> chosenPlayerId;
     bool chosenPlayerLeft = false; ///< that player is no longer in the game, so they have no cards to count
+    /// When true and `chosenPlayerId` is set, graveyard scans stamp `chosenPlayerKnown`/`controlledByChosenPlayer`
+    /// from each card's `ownerId` (a card in a graveyard belongs to its owner) without detaching graveyard lists.
+    bool chosenPlayerMarksGraveyards = false;
+    /// When set, battlefield scans stamp `defenderKnown`/`defenderCtrl` from `battlefieldControllers` without
+    /// detaching `battlefield`.
+    std::optional<int> defenderPlayerId;
     std::optional<QList<int>> registeredPlayerIds;   ///< `Registered{Players,Opponents}`, `DefinedRegistered`
     std::optional<QList<int>> lostPlayerIds;         ///< `HasLost`: the players who lost the game
     std::optional<QList<int>> nonTriggeredTargetIds; ///< `DefinedNonTriggeredTarget`: every player but the trigger's
@@ -654,6 +662,8 @@ public:
 
     /// The value, or nullopt when it can't be known (a counted card of unknown type, hidden cards).
     [[nodiscard]] std::optional<int> evaluate(const BoardView &board) const;
+    /// Same as above over a read-only @ref BoardOverlay (fast-paths directly to the base view when no overrides exist).
+    [[nodiscard]] std::optional<int> evaluate(const BoardOverlay &board) const;
 
     struct Node;
 

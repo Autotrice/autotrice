@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "pt_static.h"
 
+#include "board_overlay.h"
 #include "combat_restriction.h"
 #include "keyword_grant.h"
 #include "lose_abilities.h"
@@ -537,6 +538,15 @@ AddColorStatic AddColorStatic::parse(const ScriptAbility &ability, const QMap<QS
     }
     result.supported = true;
     return result;
+}
+
+std::optional<int> PtAmount::evaluate(const BoardOverlay &board) const
+{
+    if (!expr) {
+        return constant;
+    }
+    const std::optional<int> value = expr->evaluate(board);
+    return value ? std::optional<int>(negate ? -*value : *value) : std::nullopt;
 }
 
 } // namespace rules
