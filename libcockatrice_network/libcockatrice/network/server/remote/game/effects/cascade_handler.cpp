@@ -173,15 +173,14 @@ public:
             }
         }
         bool found = false;
-        QList<QPair<int, int>> castOffers; // the cast's SpellCast triggers, raised here and withdrawn by the undo
         if (result.cast && result.foundId >= 0) {
             found = exileuntil::placeFoundCard(player, ges, exile, foundTo, result.foundId, true,
-                                               int(foundTo->getCards().size()), castOffers);
+                                               int(foundTo->getCards().size()));
         }
         QList<int> placed;
         exileuntil::bottomRestRandomly(player, ges, deck, exile, rest, placed);
-        undoSteps.append(exileuntil::makeUndoStep(kFamily, player, result.revealed, found ? result.foundId : -1,
-                                                  foundZone, placed, castOffers, &landsPlaced));
+        undoSteps.append(
+            exileuntil::makeUndoStep(kFamily, player, found ? result.foundId : -1, foundZone, placed, &landsPlaced));
 
         notice.set_value(result.revealed.size());
         notice.set_card_id(found ? result.foundId : -1);

@@ -348,13 +348,6 @@ public:
         }
         return {};
     }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        if (Server_Player *p = effecthandlers::findLivePlayer(game, step.playerId)) {
-            moveLibraryCard(p, ges, step.data.value(QStringLiteral("card")).toInt(), false);
-        }
-    }
 };
 
 // -------------------------------------------------------------------------------------------------- TwoPiles

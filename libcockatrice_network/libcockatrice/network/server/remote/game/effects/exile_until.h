@@ -9,7 +9,6 @@
 
 #include "../effect_handler.h"
 #include "../effect_support_card_snapshot.h"
-#include "../effect_support_offer_lifecycle.h"
 #include "../effect_support_replacement_gates.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -18,7 +17,6 @@
 #include "../server_rules_support.h"
 #include "library_moves.h"
 
-#include <QPair>
 #include <QStringList>
 #include <algorithm>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -87,16 +85,14 @@ inline void bottomRestRandomly(Server_Player *player,
 }
 
 /// Moves @p foundId from @p exile to @p foundTo at @p x. When @p cast it was cast for free, so the paid event fires
-/// with zero mana and its cast triggers are raised in @p castOffers (to be withdrawn on undo). Returns true when the
-/// card was in exile.
+/// with zero mana and its cast triggers are raised. Returns true when the card was in exile.
 inline bool placeFoundCard(Server_Player *player,
                            GameEventStorage &ges,
                            Server_CardZone *exile,
                            Server_CardZone *foundTo,
                            int foundId,
                            bool cast,
-                           int x,
-                           QList<QPair<int, int>> &castOffers)
+                           int x)
 {
     Server_Card *card = exile->getCard(foundId);
     if (!card) {
@@ -114,39 +110,29 @@ inline bool placeFoundCard(Server_Player *player,
             game->noteSpellCostPaid(card, &ges);
             // The free cast is a cast like any other, but the prompt answer that finishes this
             // resolve offers only the automated-command events, so its "whenever a spell is cast" triggers are
-            // raised here and kept with the undo below.
-            castOffers = game->offerCastTriggers(ges, card->getId());
+            // raised here (the state delta withdraws them on undo).
+            (void)game->offerCastTriggers(ges, card->getId());
         }
     }
     return true;
 }
 
-/// Records the undo step for an exile-until effect: the revealed cards, the found card (when cast/put somewhere), the
-/// cards bottomed, the lands put onto the battlefield when @p lands is given, and the cast offers withdrawn on undo.
+/// Records the undo step for an exile-until effect: the found card (when cast/put somewhere), the cards bottomed,
+/// and the lands put onto the battlefield when @p lands is given.
 inline ResolveUndoStep makeUndoStep(const QString &family,
                                     Server_Player *player,
-                                    const QList<int> &revealed,
                                     int foundId,
                                     const QString &foundZone,
                                     const QList<int> &rest,
-                                    const QList<QPair<int, int>> &castOffers,
                                     const QList<int> *lands = nullptr)
 {
     ResolveUndoStep step = effecthandlers::handlerStep(family, player->getPlayerId(), -1);
-    step.data.insert(QStringLiteral("revealed"), librarymoves::toVariants(revealed));
     step.data.insert(QStringLiteral("found"), foundId);
     step.data.insert(QStringLiteral("foundZone"), foundZone);
     if (lands) {
         step.data.insert(QStringLiteral("lands"), librarymoves::toVariants(*lands));
     }
     step.data.insert(QStringLiteral("rest"), librarymoves::toVariants(rest));
-    QStringList offers;
-    for (const auto &offer : castOffers) {
-        offers.append(QStringLiteral("%1:%2").arg(offer.first).arg(offer.second));
-    }
-    if (!offers.isEmpty()) {
-        step.data.insert(QStringLiteral("offers"), offers);
-    }
     return step;
 }
 
@@ -197,33 +183,6 @@ checkUndo(Server_Game *game, const ResolveUndoStep &step, const QString &actorPa
         }
     }
     return {};
-}
-
-/// Undoes @p step: withdraws the cast offers, puts the found card (and any recorded lands) back on top of the library
-/// in the revealed order.
-inline void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
-{
-    // The cast's triggers go with the cast, like the offers a record made.
-    QList<QPair<int, int>> offers;
-    for (const QString &offer : step.data.value(QStringLiteral("offers")).toStringList()) {
-        const int sep = offer.indexOf(QLatin1Char(':'));
-        if (sep > 0) {
-            offers.append({offer.left(sep).toInt(), offer.mid(sep + 1).toInt()});
-        }
-    }
-    effectsupport::withdrawOffers(game, offers, ges);
-    Server_Player *p = effecthandlers::findLivePlayer(game, step.playerId);
-    const int found = step.data.value(QStringLiteral("found")).toInt();
-    if (found >= 0) {
-        Server_CardZone *zone = p->getZones().value(step.data.value(QStringLiteral("foundZone")).toString());
-        librarymoves::moveToLibrary(p, ges, zone, found, 0);
-    }
-    if (step.data.contains(QStringLiteral("lands"))) {
-        for (int land : librarymoves::fromVariants(step.data.value(QStringLiteral("lands")))) {
-            librarymoves::moveToLibrary(p, ges, p->getZones().value(ZoneNames::TABLE), land, 0);
-        }
-    }
-    librarymoves::arrangeTop(p, ges, librarymoves::fromVariants(step.data.value(QStringLiteral("revealed"))));
 }
 
 } // namespace exileuntil

@@ -110,15 +110,13 @@ public:
             moveFromLibrary(player, ges, id, exile, 0);
         }
         bool found = false;
-        QList<QPair<int, int>> castOffers; // the cast's SpellCast triggers, raised here and withdrawn by the undo
         if (result.foundId >= 0) {
             found = exileuntil::placeFoundCard(player, ges, exile, foundTo, result.foundId, result.cast,
-                                               result.cast ? int(foundTo->getCards().size()) : 0, castOffers);
+                                               result.cast ? int(foundTo->getCards().size()) : 0);
         }
         QList<int> placed;
         exileuntil::bottomRestRandomly(player, ges, deck, exile, rest, placed);
-        undoSteps.append(exileuntil::makeUndoStep(kFamily, player, result.revealed, found ? result.foundId : -1,
-                                                  foundZone, placed, castOffers));
+        undoSteps.append(exileuntil::makeUndoStep(kFamily, player, found ? result.foundId : -1, foundZone, placed));
 
         notice.set_value(result.revealed.size());
         notice.set_card_id(found ? result.foundId : -1);
@@ -231,11 +229,6 @@ public:
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
         return exileuntil::checkUndo(game, step, QStringLiteral("discovered"), QStringLiteral("discover"));
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        exileuntil::undo(game, step, ges);
     }
 };
 

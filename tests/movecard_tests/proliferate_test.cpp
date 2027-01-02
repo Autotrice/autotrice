@@ -19,6 +19,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
@@ -59,6 +60,9 @@ const char *kScripts[][2] = {
     {"rot", "Name:Test Rot Ward\nManaCost:2\nTypes:Artifact\n"
             "S:Mode$ CantPutCounter | AffectedZone$ Battlefield | ValidCard$ Permanent | CounterType$ CHARGE\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"courage", "Name:Test Courage\nManaCost:2 G\nTypes:Sorcery\n"
+                "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ DBProlif\n"
+                "SVar:DBProlif:DB$ Proliferate\n"},
 };
 
 std::string makeDeck()
@@ -71,6 +75,7 @@ std::string makeDeck()
     deck.addCard("Test Jace", "main");
     deck.addCard("Test Jace", "main");
     deck.addCard("Test Gideon", "main");
+    deck.addCard("Test Courage", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -393,4 +398,37 @@ TEST_F(ProliferateTest, APermanentWhoseCounterWasPreventedIsNotOffered)
     const Event_PromptRequest phase = requestOf(second);
     ASSERT_EQ(phase.prompt().options_size(), 1);
     EXPECT_EQ(phase.prompt().options(0).card_id(), grown->getId());
+}
+
+TEST_F(ProliferateTest, PutCounterThenProliferateUndoRestoresOriginalCount)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *courage = put(players[0], "Test Courage", ZoneNames::STACK);
+    ASSERT_TRUE(bear && courage);
+    counters(bear, "+1/+1", 1);
+
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(courage->getId());
+    arrow.set_target_player_id(players[0]->getPlayerId());
+    arrow.set_target_zone(ZoneNames::TABLE);
+    arrow.set_target_card_id(bear->getId());
+    ResponseContainer arrowRc(0);
+    GameEventStorage arrowGes;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, arrowRc, arrowGes), Response::RespOk);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], courage, ges), Response::RespOk);
+    const Event_PromptRequest req = requestOf(ges);
+    ASSERT_EQ(req.prompt().options_size(), 1);
+    EXPECT_EQ(req.prompt().options(0).card_id(), bear->getId());
+
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], req.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType("+1/+1")), 3);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType("+1/+1")), 1);
 }
