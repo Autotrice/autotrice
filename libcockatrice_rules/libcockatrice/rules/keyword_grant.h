@@ -76,11 +76,14 @@ struct KeywordGrant
     /// (isGrantableParamKeyword) are accepted. An Effect's statics keep the plain-keyword rule.
     /// @p anyZone: read the line even when its `AffectedZone$` names no battlefield (the server's cross-zone reader).
     /// @p buffGrant: the grant is an Animate/Pump buff's `Keywords$`, whose granted Equip the server runs.
+    /// @p allowPlayerYouAndProtection: skip `valid:You`, `valid:Player`, and `keyword:Protection:*` when the caller
+    /// already reads them through PlayerKeywordStatic.
     static KeywordGrant parse(const ScriptAbility &ability,
                               const QMap<QString, QString> &svars = {},
                               bool battlefieldStatic = false,
                               bool anyZone = false,
-                              bool buffGrant = false);
+                              bool buffGrant = false,
+                              bool allowPlayerYouAndProtection = false);
 };
 
 /**

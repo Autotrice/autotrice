@@ -51,7 +51,20 @@ TEST(RefusalGuard, SettleByPredicateStaysWhereItIs)
             ++calls[match.section(QLatin1Char('/'), -1).section(QLatin1Char(':'), 0, 0)];
         }
     }
-    EXPECT_EQ(calls, (QMap<QString, int>{{"effect_static.cpp", 1}, {"script_support.cpp", 5}}));
+    EXPECT_EQ(calls, (QMap<QString, int>{}));
+}
+
+TEST(RefusalGuard, NoRefusalSettleOrFromLegacyOutsideRefusalReason)
+{
+    const QRegularExpression settleCall(
+        QStringLiteral("(?:rules::|->|\\.)settle\\s*\\(|\\bsettle\\s*\\([^,;\\n)]+,|\\bfromLegacy\\s*\\("));
+    EXPECT_EQ(sourceMatches(QStringLiteral("libcockatrice_rules/libcockatrice/rules"), settleCall,
+                            {QStringLiteral("refusal_reason.h"), QStringLiteral("refusal_reason.cpp")}),
+              QStringList());
+    // creature_damage.cpp defines an unrelated local `settle(QPointer<QObject>&, ...)` helper.
+    EXPECT_EQ(sourceMatches(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"),
+                            settleCall, {QStringLiteral("creature_damage.cpp")}),
+              QStringList());
 }
 
 TEST(RefusalGuard, MatchesEveryWayToEditAList)

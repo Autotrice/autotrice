@@ -1625,7 +1625,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                           "ExileOnLost",
                                           "__StartsOnTurnOf",
                                           "ImprintOnHost"};
-    spec.reasons = checkLinkParams(link, allowed, false, &svars);
+    // `Defined$ You` is validated below (lines 1403-1410); checkAbilityLink skips `defined:Effect.You`, so skip it
+    // here too so direct callers of EffectStaticSpec::parse (effect_static_handler.cpp) agree with checkSupport().
+    spec.reasons = checkLinkParams(linkSpec->defined == QLatin1String("You") ? withoutParams(link, {"Defined"}) : link,
+                                   allowed, false, &svars);
     // NextTurnForEachPlayer: written by the RepeatEach pass (RepeatEachPlan::instantiate) for the owner's next turn.
     if (linkSpec->hasStartsOnTurnOf) {
         bool ok = false;
@@ -1639,9 +1642,6 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     if (linkSpec->hasExileOnLost && linkSpec->exileOnLost != QLatin1String("True")) {
         spec.reasons.append(QStringLiteral("param:Effect.ExileOnLost"));
     }
-    // `Defined$ You` is validated below (lines 1403-1410); checkAbilityLink strips `defined:Effect.You`, so strip it
-    // here too so direct callers of EffectStaticSpec::parse (effect_static_handler.cpp) agree with checkSupport().
-    settle(spec.reasons, RefusalReason::defined(QStringLiteral("Effect"), QStringLiteral("You")));
     // `AtEOT$ Exile|Sacrifice|Destroy`: the effect's source permanent is dealt with at the next end step (Dark Maze).
     // The combat and "your" forms stay manual.
     if (linkSpec->hasAtEOT) {
@@ -1931,10 +1931,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     if (compoundTargetsPlayer) {
         spec.remembersPlayer = true;
     }
+    bool deferredValidPlayer = false;
     if (compoundTargeted) {
         // A target that is a card or a player alone is read; `Any` (either, per target) stays refused in a set.
         if (rememberedTarget.hasCards && rememberedTarget.players != TargetSpec::None) {
-            spec.reasons.append(QStringLiteral("valid:Player"));
+            deferredValidPlayer = true;
         }
     } else if (spec.rememberObjects == QLatin1String("Targeted") || imprintsTargeted) {
         if (!linkSpec->hasValidTgts) {
@@ -1946,7 +1947,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             const bool cardOrPlayer = spec.rememberObjects == QLatin1String("Targeted") && rememberedTarget.hasCards &&
                                       rememberedTarget.unsupported.isEmpty() && !linkSpec->hasExileOnMoved;
             if (!cardOrPlayer) {
-                spec.reasons.append(QStringLiteral("valid:Player"));
+                deferredValidPlayer = true;
             }
         }
     } else if (linkSpec->hasValidTgts && !linkSpec->hasEffectOwner) {
@@ -2696,18 +2697,20 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                            : !linkSpec->hasRememberObjects || kept == QLatin1String("Remembered");
         // `ValidTgts$ Any` beside `ExileOnMoved$ Battlefield` (Martyr's Cause): the shield sits on the target
         // object or player and no Effect outlives it, so there is nothing for the leave watch to end.
-        if (targetShield && rememberedTarget.hasCards && rememberedTarget.unsupported.isEmpty() &&
-            linkSpec->exileOnMoved == QLatin1String("Battlefield")) {
-            settle(spec.reasons, RefusalReason::fromLegacy(QStringLiteral("valid:Player")));
+        // Zhalfirin Crusader (`splitToRemembered`): the line moves damage from the host to the remembered target, a
+        // creature or a player. A creature that leaves ends the Effect; a player has no card to watch, and the Effect
+        // still ends with its host.
+        const bool shieldAllowsPlayer = targetShield && rememberedTarget.hasCards &&
+                                        rememberedTarget.unsupported.isEmpty() &&
+                                        linkSpec->exileOnMoved == QLatin1String("Battlefield");
+        const bool splitAllowsPlayer = splitToRemembered && rememberedTarget.hasCards &&
+                                       rememberedTarget.unsupported.isEmpty() &&
+                                       linkSpec->rememberObjects == QLatin1String("Targeted") &&
+                                       linkSpec->exileOnMoved == QLatin1String("Battlefield");
+        if (deferredValidPlayer && !shieldAllowsPlayer && !splitAllowsPlayer) {
+            spec.reasons.append(QStringLiteral("valid:Player"));
         }
-        // `ValidTgts$ Any` beside `ExileOnMoved$ Battlefield` (Zhalfirin Crusader): the line moves damage
-        // from the host to the remembered target, a creature or a player. A creature that leaves ends the Effect; a
-        // player has no card to watch, and the Effect still ends with its host.
-        if (splitToRemembered && rememberedTarget.hasCards && rememberedTarget.unsupported.isEmpty() &&
-            linkSpec->rememberObjects == QLatin1String("Targeted") &&
-            linkSpec->exileOnMoved == QLatin1String("Battlefield")) {
-            settle(spec.reasons, RefusalReason::fromLegacy(QStringLiteral("valid:Player")));
-        }
+        deferredValidPlayer = false;
         if (chosenShield && (spec.replacements.size() != 1 || linkSpec->hasStaticAbilities || linkSpec->hasTriggers ||
                              !rememberObjectsOk || linkSpec->hasDuration)) {
             spec.reasons.append(QStringLiteral("replacement:chosen-source-shape"));
@@ -2752,11 +2755,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         spec.reasons.append(QStringLiteral("duration:") + duration);
     }
 
+    if (deferredValidPlayer) {
+        spec.reasons.append(QStringLiteral("valid:Player"));
+    }
     const QString named = linkSpec->staticAbilities;
     if (named.isEmpty() && (linkSpec->hasTriggers || linkSpec->hasReplacementEffects || linkSpec->hasAbilities)) {
         // A link without statics is judged by its triggers, replacements and carried abilities alone: their reasons
         // say what is missing, so `static:count` is not added on top.
-        settle(spec.reasons, RefusalReason::fromLegacy(QString()));
         if (spec.triggers.isEmpty() && spec.replacements.isEmpty() && spec.effectAbilities.isEmpty() &&
             spec.reasons.isEmpty()) {
             spec.reasons.append(QStringLiteral("replacement:unparsed"));
@@ -3147,12 +3152,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // source-relative `AffectedDefined` selector would read the effect's source card rather than a permanent, so
         // those stay manual.
         if (ability.has(QStringLiteral("AddType")) || TypeRemoval::isOn(ability)) {
-            TypeGrant types = TypeGrant::parse(ability, svars);
-            if (types.present && TypeGrant::removesLandTypesOf(ability)) {
-                settle(types.unsupported,
-                       RefusalReason::param(QStringLiteral("Continuous"),
-                                            QStringLiteral("RemoveLandTypes"))); // the server runs it beside AddType
-            }
+            TypeGrant types = TypeGrant::parse(ability, svars, false,
+                                               ability.has(QStringLiteral("RemoveLandTypes")) &&
+                                                   TypeGrant::removesLandTypesOf(ability));
             if (types.supported() && types.station == 0 && !ability.has(QStringLiteral("AffectedDefined"))) {
                 usable = true;
             } else {
@@ -3164,19 +3166,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // target-legality check for an Effect's statics too (server_cant_target.cpp playerKeywordRefusal).
         const PlayerKeywordStatic playerKeyword = PlayerKeywordStatic::parse(ability);
         const bool playerKeywordRead = playerKeyword.supported();
-        const KeywordGrant grant = KeywordGrant::parse(ability, svars);
+        // The `You` part of Affected$ is the player's, and the protection keywords are read above; the
+        // permanent parts (a mixed `You,Creature.YouCtrl`) keep their own reasons.
+        const KeywordGrant grant = KeywordGrant::parse(ability, svars, false, false, false, playerKeywordRead);
         if (grant.present) {
-            QStringList grantReasons = grant.unsupported;
-            if (playerKeywordRead) {
-                // The `You` part of Affected$ is the player's, and the protection keywords are read above; the
-                // permanent parts (a mixed `You,Creature.YouCtrl`) keep their own reasons.
-                settle(grantReasons, RefusalReason::fromLegacy(QStringLiteral("valid:You")));
-                settle(grantReasons, RefusalReason::fromLegacy(QStringLiteral("valid:Player")));
-                settleIf(grantReasons, [](const QString &why) {
-                    return why.startsWith(QLatin1String("keyword:Protection:")) ||
-                           why == QLatin1String("keyword:Protection from everything");
-                });
-            }
+            const QStringList &grantReasons = grant.unsupported;
             if (!grantReasons.isEmpty() || grant.keywords.isEmpty()) {
                 spec.reasons.append(QStringLiteral("static:keyword"));
                 for (const QString &why : grantReasons) {
@@ -3553,8 +3547,12 @@ void registerDelayedTriggerChecks(EffectRegistry &registry)
 namespace
 {
 /// What an Effect reads from the chain's targets.
-void effectInContext(const CheckContext &context, CheckResult &out)
+bool effectAnswers(const CheckContext &context, const RefusalReason &reason)
 {
+    if (reason.category != RefusalReason::Category::Targets || !reason.api.isEmpty() ||
+        reason.key != QLatin1String("none")) {
+        return false;
+    }
     const ScriptAbility &ability = context.ability;
     const bool hasTarget = context.hasTarget;
     const QMap<QString, QString> *svars = context.svars;
@@ -3578,18 +3576,16 @@ void effectInContext(const CheckContext &context, CheckResult &out)
             later = laterLink.param(QStringLiteral("SubAbility")).trimmed();
         }
     }
-    if ((hasTarget || laterLinkTargets) && !ability.has(QStringLiteral("ValidTgts")) &&
-        (keptForm == QLatin1String("Targeted") || keptForm == QLatin1String("ParentTarget") ||
-         imprintedForm == QLatin1String("Targeted"))) {
-        out.settle(RefusalReason::fromLegacy(QStringLiteral("targets:none")));
-    }
+    return (hasTarget || laterLinkTargets) && !ability.has(QStringLiteral("ValidTgts")) &&
+           (keptForm == QLatin1String("Targeted") || keptForm == QLatin1String("ParentTarget") ||
+            imprintedForm == QLatin1String("Targeted"));
 }
 } // namespace
 
 void registerEffectStaticChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = inContext(listCheck(checkEffect), effectInContext);
+    check.check = inContext(listCheck(checkEffect), {}, effectAnswers);
     registry.add(QStringLiteral("Effect"), check);
 }
 

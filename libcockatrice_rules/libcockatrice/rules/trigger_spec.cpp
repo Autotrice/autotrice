@@ -43,21 +43,18 @@ const QStringList &gateKeys()
     return keys;
 }
 
-/// Drops the `trigger-param:<Mode>.<key>` reasons a mode listed for parameters that are judged centrally. <Mode> is not
-/// always spec.mode: a parser shared by two Mode$ values files them under one name (SpellCastOrCopy as SpellCast,
-/// FlippedCoinOnce as FlippedCoin).
-void removeUnsupported(TriggerSpec &spec, const QStringList &keys)
+/// Records `trigger-param:<Mode>.<key>` entries a mode listed for parameters that are judged centrally so
+/// TriggerSpec::parse omits them when assembling `spec.unsupported`. <Mode> is not always spec.mode: a parser shared
+/// by two Mode$ values files them under one name (SpellCastOrCopy as SpellCast, FlippedCoinOnce as FlippedCoin).
+void markHandled(const TriggerSpec &spec, const QStringList &keys, QSet<QString> &answeredSet)
 {
     constexpr qsizetype kPrefixLen = sizeof("trigger-param:") - 1;
     for (const QString &key : keys) {
         const QString suffix = QLatin1Char('.') + key;
-        const QStringList listed = spec.unsupported;
-        for (const QString &reason : listed) {
-            if (reason.startsWith(QLatin1String("trigger-param:")) && reason.endsWith(suffix)) {
-                const qsizetype modeLen = reason.size() - kPrefixLen - suffix.size();
-                if (modeLen > 0) {
-                    settle(spec.unsupported, RefusalReason::triggerParam(reason.mid(kPrefixLen, modeLen), key));
-                }
+        for (const QString &reason : spec.unsupported) {
+            if (reason.startsWith(QLatin1String("trigger-param:")) && reason.endsWith(suffix) &&
+                reason.size() > kPrefixLen + suffix.size()) {
+                answeredSet.insert(reason);
             }
         }
     }
@@ -71,7 +68,7 @@ bool modeListsUnknown(const TriggerSpec &spec, const QString &key)
 
 /// The per-trigger limits and markers every mode shares: `ResolvingCheck$`, `Mandatory$`, `ForReveal$` and
 /// `Stackable$`. Read after the mode, which may already have judged its own spelling of one.
-void parseCentralLimits(const ScriptAbility &trigger, TriggerSpec &spec)
+void parseCentralLimits(const ScriptAbility &trigger, TriggerSpec &spec, QSet<QString> &answeredSet)
 {
     // ResolvingCheck$ names the gate expression to judge again as the trigger resolves (`IsPresent`, `IsPresent2`,
     // `CheckSVar`, ...), or True / False for every gate or none. Only the named expression is judged again (Forge's
@@ -86,7 +83,7 @@ void parseCentralLimits(const ScriptAbility &trigger, TriggerSpec &spec)
             if (named) {
                 spec.resolvingCheckKey = value;
             }
-            removeUnsupported(spec, {QStringLiteral("ResolvingCheck")});
+            markHandled(spec, {QStringLiteral("ResolvingCheck")}, answeredSet);
         } else if (!modeListsUnknown(spec, QStringLiteral("ResolvingCheck"))) {
             spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ResolvingCheck"));
         }
@@ -96,7 +93,7 @@ void parseCentralLimits(const ScriptAbility &trigger, TriggerSpec &spec)
     for (const char *raw : {"Mandatory", "ForReveal"}) {
         const QString key = QString::fromLatin1(raw);
         if (trigger.has(key) && trigger.param(key).trimmed() == QLatin1String("True")) {
-            removeUnsupported(spec, {key});
+            markHandled(spec, {key}, answeredSet);
         }
     }
     // Stackable$ is the Effect's key (Stackable$ False: a second identical effect is not made), read where the
@@ -104,12 +101,12 @@ void parseCentralLimits(const ScriptAbility &trigger, TriggerSpec &spec)
     if (trigger.has(QStringLiteral("Stackable")) &&
         (trigger.param(QStringLiteral("Stackable")).trimmed() == QLatin1String("True") ||
          trigger.param(QStringLiteral("Stackable")).trimmed() == QLatin1String("False"))) {
-        removeUnsupported(spec, {QStringLiteral("Stackable")});
+        markHandled(spec, {QStringLiteral("Stackable")}, answeredSet);
     }
 }
 
 /// `TriggerZones$` (the zones a watcher may sit in) and `NoResolvingCheck$`, read for every mode.
-void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
+void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec, QSet<QString> &answeredSet)
 {
     for (const QString &raw :
          trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
@@ -124,7 +121,7 @@ void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
     if (trigger.has(QStringLiteral("NoResolvingCheck")) &&
         trigger.param(QStringLiteral("NoResolvingCheck")).trimmed() == QLatin1String("True")) {
         spec.noResolvingCheck = true;
-        removeUnsupported(spec, {QStringLiteral("NoResolvingCheck")});
+        markHandled(spec, {QStringLiteral("NoResolvingCheck")}, answeredSet);
     }
     if (trigger.has(QStringLiteral("ResolvedLimit"))) {
         bool ok = false;
@@ -132,7 +129,7 @@ void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
         const QString reason = QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ResolvedLimit");
         if (ok && limit > 0) {
             spec.resolvedLimit = limit;
-            removeUnsupported(spec, {QStringLiteral("ResolvedLimit")});
+            markHandled(spec, {QStringLiteral("ResolvedLimit")}, answeredSet);
         } else if (!spec.unsupported.contains(reason)) {
             spec.unsupported.append(reason);
         }
@@ -146,7 +143,7 @@ void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
         const QString reason = QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ActivationLimit");
         if (ok && limit > 0) {
             spec.activationLimit = limit;
-            removeUnsupported(spec, {QStringLiteral("ActivationLimit")});
+            markHandled(spec, {QStringLiteral("ActivationLimit")}, answeredSet);
         } else if (!spec.unsupported.contains(reason)) {
             spec.unsupported.append(reason);
         }
@@ -160,7 +157,7 @@ void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
         const QString reason = QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".GameActivationLimit");
         if (ok && limit > 0) {
             spec.gameActivationLimit = limit;
-            removeUnsupported(spec, {QStringLiteral("GameActivationLimit")});
+            markHandled(spec, {QStringLiteral("GameActivationLimit")}, answeredSet);
         } else if (!spec.unsupported.contains(reason)) {
             spec.unsupported.append(reason);
         }
@@ -173,12 +170,12 @@ void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
         const QString reason = QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".BoonAmount");
         if (ok && amount > 0) {
             spec.boonAmount = amount;
-            removeUnsupported(spec, {QStringLiteral("BoonAmount")});
+            markHandled(spec, {QStringLiteral("BoonAmount")}, answeredSet);
         } else if (!spec.unsupported.contains(reason)) {
             spec.unsupported.append(reason);
         }
     }
-    parseCentralLimits(trigger, spec);
+    parseCentralLimits(trigger, spec, answeredSet);
 }
 
 /// A presence count over a zone the board only knows by size is that player's hand or library size, so it is read as
@@ -220,15 +217,15 @@ void readZoneSizeAsCount(ScriptAbility &gate, TriggerSpec::Event event)
     gate.params.append({QStringLiteral("SVarCompare"), compare});
 }
 
-void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
+void parseGate(const ScriptAbility &trigger, TriggerSpec &spec, QSet<QString> &answeredSet)
 {
     ScriptAbility copy;
     copy.kind = QStringLiteral("Mode");
     copy.api = QStringLiteral("Continuous");
     QStringList present;
     // The reason a mode gave for one parameter, dropped once something reads it.
-    const auto dropReason = [&spec](const QString &key) {
-        settle(spec.unsupported, RefusalReason::triggerParam(spec.mode, key));
+    const auto dropReason = [&spec, &answeredSet](const QString &key) {
+        answeredSet.insert(QStringLiteral("trigger-param:") + spec.mode + QLatin1Char('.') + key);
     };
     // A source that waits in the command zone or in exile asks `IsPresent$ Card.Self` (or StrictlySelf) /
     // `PresentZone$`. The board the gate measures has neither zone, so the server compares the source's zone.
@@ -250,7 +247,7 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
         }
     }
     if (!spec.selfZone.isEmpty()) {
-        removeUnsupported(spec, {QStringLiteral("IsPresent"), QStringLiteral("PresentZone")});
+        markHandled(spec, {QStringLiteral("IsPresent"), QStringLiteral("PresentZone")}, answeredSet);
     }
     // `CheckOnTriggeredCard$ <SVar> <compare>` counts for the card the event is about (the land that entered), not for
     // the trigger's host. The gate can read it when the gate holds no other expression (one gate, one source): for an
@@ -383,7 +380,7 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     if (trigger.param(QStringLiteral("Revolt")).trimmed() == QLatin1String("True") &&
         spec.event != TriggerSpec::Event::SpellCast && modeListsUnknown(spec, QStringLiteral("Revolt"))) {
         spec.revolt = true;
-        removeUnsupported(spec, {QStringLiteral("Revolt")});
+        markHandled(spec, {QStringLiteral("Revolt")}, answeredSet);
     }
     // `Revolt$ None`: the inverse of `Revolt$ True` ("if no permanent left the battlefield this turn"), read as the
     // count that answers it: `Count$Revolt.0.1` is 1 when none left. One gate holds one condition, so a trigger with
@@ -506,22 +503,24 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
     spec.mode = trigger.api;
     // Each Mode$ lives in its own file under triggers/ (see TriggerModeRegistry); an unknown one stays manual.
     if (const TriggerMode *mode = TriggerModeRegistry::instance().find(trigger.api)) {
+        QSet<QString> answeredSet;
         mode->parse(trigger, spec);
-        parseZonesAndResolve(trigger, spec);
+        parseZonesAndResolve(trigger, spec, answeredSet);
         // FirstTime$ True: only the first such event this turn. The activation limit counts a watcher's offers per
         // turn, which is exactly that first one; an explicit smaller ActivationLimit$ still wins. Any other value
         // stays as the mode left it (LifeGained, BecomesTarget and Cycled read it themselves).
         if (trigger.param(QStringLiteral("FirstTime")).trimmed() == QLatin1String("True") &&
             modeListsUnknown(spec, QStringLiteral("FirstTime"))) {
             spec.activationLimit = spec.activationLimit > 0 ? qMin(spec.activationLimit, 1) : 1;
-            removeUnsupported(spec, {QStringLiteral("FirstTime")});
+            markHandled(spec, {QStringLiteral("FirstTime")}, answeredSet);
         }
-        parseGate(trigger, spec);
+        parseGate(trigger, spec, answeredSet);
         // ResolvingCheck$ named one expression: the resolver judges only that intervening "if" again. A name the
         // parsed gate no longer holds (it was rewritten, e.g. a zone size read as a count) stays manual.
         if (!spec.resolvingCheckKey.isEmpty() &&
             !namedGatePart(spec.gate, spec.resolvingCheckKey, &spec.resolvingGate)) {
             const QString reason = QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ResolvingCheck");
+            answeredSet.remove(reason);
             if (!spec.unsupported.contains(reason)) {
                 spec.unsupported.append(reason);
             }
@@ -531,7 +530,7 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
         if (mode->checksChain && modeListsUnknown(spec, QStringLiteral("Static")) &&
             trigger.param(QStringLiteral("Static")).trimmed() == QLatin1String("True")) {
             spec.staticCleanup = true;
-            removeUnsupported(spec, {QStringLiteral("Static")});
+            markHandled(spec, {QStringLiteral("Static")}, answeredSet);
         }
         if (spec.staticCleanup) {
             switch (spec.event) {
@@ -577,6 +576,16 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
         // The server asks about the gate only when it is conditional; these two are judged there, beside it.
         if (!spec.selfZone.isEmpty() || spec.designation != DesignationCondition::None) {
             spec.gate.conditional = true;
+        }
+        if (!answeredSet.isEmpty()) {
+            QStringList remaining;
+            remaining.reserve(spec.unsupported.size());
+            for (const QString &reason : std::as_const(spec.unsupported)) {
+                if (!answeredSet.contains(reason)) {
+                    remaining.append(reason);
+                }
+            }
+            spec.unsupported = std::move(remaining);
         }
         // A phase mode clears phaseReady for a parameter it doesn't read; once the central readers have taken every
         // such reason back, the trigger can be offered.

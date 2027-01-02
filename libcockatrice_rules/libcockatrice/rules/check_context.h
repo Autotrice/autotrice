@@ -52,15 +52,24 @@ struct CheckContext
 };
 
 using CheckFn = std::function<void(const CheckContext &, CheckResult &)>;
+using AnswerFn = std::function<bool(const CheckContext &, const RefusalReason &)>;
 
 /// @p base, then @p context on the same result: the family settles and raises what only the offered trigger or an
-/// earlier link's target can judge. @p context runs only when the caller offers a trigger scope (checkAbilityLink()
-/// does; a resolver that asks a family about one link doesn't).
-inline CheckFn inContext(CheckFn base, CheckFn context)
+/// earlier link's target can judge. @p answered runs upfront before @p base (only when the caller offers a trigger
+/// scope, matching @p context), so reasons the trigger or chain already answers are never added to @p out.
+inline CheckFn inContext(CheckFn base, CheckFn context, AnswerFn answered = {})
 {
-    return [base = std::move(base), context = std::move(context)](const CheckContext &c, CheckResult &out) {
-        base(c, out);
-        if (c.scope) {
+    return [base = std::move(base), context = std::move(context), answered = std::move(answered)](const CheckContext &c,
+                                                                                                  CheckResult &out) {
+        if (c.scope && answered) {
+            auto prev = std::move(out.answered);
+            out.answered = [&](const RefusalReason &reason) { return answered(c, reason) || (prev && prev(reason)); };
+            base(c, out);
+            out.answered = std::move(prev);
+        } else {
+            base(c, out);
+        }
+        if (c.scope && context) {
             context(c, out);
         }
     };

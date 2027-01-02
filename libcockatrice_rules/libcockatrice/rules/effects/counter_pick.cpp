@@ -121,22 +121,20 @@ checkRemoveCounterFromPlayer(const ScriptAbility &ability, bool playerChosen, co
 {
     static const QSet<QString> allowed = {"CounterType", "CounterNum", "ValidTgts",
                                           "TargetMin",   "TargetMax",  "Defined"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    const QString number = ability.param(QStringLiteral("CounterNum")).trimmed();
+    bool ok = false;
+    const int count = number.toInt(&ok);
+    const bool allOfKind = number.isEmpty() || number == QLatin1String("All");
+    // The generic amount check doesn't know `All`; the resolve reads it as "every counter of the kind".
+    QStringList reasons =
+        checkLinkParams(allOfKind ? withoutParams(ability, {"CounterNum"}) : ability, allowed, playerChosen, svars);
     const QString type = ability.param(QStringLiteral("CounterType")).trimmed();
     const bool allKinds = type == QLatin1String("All");
     if (type.contains(QLatin1Char(',')) || (!allKinds && playerCounterName(type).isEmpty())) {
         reasons.append(QStringLiteral("counter:RemoveCounter.type"));
     }
-    const QString number = ability.param(QStringLiteral("CounterNum")).trimmed();
-    bool ok = false;
-    const int count = number.toInt(&ok);
-    const bool allOfKind = number.isEmpty() || number == QLatin1String("All");
     if (allKinds ? !allOfKind : (!allOfKind && (!ok || count < 1))) {
         reasons.append(QStringLiteral("param:RemoveCounter.CounterNum"));
-    }
-    if (allOfKind) {
-        // The generic amount check doesn't know `All`; the resolve reads it as "every counter of the kind".
-        settle(reasons, RefusalReason::expr(QStringLiteral("RemoveCounter"), QStringLiteral("CounterNum")));
     }
     return reasons;
 }
@@ -206,14 +204,17 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         "CounterType",  "CounterNum", "Defined",     "Source",         "ValidTgts",    "TargetMin",
         "TargetMax",    "NonZero",    "RememberPut", "RememberAmount", "TargetUnique", "TargetsWithSameController",
         "ValidDefined", "ValidSource"};
-    QStringList reasons = checkLinkParams(ability, move ? moveAllowed : removeAllowed, playerChosen, svars);
     const QString counterType = ability.param(QStringLiteral("CounterType")).trimmed();
     const QString num = ability.param(QStringLiteral("CounterNum")).trimmed();
     const bool anyNum = num == QLatin1String("Any");
     const bool allNum = num == QLatin1String("All");
-    if (anyNum || allNum) {
-        settle(reasons, RefusalReason::expr(ability.api, QStringLiteral("CounterNum")));
-    }
+    bool upToNumOk = false;
+    const int upToFixed = num.toInt(&upToNumOk);
+    const bool badUpTo = !move && upToTrue(ability) &&
+                         (!upToNumOk || upToFixed <= 0 || anyNum || allNum || rememberRemovedTrue(ability));
+    const bool skipCounterNum = anyNum || allNum || badUpTo;
+    QStringList reasons = checkLinkParams(skipCounterNum ? withoutParams(ability, {"CounterNum"}) : ability,
+                                          move ? moveAllowed : removeAllowed, playerChosen, svars);
     // A Choices$ pool of permanents to take counters off (the resolve side picks them and takes
     // CounterNum$ of one fixed kind off each). The pool is the battlefield, where the counters are.
     const bool choices = !move && ability.has(QStringLiteral("Choices"));
@@ -263,14 +264,8 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
     if (!move && ability.has(QStringLiteral("UpTo")) && !upToTrue(ability)) {
         reasons.append(QStringLiteral("param:RemoveCounter.UpTo")); // only UpTo$ True is understood
     }
-    if (!move && upToTrue(ability)) {
-        // A fixed number only (the prompt's top is min(counters there, N)); no word amount, no remembered count.
-        bool ok = false;
-        const int fixed = num.toInt(&ok);
-        if (!ok || fixed <= 0 || anyNum || allNum || rememberRemovedTrue(ability)) {
-            settle(reasons, RefusalReason::expr(ability.api, QStringLiteral("CounterNum")));
-            reasons.append(QStringLiteral("param:RemoveCounter.UpTo"));
-        }
+    if (badUpTo) {
+        reasons.append(QStringLiteral("param:RemoveCounter.UpTo"));
     }
     if (!move && (anyNum || allNum || upToTrue(ability) || rememberRemovedTrue(ability)) &&
         ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() != QLatin1String("1")) {

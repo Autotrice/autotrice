@@ -57,14 +57,10 @@ namespace
 QStringList checkProliferate(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {QStringLiteral("Amount"), QStringLiteral("RememberPut")};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    QStringList reasons = checkLinkParams(withoutParams(ability, {"Amount"}), allowed, playerChosen);
     const std::shared_ptr<const ProliferateSpec> spec = ProliferateSpec::cached(ability, svars);
-    if (spec->hasAmount) {
-        const QString reason = QStringLiteral("expr:%1.Amount").arg(ability.api);
-        settle(reasons, RefusalReason::fromLegacy(reason));
-        if (!spec->amountKnown) {
-            reasons.append(reason);
-        }
+    if (spec->hasAmount && !spec->amountKnown) {
+        reasons.append(QStringLiteral("expr:%1.Amount").arg(ability.api));
     }
     if (spec->rememberPut == ScriptAbility::FlagState::Other) {
         reasons.append(QStringLiteral("param:%1.RememberPut").arg(ability.api));

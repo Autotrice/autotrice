@@ -601,10 +601,6 @@ namespace
 void digInContext(const CheckContext &context, CheckResult &out)
 {
     const ScriptAbility &ability = context.ability;
-    // Dig and DigUntil resolve Defined$ player forms through definedresolver::resolvePlayers /
-    // definedChoosers when the trigger's event, the link's own player target or an earlier targeted link supplies
-    // the named player(s).
-    detail::settleLibraryPlayer(context, out);
     // `Attacking$ DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer` on a
     // Dig reads the defending player of the trigger's event, so it stands only in an attack trigger's chain.
     if (ability.param(QStringLiteral("Attacking")).trimmed() == attackingDefenderOrPlaneswalkerForm() &&
@@ -625,7 +621,7 @@ void registerLibraryLookChecks(EffectRegistry &registry)
     surveil.definedNamesPlayers = true;
     registry.add(QStringLiteral("Surveil"), surveil);
     EffectCheck dig;
-    dig.check = inContext(listCheck(checkDig), digInContext);
+    dig.check = inContext(listCheck(checkDig), digInContext, detail::libraryPlayerAnswers);
     dig.definedNamesPlayers = true; // The player whose library is looked at
     dig.changesHand = true;         // the picked cards go to the hand, so a later Discard pick can't be asked up front
     registry.add(QStringLiteral("Dig"), dig);

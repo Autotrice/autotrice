@@ -177,19 +177,24 @@ QStringList checkControlSpell(const ScriptAbility &ability, bool, const QMap<QSt
 
 namespace
 {
+/// The trigger forms GainControl and GainControlVariant answer upfront before the base check runs.
+bool gainControlAnswers(const CheckContext &context, const RefusalReason &reason)
+{
+    const ScriptAbility &ability = context.ability;
+    // Gain control of the triggering spell's targets (Dack Fayden's emblem).
+    // ControlSpec keeps the form out of its card list (it is checked without a trigger), but the shared Defined
+    // reader names those cards, so it stands when this trigger's event put the spell's arrows in the record and
+    // the link takes no target of its own.
+    return reason == RefusalReason::defined({}, QStringLiteral("TriggeredSpellAbilityTargets")) &&
+           ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TriggeredSpellAbilityTargets") &&
+           !ability.has(QStringLiteral("ValidTgts")) && context.trigger().hasTriggeredSpellAbilityTargets;
+}
+
 /// The trigger forms GainControl and GainControlVariant read.
 void gainControlInContext(const CheckContext &context, CheckResult &out)
 {
     const ScriptAbility &ability = context.ability;
     const TriggerScope triggerScope = context.trigger();
-    // Gain control of the triggering spell's targets (Dack Fayden's emblem).
-    // ControlSpec keeps the form out of its card list (it is checked without a trigger), but the shared Defined
-    // reader names those cards, so it stands when this trigger's event put the spell's arrows in the record and
-    // the link takes no target of its own.
-    if (ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TriggeredSpellAbilityTargets") &&
-        !ability.has(QStringLiteral("ValidTgts")) && triggerScope.hasTriggeredSpellAbilityTargets) {
-        out.settle(RefusalReason::defined({}, QStringLiteral("TriggeredSpellAbilityTargets")));
-    }
     // `NewController$ TriggeredPlayer / TriggeredTarget / TriggeredSourceController` is read
     // from the offered trigger's record, so it is refused where this trigger's event doesn't fill that field.
     const QString who = ability.param(QStringLiteral("NewController")).trimmed();
@@ -209,7 +214,7 @@ void gainControlInContext(const CheckContext &context, CheckResult &out)
 void registerGainControlChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = inContext(listCheck(checkGainControl), gainControlInContext);
+    check.check = inContext(listCheck(checkGainControl), gainControlInContext, gainControlAnswers);
     check.changesBoard = true;
     registry.add(QStringLiteral("GainControl"), check);
     // GainControlVariant: the same shape, read and checked identically; ControlSpec::parse tells the two

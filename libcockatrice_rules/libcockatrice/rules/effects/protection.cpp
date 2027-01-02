@@ -181,22 +181,21 @@ bool parseProtectionChoices(const QString &list, QList<ProtectionChoice> &out)
 namespace
 {
 /// Protection of an earlier link's target.
-void protectionInContext(const CheckContext &context, CheckResult &out)
+bool protectionAnswers(const CheckContext &context, const RefusalReason &reason)
 {
     const ScriptAbility &ability = context.ability;
     // `Protection | Defined$ Targeted` with no ValidTgts$ protects the permanent an
     // earlier targeted link chose (the handler refuses a player or a card that has left, per resolve).
-    if (context.hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
-        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted")) {
-        out.settle(RefusalReason::defined({}, QStringLiteral("Protection")));
-    }
+    return reason == RefusalReason::defined({}, QStringLiteral("Protection")) && context.hasTarget &&
+           !ability.has(QStringLiteral("ValidTgts")) &&
+           ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted");
 }
 } // namespace
 
 void registerProtectionChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = inContext(listCheck(checkProtection), protectionInContext);
+    check.check = inContext(listCheck(checkProtection), {}, protectionAnswers);
     check.changesBoard = true;
     registry.add(QStringLiteral("Protection"), check);
 }

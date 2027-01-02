@@ -15,8 +15,9 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope);
 bool chainTargetPlayerSupported(const ScriptAbility &ability, const QString &who, bool hasTarget);
 /// Every trigger value @p expr reads is one the trigger's event fills.
 bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &scope);
-/// Dig and DigUntil: settles `dig:player` and the `Defined$` reason when the trigger or a target supplies the player.
-void settleLibraryPlayer(const CheckContext &context, CheckResult &out);
+/// Dig and DigUntil: answers `dig:player` and the `Defined$` reason upfront when the trigger or a target supplies
+/// the player.
+bool libraryPlayerAnswers(const CheckContext &context, const RefusalReason &reason);
 
 } // namespace rules::detail
 

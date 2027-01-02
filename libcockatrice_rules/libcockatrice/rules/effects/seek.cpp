@@ -103,25 +103,27 @@ QStringList checkSeek(const ScriptAbility &ability, bool playerChosen, const QMa
 namespace
 {
 /// Seek from an earlier target's player's library.
-void seekInContext(const CheckContext &context, CheckResult &out)
+bool seekAnswers(const CheckContext &context, const RefusalReason &reason)
 {
+    if (reason.category != RefusalReason::Category::Other || reason.detail != QLatin1String("seek:player")) {
+        return false;
+    }
     const ScriptAbility &ability = context.ability;
     // A Seek reads the earlier target's player's library (seek_handler), so its player reason goes
     // for the forms the handler resolves (Defined$ Targeted / ParentTarget / TargetedController).
     if (context.hasTarget && !ability.has(QStringLiteral("ValidTgts"))) {
         const QString who = ability.param(QStringLiteral("Defined")).trimmed();
-        if (who == QLatin1String("Targeted") || who == QLatin1String("ParentTarget") ||
-            who == QLatin1String("TargetedController")) {
-            out.settle(RefusalReason::fromLegacy(QStringLiteral("seek:player")));
-        }
+        return who == QLatin1String("Targeted") || who == QLatin1String("ParentTarget") ||
+               who == QLatin1String("TargetedController");
     }
+    return false;
 }
 } // namespace
 
 void registerSeekChecks(EffectRegistry &registry)
 {
     EffectCheck seek;
-    seek.check = inContext(listCheck(checkSeek), seekInContext);
+    seek.check = inContext(listCheck(checkSeek), {}, seekAnswers);
     seek.changesHand = true;
     seek.definedNamesPlayers = true; // Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("Seek"), seek);

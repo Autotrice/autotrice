@@ -459,7 +459,8 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
                                  const QMap<QString, QString> &svars,
                                  bool battlefieldStatic,
                                  bool anyZone,
-                                 bool buffGrant)
+                                 bool buffGrant,
+                                 bool allowPlayerYouAndProtection)
 {
     KeywordGrant result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
@@ -568,6 +569,9 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         // combat relations (ContinuousWalk::affects), so blockingSource / blockedBySource are readable there.
         result.affected = ValidSelector::parse(selector, {.allowCombatRefs = battlefieldStatic});
         for (const QString &part : result.affected.unsupported) {
+            if (allowPlayerYouAndProtection && (part == QLatin1String("You") || part == QLatin1String("Player"))) {
+                continue;
+            }
             result.unsupported.append(QStringLiteral("valid:") + part);
         }
     }
@@ -603,7 +607,8 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
                 !manual.isEmpty() && pumpKeywords(keyword, &pumpBad).contains(keyword) && pumpBad.isEmpty();
             if (knownPumpShape) {
                 result.manualReasons.append(QStringLiteral("granted-kw-manual:") + manual);
-            } else {
+            } else if (!(allowPlayerYouAndProtection && (keyword.startsWith(QLatin1String("Protection:")) ||
+                                                         keyword == QLatin1String("Protection from everything")))) {
                 result.unsupported.append(QStringLiteral("keyword:") + keyword);
             }
         } else if (!manual.isEmpty()) {
