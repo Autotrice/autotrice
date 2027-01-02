@@ -636,6 +636,9 @@ QString sourceKeywordDamage(Server_Game *game,
     const rules::CardFacts facts = serverrules::factsOf(*library, source, true, false);
     QStringList keywords;
     if (facts.keywordsKnown) {
+        if (damageplanner::damageKeywordsInDoubt(*library, source, true, facts.keywordsIncomplete)) {
+            return QStringLiteral("can't tell what %1 does when it deals damage; deal it by hand").arg(nameOf(source));
+        }
         keywords = facts.keywords;
     } else {
         // A token without a script (or a card the facts cannot read) has no printed keywords; combat keywords still

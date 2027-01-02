@@ -3,15 +3,17 @@ name: Server Sanitizers
 # The headless server tests again, built with AddressSanitizer and UndefinedBehaviorSanitizer. A use-after-free or
 # undefined behaviour often passes a normal build; here it aborts the test that runs into it, and the check fails.
 #
-# It runs once a day on develop, and by hand on any branch. Not on every push to a PR: one run takes about 9 machine
-# hours, and a few at once held most of the runners, so Server Tests had to wait. The daily run writes the
-# compiler cache that the runs on other branches start from.
-#
-# For a PR that changes pointers, lifetimes or threads, start it on the PR's branch:
+# It runs once a day on develop, once on a pull request into develop or main when it is marked ready for review and
+# touches what the headless build compiles, and by hand on any branch. PRs opened non-draft do not trigger
+# ready_for_review. Not on every push to a PR: even after #4823 grouped the movecard tests, one run takes 50 to 63 min
+# per shard (~5.9 machine hours across 6 runners, down from ~9 hours; measured on develop run 53169307145), so per-push
+# runs saturated the pool (#4786). Marking a PR back to draft or closing/merging it cancels its running sanitizer check.
+# Pushes after a PR's ready_for_review run are covered by the daily develop run or by starting the workflow by hand:
 #
 #   gh workflow run server-sanitize.yml --ref <branch>
 #
-# It tests the branch as it is, not merged with develop, and its result shows up on the PR's newest commit.
+# A manual run tests the branch as it is, not merged with develop, and its result shows up on the PR's newest commit.
+# The daily run writes the compiler cache that PR and manual runs start from.
 #
 #   shards   each builds its share of the test programs and runs the tests in them
 #            (.ci/server_test_shards.py)
@@ -20,19 +22,37 @@ name: Server Sanitizers
 #
 # Compiler cache: one entry for all shards, at most CACHE_LIMIT. The repository's caches share 10 GB, and the 1.2 GB
 # entry of a full sanitized build once filled too much of it. Runs on other branches save nothing, and a run on develop
-# deletes the entry it replaces. Measured: the six shards' caches merge to 1.5G, so the limit cuts off a third.
+# deletes the entry it replaces. Measured after #4823 (run 53169307145): the six shards' caches merge to 1.6G, and the
+# limit cuts that to 953M on disk (932.6 MB stored in Actions caches).
 
 permissions:
   contents: read
 
 on:
+  # Because of the path filter, this check cannot be required in branch protection: a PR it does not run on would wait
+  # for it forever. Closing a PR or marking it back to draft cancels an active run while skipping all jobs.
+  pull_request:
+    types: [ready_for_review, converted_to_draft, closed]
+    branches:
+      - develop
+      - main
+    paths:
+      - 'servatrice/**'
+      - 'libcockatrice_*/**'
+      - 'tests/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - '.ci/server_test_shards.py'
+      - '.ci/link_fast.sh'
+      - '.github/actions/server-tests-setup/**'
+      - '.github/workflows/server-sanitize.yml'
   schedule:
     - cron: '41 8 * * *'
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }} @ ${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
+  group: ${{ github.workflow }} @ ${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/main') }}
 
 env:
   # Per job. ccache must not evict during a build; the merged cache is cut down to CACHE_LIMIT afterwards.
@@ -50,6 +70,9 @@ env:
 jobs:
   shards:
     name: Sanitized shard ${{ matrix.shard }}
+    if: >-
+      ${{ github.event_name != 'pull_request' || (!github.event.pull_request.draft
+      && github.event.action == 'ready_for_review') }}
     runs-on: ubuntu-latest
     # A branch that changes a widely used header misses the cache and compiles nearly everything.
     timeout-minutes: 180
@@ -142,7 +165,9 @@ jobs:
   result:
     name: Server tests under ASan and UBSan
     needs: shards
-    if: ${{ always() }}
+    if: >-
+      ${{ always() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft
+      && github.event.action == 'ready_for_review')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -168,7 +193,7 @@ jobs:
     name: Sanitizer compiler cache
     needs: shards
     # Failing tests are fine, an incomplete build is not: the first step wants the cache of every shard.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.shards.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

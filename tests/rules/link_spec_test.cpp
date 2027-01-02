@@ -1,6 +1,7 @@
 // The typed read side of a link: each accessor reads its own key, and an absent key reads as its default.
 // Also covers the parsed, typed, cached per-API `*Spec` structs replacing pass-through `link_specs/*` views.
 #include <QByteArray>
+#include <array>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/effects/add_phase_spec.h>
 #include <libcockatrice/rules/effects/airbend_spec.h>
@@ -14,6 +15,7 @@
 #include <libcockatrice/rules/effects/change_text_spec.h>
 #include <libcockatrice/rules/effects/control_player_spec.h>
 #include <libcockatrice/rules/effects/control_statics_spec.h>
+#include <libcockatrice/rules/effects/counter_pick_spec.h>
 #include <libcockatrice/rules/effects/counter_spell_spec.h>
 #include <libcockatrice/rules/effects/creature_damage_spec.h>
 #include <libcockatrice/rules/effects/day_time_spec.h>
@@ -30,17 +32,28 @@
 #include <libcockatrice/rules/effects/draw_spec.h>
 #include <libcockatrice/rules/effects/each_damage_spec.h>
 #include <libcockatrice/rules/effects/effect_statics_spec.h>
+#include <libcockatrice/rules/effects/entering_amount_spec.h>
+#include <libcockatrice/rules/effects/eval_cache_spec.h>
 #include <libcockatrice/rules/effects/exchange_text_box_spec.h>
 #include <libcockatrice/rules/effects/explore_spec.h>
 #include <libcockatrice/rules/effects/extra_turn_spec.h>
+#include <libcockatrice/rules/effects/fixed_tokens_spec.h>
+#include <libcockatrice/rules/effects/granted_abilities_spec.h>
+#include <libcockatrice/rules/effects/immediate_trigger_spec.h>
+#include <libcockatrice/rules/effects/late_repeat_spec.h>
 #include <libcockatrice/rules/effects/library_search_spec.h>
+#include <libcockatrice/rules/effects/link_condition_gate_spec.h>
 #include <libcockatrice/rules/effects/lost_abilities_spec.h>
 #include <libcockatrice/rules/effects/make_card_spec.h>
+#include <libcockatrice/rules/effects/manifest_spec.h>
 #include <libcockatrice/rules/effects/mill_spec.h>
 #include <libcockatrice/rules/effects/multiply_counter_spec.h>
 #include <libcockatrice/rules/effects/must_block_spec.h>
 #include <libcockatrice/rules/effects/offer_lifecycle_spec.h>
 #include <libcockatrice/rules/effects/peek_reveal_spec.h>
+#include <libcockatrice/rules/effects/play_permissions_spec.h>
+#include <libcockatrice/rules/effects/play_spec.h>
+#include <libcockatrice/rules/effects/player_line_spec.h>
 #include <libcockatrice/rules/effects/prevent_damage_spec.h>
 #include <libcockatrice/rules/effects/proliferate_spec.h>
 #include <libcockatrice/rules/effects/protection_all_spec.h>
@@ -56,12 +69,14 @@
 #include <libcockatrice/rules/effects/rules_capabilities_spec.h>
 #include <libcockatrice/rules/effects/secret_number_spec.h>
 #include <libcockatrice/rules/effects/seek_spec.h>
+#include <libcockatrice/rules/effects/set_state_handler_spec.h>
 #include <libcockatrice/rules/effects/soulbond_spec.h>
 #include <libcockatrice/rules/effects/tap_untap_all_spec.h>
 #include <libcockatrice/rules/effects/target_only_spec.h>
 #include <libcockatrice/rules/effects/time_travel_spec.h>
 #include <libcockatrice/rules/effects/token_arm_spec.h>
 #include <libcockatrice/rules/effects/vote_done_spec.h>
+#include <libcockatrice/rules/effects/vote_spec.h>
 #include <libcockatrice/rules/effects/zone_all_spec.h>
 #include <libcockatrice/rules/link_specs/goad_link_spec.h>
 #include <libcockatrice/rules/link_specs/zone_link_spec.h>
@@ -735,4 +750,181 @@ TEST(TypedLinkSpecs, Batch3StaticAndCapabilitySpecs)
     const auto updatedSearch = LibrarySearchSpec::cached(searchLink);
     EXPECT_NE(search.get(), updatedSearch.get());
     EXPECT_FALSE(updatedSearch->optional);
+}
+
+TEST(TypedLinkSpecs, Batch4CounterPickEnteringAmountFixedTokensManifestAndPlaySpecs)
+{
+    ScriptAbility cpLink = ScriptAbility::parse(QStringLiteral(
+        "DB$ RemoveCounter | ChoiceZone$ Exile | Choices$ Card.YouOwn | CounterType$ P1P1 | CounterNum$ Any | "
+        "ChoiceOptional$ True | RememberRemoved$ True | TargetMax$ 2"));
+    cpLink.params[2].second = QStringLiteral(" P1P1 ");
+    const auto cp = CounterPickSpec::cached(cpLink);
+    EXPECT_TRUE(cp->hasChoices);
+    EXPECT_EQ(cp->choicesRaw, "Card.YouOwn");
+    EXPECT_EQ(cp->choiceZone, "Exile");
+    EXPECT_EQ(cp->counterTypeRaw, " P1P1 ");
+    EXPECT_EQ(cp->counterType, "P1P1");
+    EXPECT_EQ(cp->counterNum, "Any");
+    EXPECT_TRUE(cp->choiceOptional);
+    EXPECT_TRUE(cp->rememberRemoved);
+    EXPECT_EQ(cp->targetMax, "2");
+    EXPECT_EQ(cp->targetMin, "1");
+    EXPECT_EQ(cp.get(), CounterPickSpec::cached(cpLink).get());
+    EXPECT_EQ(CounterPickSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ RemoveCounter")))->choiceZone,
+              "Battlefield");
+
+    ScriptAbility enterLink = ScriptAbility::parse(QStringLiteral("DB$ DealDamage | NumDmg$ X"));
+    enterLink.params.append({QStringLiteral("NumDmg"), QStringLiteral("Y")});
+    const auto enter = EnteringAmountSpec::cached(enterLink);
+    // Preserves ScriptAbility::param first-match semantics.
+    EXPECT_EQ(enter->value(QStringLiteral("NumDmg")), "X");
+    EXPECT_EQ(enter->value(QStringLiteral("Missing")), "");
+
+    const auto fixed = FixedTokensSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Investigate | Defined$ Targeted | RememberInvestigatingPlayers$ True")));
+    EXPECT_EQ(fixed->defined, "Targeted");
+    EXPECT_TRUE(fixed->rememberInvestigatingPlayers);
+    EXPECT_FALSE(FixedTokensSpec::cached(
+                     ScriptAbility::parse(QStringLiteral("DB$ Investigate | RememberInvestigatingPlayers$ true")))
+                     ->rememberInvestigatingPlayers);
+
+    const auto manifest = ManifestSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ Cloak | Tapped$ True | RememberCloaked$ True | Shuffle$ True | Choices$ Card.YouOwn | ChoiceZone$ Hand")));
+    EXPECT_TRUE(manifest->tapped);
+    EXPECT_TRUE(manifest->rememberCloaked);
+    EXPECT_TRUE(manifest->shuffle);
+    EXPECT_EQ(manifest->amount, "1");
+    EXPECT_EQ(manifest->choiceZone, "Hand");
+    EXPECT_EQ(manifest->choices, "Card.YouOwn");
+
+    const ScriptAbility playLink = ScriptAbility::parse(QStringLiteral(
+        "DB$ Play | Valid$ Instant.YouCtrl | ValidSA$ Spell, Instant | ValidZone$ Exile | WithoutManaCost$ True | "
+        "CopyCard$ True | ReplaceGraveyard$ Exile | AllowRepeats$ True | RememberPlayed$ True"));
+    const auto play = PlaySpec::cached(playLink);
+    EXPECT_TRUE(play->hasValid);
+    EXPECT_EQ(play->validRaw, "Instant.YouCtrl");
+    EXPECT_EQ(play->validSAs, (QStringList{QStringLiteral("Spell"), QStringLiteral("Instant")}));
+    EXPECT_EQ(play->validSAOrSpell, "Spell, Instant");
+    EXPECT_EQ(play->validZone, "Exile");
+    EXPECT_TRUE(play->withoutManaCost);
+    EXPECT_TRUE(play->copyCard);
+    EXPECT_TRUE(play->replaceGraveyardIsExile);
+    EXPECT_TRUE(play->allowRepeats);
+    EXPECT_TRUE(play->rememberPlayed);
+    EXPECT_EQ(PlaySpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Play")))->validSAOrSpell, "Spell");
+    EXPECT_EQ(PlaySpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Play")))->amount, "1");
+}
+
+TEST(TypedLinkSpecs, Batch4CachePermissionPlayerTriggerRepeatGateSetStateAndVoteSpecs)
+{
+    const auto eval = EvalCacheSpec::cached(ScriptAbility::parse(
+        QStringLiteral("Mode$ Continuous | AddReplacementEffects$ R1 | GainsAbilitiesOf$ Card | SetColor$ Blue | "
+                       "EffectZone$ Graveyard")));
+    EXPECT_TRUE(eval->grantsReplacement());
+    EXPECT_TRUE(eval->grantsGainedAbilities());
+    EXPECT_TRUE(eval->changesColor());
+    EXPECT_TRUE(eval->hasEffectZone);
+    EXPECT_FALSE(eval->hasStation);
+
+    const auto granted = GrantedAbilitiesSpec::cached(
+        ScriptAbility::parse(QStringLiteral("Mode$ Continuous | AddStaticAbility$ S1 | Station$ 5 | "
+                                            "GainsTriggerAbsOf$ Card | TopCardOfLibraryIs$ Creature")));
+    EXPECT_TRUE(granted->grantsStaticOrReplacement());
+    EXPECT_TRUE(granted->grantsGainedAbilities());
+    EXPECT_TRUE(granted->hasStation);
+    EXPECT_EQ(granted->stationThreshold, 5);
+    EXPECT_TRUE(granted->hasTopCardOfLibraryIs);
+
+    const auto perm = PlayPermissionsSpec::cached(
+        ScriptAbility::parse(QStringLiteral("Mode$ Continuous | MayPlay$ True | MayPlayWithFlash$ True | "
+                                            "Affected$ Card | Description$ Desc")));
+    EXPECT_TRUE(perm->hasMayPlay);
+    EXPECT_TRUE(perm->hasMayPlayWithFlash);
+    EXPECT_FALSE(perm->hasEffectZone);
+    EXPECT_EQ(perm->affectedRaw, "Card");
+    EXPECT_EQ(perm->descriptionRaw, "Desc");
+
+    const auto playerLine = PlayerLineSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Mana | PersistentMana$ True | Choices$ A, B | SubAbility$ S1 | TrueSubAbility$ S2 | "
+                       "FalseSubAbility$ S3 | Execute$ S4 | FirstForetell$ True | Type$ Foretell | ValidPlayer$ You | "
+                       "ValidSpell$ Static.Foretelling")));
+    EXPECT_TRUE(playerLine->persistentMana);
+    EXPECT_FALSE(playerLine->combatMana);
+    EXPECT_EQ(playerLine->choices, (QStringList{QStringLiteral("A"), QStringLiteral("B")}));
+    EXPECT_EQ(playerLine->followUpSVars(), (std::array<QString, 4>{QStringLiteral("S1"), QStringLiteral("S2"),
+                                                                   QStringLiteral("S3"), QStringLiteral("S4")}));
+    EXPECT_TRUE(playerLine->firstForetell);
+    EXPECT_EQ(playerLine->type, "Foretell");
+    EXPECT_EQ(playerLine->validPlayer, "You");
+    EXPECT_EQ(playerLine->validSpellRaw, "Static.Foretelling");
+
+    const auto trig = ImmediateTriggerSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ ImmediateTrigger | Execute$ Trig | ConditionDefined$ Self | "
+        "ConditionPresent$ Card.ControlledBy ParentTarget | PresentZone$ Battlefield, , Exile, Battlefield | "
+        "RememberDiscarded$ True | RememberEach$ True | SpellDescription$ Do it")));
+    EXPECT_EQ(trig->execute, "Trig");
+    EXPECT_TRUE(trig->defersController());
+    EXPECT_TRUE(trig->hasAnyCondition());
+    EXPECT_EQ(trig->presentZones, (QStringList{QStringLiteral("Battlefield"), QStringLiteral("Exile")}));
+    EXPECT_TRUE(trig->rememberDiscarded);
+    EXPECT_TRUE(trig->rememberEach);
+    EXPECT_EQ(trig->spellDescription, "Do it");
+
+    const auto repeat = LateRepeatSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Repeat | Choices$ A | Optional$ True | RepeatSubAbility$ R | SubAbility$ S | "
+                       "__RepeatAsk$ 1 | __RepeatPass$ 3 | __RepeatLinks$ 7")));
+    EXPECT_TRUE(repeat->hasChoices);
+    EXPECT_TRUE(repeat->optional);
+    EXPECT_EQ(repeat->repeatSubAbility, "R");
+    EXPECT_EQ(repeat->subAbility, "S");
+    EXPECT_TRUE(repeat->hasRepeatAsk);
+    EXPECT_EQ(repeat->repeatPass, 3);
+    EXPECT_EQ(repeat->repeatLinks, 7);
+    EXPECT_EQ(repeat->choiceTitleOr(QStringLiteral("Choose a player")), "Choose a player");
+    EXPECT_EQ(LateRepeatSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Repeat | ChoiceTitle$ ")))
+                  ->choiceTitleOr(QStringLiteral("Choose a player")),
+              "");
+
+    const auto gate = LinkConditionGateSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Draw | ConditionDefined$ Remembered | ConditionPresent$ Creature.YouCtrl | "
+                       "ConditionPresent2$ Land.YouCtrl | ImprintRevealed$ True | TargetMin$ 0 | ValidTgts$ Player")));
+    EXPECT_EQ(gate->conditionDefined, "Remembered");
+    EXPECT_EQ(gate->presenceRaw(), "Creature.YouCtrl");
+    EXPECT_EQ(gate->conditionPresent2Raw, "Land.YouCtrl");
+    EXPECT_TRUE(gate->imprintRevealed);
+    EXPECT_TRUE(gate->targetMinIsZero);
+    EXPECT_TRUE(gate->hasValidTgts);
+
+    const auto state = SetStateHandlerSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ UnlockDoor | Choices$ Room.YouCtrl | ChoiceTitle$ Pick | Mode$ LockOrUnlock | Optional$ True | "
+        "SecondaryType$ Creature | TargetMin$ 2 | TurnUpStage$ 42 | TurnUpCtrl$ 1")));
+    EXPECT_EQ(state->choices, "Room.YouCtrl");
+    EXPECT_EQ(state->choiceTitle, "Pick");
+    EXPECT_EQ(state->mode, "LockOrUnlock");
+    EXPECT_TRUE(state->optional);
+    EXPECT_EQ(state->secondaryType, "Creature");
+    // Drift preserved: checks whether TargetMin$ parses as an integer, not == 0.
+    EXPECT_TRUE(state->targetMinIsInt);
+    EXPECT_TRUE(state->hasTurnUpStage);
+    EXPECT_EQ(state->turnUpStage, 42);
+    EXPECT_EQ(state->turnUpCtrl, 1);
+    EXPECT_FALSE(SetStateHandlerSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ UnlockDoor | TargetMin$ abc")))
+                     ->targetMinIsInt);
+
+    const auto vote = VoteSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Vote | Choices$ Time, Money | Defined$ Opponent | EachVote$ True | Secretly$ True | "
+                       "StoreVoteNum$ True | RememberVotedObjects$ True | VoteMessage$ Pick | VoteSubAbility$ Sub | "
+                       "VoteTiedAbility$ Tie | ControlVote$ True | Affected$ You")));
+    EXPECT_EQ(vote->choices, (QStringList{QStringLiteral("Time"), QStringLiteral("Money")}));
+    EXPECT_EQ(vote->defined, "Opponent");
+    EXPECT_TRUE(vote->eachVote);
+    EXPECT_TRUE(vote->secretly);
+    EXPECT_TRUE(vote->storeVoteNum);
+    EXPECT_TRUE(vote->rememberVotedObjects);
+    EXPECT_EQ(vote->voteMessage, "Pick");
+    EXPECT_EQ(vote->voteSubAbility, "Sub");
+    EXPECT_EQ(vote->voteTiedAbility, "Tie");
+    EXPECT_EQ(vote->controlVote, "True");
+    EXPECT_EQ(vote->affected, "You");
+    EXPECT_EQ(vote->spellDescriptionOr(QStringLiteral("Time")), "Time");
 }

@@ -451,6 +451,15 @@ private:
     QString gateApi;
 };
 
+/// True when a damage source's keyword state cannot be trusted for damage planning: either keywordsKnown is false, or
+/// keywordsIncomplete is true and @p liveSource is null, off the battlefield, or has an uncertain damage-changing
+/// keyword (Lifelink, Deathtouch, Infect, Wither) or an empty uncertain list (such as unknown ability loss or an
+/// unreadable grant whose keyword isn't named).
+bool damageKeywordsInDoubt(const rules::CardScriptLibrary &library,
+                           const Server_Card *liveSource,
+                           bool keywordsKnown,
+                           bool keywordsIncomplete);
+
 } // namespace damageplanner
 
 #endif

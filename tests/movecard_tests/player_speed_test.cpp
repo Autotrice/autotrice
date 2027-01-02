@@ -24,7 +24,9 @@
 #include <libcockatrice/protocol/pb/command_del_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -122,12 +124,14 @@ public:
 
 const char *kScripts[][2] = {
     {"racer", "Name:Test Racer\nManaCost:2 R\nTypes:Creature Human Pilot\nPT:2/2\nK:Start your engines\n"},
+    {"boost", "Name:Test Speed Boost\nManaCost:R\nTypes:Instant\nA:SP$ ChangeSpeed | Mode$ Increase | Defined$ You\n"},
+    {"slow", "Name:Test Speed Slow\nManaCost:U\nTypes:Instant\nA:SP$ ChangeSpeed | Mode$ Decrease | Defined$ You\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Racer"}) {
+    for (const char *name : {"Test Racer", "Test Speed Boost", "Test Speed Slow"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 25; ++i) {
@@ -426,6 +430,54 @@ TEST_F(PlayerSpeedTest, DeletingSpeedCounterResetsSpeedCounterId)
     }
     ASSERT_NE(energy, nullptr);
     EXPECT_EQ(energy->getCount(), 3);
+}
+
+TEST_F(PlayerSpeedTest, ChangeSpeedIncreaseFromZeroUndoRemovesCounter)
+{
+    startGame();
+    ASSERT_EQ(players[0]->getSpeed(), 0);
+    put(players[0], "Test Speed Boost", ZoneNames::STACK);
+    Server_Card *spell = zone(players[0], ZoneNames::STACK)->getCards().last();
+    Command_ResolveCard resolve;
+    resolve.set_card_id(spell->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(resolve, rc, ges), Response::RespOk);
+    ASSERT_EQ(players[0]->getSpeed(), 1);
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespOk);
+    EXPECT_EQ(players[0]->getSpeed(), 0);
+    for (const Server_Counter *c : players[0]->getCounters()) {
+        EXPECT_NE(c->getName(), QLatin1String("speed"));
+    }
+}
+
+TEST_F(PlayerSpeedTest, ChangeSpeedDecreaseUndoRestoresAndRefusesAfterEdit)
+{
+    startGame();
+    GameEventStorage ges;
+    players[0]->setSpeed(2, ges);
+    put(players[0], "Test Speed Slow", ZoneNames::STACK);
+    Server_Card *spell = zone(players[0], ZoneNames::STACK)->getCards().last();
+    Command_ResolveCard resolve;
+    resolve.set_card_id(spell->getId());
+    ASSERT_EQ(players[0]->cmdResolveCard(resolve, rc, ges), Response::RespOk);
+    ASSERT_EQ(players[0]->getSpeed(), 1);
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespOk);
+    EXPECT_EQ(players[0]->getSpeed(), 2);
+
+    // Resolving the spell that undo returned to the stack and editing speed afterwards must still refuse undo.
+    spell = zone(players[0], ZoneNames::STACK)->getCards().last();
+    resolve.set_card_id(spell->getId());
+    ASSERT_EQ(players[0]->cmdResolveCard(resolve, rc, ges), Response::RespOk);
+    ASSERT_EQ(players[0]->getSpeed(), 1);
+    players[0]->setSpeed(3, ges);
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespContextError);
+    EXPECT_EQ(players[0]->getSpeed(), 3);
 }
 
 } // namespace

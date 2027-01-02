@@ -5613,8 +5613,10 @@ OwnSourceKeywords ownSourceKeywords(const rules::CardScriptLibrary &library,
                                 source->getZoneChanges() == ability->getOfferedSourceZoneChanges();
         if (onTable && sameObject) {
             out.sourceKnown = true;
+            out.liveSource = source;
             const rules::CardFacts facts = factsOf(library, source, sourceYouControl, false);
             out.keywordsKnown = facts.keywordsKnown;
+            out.keywordsIncomplete = facts.keywordsIncomplete;
             out.keywords = facts.keywords;
             return out;
         }
@@ -5626,6 +5628,7 @@ OwnSourceKeywords ownSourceKeywords(const rules::CardScriptLibrary &library,
             out.sourceKnown = true;
             const rules::CardFacts &facts = *ability->getOfferedSourceFacts();
             out.keywordsKnown = facts.keywordsKnown;
+            out.keywordsIncomplete = facts.keywordsIncomplete;
             out.keywords = facts.keywords;
             if (out.name.isEmpty() && facts.nameKnown) {
                 out.name = facts.name;
@@ -5644,6 +5647,7 @@ OwnSourceKeywords ownSourceKeywords(const rules::CardScriptLibrary &library,
             }
             if (facts) {
                 out.keywordsKnown = facts->keywordsKnown;
+                out.keywordsIncomplete = facts->keywordsIncomplete;
                 out.keywords = facts->keywords;
                 if (out.name.isEmpty() && facts->nameKnown) {
                     out.name = facts->name;
@@ -5662,6 +5666,7 @@ OwnSourceKeywords ownSourceKeywords(const rules::CardScriptLibrary &library,
             if (facts.keywordsKnown) {
                 out.sourceKnown = true;
                 out.keywordsKnown = true;
+                out.keywordsIncomplete = facts.keywordsIncomplete;
                 out.keywords = facts.keywords;
                 if (out.name.isEmpty() && facts.nameKnown) {
                     out.name = facts.name;

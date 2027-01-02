@@ -97,6 +97,8 @@ const char *kScripts[][2] = {
                 "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     {"bouncer", "Name:Test Bouncer\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBBounce\n"
                 "SVar:DBBounce:DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Hand\n"},
+    {"poisoner", "Name:Test Poisoner\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBPain\n"
+                 "SVar:DBPain:DB$ Poison | Defined$ You | Num$ 2\n"},
 };
 
 std::string makeDeck()
@@ -104,7 +106,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Gainer", "Test Drawer", "Test Leech", "Test Chain", "Test Cryptex", "Test Bauble", "Test Targeter",
-          "Test Sacker", "Test Burn", "Test Roller", "Test Camp", "Test Bird", "Test Delayer", "Test Bouncer"}) {
+          "Test Sacker", "Test Burn", "Test Roller", "Test Camp", "Test Bird", "Test Delayer", "Test Bouncer",
+          "Test Poisoner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -571,6 +574,32 @@ TEST_F(ManaTest, UndoRefusesWhileTheRiderCannotBeTakenBack)
         EXPECT_EQ(pool(players[0], "g"), 0);
     }
     (void)life;
+}
+
+TEST_F(ManaTest, PoisonRiderAddsPoisonAndUndoRemovesIt)
+{
+    startGame();
+    Server_Card *rock = put(players[0], "Test Poisoner");
+    ASSERT_NE(rock, nullptr);
+    const auto poisonCount = [](Server_Player *p) {
+        for (const Server_Counter *counter : p->getCounters()) {
+            if (counter->getName().compare(QStringLiteral("poison"), Qt::CaseInsensitive) == 0) {
+                return counter->getCount();
+            }
+        }
+        return 0;
+    };
+    EXPECT_EQ(poisonCount(players[0]), 0);
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], rock, ges, 0).code, Response::RespOk);
+    EXPECT_EQ(poisonCount(players[0]), 2);
+    EXPECT_EQ(pool(players[0], "x"), 1);
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoMana(players[0], undone), Response::RespOk);
+    EXPECT_EQ(poisonCount(players[0]), 0);
+    EXPECT_EQ(pool(players[0], "x"), 0);
+    EXPECT_FALSE(rock->getTapped());
 }
 
 } // namespace

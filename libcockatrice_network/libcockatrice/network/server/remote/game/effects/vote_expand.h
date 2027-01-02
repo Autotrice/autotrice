@@ -48,8 +48,8 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/vote_spec.h>
 #include <libcockatrice/rules/link_builder.h>
-#include <libcockatrice/rules/link_specs/vote_link_spec.h>
 #include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/rules_primitives.h>
 
@@ -92,10 +92,9 @@ inline int voteResponderId(const Server_Player *caster, const Server_Player *vot
         const serverrules::EffectStaticSource *best = nullptr;
         const auto sources = serverrules::effectStaticSources(game, *library);
         for (const serverrules::EffectStaticSource &source : sources) {
-            if (source.controller &&
-                rules::VoteLinkSpec(source.ability).controlVote().trimmed() == QLatin1String("True") &&
-                rules::VoteLinkSpec(source.ability).affected().trimmed() == QLatin1String("You") &&
-                (!best || source.timestamp >= best->timestamp)) {
+            const auto sourceSpec = rules::VoteSpec::cached(source.ability);
+            if (source.controller && sourceSpec->controlVote == QLatin1String("True") &&
+                sourceSpec->affected == QLatin1String("You") && (!best || source.timestamp >= best->timestamp)) {
                 best = &source;
             }
         }
@@ -126,9 +125,9 @@ inline bool voteVoters(const rules::ScriptAbility &link,
                        bool &halted,
                        QString &refusal)
 {
-    const rules::VoteLinkSpec linkSpec{link};
+    const auto linkSpec = rules::VoteSpec::cached(link);
     voters = votersFrom(caster, players);
-    const QString who = linkSpec.defined().trimmed();
+    const QString &who = linkSpec->defined;
     if (!who.isEmpty() && who != QLatin1String("Player")) {
         // Defined$ Opponent (every player but the caster) or You, the forms the rules side accepts.
         const bool youOnly = who == QLatin1String("You");
@@ -281,16 +280,16 @@ bool splice(const rules::ScriptAbility &link,
             bool &halted,
             QString &refusal)
 {
-    const rules::VoteLinkSpec linkSpec{link};
+    const auto linkSpec = rules::VoteSpec::cached(link);
     if (link.api != QLatin1String("Vote") && link.api != QLatin1String("AssignGroup")) {
         return false;
     }
-    if (link.api == QLatin1String("Vote") && linkSpec.hasVoteCard()) {
+    if (link.api == QLatin1String("Vote") && linkSpec->hasVoteCard) {
         return false; // cardVote() runs a vote over cards
     }
     QStringList keys;
     QList<PromptOption> options;
-    for (const QString &key : rules::splitTrimmed(linkSpec.choices(), ',')) {
+    for (const QString &key : linkSpec->choices) {
         const rules::ScriptAbility choice = rules::ScriptAbility::parse(face.svars.value(key));
         if (!choice.isValid()) {
             halted = true;
@@ -299,7 +298,7 @@ bool splice(const rules::ScriptAbility &link,
         }
         PromptOption option;
         option.key = key;
-        option.label = rules::VoteLinkSpec(choice).spellDescription(key);
+        option.label = rules::VoteSpec::cached(choice)->spellDescriptionOr(key);
         options.append(option);
     }
     QList<Server_Player *> voters;
@@ -344,10 +343,10 @@ bool splice(const rules::ScriptAbility &link,
         splicePasses(passes);
         return true;
     }
-    const bool secret = linkSpec.secretly().trimmed() == QLatin1String("True");
-    const bool storeVotes = linkSpec.storeVoteNum().trimmed() == QLatin1String("True");
-    const bool eachVote = linkSpec.eachVote().trimmed() == QLatin1String("True");
-    const QString message = linkSpec.voteMessage().trimmed();
+    const bool secret = linkSpec->secretly;
+    const bool storeVotes = linkSpec->storeVoteNum;
+    const bool eachVote = linkSpec->eachVote;
+    const QString &message = linkSpec->voteMessage;
     if (eachVote) {
         // Every choice must plan as a pass over its voter before anyone votes, so a choice the server can't run for
         // each vote is refused up front rather than after all the votes were cast.
@@ -429,7 +428,7 @@ bool splice(const rules::ScriptAbility &link,
             }
         }
     }
-    const QString tied = linkSpec.voteTiedAbility().trimmed();
+    const QString &tied = linkSpec->voteTiedAbility;
     if (!eachVote && winners.size() > 1 && !tied.isEmpty()) {
         winners = QStringList{tied};
     }
@@ -446,7 +445,7 @@ bool splice(const rules::ScriptAbility &link,
         }
     }
     // VoteSubAbility$ runs after the vote's branches.
-    const QString sub = linkSpec.voteSubAbility().trimmed();
+    const QString &sub = linkSpec->voteSubAbility;
     if (!sub.isEmpty()) {
         spliceLink(rules::ScriptAbility::parse(face.svars.value(sub)));
     }
@@ -474,16 +473,16 @@ bool cardVote(const rules::ScriptAbility &link,
               bool &halted,
               QString &refusal)
 {
-    const rules::VoteLinkSpec linkSpec{link};
-    if (link.api != QLatin1String("Vote") || !linkSpec.hasVoteCard()) {
+    const auto linkSpec = rules::VoteSpec::cached(link);
+    if (link.api != QLatin1String("Vote") || !linkSpec->hasVoteCard) {
         return false;
     }
     QList<Server_Player *> voters;
     if (!voteVoters(link, face, caster, players, voters, halted, refusal)) {
         return true;
     }
-    const bool secret = linkSpec.secretly().trimmed() == QLatin1String("True");
-    const QString message = linkSpec.voteMessage().trimmed();
+    const bool secret = linkSpec->secretly;
+    const QString &message = linkSpec->voteMessage;
     QList<Server_Card *> voted; // the cards that got a vote, in the order they were first voted for
     QHash<Server_Card *, int> votes;
     QStringList cast;      // "<player>: <card>", in voting order, shown to the later voters (open voting)
@@ -577,7 +576,7 @@ bool cardVote(const rules::ScriptAbility &link,
             winners.append(each);
         }
     }
-    if (linkSpec.rememberVotedObjects().trimmed() == QLatin1String("True")) {
+    if (linkSpec->rememberVotedObjects) {
         // Every card that got a vote, in the order first voted for, with its count.
         QHash<const Server_Card *, int> counts;
         for (Server_Card *each : std::as_const(voted)) {
@@ -587,7 +586,7 @@ bool cardVote(const rules::ScriptAbility &link,
     } else {
         remember(winners, QHash<const Server_Card *, int>());
     }
-    const QString sub = linkSpec.voteSubAbility().trimmed();
+    const QString &sub = linkSpec->voteSubAbility;
     if (!sub.isEmpty()) {
         spliceLink(rules::ScriptAbility::parse(face.svars.value(sub)));
     }
@@ -613,17 +612,17 @@ bool playerVote(const rules::ScriptAbility &link,
                 bool &halted,
                 QString &refusal)
 {
-    const rules::VoteLinkSpec linkSpec{link};
-    if (link.api != QLatin1String("Vote") || !linkSpec.hasVotePlayer()) {
+    const auto linkSpec = rules::VoteSpec::cached(link);
+    if (link.api != QLatin1String("Vote") || !linkSpec->hasVotePlayer) {
         return false;
     }
     QList<Server_Player *> voters;
     if (!voteVoters(link, face, caster, players, voters, halted, refusal)) {
         return true;
     }
-    const bool others = linkSpec.votePlayer().trimmed() == QLatin1String("Other");
-    const bool secret = linkSpec.secretly().trimmed() == QLatin1String("True");
-    const QString message = linkSpec.voteMessage().trimmed();
+    const bool others = linkSpec->votePlayer == QLatin1String("Other");
+    const bool secret = linkSpec->secretly;
+    const QString &message = linkSpec->voteMessage;
     QHash<int, int> votes;
     QStringList cast;      // "<voter>: <player>", in voting order, shown to the later voters (open voting)
     QList<int> castVoters; // who voted, and for which player id, in voting order
@@ -687,7 +686,7 @@ bool playerVote(const rules::ScriptAbility &link,
         spliceVoteReveal(cast, [&](const rules::ScriptAbility &marker) { spliceLink(marker); });
     }
     remember(votes);
-    const QString sub = linkSpec.voteSubAbility().trimmed();
+    const QString &sub = linkSpec->voteSubAbility;
     if (!sub.isEmpty()) {
         spliceLink(rules::ScriptAbility::parse(face.svars.value(sub)));
     }

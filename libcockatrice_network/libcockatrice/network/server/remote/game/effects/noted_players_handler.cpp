@@ -7,37 +7,10 @@
 #include "../effect_handler.h"
 #include "../server_game.h"
 
-#include <QSet>
-#include <QVariantList>
-#include <algorithm>
-
 namespace
 {
 
 const QString kFamily = QStringLiteral("NotedPlayers");
-const QString kName = QStringLiteral("name");
-const QString kBefore = QStringLiteral("before");
-const QString kAfter = QStringLiteral("after");
-
-QVariantList idList(const QSet<int> &ids)
-{
-    QList<int> sorted = ids.values();
-    std::sort(sorted.begin(), sorted.end());
-    QVariantList out;
-    for (const int id : sorted) {
-        out.append(id);
-    }
-    return out;
-}
-
-QSet<int> idSet(const QVariant &list)
-{
-    QSet<int> out;
-    for (const QVariant &each : list.toList()) {
-        out.insert(each.toInt());
-    }
-    return out;
-}
 
 class NotedPlayersEffect : public PlannedEffect
 {
@@ -47,20 +20,14 @@ public:
     {
     }
 
-    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &) override
     {
-        const QSet<int> before = game->notedPlayers(name);
         if (clear) {
             game->clearNotedPlayers(name);
         }
         for (const int id : noted) {
             game->notePlayer(name, id);
         }
-        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
-        step.data.insert(kName, name);
-        step.data.insert(kBefore, idList(before));
-        step.data.insert(kAfter, idList(game->notedPlayers(name)));
-        undoSteps.append(step);
     }
 
 private:
@@ -86,15 +53,6 @@ public:
     QString plan(const rules::ScriptAbility &, const EffectPlanContext &, EffectPlan &) const override
     {
         return QStringLiteral("noted players are planned by the resolver itself");
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
-    {
-        const QString name = step.data.value(kName).toString();
-        game->clearNotedPlayers(name);
-        for (const int id : idSet(step.data.value(kBefore))) {
-            game->notePlayer(name, id);
-        }
     }
 };
 
