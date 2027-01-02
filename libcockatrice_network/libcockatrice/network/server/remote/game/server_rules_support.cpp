@@ -21,6 +21,7 @@
 #include "server_trigger_offers.h"
 
 #include <QHash>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
@@ -5371,7 +5372,6 @@ void fillBlockPartnerFacts(rules::CardFacts &facts,
     if (!history || !game->getRoom() || !game->getRoom()->getServer()->getCardScriptLibrary()) {
         return;
     }
-    const rules::CardScriptLibrary &library = *game->getRoom()->getServer()->getCardScriptLibrary();
     // A selector on a partner (`blockedValidThisTurn Creature.YouCtrl`) reads "you" as the card's controller.
     const int youId = player->getPlayerId();
     using Key = QPair<quintptr, int>;
@@ -5418,35 +5418,6 @@ void fillBlockPartnerFacts(rules::CardFacts &facts,
             }
         }
     }
-    // The partners still on a battlefield, found in one pass: a lookup per partner scans every zone, and this runs
-    // for every permanent a selector reads. A conceded player's cards have left the game.
-    QHash<quintptr, const Server_Card *> onBoard;
-    if (!blocking.isEmpty() || !blocked.isEmpty() || !blockedBy.isEmpty()) {
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
-            const auto *seat = qobject_cast<const Server_Player *>(each);
-            Server_CardZone *table = seat && !seat->getConceded() ? seat->getZones().value(ZoneNames::TABLE) : nullptr;
-            for (const Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
-                onBoard.insert(c->getSerial(), c);
-            }
-        }
-    }
-    auto factsOfAll = [&](const QSet<Key> &keys) {
-        QList<std::shared_ptr<const rules::CardFacts>> out;
-        for (const Key &key : keys) {
-            const Server_Card *partner = onBoard.value(key.first, nullptr);
-            if (!partner || partner->getZoneChanges() != key.second || !onBattlefield(partner)) {
-                out.append(nullptr);
-                continue;
-            }
-            out.append(std::make_shared<rules::CardFacts>(relatedFacts(library, partner, youId, partner == source,
-                                                                       source && source->getParentCard() == partner)));
-        }
-        return out;
-    };
-    facts.blockPartnersKnown = true;
-    facts.blockingNow = factsOfAll(blocking);
-    facts.blockedThisTurnPartners = factsOfAll(blocked);
-    facts.blockedByThisTurnPartners = factsOfAll(blockedBy);
     auto objectsOf = [](const QSet<Key> &keys) {
         QList<rules::CardFacts::ObjectRef> out;
         for (const Key &key : keys) {
@@ -5454,9 +5425,86 @@ void fillBlockPartnerFacts(rules::CardFacts &facts,
         }
         return out;
     };
+    facts.blockPartnersKnown = true;
     facts.blockingNowObjects = objectsOf(blocking);
     facts.blockedThisTurnObjects = objectsOf(blocked);
     facts.blockedByThisTurnObjects = objectsOf(blockedBy);
+    if (blocking.isEmpty() && blocked.isEmpty() && blockedBy.isEmpty()) {
+        return;
+    }
+    struct LiveBlockPartnerSource final : rules::CardFacts::BlockPartnerSource
+    {
+        QPointer<Server_Game> game;
+        int youId = -1;
+        bool hasSource = false;
+        rules::CardFacts::ObjectRef sourceRef;
+        mutable QHash<rules::CardFacts::ObjectRef, std::shared_ptr<const rules::CardFacts>> cache;
+
+        QList<std::shared_ptr<const rules::CardFacts>>
+        load(const QList<rules::CardFacts::ObjectRef> &refs) const override
+        {
+            QList<std::shared_ptr<const rules::CardFacts>> out;
+            out.reserve(refs.size());
+            const rules::CardScriptLibrary *library =
+                game && game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+            if (!library) {
+                out.fill(nullptr, refs.size());
+                return out;
+            }
+            bool boardBuilt = false;
+            QHash<quintptr, const Server_Card *> onBoard;
+            const auto ensureBoard = [&]() {
+                if (boardBuilt) {
+                    return;
+                }
+                boardBuilt = true;
+                // The partners still on a battlefield, found in one pass: a lookup per partner scans every zone.
+                // A conceded player's cards have left the game.
+                for (Server_AbstractPlayer *each : game->getPlayers()) {
+                    const auto *seat = qobject_cast<const Server_Player *>(each);
+                    Server_CardZone *table =
+                        seat && !seat->getConceded() ? seat->getZones().value(ZoneNames::TABLE) : nullptr;
+                    for (const Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
+                        onBoard.insert(c->getSerial(), c);
+                    }
+                }
+            };
+            for (const rules::CardFacts::ObjectRef &ref : refs) {
+                if (const auto it = cache.constFind(ref); it != cache.cend()) {
+                    out.append(*it);
+                    continue;
+                }
+                ensureBoard();
+                const Server_Card *partner = onBoard.value(static_cast<quintptr>(ref.first), nullptr);
+                if (!partner || partner->getZoneChanges() != ref.second || !onBattlefield(partner)) {
+                    cache.insert(ref, nullptr);
+                    out.append(nullptr);
+                    continue;
+                }
+                const Server_Card *liveSource = nullptr;
+                if (hasSource) {
+                    const Server_Card *candidate = onBoard.value(static_cast<quintptr>(sourceRef.first), nullptr);
+                    if (candidate && candidate->getZoneChanges() == sourceRef.second && onBattlefield(candidate)) {
+                        liveSource = candidate;
+                    }
+                }
+                auto built = std::make_shared<rules::CardFacts>(
+                    relatedFacts(*library, partner, youId, partner == liveSource,
+                                 liveSource && liveSource->getParentCard() == partner));
+                cache.insert(ref, built);
+                out.append(built);
+            }
+            return out;
+        }
+    };
+    auto loader = std::make_shared<LiveBlockPartnerSource>();
+    loader->game = game;
+    loader->youId = youId;
+    if (source) {
+        loader->hasSource = true;
+        loader->sourceRef = {source->getSerial(), source->getZoneChanges()};
+    }
+    facts.blockPartnerSource = std::move(loader);
 }
 
 /// Fills the nested attachment facts `AttachedTo <sel>` / `EnchantedBy <sel>` / ... and the source-relative ones

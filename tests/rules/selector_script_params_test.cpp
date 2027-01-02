@@ -93,6 +93,42 @@ TEST(SelectorScriptParams, BlockPartnersAreJudged)
     EXPECT_EQ(match("Creature.blockingValid Creature.Goblin", facts), Match::Unknown);
 }
 
+// Block-partner facts load lazily: empty lists and target-reference tests never invoke the loader.
+TEST(SelectorScriptParams, BlockPartnerFactsLoadLazily)
+{
+    struct CountingSource final : CardFacts::BlockPartnerSource
+    {
+        mutable int calls = 0;
+        std::shared_ptr<const CardFacts> partner;
+        QList<std::shared_ptr<const CardFacts>> load(const QList<CardFacts::ObjectRef> &refs) const override
+        {
+            ++calls;
+            QList<std::shared_ptr<const CardFacts>> out;
+            out.reserve(refs.size());
+            for (const auto &ref : refs) {
+                Q_UNUSED(ref);
+                out.append(partner);
+            }
+            return out;
+        }
+    };
+    auto source = std::make_shared<CountingSource>();
+    source->partner = typed("Goblin");
+    CardFacts facts = creature();
+    facts.blockPartnersKnown = true;
+    facts.blockPartnerSource = source;
+    facts.blockedByThisTurnObjects = {{42, 1}};
+    facts.parentTargetObjects = QList<CardFacts::ObjectRef>{{42, 1}};
+    EXPECT_EQ(match("Creature.blockingValid Creature.Goblin", facts), Match::No);
+    EXPECT_EQ(match("Creature.blockedByValidThisTurn ParentTarget", facts), Match::Yes);
+    EXPECT_EQ(source->calls, 0);
+    EXPECT_EQ(match("Creature.blockedByValidThisTurn Creature.Goblin", facts), Match::Yes);
+    EXPECT_EQ(source->calls, 1);
+    // Objects recorded without facts or a loader remain Unknown rather than a silent No.
+    facts.blockPartnerSource.reset();
+    EXPECT_EQ(match("Creature.blockedByValidThisTurn Creature.Goblin", facts), Match::Unknown);
+}
+
 // PlayerTurn$ / OpponentTurn$ on a spell: accepted only as True (the cast step enforces it), one of the two.
 // The selector on the partners is parsed once with the term, not for every card it judges.
 TEST(SelectorScriptParams, BlockPartnerSelectorsArePrecompiled)

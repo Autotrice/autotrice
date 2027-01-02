@@ -203,26 +203,32 @@ Match matchBlockPartners(const QString &prop,
         const bool outOfRole = blockedBy ? card.blockedKnown && !card.blocked : card.blockingKnown && !card.blocking;
         return outOfRole ? Match::No : Match::Unknown;
     }
-    const QList<std::shared_ptr<const CardFacts>> &partners = now ? card.blockingNow
-                                                              : prop.startsWith(QLatin1String("blockedValidThisTurn"))
-                                                                  ? card.blockedThisTurnPartners
-                                                                  : card.blockedByThisTurnPartners;
+    const bool blockedValid = prop.startsWith(QLatin1String("blockedValidThisTurn"));
+    const QList<CardFacts::ObjectRef> &objects = now            ? card.blockingNowObjects
+                                                 : blockedValid ? card.blockedThisTurnObjects
+                                                                : card.blockedByThisTurnObjects;
     if (isDefinedReference(nested)) {
         const auto &refs = nested == QLatin1String("ParentTarget") ? card.parentTargetObjects : card.targetedObjects;
         if (now || !isTargetReference(nested) || !refs) {
             return Match::Unknown;
         }
-        const QList<CardFacts::ObjectRef> &objects = prop.startsWith(QLatin1String("blockedValidThisTurn"))
-                                                         ? card.blockedThisTurnObjects
-                                                         : card.blockedByThisTurnObjects;
         const bool any = std::any_of(objects.cbegin(), objects.cend(),
                                      [&refs](const CardFacts::ObjectRef &object) { return refs->contains(object); });
         return any ? Match::Yes : Match::No;
     }
-    if (partners.isEmpty()) {
+    const QList<std::shared_ptr<const CardFacts>> &partners = now            ? card.blockingNow
+                                                              : blockedValid ? card.blockedThisTurnPartners
+                                                                             : card.blockedByThisTurnPartners;
+    if (!partners.isEmpty()) {
+        return matchAnyRelated(*nestedSelector(pre, nested), partners);
+    }
+    if (objects.isEmpty()) {
         return Match::No; // nothing to judge, and most permanents block nothing
     }
-    return matchAnyRelated(*nestedSelector(pre, nested), partners);
+    if (!card.blockPartnerSource) {
+        return Match::Unknown;
+    }
+    return matchAnyRelated(*nestedSelector(pre, nested), card.blockPartnerSource->load(objects));
 }
 
 /// `attackingSame`, `attackedBattleThisTurn` and `attackingBattle` (the attack's defender is a Battle permanent):

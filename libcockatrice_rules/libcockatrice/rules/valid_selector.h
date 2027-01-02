@@ -596,9 +596,17 @@ struct CardFacts
     /// since left, and which objects the resolving effect targets. `blockedByValidThisTurn ParentTarget|Targeted`
     /// compares them. The target lists are unset where the resolve's targets are not known.
     using ObjectRef = QPair<quint64, int>;
+    /// Builds block-partner facts on demand so combat evaluations that never read `blockingValid` /
+    /// `blockedValidThisTurn` / `blockedByValidThisTurn` avoid constructing facts for every partner.
+    struct BlockPartnerSource
+    {
+        virtual ~BlockPartnerSource() = default;
+        [[nodiscard]] virtual QList<std::shared_ptr<const CardFacts>> load(const QList<ObjectRef> &refs) const = 0;
+    };
     QList<ObjectRef> blockingNowObjects;
     QList<ObjectRef> blockedThisTurnObjects;
     QList<ObjectRef> blockedByThisTurnObjects;
+    std::shared_ptr<const BlockPartnerSource> blockPartnerSource;
     std::optional<QList<ObjectRef>> parentTargetObjects;
     std::optional<QList<ObjectRef>> targetedObjects;
     /// `attackedBattleThisTurn`: it was declared as an attacker of a battle this turn.
