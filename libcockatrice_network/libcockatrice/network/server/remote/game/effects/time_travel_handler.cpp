@@ -286,20 +286,6 @@ public:
         }
         return {};
     }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        const QVariantList changes = step.data.value(QStringLiteral("changes")).toList();
-        for (int i = 0; i + 4 < changes.size(); i += 5) {
-            Server_Player *p = findLivePlayer(game, changes[i].toInt());
-            Server_CardZone *zone = p ? p->getZones().value(changes[i + 1].toString()) : nullptr;
-            Server_Card *card = zone ? zone->getCard(changes[i + 2].toInt()) : nullptr;
-            if (card) {
-                (void)mutators::setCardCounterByType(ges, p->getPlayerId(), zone, card, kTime,
-                                                     qMax(0, changes[i + 4].toInt() - changes[i + 3].toInt()));
-            }
-        }
-    }
 };
 
 } // namespace
