@@ -637,7 +637,7 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
         }
         return QStringLiteral("the server does not fully cover this card");
     }
-    if (state.ptUncertain.contains(card)) {
+    if (state.ptUncertain.contains(card->getSerial())) {
         return QStringLiteral("an effect on its power and toughness is not worked out by the server");
     }
     int power = 0;

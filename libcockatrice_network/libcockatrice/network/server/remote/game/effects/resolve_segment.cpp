@@ -12,6 +12,7 @@
 #include "resolve_internal.h"
 #include "step_effects.h"
 
+#include <QScopeGuard>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_specs/fight_link_spec.h>
@@ -469,6 +470,7 @@ QString runResolveSegment(SegmentContext &seg,
         return total;
     };
     RememberedCards remembered = seg.remembered; // planning-time / segment-local; serialized by ID across pauses
+    const auto clearPileState = qScopeGuard([&remembered] { minigames::TwoPilesHandler::clearPlanState(&remembered); });
     // EXCESS-DAMAGE: SVars an earlier link or segment stored (ExcessSVar$) stay readable for this segment's links.
     QMap<QString, QString> liveSvars = face.svars;
     for (auto it = remembered.svars.cbegin(); it != remembered.svars.cend(); ++it) {

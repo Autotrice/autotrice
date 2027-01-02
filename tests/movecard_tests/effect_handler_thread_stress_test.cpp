@@ -174,3 +174,36 @@ TEST(EffectHandlerThreadStressTest, GamesOnManyThreadsShareTheRegistry)
         EXPECT_EQ(mine.handlers, seen[0].handlers);
     }
 }
+
+// #4650: TwoPilesHandler::planStates() clears on refusal inside planSplit and via clearPlanState (called by
+// runResolveSegment's scope guard on pause or refusal).
+TEST(EffectHandlerThreadStressTest, TwoPilesClearsPlanStateOnRefusalAndScopeExit)
+{
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find(QStringLiteral("TwoPiles"));
+    ASSERT_NE(handler, nullptr);
+    const auto link = [](const char *step) {
+        return rules::ScriptAbility::parse(
+            QStringLiteral("SP$ TwoPiles | DefinedPiles$ Remembered,Imprinted | PileStep$ %1")
+                .arg(QLatin1String(step)));
+    };
+    RememberedCards memory;
+    auto plan = [&](const char *step) {
+        EffectPlanContext ctx;
+        ctx.remembered = &memory;
+        EffectPlan out;
+        return handler->plan(link(step), ctx, out);
+    };
+
+    memory.produced = true;
+    EXPECT_TRUE(plan("Split").isEmpty());
+    // Refusal inside a subsequent Split on the same address clears the previous state.
+    memory.produced = false;
+    EXPECT_FALSE(plan("Split").isEmpty());
+    memory.produced = true;
+    EXPECT_FALSE(plan("Chosen").isEmpty()) << "stale pile state survived a refused Split";
+
+    // Scope-exit clearing (pause or refusal in a later link before Restore) drops the state too.
+    EXPECT_TRUE(plan("Split").isEmpty());
+    minigames::TwoPilesHandler::clearPlanState(&memory);
+    EXPECT_FALSE(plan("Chosen").isEmpty()) << "pile state survived clearPlanState";
+}

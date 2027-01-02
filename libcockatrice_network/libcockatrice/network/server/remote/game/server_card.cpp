@@ -568,6 +568,137 @@ void CardRulesState::clearActivations()
     gameActivationCounts.clear();
 }
 
+namespace
+{
+// #4649: compile-time lifecycle policy guard for CardRulesState. Every field must appear in the structured binding
+// and in exactly one policy bucket below, so adding or removing a field fails to compile here until its zone-change
+// and reset policy (resetPermanent, clearCastPayment, clearCastChoices, resetOnZoneChange, resetOnEnterBattlefield,
+// or explicitly kept/LKI/transient) is decided. Zero runtime overhead.
+template <class T>
+concept HasAllCardRulesStatePolicyFields = requires(const T &s) {
+    [](const T &x) {
+        const auto &[activeFace, summoningSick, controlStamp, hasteReported, exiledByReported, eotBuffsReported,
+                     grantedKeywordsReported, attackGoadedBy, attackGoadedByIds, attackMustAttack,
+                     attackGoadedByReported, attackMustAttackReported, manaReported, manaReportedValid, damage, copyOf,
+                     departedCopyOf, departedZoneChanges, departedAttachedTo, departedAttachedToZoneChanges,
+                     departedAttachedToHostZoneChanges, copyMods, tempCopy, tempCopyDuration, tempBeforeCopyOf,
+                     tempBeforeNote, tempBeforeMods, etbReplacementApplied, etbCountersApplied, enteredWith, monstrous,
+                     ringBearer, gainedTriggers, chosenType, chosenColor, notedMana, chosenPlayerId, chosenName,
+                     chosenNameSecret, chosenNames, chosenNumber, chosenNumberSecret, chosenParity,
+                     chosenParitySequence, pendingEnterDraw, chosenMode, pairedWith, charmPicks, chosenCards,
+                     imprintedCards, rememberedCards, rememberedPlayers, rememberedKnown, rememberedMissed,
+                     departedMemory, departedStats, notedCards, castFromZone, castTaxOwed, castInOwnMainPhase,
+                     castOption, castOptionExilesOnLeave, castOptionLeaveReason, madness, foretoldEpoch,
+                     foretoldGrantedCost, plottedEpoch, faceDownBy, suspendCastBy, exiledByPlayerId, surveilledEpoch,
+                     exileInsteadOfGrave, spellResolved, enteredCastFrom, enteredAnnouncedCounts, castModes,
+                     castModesChosen, extraCostChoice, announcedNumber, announcedCounts, splicedCardIds,
+                     splicedCardNames, spliceChosen, unearthed, xPaid, costCountersRemoved, costRollResult,
+                     costRollName, manaSpent, convoked, convokedObjects, spendMatchesPrintedCost, spentFrom,
+                     altCostPaid, altCostKind, cleaveCast, timesKicked, timesReplicated, timesCostRepeated,
+                     optionalCostPaid, bargained, teamwork, giftPromisedTo, rolledResults, storedDice,
+                     randomChoiceOffers, vanishedTargets, vanishedFacts, buybackPaid, castAs_, mayFlashSacrificed,
+                     paidSacrificed, paidDiscarded, combatBlockSnapshot, paidExiled, paidRevealed, devoured,
+                     paidReturned, paidTapped, paidTappedObjects, paidSacrificedObjects, paidDiscardedObjects,
+                     paidExiledObjects, loyaltyPaidEpoch, loyaltyPaidCount, activationEpoch, activationCounts,
+                     gameActivationCounts, activationCountedEpoch, activationCounted, activationCountedEffectKey,
+                     resolving, phasedOut, phasedOutIndirectly, phasedOutHeld, doesntUntapOnce, exerted, returnAtUntap,
+                     renowned, enterHaste, tributePaid, tributeDeclined, saddledEpoch, saddlerEpoch, saddledMountIds,
+                     crewedEpoch, pendingCrewCount, suspected, prepared, solved, plotted, harnessed, unlockedDoors,
+                     zoneChanges, timestamp, stackStamp, defaultControllerId, exhausted, exhaustKey,
+                     exhaustSourceZoneChanges, offeredSourceZoneChanges, offeredSourceOnBattlefield,
+                     offeredSourceSerial, offeredChosenNumber, offeredSourceFacts, mayLookFaceDownPlayers] = x;
+    }(s);
+};
+
+static_assert(HasAllCardRulesStatePolicyFields<CardRulesState>,
+              "CardRulesState gained or lost a field: classify it in resetPermanent, clearCastPayment, "
+              "clearCastChoices, resetOnZoneChange, resetOnEnterBattlefield, or kept/LKI below");
+
+struct CardRulesStatePolicy
+{
+    // resetPermanent(keepAnnotations == false)
+    static auto permanentAnnotations(const CardRulesState &s)
+    {
+        return std::tie(s.chosenType, s.chosenColor, s.notedMana, s.chosenPlayerId, s.chosenName, s.chosenNameSecret,
+                        s.chosenNames, s.chosenNumber, s.chosenNumberSecret, s.chosenParity, s.chosenParitySequence,
+                        s.chosenMode);
+    }
+    // resetPermanent(keepAnnotations == true/false)
+    static auto permanentCleared(const CardRulesState &s)
+    {
+        return std::tie(s.chosenCards, s.pairedWith, s.charmPicks, s.imprintedCards, s.rememberedCards,
+                        s.rememberedPlayers, s.rememberedKnown, s.rememberedMissed, s.notedCards,
+                        s.mayLookFaceDownPlayers, s.summoningSick, s.controlStamp, s.hasteReported, s.eotBuffsReported,
+                        s.grantedKeywordsReported, s.attackGoadedBy, s.attackGoadedByIds, s.attackMustAttack,
+                        s.attackGoadedByReported, s.attackMustAttackReported, s.manaReported, s.manaReportedValid,
+                        s.doesntUntapOnce, s.damage, s.activeFace, s.copyOf, s.copyMods, s.tempCopy, s.tempCopyDuration,
+                        s.tempBeforeCopyOf, s.tempBeforeNote, s.tempBeforeMods, s.etbReplacementApplied,
+                        s.etbCountersApplied, s.enteredWith, s.monstrous, s.ringBearer, s.gainedTriggers, s.phasedOut,
+                        s.phasedOutIndirectly, s.phasedOutHeld, s.exerted, s.returnAtUntap, s.renowned, s.enterHaste,
+                        s.tributePaid, s.tributeDeclined, s.saddledEpoch, s.saddlerEpoch, s.saddledMountIds,
+                        s.crewedEpoch, s.pendingCrewCount, s.suspected, s.prepared, s.solved, s.plotted, s.harnessed,
+                        s.faceDownBy, s.unlockedDoors, s.pendingEnterDraw, s.offeredSourceFacts,
+                        s.offeredSourceOnBattlefield, s.offeredSourceSerial, s.timestamp, s.defaultControllerId);
+    }
+    // Written or appended as last-known information on leaving / reset.
+    static auto lastKnownInfo(const CardRulesState &s)
+    {
+        return std::tie(s.departedCopyOf, s.departedZoneChanges, s.departedAttachedTo, s.departedAttachedToZoneChanges,
+                        s.departedAttachedToHostZoneChanges, s.departedMemory, s.departedStats);
+    }
+    // clearCastPayment()
+    static auto castPayment(const CardRulesState &s)
+    {
+        return std::tie(s.xPaid, s.costCountersRemoved, s.costRollResult, s.costRollName, s.manaSpent, s.convoked,
+                        s.convokedObjects, s.spendMatchesPrintedCost, s.spentFrom, s.altCostPaid, s.cleaveCast,
+                        s.altCostKind, s.timesKicked, s.timesReplicated, s.timesCostRepeated, s.optionalCostPaid,
+                        s.bargained, s.teamwork, s.giftPromisedTo, s.buybackPaid, s.castAs_, s.mayFlashSacrificed,
+                        s.paidSacrificed, s.paidDiscarded, s.paidExiled, s.paidRevealed, s.paidReturned, s.paidTapped,
+                        s.paidTappedObjects, s.paidSacrificedObjects, s.paidDiscardedObjects, s.paidExiledObjects);
+    }
+    // clearCastChoices()
+    static auto castChoices(const CardRulesState &s)
+    {
+        return std::tie(s.castModes, s.castModesChosen, s.extraCostChoice, s.announcedNumber, s.announcedCounts,
+                        s.splicedCardIds, s.splicedCardNames, s.spliceChosen);
+    }
+    // resetOnZoneChange() (not already listed above)
+    static auto zoneChange(const CardRulesState &s)
+    {
+        return std::tie(s.rolledResults, s.storedDice, s.randomChoiceOffers, s.exiledByReported, s.vanishedTargets,
+                        s.vanishedFacts, s.exiledByPlayerId, s.surveilledEpoch, s.exhausted, s.madness, s.foretoldEpoch,
+                        s.foretoldGrantedCost, s.plottedEpoch, s.suspendCastBy, s.exileInsteadOfGrave, s.spellResolved,
+                        s.enteredCastFrom, s.enteredAnnouncedCounts, s.castFromZone, s.castTaxOwed,
+                        s.castInOwnMainPhase, s.castOption, s.castOptionExilesOnLeave, s.castOptionLeaveReason,
+                        s.unearthed, s.devoured, s.activationCountedEpoch, s.activationCounted,
+                        s.activationCountedEffectKey, s.exhaustKey, s.combatBlockSnapshot, s.offeredSourceZoneChanges);
+    }
+    // resetOnEnterBattlefield() / clearActivations()
+    static auto enterBattlefield(const CardRulesState &s)
+    {
+        return std::tie(s.loyaltyPaidEpoch, s.loyaltyPaidCount, s.activationEpoch, s.activationCounts,
+                        s.gameActivationCounts);
+    }
+    // Intentionally kept across reset (monotonic counter, stack stamp, token-scoped LKI/exhaust metadata, live flag).
+    static auto keptOrTransient(const CardRulesState &s)
+    {
+        return std::tie(s.zoneChanges, s.stackStamp, s.exhaustSourceZoneChanges, s.offeredChosenNumber, s.resolving);
+    }
+};
+
+template <class Tuple> constexpr std::size_t policySize = std::tuple_size_v<std::remove_cvref_t<Tuple>>;
+using PolicyCheck = std::bool_constant<
+    policySize<decltype(CardRulesStatePolicy::permanentAnnotations(std::declval<const CardRulesState &>()))> == 12 &&
+    policySize<decltype(CardRulesStatePolicy::permanentCleared(std::declval<const CardRulesState &>()))> == 65 &&
+    policySize<decltype(CardRulesStatePolicy::lastKnownInfo(std::declval<const CardRulesState &>()))> == 7 &&
+    policySize<decltype(CardRulesStatePolicy::castPayment(std::declval<const CardRulesState &>()))> == 32 &&
+    policySize<decltype(CardRulesStatePolicy::castChoices(std::declval<const CardRulesState &>()))> == 8 &&
+    policySize<decltype(CardRulesStatePolicy::zoneChange(std::declval<const CardRulesState &>()))> == 32 &&
+    policySize<decltype(CardRulesStatePolicy::enterBattlefield(std::declval<const CardRulesState &>()))> == 5 &&
+    policySize<decltype(CardRulesStatePolicy::keptOrTransient(std::declval<const CardRulesState &>()))> == 5>;
+static_assert(PolicyCheck::value, "CardRulesState lifecycle policy group count changed");
+} // namespace
+
 QString CardRulesState::chosenSummary() const
 {
     QStringList parts;

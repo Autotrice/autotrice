@@ -160,6 +160,13 @@ const char *kScripts[][2] = {
                  "A:SP$ Charm | Choices$ ModeA,ModeB\n"
                  "SVar:ModeA:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 2\n"
                  "SVar:ModeB:DB$ GainLife | LifeAmount$ 3\n"},
+    // #4646: post-reveal GenericChoice (REVEAL-THEN-CHOICE in resolve_segment.cpp) with multiple choosers.
+    {"revealchoice", "Name:Test Reveal Dilemma\nManaCost:1 B\nTypes:Sorcery\n"
+                     "A:SP$ PeekAndReveal | PeekAmount$ 1 | RememberRevealed$ True | NoPeek$ True | "
+                     "SubAbility$ DBChoice\n"
+                     "SVar:DBChoice:DB$ GenericChoice | Defined$ Player | Choices$ DBGain,DBDrain\n"
+                     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\n"
+                     "SVar:DBDrain:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 2\n"},
 };
 
 std::string makeDeck()
@@ -168,7 +175,7 @@ std::string makeDeck()
     for (const char *name :
          {"Test Two Dilemmas", "Test Dilemma Watch", "Test Random Asker", "Test Blight Asker", "Test Gift Watcher",
           "Test Gift Asker", "Test Upkeep Asker", "Test X Asker", "Test Kicked Bear", "Test Bestow Asker",
-          "Test Ward Bear", "Test Gift Target", "Test Charm Target"}) {
+          "Test Ward Bear", "Test Gift Target", "Test Charm Target", "Test Reveal Dilemma"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -615,6 +622,45 @@ TEST_F(PlanningSideEffectsTest, FizzledFacesDilemmaStillOffersFacesDilemma)
     EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::GRAVE));
     const QList<Server_Card *> triggered = offers(players[0]);
     ASSERT_EQ(triggered.size(), 1) << "FacesDilemma still fires when the chosen mode is later countered by Ward";
+    EXPECT_EQ(triggered.first()->getOfferCount(), 1);
+    EXPECT_FALSE(game->hasPendingTriggerEvents());
+}
+
+// #4646: post-reveal GenericChoice (resolve_segment.cpp) defers FacesDilemma until the segment commits, so pausing or
+// cancelling at a later chooser leaves no dilemma behind.
+TEST_F(PlanningSideEffectsTest, PostRevealGenericChoiceDefersFacesDilemmaUntilCommit)
+{
+    startGame();
+    place(players[0], "Test Dilemma Watch", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Reveal Dilemma", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk) << lastNotice.toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "first chooser is asked after the reveal";
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_FALSE(game->hasPendingTriggerEvents());
+
+    ASSERT_EQ(answer(players[0], 0), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "second chooser is asked before commit";
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "FacesDilemma must not fire while a later chooser is pending";
+    EXPECT_FALSE(game->hasPendingTriggerEvents());
+
+    ASSERT_EQ(answer(players[1], -1), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "cancelling after the first chooser leaves no dilemma behind";
+    EXPECT_FALSE(game->hasPendingTriggerEvents());
+
+    // Re-running to completion commits FacesDilemma for the watcher's controller (player 0).
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk) << lastNotice.toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(players[0], 0), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(players[1], 0), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(players[2], 0), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    const QList<Server_Card *> triggered = offers(players[0]);
+    ASSERT_EQ(triggered.size(), 1);
     EXPECT_EQ(triggered.first()->getOfferCount(), 1);
     EXPECT_FALSE(game->hasPendingTriggerEvents());
 }

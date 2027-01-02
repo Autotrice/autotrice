@@ -165,7 +165,7 @@ TEST(SerialIdentityGuard, ExiledWithRecordsAreReadThroughTheSharedMatcher)
 TEST(SerialIdentityGuard, EffectStaticSourceCardIsNotDereferencedOutsideTheAllowlist)
 {
     const QMap<QString, int> allowed = {}; // #4660: every reader resolves it through findEffectSource
-    const auto sites = sitesOf(QRegularExpression(QStringLiteral("\\b(entry|link)\\.sourceCard->")));
+    const auto sites = sitesOf(QRegularExpression(QStringLiteral("(?:\\.|->)sourceCard\\s*->")));
     QStringList bad;
     for (auto it = sites.constBegin(); it != sites.constEnd(); ++it) {
         const int limit = allowed.value(it.key(), 0);
@@ -307,15 +307,15 @@ TEST(SerialIdentityGuard, NoRecordHeldAcrossCommandsKeepsARawCardPointer)
                                << bad.join(QLatin1Char('\n')).toStdString();
 }
 
-// #4660: SbaState is kept by Server_Game between commands. Its card memory is keyed by Server_Card::getSerial(), never
-// by address. ptUncertain is the one address set left: recomputeStatics refills it on every pass (see the PR notes).
+// #4660: SbaState is kept by Server_Game between commands. Every card-memory field is keyed by
+// Server_Card::getSerial(), never by address.
 TEST(SerialIdentityGuard, SbaStateKeysItsCardMemoryBySerial)
 {
     const QStringList body = structBody(QStringLiteral("server_sba.h"), QStringLiteral("SbaState"));
     ASSERT_FALSE(body.isEmpty());
     QStringList bad;
     for (const QString &line : body) {
-        if (line.contains(QStringLiteral("Server_Card")) && !line.contains(QStringLiteral("ptUncertain"))) {
+        if (line.contains(QStringLiteral("Server_Card"))) {
             bad.append(line.trimmed());
         }
     }

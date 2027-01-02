@@ -1022,7 +1022,7 @@ TEST_F(CounterDefinedTest, BolsterRefusesWhenAStaticTheServerCantWorkOutTouchesA
     startGame();
     Server_Card *squire = put(players[0], "Test Squire", ZoneNames::TABLE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
-    game->getSbaState().ptUncertain.insert(bear);
+    game->getSbaState().ptUncertain.insert(bear->getSerial());
     Server_Card *spell = put(players[0], "Test Bolsterer", ZoneNames::STACK);
     GameEventStorage ges;
     resolve(players[0], spell, ges);

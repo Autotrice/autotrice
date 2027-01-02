@@ -5295,7 +5295,7 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
             if (card->getAttacking()) {
                 advance->attacking.append({player->getPlayerId(), card->getId(), card->getZoneChanges()});
             }
-            if (game->getSbaState().ptUncertain.contains(card)) {
+            if (game->getSbaState().ptUncertain.contains(card->getSerial())) {
                 advance->keptPt.append({{player->getPlayerId(), card->getId(), card->getZoneChanges()}, card->getPT()});
             }
         }

@@ -130,7 +130,17 @@ public:
         }
         QStringList returnedEntries;
         QStringList tappedEntries;
+        QVariantMap returnedFaces;
         QList<Server_Card *> returned;
+        const auto recordFacesBefore = [](auto &&self, const Server_Card *card,
+                                          QMap<const Server_Card *, QString> &faces) -> void {
+            faces.insert(card, card->getActiveFace());
+            for (const Server_Card *attached : card->getAttachedCards()) {
+                if (attached->getPhasedOutIndirectly() && !faces.contains(attached)) {
+                    self(self, attached, faces);
+                }
+            }
+        };
         for (const EffectTarget &each : returning) {
             if (!each.card || !each.controller || !each.card->getPhasedOut()) {
                 continue;
@@ -141,6 +151,8 @@ public:
             }
             const bool indirectly = each.card->getPhasedOutIndirectly();
             const bool held = each.card->getPhasedOutHeld();
+            QMap<const Server_Card *, QString> facesBefore;
+            recordFacesBefore(recordFacesBefore, each.card, facesBefore);
             for (Server_Card *card : phasing::phaseIn(ges, each.card)) {
                 const Server_CardZone *zone = card->getZone();
                 const int holderId =
@@ -150,6 +162,10 @@ public:
                                            .arg(card->getId())
                                            .arg(card != each.card || indirectly ? 1 : 0)
                                            .arg(card == each.card && held ? 1 : 0));
+                if (const auto it = facesBefore.constFind(card);
+                    it != facesBefore.constEnd() && it.value() != card->getActiveFace()) {
+                    returnedFaces.insert(QStringLiteral("%1:%2").arg(holderId).arg(card->getId()), it.value());
+                }
                 returned.append(card);
                 // CR 701.21a: an untapped permanent that phases in tapped becomes tapped, so it raises the
                 // trigger event ("whenever a creature becomes tapped").
@@ -192,6 +208,7 @@ public:
         undoStep.data.insert(QStringLiteral("cards"), changedEntries);
         undoStep.data.insert(QStringLiteral("wasAttacking"), wasAttacking);
         undoStep.data.insert(QStringLiteral("returned"), returnedEntries);
+        undoStep.data.insert(QStringLiteral("returnedFaces"), returnedFaces);
         undoStep.data.insert(QStringLiteral("tapped"), tappedEntries);
         undoSteps.append(undoStep);
         undoSteps.append(endedSteps);
@@ -779,6 +796,21 @@ public:
                 }
             }
         };
+        // Restore any face change caused by showDayNightBoundFaces during phase-in (#4649) before re-phasing out.
+        // Calling setCardAttrHelper directly keeps now.rules matching before.rules for delta reconcile (and emits
+        // AttrActiveFace to clients).
+        const QVariantMap returnedFaces = step.data.value(QStringLiteral("returnedFaces")).toMap();
+        for (auto it = returnedFaces.constBegin(); it != returnedFaces.constEnd(); ++it) {
+            const QStringList parts = it.key().split(QLatin1Char(':'));
+            const int ownerId = parts.value(0).toInt();
+            const int cardId = parts.value(1).toInt();
+            Server_Player *p = findLivePlayer(game, ownerId);
+            if (p && findCard(game, ownerId, cardId)) {
+                const QString face = it.value().toString();
+                p->setCardAttrHelper(ges, ownerId, ZoneNames::TABLE, cardId, AttrActiveFace,
+                                     face.isEmpty() ? QStringLiteral("") : face);
+            }
+        }
         restore("cards", false);
         restore("returned", true);
         for (const QString &item : step.data.value(QStringLiteral("tapped")).toStringList()) {
