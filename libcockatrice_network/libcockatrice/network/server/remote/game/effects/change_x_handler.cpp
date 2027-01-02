@@ -21,6 +21,7 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("ChangeX");
+const QString kOldX = QStringLiteral("oldX");
 const QString kCard = QStringLiteral("card");
 /// The one non-integer Value$ expression the support check accepts: twice the X paid for the triggering spell.
 const QString kTwice = QStringLiteral("TriggeredSpellAbility>Count$xPaid/Twice");
@@ -43,7 +44,7 @@ Server_Card *stackCard(Server_Player *player, int cardId)
 class ChangeXEffect : public PlannedEffect
 {
 public:
-    ChangeXEffect(Server_Card *_spell, int _newX) : spell(_spell), newX(_newX)
+    ChangeXEffect(Server_Card *_spell, int _oldX, int _newX) : spell(_spell), oldX(_oldX), newX(_newX)
     {
     }
 
@@ -56,11 +57,13 @@ public:
         spell->setXPaid(newX);
         ResolveUndoStep step = effecthandlers::handlerStep(kFamily, zone->getPlayer()->getPlayerId(), -1);
         step.data.insert(kCard, spell->getId());
+        step.data.insert(kOldX, oldX);
         undoSteps.append(step);
     }
 
 private:
     Server_Card *spell;
+    int oldX;
     int newX;
 };
 
@@ -98,7 +101,7 @@ public:
                 return QStringLiteral("this X is not one the server can work out; resolve it by hand");
             }
         }
-        out.effects.append(std::make_shared<ChangeXEffect>(spell, newX));
+        out.effects.append(std::make_shared<ChangeXEffect>(spell, xPaid, newX));
         return {};
     }
 
@@ -112,6 +115,14 @@ public:
             return QStringLiteral("the spell is no longer on the stack");
         }
         return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
+    {
+        Server_Player *player = effecthandlers::findLivePlayer(game, step.playerId);
+        if (Server_Card *card = stackCard(player, step.data.value(kCard).toInt())) {
+            card->setXPaid(step.data.value(kOldX).toInt());
+        }
     }
 };
 

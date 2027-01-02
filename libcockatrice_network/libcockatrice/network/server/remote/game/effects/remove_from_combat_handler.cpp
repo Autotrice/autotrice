@@ -35,6 +35,10 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("RemoveFromCombat");
+const QString kWasAttacking = QStringLiteral("wasAttacking");
+const QString kOldDefender = QStringLiteral("oldDefender");
+const QString kOldDirect = QStringLiteral("oldDirect");
+const QString kNewDefender = QStringLiteral("newDefender");
 
 /// The new defender: a player (cardId -1) or a planeswalker of that player.
 struct DefenderRef
@@ -90,12 +94,19 @@ public:
         attack.defenderCardId = to.cardId;
         state.setAttack(attack);
         const QPair<quintptr, int> source{card->getSerial(), card->getZoneChanges()};
+        bool oldDirect = false;
         if (oldPlayer != to.playerId) {
-            game->noteAttackedPlayer(source, oldPlayer, false, playerId);
+            oldDirect = game->noteAttackedPlayer(source, oldPlayer, false, playerId);
             game->noteAttackedPlayer(source, to.playerId, true, playerId, to.cardId < 0);
         }
         combat::sendChanged(game, ges);
-        undoSteps.append(effecthandlers::handlerStep(kFamily, playerId, card->getId()));
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, playerId, card->getId());
+        undoStep.combatBefore = snapshot;
+        undoStep.data.insert(kWasAttacking, false);
+        undoStep.data.insert(kOldDefender, oldPlayer);
+        undoStep.data.insert(kOldDirect, oldDirect);
+        undoStep.data.insert(kNewDefender, to.playerId);
+        undoSteps.append(undoStep);
     }
 
 private:
@@ -121,10 +132,14 @@ public:
             if (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
                 continue;
             }
+            const auto snapshot = std::make_shared<CombatState>(game->getCombat());
             if (combat::enterAttacking(game, ges, owner, card, to.playerId, to.cardId).isEmpty()) {
                 continue; // the chosen defender is gone: the card stays out of combat, nothing to undo
             }
-            undoSteps.append(effecthandlers::handlerStep(kFamily, owner->getPlayerId(), card->getId()));
+            ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, owner->getPlayerId(), card->getId());
+            undoStep.combatBefore = snapshot;
+            undoStep.data.insert(kWasAttacking, false);
+            undoSteps.append(undoStep);
         }
     }
 
@@ -145,10 +160,15 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        const auto snapshot = std::make_shared<CombatState>(game->getCombat());
+        const bool wasAttacking = card->getAttacking();
         if (!combat::removeFromCombat(game, ges, playerId, card->getId(), unblock)) {
             return; // not in combat: nothing happened, nothing to undo
         }
-        undoSteps.append(effecthandlers::handlerStep(kFamily, playerId, card->getId()));
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, playerId, card->getId());
+        undoStep.combatBefore = snapshot;
+        undoStep.data.insert(kWasAttacking, wasAttacking);
+        undoSteps.append(undoStep);
     }
 
 private:
@@ -466,6 +486,26 @@ public:
             return QStringLiteral("a creature removed from combat is no longer on the battlefield");
         }
         return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        const Server_Card *card = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
+        if (step.combatBefore) {
+            game->getCombat() = *step.combatBefore;
+        }
+        if (step.data.contains(kNewDefender) &&
+            step.data.value(kOldDefender).toInt() != step.data.value(kNewDefender).toInt()) {
+            const QPair<quintptr, int> source{card->getSerial(), card->getZoneChanges()};
+            game->noteAttackedPlayer(source, step.data.value(kNewDefender).toInt(), false, step.playerId);
+            game->noteAttackedPlayer(source, step.data.value(kOldDefender).toInt(), true, step.playerId,
+                                     step.data.value(kOldDirect).toBool());
+        }
+        if (step.data.value(kWasAttacking).toBool() && !card->getAttacking()) {
+            p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAttacking, QStringLiteral("1"));
+        }
+        combat::sendChanged(game, ges);
     }
 };
 

@@ -17,7 +17,6 @@
 #include "../server_rules_support.h"
 #include "library_moves.h"
 
-#include <QPair>
 #include <QStringList>
 #include <algorithm>
 #include <libcockatrice/rng/rng_abstract.h>

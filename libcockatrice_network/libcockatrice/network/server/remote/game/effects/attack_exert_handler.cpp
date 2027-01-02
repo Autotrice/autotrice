@@ -98,6 +98,13 @@ public:
         }
         return {};
     }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
+    {
+        if (Server_Card *permanent = findPhysicalCard(game, step.playerId, step.cardId)) {
+            permanent->setExerted(false);
+        }
+    }
 };
 
 } // namespace
