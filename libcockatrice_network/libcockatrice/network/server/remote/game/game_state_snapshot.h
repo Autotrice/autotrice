@@ -338,6 +338,11 @@ struct GameStateDelta
     [[nodiscard]] QSet<const Server_Card *> movedCards() const;
     /// A copy without entries, arrows, or link references naming any card in @p moved.
     [[nodiscard]] GameStateDelta withoutMoved(const QSet<const Server_Card *> &moved) const;
+    /// Cards in this delta whose zone pointer changed (e.g. a battlefield controller change) while keeping the same
+    /// zoneChanges (CR 400.7), mapped to their new ZoneKey.
+    [[nodiscard]] QHash<const Server_Card *, ZoneKey> relocatedCards() const;
+    /// A copy with entries in @ref places updated to their new ZoneKey from @p relocated.
+    [[nodiscard]] GameStateDelta withRelocatedPlaces(const QHash<const Server_Card *, ZoneKey> &relocated) const;
 };
 
 } // namespace gamestate

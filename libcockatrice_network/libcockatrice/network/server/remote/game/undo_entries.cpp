@@ -667,15 +667,22 @@ void finishRecordCapture(Server_Game *game)
                 }
                 // Cards moved (or killed by SBAs) during this other player's command cannot be undone by the paused
                 // resolve's record, whose capture is being rebased past it; drop them so reconcile does not wedge.
+                // Cards that only changed controller on the battlefield keep the same zoneChanges (CR 400.7), so
+                // update their recorded places rather than dropping them.
                 const QSet<const Server_Card *> moved = commandDelta->movedCards();
-                if (!moved.isEmpty()) {
+                const QHash<const Server_Card *, gamestate::ZoneKey> relocated = commandDelta->relocatedCards();
+                if (!moved.isEmpty() || !relocated.isEmpty()) {
+                    const auto rebaseDelta = [&](const gamestate::GameStateDelta &delta) {
+                        gamestate::GameStateDelta out = moved.isEmpty() ? delta : delta.withoutMoved(moved);
+                        return relocated.isEmpty() ? out : out.withRelocatedPlaces(relocated);
+                    };
                     if (open->paused->committedDelta) {
                         open->paused->committedDelta = std::make_shared<const gamestate::GameStateDelta>(
-                            open->paused->committedDelta->withoutMoved(moved));
+                            rebaseDelta(*open->paused->committedDelta));
                     }
                     if (open->paused->pausedDelta && open->paused->pausedDelta->delta) {
                         auto filtered = std::make_shared<const gamestate::GameStateDelta>(
-                            open->paused->pausedDelta->delta->withoutMoved(moved));
+                            rebaseDelta(*open->paused->pausedDelta->delta));
                         auto hold = std::make_shared<resolvepause::PausedDeltaHold>();
                         hold->game = game;
                         hold->delta = filtered;
@@ -683,8 +690,8 @@ void finishRecordCapture(Server_Game *game)
                         open->paused->pausedDelta = hold;
                     }
                     if (open->paused->record.delta) {
-                        open->paused->record.delta = std::make_shared<const gamestate::GameStateDelta>(
-                            open->paused->record.delta->withoutMoved(moved));
+                        open->paused->record.delta =
+                            std::make_shared<const gamestate::GameStateDelta>(rebaseDelta(*open->paused->record.delta));
                     }
                 }
                 auto fresh = std::make_shared<const gamestate::GameStateSnapshot>(now);
