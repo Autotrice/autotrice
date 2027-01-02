@@ -37,9 +37,9 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/effects/offer_lifecycle_spec.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
-#include <libcockatrice/rules/link_specs/effect_support_offer_lifecycle_link_spec.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -424,9 +424,7 @@ bool offerNeedsSameWatcher(const rules::CardScriptLibrary &library, const Server
         return true; // unknown line: keep it apart
     }
     const rules::ScriptAbility &line = face->triggers[card->getOfferedTrigger()];
-    return rules::EffectSupportOfferLifecycleLinkSpec(line).hasActivationLimit() ||
-           rules::EffectSupportOfferLifecycleLinkSpec(line).hasGameActivationLimit() ||
-           rules::EffectSupportOfferLifecycleLinkSpec(line).hasResolvedLimit();
+    return rules::OfferLifecycleSpec::cached(line)->hasAnyLimit();
 }
 
 bool offerNeverMerges(const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -439,14 +437,14 @@ bool offerNeverMerges(const rules::CardScriptLibrary &library, const Server_Card
         return true;
     }
     const rules::ScriptAbility &line = face->triggers[card->getOfferedTrigger()];
-    return line.api == QStringLiteral("Always") || rules::EffectSupportOfferLifecycleLinkSpec(line).hasStatic();
+    return line.api == QStringLiteral("Always") || rules::OfferLifecycleSpec::cached(line)->hasStatic;
 }
 
 /// The text of what the trigger @p line does: its Execute$ SVar and every SVar that one leads to.
 QString triggerEffectText(const rules::ScriptAbility &line, const rules::CardFace &face)
 {
     static const QRegularExpression word(QStringLiteral("\\w+"));
-    QStringList names{rules::EffectSupportOfferLifecycleLinkSpec(line).execute().trimmed()};
+    QStringList names{rules::OfferLifecycleSpec::cached(line)->execute};
     QStringList texts;
     for (int i = 0; i < names.size(); ++i) {
         const QString text = face.svars.value(names[i]);
@@ -495,9 +493,9 @@ QString enteredLabel(const rules::CardScriptLibrary &library, const TriggerEvent
 
 bool triggerNamesEntered(const rules::ScriptAbility &line, const rules::CardFace &face)
 {
-    return line.api == QLatin1String("ChangesZone") &&
-           rules::EffectSupportOfferLifecycleLinkSpec(line).destination().trimmed() == QLatin1String("Battlefield") &&
-           rules::EffectSupportOfferLifecycleLinkSpec(line).hasOptionalDecider() &&
+    const auto lineSpec = rules::OfferLifecycleSpec::cached(line);
+    return line.api == QLatin1String("ChangesZone") && lineSpec->destination == QLatin1String("Battlefield") &&
+           lineSpec->hasOptionalDecider &&
            triggerEffectText(line, face).contains(QRegularExpression(QStringLiteral("\\bTriggered(New)?Card")));
 }
 

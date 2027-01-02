@@ -26,7 +26,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
-#include <libcockatrice/rules/link_specs/animate_link_spec.h>
+#include <libcockatrice/rules/effects/animate_effect_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -763,10 +763,11 @@ public:
             }
             // A static's count is kept as the expression and read on every recompute; only the Animate line's
             // own `Power$ X` is worked out here, once.
+            const auto animateEffect = rules::AnimateEffectSpec::cached(link);
             if ((spec.powerIsExpr && !spec.livePower &&
-                 !effectsupport::evalAmount(rules::AnimateLinkSpec(link).power(), ctx, &power)) ||
+                 !effectsupport::evalAmount(animateEffect->powerRaw, ctx, &power)) ||
                 (spec.toughnessIsExpr && !spec.liveToughness &&
-                 !effectsupport::evalAmount(rules::AnimateLinkSpec(link).toughness(), ctx, &toughness))) {
+                 !effectsupport::evalAmount(animateEffect->toughnessRaw, ctx, &toughness))) {
                 return QStringLiteral("this animation's power or toughness can't be worked out; apply it by hand");
             }
             if (spec.livePower) {

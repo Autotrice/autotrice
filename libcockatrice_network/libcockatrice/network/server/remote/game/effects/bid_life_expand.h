@@ -28,7 +28,7 @@
 #include <QString>
 #include <QStringList>
 #include <libcockatrice/rules/card_script.h>
-#include <libcockatrice/rules/link_specs/bid_life_link_spec.h>
+#include <libcockatrice/rules/effects/bid_life_spec.h>
 
 namespace bidlifeexpand
 {
@@ -71,10 +71,10 @@ bool expand(const rules::ScriptAbility &link,
             bool &halted,
             QString &refusal)
 {
-    const rules::BidLifeLinkSpec linkSpec{link};
     if (link.api != QLatin1String("BidLife")) {
         return false;
     }
+    const auto linkSpec = rules::BidLifeSpec::cached(link);
     if (targetsGone) {
         chain.append(link);
         return true;
@@ -86,11 +86,11 @@ bool expand(const rules::ScriptAbility &link,
                                QStringLiteral("resolve"));
         return true;
     };
-    const rules::ScriptAbility sub = rules::ScriptAbility::parse(face.svars.value(linkSpec.bidSubAbility().trimmed()));
+    const rules::ScriptAbility sub = rules::ScriptAbility::parse(face.svars.value(linkSpec->bidSubAbility));
     if (!sub.isValid()) {
         return refuse(QStringLiteral("this bidding's result effect can't be read; resolve it by hand"));
     }
-    if (linkSpec.hasOtherBidder()) {
+    if (linkSpec->hasOtherBidder) {
         return refuse(QStringLiteral("the bidders of this effect can't be read; resolve it by hand"));
     }
     const QList<Server_Player *> bidders = voteexpand::votersFrom(caster, players);
@@ -114,9 +114,8 @@ bool expand(const rules::ScriptAbility &link,
 
     // The opening bid (no StartBidding$ opens at 0, as Illicit Auction's text does).
     int highBid = 0;
-    const QString start = linkSpec.startBidding().trimmed();
     QStringList keys;
-    if (start.compare(QLatin1String("Any"), Qt::CaseInsensitive) == 0) {
+    if (linkSpec->startIsAny) {
         const int max = kMaxBid;
         if (!ask(amountPrompt(caster, max, QStringLiteral("Start the bidding with a bid of how much life?")), keys)) {
             return true;
@@ -126,12 +125,11 @@ bool expand(const rules::ScriptAbility &link,
         if (!ok || keys.size() != 1 || highBid < 0 || highBid > max) {
             return refuse(QStringLiteral("the opening bid is not a number you can bid; resolve it by hand"));
         }
-    } else if (!start.isEmpty()) {
-        bool ok = false;
-        highBid = start.toInt(&ok);
-        if (!ok || highBid < 0) {
+    } else if (!linkSpec->startBiddingRaw.isEmpty()) {
+        if (!linkSpec->fixedStartBid) {
             return refuse(QStringLiteral("the opening bid can't be read; resolve the bidding by hand"));
         }
+        highBid = *linkSpec->fixedStartBid;
     }
     int high = 0; // index in bidders of the high bidder
     int passes = 0;

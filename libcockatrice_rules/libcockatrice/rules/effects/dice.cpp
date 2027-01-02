@@ -11,7 +11,7 @@
 
 #include <QRegularExpression>
 #include <QSet>
-#include <libcockatrice/rules/link_specs/dice_link_spec.h>
+#include <libcockatrice/rules/effects/dice_params_spec.h>
 
 namespace rules
 {
@@ -505,19 +505,18 @@ void declareRollResults(CardFace &face)
         if (link.api != QLatin1String("RollDice")) {
             continue;
         }
-        QStringList names = {rules::DiceLinkSpec(link).resultSVar().trimmed(),
-                             rules::DiceLinkSpec(link).chosenSVar().trimmed(),
-                             rules::DiceLinkSpec(link).otherSVar().trimmed()};
-        if (rules::DiceLinkSpec(link).evenOddResults().trimmed() == QLatin1String("True")) {
+        const auto params = rules::DiceParamsSpec::cached(link);
+        QStringList names = {params->resultSVar, params->chosenSVar, params->otherSVar};
+        if (params->evenOddResults) {
             names << evenResultsName() << oddResultsName();
         }
-        if (rules::DiceLinkSpec(link).differentResults().trimmed() == QLatin1String("True")) {
+        if (params->differentResults) {
             names << differentResultsName();
         }
-        if (rules::DiceLinkSpec(link).maxRollsResults().trimmed() == QLatin1String("True")) {
+        if (params->maxRollsResults) {
             names << maxRollsName();
         }
-        if (rules::DiceLinkSpec(link).noteDoubles().trimmed() == QLatin1String("True")) {
+        if (params->noteDoubles) {
             names << doublesName();
         }
         for (const QString &name : std::as_const(names)) {
