@@ -897,8 +897,8 @@ QList<EffectStaticLine> effectStaticLines(Server_Game *game, const rules::CardSc
         if (buff.goadedBy >= 0) {
             Server_Player *owner =
                 qobject_cast<Server_Player *>(game->getPlayers().value(buff.targetPlayerId, nullptr));
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            const Server_Card *goaded = table ? table->getCard(buff.targetCardId) : nullptr;
+            const Server_Card *goaded =
+                owner ? serverrules::tableCard(game, owner->getPlayerId(), buff.targetCardId) : nullptr;
             if (goaded) {
                 EffectStaticLine line =
                     effectLine(EffectStaticInfo::GOAD,

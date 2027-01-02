@@ -556,8 +556,8 @@ void resolvearms::runLeaveStep(Server_Game *game,
     };
     auto leavingCards = step.cards;
     for (auto it = leavingCards.begin(); it != leavingCards.end();) {
-        const Server_CardZone *table = it.key().first->getZones().value(ZoneNames::TABLE);
-        const QList<Server_Card *> present = table ? table->getCards() : QList<Server_Card *>();
+        // CR 702.26b: a permanent phased out by an earlier step is treated as no longer on the battlefield.
+        const QList<Server_Card *> present = serverrules::permanentsOf(it.key().first);
         const QSet<Server_Card *> onTable(present.cbegin(), present.cend());
         const qsizetype missing = it.value().removeIf([&](Server_Card *c) { return !onTable.contains(c); });
         if (missing > 0) {
@@ -621,9 +621,9 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 Response::RespOk) {
                 notMoved(QStringLiteral("some cards of %1 could not leave the battlefield; move them by hand")
                              .arg(owner->getPlayerName()));
-                // Undo must not bring back what is still here.
-                const QList<Server_Card *> here = owner->getZones().value(ZoneNames::TABLE)->getCards() +
-                                                  battlefield->getZones().value(ZoneNames::TABLE)->getCards();
+                // Undo must not bring back what is still physically on a battlefield.
+                const QList<Server_Card *> here =
+                    serverrules::tableCardsOf(owner) + serverrules::tableCardsOf(battlefield);
                 QList<QPair<int, Server_Card *>> moved;
                 QList<ResolveSnapshotCard> kept = undoStep.leftBattlefield.mid(0, batchStart);
                 for (const auto &entry : snapped) {
@@ -1308,9 +1308,8 @@ bool staticMaySetBasePt(const QList<Server_Player *> &players,
                         const Server_Card *subject)
 {
     for (const Server_Player *player : players) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            if (permanent->getFaceDown() || permanent->getPhasedOut()) {
+        for (const Server_Card *permanent : serverrules::permanentsOf(player)) {
+            if (permanent->getFaceDown()) {
                 continue;
             }
             const rules::CardFace *held = serverrules::faceOf(library, permanent);
