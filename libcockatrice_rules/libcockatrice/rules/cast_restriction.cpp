@@ -25,6 +25,11 @@ QStringList zoneWords(const QString &text)
 
 CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
 {
+    return parseImpl(ability, false);
+}
+
+CastRestrictionStatic CastRestrictionStatic::parseImpl(const ScriptAbility &ability, bool forEffect)
+{
     CastRestrictionStatic out;
     const QStringList modes = ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts);
     const bool combined = modes.size() > 1;
@@ -282,7 +287,7 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         }
         if (out.who == ValidSelector::PlayerWord::None) {
             out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + playerKey));
-        } else if (out.rememberedCaster) {
+        } else if (out.rememberedCaster && !forEffect) {
             out.reasons.append(QStringLiteral("param:Caster.IsRemembered"));
         }
     }

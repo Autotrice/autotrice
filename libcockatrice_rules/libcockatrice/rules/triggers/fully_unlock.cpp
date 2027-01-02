@@ -5,7 +5,6 @@
 // judged against the Room as it stands on the battlefield; ValidPlayer$ You is the Room's controller (who unlocked
 // it). Secondary$ is bookkeeping. Any other player filter, or no card filter, stays manual.
 
-#include "../refusal_reason.h"
 #include "../trigger_mode.h"
 #include "event_params.h"
 
@@ -23,12 +22,6 @@ void parseFullyUnlock(const ScriptAbility &trigger, TriggerSpec &spec)
     const QString player = trigger.param(QStringLiteral("ValidPlayer")).trimmed();
     if (!player.isEmpty() && player != QLatin1String("You")) {
         spec.unsupported.append(QStringLiteral("trigger-param:FullyUnlock.ValidPlayer"));
-    }
-    if (eventparams::watchZonesSupported(trigger.param(QStringLiteral("TriggerZones")))) {
-        // A graveyard or command zone watcher judges the event like a battlefield one (TriggerSpec::watchZones).
-        settle(spec.unsupported, RefusalReason::fromLegacy(QStringLiteral("trigger-param:FullyUnlock.TriggerZones")));
-    } else {
-        spec.unsupported.append(QStringLiteral("trigger-param:FullyUnlock.TriggerZones"));
     }
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");

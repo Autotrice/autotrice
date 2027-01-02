@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "trigger_mode.h"
 
-#include "refusal_reason.h"
 #include "triggers/event_params.h"
 
 #include <QHash>
@@ -23,12 +22,6 @@ void parseDungeonCompleted(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::DungeonCompleted;
     eventparams::checkParams(trigger, spec, QStringLiteral("DungeonCompleted"),
                              {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
-    if (eventparams::watchZonesSupported(trigger.param(QStringLiteral("TriggerZones")))) {
-        settle(spec.unsupported,
-               RefusalReason::fromLegacy(QStringLiteral("trigger-param:DungeonCompleted.TriggerZones")));
-    } else {
-        spec.unsupported.append(QStringLiteral("trigger-param:DungeonCompleted.TriggerZones"));
-    }
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
         spec.unsupported.append(QStringLiteral("trigger-param:DungeonCompleted.ValidPlayer"));
     }

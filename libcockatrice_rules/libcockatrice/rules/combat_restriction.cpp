@@ -5,7 +5,6 @@
 #include "count_expr.h"
 #include "goad_static.h"
 #include "keyword_grant.h"
-#include "refusal_reason.h"
 #include "rules_primitives.h"
 #include "script_support.h"
 
@@ -386,7 +385,7 @@ DeclaresCombat DeclaresCombat::parse(const ScriptAbility &ability)
     return result;
 }
 
-CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
+CombatRestriction CombatRestriction::parseImpl(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
     CombatRestriction result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode")) {
@@ -668,6 +667,11 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         allowed.insert(QStringLiteral("UnlessDefender"));
         result.defenderNotNearestChosen =
             rest.param(QStringLiteral("DefenderNotNearestToYouInChosenDirection")).trimmed() == QLatin1String("True");
+        if (svars && result.defenderNotNearestChosen) {
+            // A face's own static (not an Effect's) can read the direction its permanent chose as it entered; the
+            // caller checks the face has that choice.
+            allowed.insert(QStringLiteral("DefenderNotNearestToYouInChosenDirection"));
+        }
     }
     if (hosted) {
         // The Continuous part's affected set must be one the server can name. The payment to ignore the static is not
@@ -841,10 +845,33 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
                 costText == QLatin1String("Count$ChosenNumber")) {
                 result.costVar = costText;
             } else {
-                result.reasons.append(
-                    result.cost.unknownTokens.isEmpty() ? QStringList() : QStringList{QStringLiteral("cost:unknown")});
-                if (result.kind == BlockCost && costText == QLatin1String("X")) {
-                    result.reasons.append(QStringLiteral("cost:unknown")); // an X the player must be told the value of
+                // `Cost$ X/Y/Z` (War Cadence) and any named SVar the card defines as a count (Whipgrass Entangler's
+                // `Cost$ WhipgrassClericNum`). The server prices it from the same SVar when the attack is declared.
+                // Counts of the board, the hand size (public; what is in the hand is not) or the source's own
+                // counters; an announced or chosen X is not known here. A `RememberingAttacker$ True` line prices from
+                // the attacker instead, so its `Remembered$CardCounters.<KIND|ALL>` SVar is read there.
+                bool varCostReadable = false;
+                if (svars && !costText.isEmpty() && svars->contains(costText)) {
+                    const QString definition = svars->value(costText).trimmed();
+                    const bool attackerCounters =
+                        result.rememberingAttacker && definition.startsWith(QLatin1String("Remembered$CardCounters."));
+                    if ((definition.startsWith(QLatin1String("Count$Valid ")) ||
+                         definition == QLatin1String(HandSizeX) ||
+                         definition.startsWith(QLatin1String("Count$CardCounters.")) || attackerCounters) &&
+                        (attackerCounters || CountExpr::parseAmount(costText, *svars).isSupported())) {
+                        result.costVar = costText;
+                        result.costFromAttacker = attackerCounters;
+                        varCostReadable = true;
+                    }
+                }
+                if (!varCostReadable) {
+                    result.reasons.append(result.cost.unknownTokens.isEmpty()
+                                              ? QStringList()
+                                              : QStringList{QStringLiteral("cost:unknown")});
+                    if (result.kind == BlockCost && costText == QLatin1String("X")) {
+                        // an X the player must be told the value of
+                        result.reasons.append(QStringLiteral("cost:unknown"));
+                    }
                 }
             }
         } else {
@@ -872,35 +899,14 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     return result;
 }
 
+CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
+{
+    return parseImpl(ability, nullptr);
+}
+
 CombatRestriction CombatRestriction::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
-    CombatRestriction result = parse(ability);
-    if (result.defenderNotNearestChosen) {
-        // A face's own static (not an Effect's) can read the direction its permanent chose as it entered; the caller
-        // checks the face has that choice.
-        settle(result.reasons, RefusalReason::param(QStringLiteral("CantAttack"),
-                                                    QStringLiteral("DefenderNotNearestToYouInChosenDirection")));
-    }
-    const QString var = ability.param(QStringLiteral("Cost")).trimmed();
-    // `Cost$ X/Y/Z` (War Cadence) and any named SVar the card defines as a count (Whipgrass Entangler's
-    // `Cost$ WhipgrassClericNum`). The server prices it from the same SVar when the attack is declared.
-    if ((result.kind != AttackCost && result.kind != BlockCost) || var.isEmpty() || !svars.contains(var)) {
-        return result;
-    }
-    // Counts of the board, the hand size (public; what is in the hand is not) or the source's own counters; an
-    // announced or chosen X is not known here. A `RememberingAttacker$ True` line prices from the attacker instead,
-    // so its `Remembered$CardCounters.<KIND|ALL>` SVar is read there.
-    const QString definition = svars.value(var).trimmed();
-    const bool attackerCounters =
-        result.rememberingAttacker && definition.startsWith(QLatin1String("Remembered$CardCounters."));
-    if ((definition.startsWith(QLatin1String("Count$Valid ")) || definition == QLatin1String(HandSizeX) ||
-         definition.startsWith(QLatin1String("Count$CardCounters.")) || attackerCounters) &&
-        (attackerCounters || CountExpr::parseAmount(var, svars).isSupported())) {
-        result.costVar = var;
-        result.costFromAttacker = attackerCounters;
-        settle(result.reasons, RefusalReason::fromLegacy(QStringLiteral("cost:unknown")));
-    }
-    return result;
+    return parseImpl(ability, &svars);
 }
 
 QString landwalkSelectorText(const QString &keyword)

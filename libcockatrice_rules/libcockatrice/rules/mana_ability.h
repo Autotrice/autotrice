@@ -299,8 +299,10 @@ struct TypeGrant
     StaticCondition condition; ///< the shared gate (Condition$, IsPresent$, CheckSVar$); not conditional when none
     /// @p anyZone: read the line even when its `AffectedZone$` names no battlefield (the server's cross-zone reader,
     /// which matches the card's own zone). The default keeps a line that changes nothing on the battlefield absent.
-    static TypeGrant
-    parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {}, bool anyZone = false);
+    static TypeGrant parse(const ScriptAbility &ability,
+                           const QMap<QString, QString> &svars = {},
+                           bool anyZone = false,
+                           bool allowRemoveLandTypes = false);
 
     /// True when the server can work out what this grant does from the grants before it alone: supported, no gate,
     /// no chosen type, and its `Affected$` reads no type another grant could change. Then a type test on the board
