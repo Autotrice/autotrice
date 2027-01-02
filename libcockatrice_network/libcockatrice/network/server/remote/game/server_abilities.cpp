@@ -927,7 +927,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
     }
     evalScope.reset();
-    Server_Card *token = effectsupport::createAbilityOffer(player, stack, {source->getName(), source->getProviderId()},
+    Server_Card *token = effectsupport::createAbilityOffer(player, stack, effectsupport::offerCardRef(source),
                                                            annotationFor(ability, source->getName()),
                                                            AbilityTokenMark{source, abilityIndex, -1}, ges);
     token->setActiveFace(source->getActiveFace());
@@ -1120,7 +1120,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     }
     evalScope.reset();
     Server_Card *token = effectsupport::createAbilityOffer(
-        player, stack, {source->getName(), source->getProviderId()}, annotationFor(granted.line, source->getName()),
+        player, stack, effectsupport::offerCardRef(source), annotationFor(granted.line, source->getName()),
         AbilityTokenMark{source, rules::kGrantedAbilityOffer, -1, const_cast<Server_Card *>(granted.grantor)}, ges);
     token->setActiveFace(source->getActiveFace());
     token->setOfferedTriggerSvar(grantToken);

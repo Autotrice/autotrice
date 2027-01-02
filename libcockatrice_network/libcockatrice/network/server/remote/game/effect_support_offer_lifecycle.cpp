@@ -639,6 +639,15 @@ QString uncheckedNote(int unchecked)
                      .arg(unchecked);
 }
 
+TokenCardRef offerCardRef(const Server_Card *source)
+{
+    if (!source) {
+        return {};
+    }
+    const QString tokenScript = source->getCopyOf().isEmpty() ? source->getTokenScript() : QString();
+    return {source->getName(), source->getProviderId(), tokenScript};
+}
+
 Server_Card *createAbilityOffer(Server_AbstractPlayer *player,
                                 Server_CardZone *stack,
                                 const TokenCardRef &ref,
