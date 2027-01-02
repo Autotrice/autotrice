@@ -6,6 +6,7 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
@@ -177,6 +178,7 @@ TEST_F(CloneTargetTest, TargetedBecomesACopyOfTheChoicesPick)
               std::string());
     EXPECT_EQ(picked, QString("Test Giant")); // the bear itself is not offered
     ASSERT_EQ(plan.effects.size(), 1);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     GameEventStorage ges;
     QList<ResolveUndoStep> steps;
     plan.effects.first()->execute(ges, steps);
@@ -184,7 +186,11 @@ TEST_F(CloneTargetTest, TargetedBecomesACopyOfTheChoicesPick)
     EXPECT_TRUE(bear->isTempCopy());
     EXPECT_TRUE(giant->getCopyOf().isEmpty());
     const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
-    handler->undo(game, steps.first(), ges);
+    EXPECT_TRUE(handler->checkUndo(game, steps.first()).isEmpty());
+    QString reason;
+    ASSERT_TRUE(
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game)).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
 }
 
@@ -292,7 +298,7 @@ TEST_F(CloneTargetTest, TargetedRefusesWhenBecomerIsLeavingButSnapshotsLeavingCo
         ctx.targetCard = bear;
         ctx.targetZone = ZoneNames::TABLE;
         ctx.targetController = players[0];
-        ctx.isLeaving = [leaving](const Server_Card *c) { return c == leaving; };
+        ctx.setLeaving([leaving](const Server_Card *c) { return c == leaving; });
         ctx.ask = [](const PromptSpec &spec, QStringList &keys) {
             keys = {spec.options.last().key};
             return true;
@@ -411,8 +417,10 @@ TEST_F(CloneTargetTest, UndoOfACopyOfACopyRestoresTheEarlierCopyAndItsModsExactl
                        nullptr, bear, {}, first, nullptr)
                   .toStdString(),
               std::string());
+    const gamestate::GameStateSnapshot beforeFirst = gamestate::GameStateSnapshot::capture(game);
     QList<ResolveUndoStep> firstSteps;
     first.effects.first()->execute(ges, firstSteps);
+    const gamestate::GameStateSnapshot afterFirst = gamestate::GameStateSnapshot::capture(game);
     const QString copiedFirst = bear->getCopyOf();
     ASSERT_FALSE(copiedFirst.isEmpty());
     const CardRulesState::CopyMods modsFirst = bear->getCopyMods();
@@ -426,14 +434,21 @@ TEST_F(CloneTargetTest, UndoOfACopyOfACopyRestoresTheEarlierCopyAndItsModsExactl
                        nullptr, bear, {}, second, nullptr)
                   .toStdString(),
               std::string());
+    const gamestate::GameStateSnapshot beforeSecond = gamestate::GameStateSnapshot::capture(game);
     QList<ResolveUndoStep> secondSteps;
     second.effects.first()->execute(ges, secondSteps);
+    const gamestate::GameStateSnapshot afterSecond = gamestate::GameStateSnapshot::capture(game);
     EXPECT_TRUE(bear->getCopyMods().addTypes.isEmpty());
-    handler->undo(game, secondSteps.first(), ges);
+    EXPECT_TRUE(handler->checkUndo(game, secondSteps.first()).isEmpty());
+    QString reason;
+    ASSERT_TRUE(gamestate::GameStateDelta::diff(beforeSecond, afterSecond).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_EQ(bear->getCopyOf(), copiedFirst);
     EXPECT_EQ(bear->getCopyMods().addTypes, modsFirst.addTypes);
     EXPECT_FALSE(bear->isTempCopy());
-    handler->undo(game, firstSteps.first(), ges);
+    EXPECT_TRUE(handler->checkUndo(game, firstSteps.first()).isEmpty());
+    ASSERT_TRUE(gamestate::GameStateDelta::diff(beforeFirst, afterFirst).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
     EXPECT_TRUE(bear->getCopyMods().isEmpty());
 }
@@ -517,10 +532,15 @@ TEST_F(CloneTargetTest, UndoOfASecondSameTimeCopyBringsTheFirstBackWithItsCopyMo
                        nullptr, bear, {}, second, nullptr)
                   .toStdString(),
               std::string());
+    const gamestate::GameStateSnapshot before2 = gamestate::GameStateSnapshot::capture(game);
     QList<ResolveUndoStep> steps2;
     second.effects.first()->execute(ges, steps2);
     ASSERT_TRUE(bear->isTempCopy());
-    handler->undo(game, steps2.first(), ges);
+    EXPECT_TRUE(handler->checkUndo(game, steps2.first()).isEmpty());
+    QString reason;
+    ASSERT_TRUE(
+        gamestate::GameStateDelta::diff(before2, gamestate::GameStateSnapshot::capture(game)).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_EQ(bear->getCopyOf(), copiedFirst);
     EXPECT_EQ(bear->getCopyMods().addTypes, modsFirst.addTypes);
     EXPECT_EQ(bear->getAnnotation(), noteFirst);

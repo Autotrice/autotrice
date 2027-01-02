@@ -6,6 +6,8 @@
 
 #include "notice_state_test_fixture.h"
 
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/event_create_token.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 
 namespace
@@ -74,4 +76,43 @@ TEST_F(AnnotationFieldsTest, TheOfferCountIsSentOnTheEventAndTheSnapshot)
     offerOn(players[0])->getInfo(&info, false);
     EXPECT_NE(info.annotation().find(" x2"), std::string::npos);
     EXPECT_EQ(info.annotation_text().find(" x2"), std::string::npos);
+}
+
+TEST_F(AnnotationFieldsTest, CreateTokenEmitsOwnerPlayerIdAndOfferCount)
+{
+    startGame();
+    uis[1]->seen.clear();
+    GameCommand createCmd;
+    auto *token = createCmd.MutableExtension(Command_CreateToken::ext);
+    token->set_zone("table");
+    token->set_card_name("Test Token");
+    token->set_color("g");
+    token->set_pt("1/1");
+    token->set_annotation("Owner: B\nkeep");
+    ASSERT_EQ(command(players[0], createCmd), Response::RespOk);
+
+    ASSERT_NE(put(players[0], QStringLiteral("Test Watcher"), ZoneNames::TABLE), nullptr);
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    move(players[0], bear, ZoneNames::HAND, ZoneNames::TABLE);
+
+    bool sawOwned = false;
+    bool sawOffer = false;
+    for (const GameEvent &event : uis[1]->seen) {
+        if (!event.HasExtension(Event_CreateToken::ext)) {
+            continue;
+        }
+        const auto &created = event.GetExtension(Event_CreateToken::ext);
+        if (created.card_name() == "Test Token") {
+            sawOwned = true;
+            EXPECT_EQ(created.owner_player_id(), pid(1));
+            EXPECT_FALSE(created.has_offer_count());
+        } else if (created.ability_token()) {
+            sawOffer = true;
+            EXPECT_EQ(created.offer_count(), 1);
+            EXPECT_EQ(created.owner_player_id(), -1);
+            EXPECT_FALSE(created.has_owner_player_id());
+        }
+    }
+    EXPECT_TRUE(sawOwned);
+    EXPECT_TRUE(sawOffer);
 }

@@ -24,4 +24,7 @@ message Event_CreateToken {
     // Never set for a face-down token. See ServerInfo_Card.token_script.
     optional string token_script = 15;
     optional string types = 16;
+    // web#856: see ServerInfo_Card.offer_count and owner_player_id.
+    optional sint32 offer_count = 17;
+    optional sint32 owner_player_id = 18 [default = -1];
 }

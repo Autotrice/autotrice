@@ -3,48 +3,33 @@
 #include "server_cast_preview.h"
 
 #include "server_card.h"
-#include "server_eval_cache.h"
+#include "server_cardzone.h"
 
-CastPreviewOverlay::CastPreviewOverlay(Server_Game *game, Server_Card *card) : game(game), card(card)
+#include <libcockatrice/utility/zone_names.h>
+
+namespace
 {
+thread_local CastPreviewOverlay *t_activePreview = nullptr;
+} // namespace
+
+CastPreviewOverlay::CastPreviewOverlay(const Server_Card *card, State initial)
+    : card(card), prev(t_activePreview), overrides(std::move(initial))
+{
+    t_activePreview = this;
 }
 
 CastPreviewOverlay::~CastPreviewOverlay()
 {
-    if (!card) {
+    if (t_activePreview == this) {
+        t_activePreview = prev;
         return;
     }
-    bool changed = false;
-    if (bestowedHeld && (card->castAs().mode == CastMode::Bestow) != wasBestowed) {
-        wasBestowed ? card->setCastMode(CastMode::Bestow) : card->clearCastMode(CastMode::Bestow);
-        changed = true;
+    for (CastPreviewOverlay **slot = &t_activePreview; *slot; slot = &(*slot)->prev) {
+        if (*slot == this) {
+            *slot = prev;
+            break;
+        }
     }
-    if (prototypedHeld && (card->castAs().mode == CastMode::Prototype) != wasPrototyped) {
-        wasPrototyped ? card->setCastMode(CastMode::Prototype) : card->clearCastMode(CastMode::Prototype);
-        changed = true;
-    }
-    if (castInfoHeld) {
-        card->setCastInfo(savedZone, savedTax);
-        changed = true;
-    }
-    if (faceHeld) {
-        card->setActiveFace(savedFace);
-        changed = true;
-    }
-    if (changed) {
-        invalidate();
-    }
-}
-
-void CastPreviewOverlay::watchMarks()
-{
-    if (!card) {
-        return;
-    }
-    wasBestowed = card->castAs().mode == CastMode::Bestow;
-    wasPrototyped = card->castAs().mode == CastMode::Prototype;
-    bestowedHeld = true;
-    prototypedHeld = true;
 }
 
 void CastPreviewOverlay::previewCastInfo(const QString &fromZone, int taxOwed)
@@ -52,13 +37,8 @@ void CastPreviewOverlay::previewCastInfo(const QString &fromZone, int taxOwed)
     if (!card) {
         return;
     }
-    if (!castInfoHeld) {
-        savedZone = card->getCastFromZone();
-        savedTax = card->getCastTaxOwed();
-        castInfoHeld = true;
-    }
-    card->setCastInfo(fromZone, taxOwed);
-    invalidate();
+    overrides.castFromZone = fromZone;
+    overrides.castTaxOwed = taxOwed;
 }
 
 void CastPreviewOverlay::previewFace(const QString &face)
@@ -66,38 +46,115 @@ void CastPreviewOverlay::previewFace(const QString &face)
     if (!card) {
         return;
     }
-    if (!faceHeld) {
-        savedFace = card->getActiveFace();
-        faceHeld = true;
+    overrides.activeFace = face;
+}
+
+void CastPreviewOverlay::previewBestowed()
+{
+    if (!card) {
+        return;
     }
-    card->setActiveFace(face);
-    invalidate(); // the printed face is cached per card
+    overrides.castMode = CastMode::Bestow;
 }
 
-void CastPreviewOverlay::keepBestowed()
+void CastPreviewOverlay::previewPrototyped()
 {
-    bestowedHeld = false;
+    if (!card) {
+        return;
+    }
+    overrides.castMode = CastMode::Prototype;
 }
 
-void CastPreviewOverlay::keepPrototyped()
+bool CastPreviewOverlay::isOverlaid(const Server_Card *card)
 {
-    prototypedHeld = false;
+    if (!card || !t_activePreview) {
+        return false;
+    }
+    for (const CastPreviewOverlay *cur = t_activePreview; cur; cur = cur->prev) {
+        if (cur->card == card && cur->overrides.hasOverride()) {
+            return true;
+        }
+    }
+    return false;
 }
 
-void CastPreviewOverlay::keepFace()
+bool CastPreviewOverlay::anyTableCardOverlaid()
 {
-    faceHeld = false;
+    if (!t_activePreview) {
+        return false;
+    }
+    for (const CastPreviewOverlay *cur = t_activePreview; cur; cur = cur->prev) {
+        if (cur->card && cur->overrides.hasOverride()) {
+            const Server_CardZone *zone = cur->card->getZone();
+            if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+QString CastPreviewOverlay::castFromZoneOf(const Server_Card *card)
+{
+    if (!card) {
+        return {};
+    }
+    for (const CastPreviewOverlay *cur = t_activePreview; cur; cur = cur->prev) {
+        if (cur->card == card && cur->overrides.castFromZone) {
+            return *cur->overrides.castFromZone;
+        }
+    }
+    return card->getCastFromZone();
+}
+
+int CastPreviewOverlay::castTaxOwedOf(const Server_Card *card)
+{
+    if (!card) {
+        return 0;
+    }
+    for (const CastPreviewOverlay *cur = t_activePreview; cur; cur = cur->prev) {
+        if (cur->card == card && cur->overrides.castTaxOwed) {
+            return *cur->overrides.castTaxOwed;
+        }
+    }
+    return card->getCastTaxOwed();
+}
+
+QString CastPreviewOverlay::activeFaceOf(const Server_Card *card)
+{
+    if (!card) {
+        return {};
+    }
+    for (const CastPreviewOverlay *cur = t_activePreview; cur; cur = cur->prev) {
+        if (cur->card == card && cur->overrides.activeFace) {
+            return *cur->overrides.activeFace;
+        }
+    }
+    return card->getActiveFace();
+}
+
+CastMode CastPreviewOverlay::castModeOf(const Server_Card *card)
+{
+    if (!card) {
+        return CastMode::Normal;
+    }
+    for (const CastPreviewOverlay *cur = t_activePreview; cur; cur = cur->prev) {
+        if (cur->card == card && cur->overrides.castMode) {
+            return *cur->overrides.castMode;
+        }
+    }
+    return card->castAs().mode;
 }
 
 QString CastPreviewOverlay::faceBeforePreview() const
 {
-    if (faceHeld) {
-        return savedFace;
+    if (!card) {
+        return {};
     }
-    return card ? card->getActiveFace() : QString();
-}
-
-void CastPreviewOverlay::invalidate() const
-{
-    serverrules::invalidateActiveEvalCache(game);
+    for (const CastPreviewOverlay *cur = prev; cur; cur = cur->prev) {
+        if (cur->card == card && cur->overrides.activeFace) {
+            return *cur->overrides.activeFace;
+        }
+    }
+    return card->getActiveFace();
 }

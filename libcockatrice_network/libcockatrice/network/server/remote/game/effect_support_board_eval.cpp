@@ -645,7 +645,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
     QHash<const Server_Player *, QHash<QString, QList<const Server_Card *>>> arriving;
     QSet<const Server_Card *> departed;
     QSet<const Server_Card *> blank; // placed, but nothing about it is trusted
-    if (ctx.isLeaving) {
+    if (ctx.hasLeaving()) {
         for (Server_Player *player : ctx.players) {
             for (const Server_Card *card : serverrules::permanentsOf(player)) {
                 if (!ctx.leaving(card)) {

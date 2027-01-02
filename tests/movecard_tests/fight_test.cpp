@@ -419,10 +419,19 @@ TEST(FightPlanContext, LeavingIsFalseWhenTheContextHasNoIsLeaving)
 {
     // A context built without isLeaving (a replacement body's) must answer false, not throw bad_function_call.
     EffectPlanContext bare;
+    EXPECT_FALSE(bare.hasLeaving());
     EXPECT_FALSE(bare.leaving(nullptr));
     EffectPlanContext marked;
-    marked.isLeaving = [](const Server_Card *c) { return c == nullptr; };
+    marked.setLeaving([](const Server_Card *c) { return c == nullptr; });
+    EXPECT_TRUE(marked.hasLeaving());
     EXPECT_TRUE(marked.leaving(nullptr));
+    EffectPlanContext copied;
+    copied.copyLeavingFrom(marked);
+    EXPECT_TRUE(copied.hasLeaving());
+    EXPECT_TRUE(copied.leaving(nullptr));
+    copied.clearLeaving();
+    EXPECT_FALSE(copied.hasLeaving());
+    EXPECT_FALSE(copied.leaving(nullptr));
 }
 
 TEST(FightPlanContext, LiveSubjectsKeepsEveryCardWhenTheContextHasNoIsLeaving)
@@ -437,7 +446,7 @@ TEST(FightPlanContext, LiveSubjectsKeepsEveryCardWhenTheContextHasNoIsLeaving)
     EXPECT_TRUE(effectsupport::liveSubjects(bare, {target}, effectsupport::LeavingPolicy::Skip, "x", kept).isEmpty());
     EXPECT_EQ(kept.size(), 1);
     EffectPlanContext marked;
-    marked.isLeaving = [fake](const Server_Card *c) { return c == fake; };
+    marked.setLeaving([fake](const Server_Card *c) { return c == fake; });
     EXPECT_TRUE(effectsupport::liveSubjects(marked, {target}, effectsupport::LeavingPolicy::Skip, "x", kept).isEmpty());
     EXPECT_EQ(kept.size(), 0);
 }

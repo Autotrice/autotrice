@@ -14,6 +14,7 @@
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_cast_preview.h"
 #include "server_combat_restrictions.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
@@ -215,7 +216,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
     const Server_CardZone *zone = card->getZone();
     Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
     const bool canCache = !serverrules::readingHalfway() && !keywordWalkActive() && !abilityLossWalkActive() &&
-                          !serverrules::isGrantingTypes();
+                          !serverrules::isGrantingTypes() && !CastPreviewOverlay::isOverlaid(card);
     serverrules::BoardEvalCache *cache = (canCache && game) ? serverrules::activeEvalCache(game, library) : nullptr;
     const serverrules::FactsKey key = serverrules::factsKey(card);
     const serverrules::WalkReads reads;
@@ -5749,7 +5750,7 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
             }
             case ResolveUndoStep::Life:
                 if (Server_Player *p = findLivePlayer(game, step.playerId)) {
-                    p->changeLife(-step.lifeDelta, ges, false, true);
+                    p->changeLife(Server_Player::UndoBypass{}, -step.lifeDelta, ges);
                 }
                 break;
             case ResolveUndoStep::Draw: {

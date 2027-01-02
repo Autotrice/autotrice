@@ -506,24 +506,18 @@ TEST(BlockGuardTest, EotBuffsAndEndStepDutiesRouteThroughSharedHelpers)
 TEST(BlockGuardTest, LeavingChecksUseCtxLeaving)
 {
     static const QRegularExpression rawCall(QStringLiteral(R"(\bisLeaving\s*\()"));
-    const QMap<QString, AllowEntry> allowedCall = {
-        {QStringLiteral("effect_handler.h"), {1, "EffectPlanContext::leaving() itself"}},
-    };
-    expectExactCounts("raw isLeaving() call", scanCodeCounts(gameFiles(), rawCall), allowedCall);
+    expectExactCounts("raw isLeaving() call", scanCodeCounts(gameFiles(), rawCall), {});
 
     static const QRegularExpression anyRef(QStringLiteral(R"(\bisLeaving\b)"));
-    const QMap<QString, AllowEntry> allowedAny = {
-        {QStringLiteral("defined_resolver.cpp"), {1, "clears field on derived host context"}},
-        {QStringLiteral("effect_handler.h"), {3, "field declaration and leaving() wrapper"}},
-        {QStringLiteral("effect_support_board_eval.cpp"), {1, "checks whether context carries leaving predicate"}},
-        {QStringLiteral("effects/alter_attribute_handler.cpp"), {1, "clears field on derived plot context"}},
-        {QStringLiteral("effects/guarded_effect.h"), {1, "installs false predicate on fresh guard context"}},
-        {QStringLiteral("effects/make_card_handler.cpp"), {1, "clears field on derived name context"}},
-        {QStringLiteral("effects/replacement_body.cpp"), {2, "copies outer predicate to body context"}},
-        {QStringLiteral("effects/resolve_segment.cpp"), {1, "installs resolver leaving predicate"}},
-        {QStringLiteral("effects/zone_handler.cpp"), {1, "checks whether context carries leaving predicate"}},
+    expectExactCounts("EffectPlanContext::isLeaving reference", scanCodeCounts(gameFiles(), anyRef), {});
+
+    static const QRegularExpression privateField(QStringLiteral(R"(\bleavingPredicate\b)"));
+    const QMap<QString, AllowEntry> allowedField = {
+        {QStringLiteral("effect_handler.h"),
+         {8, "private EffectPlanContext::leavingPredicate declaration and its safe accessors"}},
     };
-    expectExactCounts("EffectPlanContext::isLeaving reference", scanCodeCounts(gameFiles(), anyRef), allowedAny);
+    expectExactCounts("EffectPlanContext::leavingPredicate access", scanCodeCounts(gameFiles(), privateField),
+                      allowedField);
 }
 
 TEST(BlockGuardTest, ZoneWordsReadTheSharedTableAndNoRawTableLiteral)
@@ -695,16 +689,33 @@ TEST(BlockGuardTest, NoticesTokensCountersAndTapsRouteThroughTheirBlocks)
     };
     expectExactCounts("raw Command_SetCardCounter", scanCodeCounts(files, rawCmdCounter), allowedCmdCounter);
 
-    // Direct Server_Player::changeLife calls (latching until UndoBypass tag lands after server_mana.cpp parallel work).
-    static const QRegularExpression directChangeLife(QStringLiteral(R"(->changeLife\s*\()"));
-    const QMap<QString, AllowEntry> allowedChangeLife = {
-        {QStringLiteral("effects/life_handler.cpp"), {1, "undoLifeStep (undo=true)"}},
-        {QStringLiteral("server_combat.cpp"), {1, "CombatResolver::undo (undo=true)"}},
+    // Direct Server_Player::changeLife calls: undo reverts must pass Server_Player::UndoBypass.
+    static const QRegularExpression untaggedChangeLife(
+        QStringLiteral(R"(->changeLife\s*\((?!\s*(?:Server_Player::)?UndoBypass\b))"));
+    const QMap<QString, AllowEntry> allowedUntaggedChangeLife = {
         {QStringLiteral("server_mana.cpp"),
-         {1, "reverts alt life gain; deferred while server_mana.cpp has parallel work"}},
+         {1, "reverts alt life gain with undo=false; switching to UndoBypass changes event/history behavior"}},
         {QStringLiteral("server_mutators.cpp"), {1, "mutators::changeLife itself"}},
     };
-    expectExactCounts("direct ->changeLife(", scanCodeCounts(files, directChangeLife), allowedChangeLife);
+    expectExactCounts("untagged direct ->changeLife(", scanCodeCounts(files, untaggedChangeLife),
+                      allowedUntaggedChangeLife);
+
+    static const QRegularExpression taggedChangeLife(
+        QStringLiteral(R"(->changeLife\s*\(\s*(?:Server_Player::)?UndoBypass\b)"));
+    const QMap<QString, AllowEntry> allowedTaggedChangeLife = {
+        {QStringLiteral("effects/life_handler.cpp"), {1, "undoLifeStep (UndoBypass)"}},
+        {QStringLiteral("server_combat.cpp"), {1, "CombatResolver::undo (UndoBypass)"}},
+    };
+    expectExactCounts("UndoBypass ->changeLife(", scanCodeCounts(files, taggedChangeLife), allowedTaggedChangeLife);
+
+    static const QRegularExpression undoBypassRef(QStringLiteral(R"(\bUndoBypass\b)"));
+    const QMap<QString, AllowEntry> allowedUndoBypass = {
+        {QStringLiteral("effects/life_handler.cpp"), {1, "undoLifeStep (UndoBypass)"}},
+        {QStringLiteral("server_combat.cpp"), {1, "CombatResolver::undo (UndoBypass)"}},
+        {QStringLiteral("server_player.cpp"), {1, "UndoBypass changeLife overload definition"}},
+        {QStringLiteral("server_player.h"), {3, "UndoBypass tag definition and overload declaration"}},
+    };
+    expectExactCounts("UndoBypass reference", scanCodeCounts(files, undoBypassRef), allowedUndoBypass);
 }
 
 } // namespace

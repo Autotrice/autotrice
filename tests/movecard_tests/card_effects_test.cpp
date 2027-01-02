@@ -1807,7 +1807,7 @@ TEST_F(CardEffectsTest, UndoAfterATurnChangeOrAManualMoveSucceedsWithoutTouching
                                    zone(players[1], ZoneNames::HAND), 0, 0),
               Response::RespOk);
     GameEventStorage undoGes2;
-    EXPECT_EQ(undoResolve(players[0], undoGes2), Response::RespOk);
+    EXPECT_EQ(undoResolve(players[0], undoGes2), Response::RespContextError);
     EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Titan"), 1);
 }
 

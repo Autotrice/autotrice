@@ -1224,8 +1224,13 @@ bool expandRepeat(ExpansionState &state, const rules::ScriptAbility &link, int d
 {
     const qsizetype passStart = state.chain.size();
     bool lazy = false;
-    EffectPlanContext repeatContext{state.game, state.caster,         &state.library,
-                                    state.card, &state.expandedSvars, state.sourcePermanent};
+    EffectPlanContext repeatContext;
+    repeatContext.game = state.game;
+    repeatContext.caster = state.caster;
+    repeatContext.library = &state.library;
+    repeatContext.spell = state.card;
+    repeatContext.svars = &state.expandedSvars;
+    repeatContext.sourcePermanent = state.sourcePermanent;
     repeatContext.plannedAscend = state.spellAscends;
     if (state.lateRepeatGate) {
         repeatContext.remembered = &state.expansionRemembered; // the number an earlier ChooseNumber picked

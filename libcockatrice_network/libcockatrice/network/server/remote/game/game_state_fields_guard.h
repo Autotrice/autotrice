@@ -257,6 +257,19 @@ static_assert(HasAllOfferedMemberFields<OfferedMember>,
               "OfferedMember gained or lost a field: update same(OfferedMember) in game_state_same.h and the field "
               "list in game_state_fields_guard.h");
 
+template <class T>
+concept HasAllCardOfferStateFields = requires(const T &s) {
+    [](const T &x) {
+        const auto &[offeredTrigger, offeredTriggerSvar, offeredTriggerSource, offeredEvent, spawnerEvent,
+                     spawnerEventSet, offeredQueue, offeredOriginId, offeredChosenPlayerId, offeredAbility,
+                     riderActivationIndex, offeredActivationKinds, offeredCantCopy, originalHost] = x;
+    }(s);
+};
+
+static_assert(HasAllCardOfferStateFields<CardOfferState>,
+              "CardOfferState gained or lost a field: update same(CardOfferState) in game_state_same.h, "
+              "reconcileCardOfferState in game_state_snapshot.cpp, and the field list in game_state_fields_guard.h");
+
 // CopyMods inherits from CopyTypeChange, so C++20 structured bindings cannot bind both base and derived fields in one
 // pattern. CopyTypeChange is guarded directly below and same(CopyMods) delegates to CopyMods::operator== (defaulted).
 template <class T>

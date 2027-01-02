@@ -7,6 +7,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_cast_options.h"
+#include "server_cast_preview.h"
 #include "server_combat.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
@@ -1048,7 +1049,7 @@ bool PlayPermissionBook::castPermittedOf(int playerId, const Server_Card *spell)
         return false;
     }
     if (zone->getName() == QLatin1String(ZoneNames::STACK)) {
-        const QString fromZone = spell->getCastFromZone();
+        const QString fromZone = CastPreviewOverlay::castFromZoneOf(spell);
         for (const SpendAllowance &a : castSpends) {
             if (a.playerId == playerId && a.card == spell && a.zone == fromZone &&
                 spell->getZoneChanges() == a.zoneChanges + 1) {
@@ -1093,7 +1094,7 @@ bool castFlashThroughPriceOnlyStatic(Server_Game *game,
         return false;
     }
     // Where the spell is cast from: its own zone, or the zone it was put on the stack from.
-    const QString originZone = spellZone == ZoneNames::STACK ? spell->getCastFromZone() : spellZone;
+    const QString originZone = spellZone == ZoneNames::STACK ? CastPreviewOverlay::castFromZoneOf(spell) : spellZone;
     // A price-only line (`MayPlayDontGrantZonePermissions$`) lists no permission, so the flash it names is read here,
     // from the lines of the battlefield and of the spell itself. Nothing is stored: it ends with the host.
     auto grants = [&](Server_Player *host, const Server_Card *source, const QString &hostZoneName) {
@@ -1581,7 +1582,7 @@ CastPrice castPriceThroughStatic(Server_Game *game,
     if (!game->getAutomateCardEffects() || !spell) {
         return price;
     }
-    const QString from = spell->getCastFromZone();
+    const QString from = CastPreviewOverlay::castFromZoneOf(spell);
     if (from != ZoneNames::GRAVE && from != ZoneNames::EXILE && from != ZoneNames::DECK &&
         from != ZoneNames::SIDEBOARD) {
         return price;
@@ -1717,8 +1718,11 @@ QList<CastOption> castPermissionOptions(Server_Game *game,
     if (from.isEmpty() && card->getZone()) {
         from = card->getZone()->getName();
     }
-    if (from == QLatin1String(ZoneNames::STACK) && !card->getCastFromZone().isEmpty()) {
-        from = card->getCastFromZone();
+    if (from == QLatin1String(ZoneNames::STACK)) {
+        const QString castFrom = CastPreviewOverlay::castFromZoneOf(card);
+        if (!castFrom.isEmpty()) {
+            from = castFrom;
+        }
     }
     if (from == QLatin1String(ZoneNames::STACK)) {
         from = QLatin1String(ZoneNames::HAND);

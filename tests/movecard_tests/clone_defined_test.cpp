@@ -6,6 +6,7 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
@@ -180,13 +181,17 @@ TEST_F(CloneDefinedTest, RememberedCardInTheGraveyardIsCopiedAndUndoGivesItBack)
     EffectPlan plan;
     ASSERT_EQ(planClone(*this, "DB$ Clone | Defined$ Remembered", bear, f, plan).toStdString(), std::string());
     ASSERT_EQ(plan.effects.size(), 1);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     QList<ResolveUndoStep> steps;
     run(*this, plan, steps);
     EXPECT_EQ(bear->getCopyOf(), QString("Test Giant"));
     EXPECT_FALSE(bear->isTempCopy());
     ASSERT_EQ(steps.size(), 1);
-    GameEventStorage ges;
-    EffectHandlerRegistry::instance().find("Clone")->undo(game, steps.first(), ges);
+    EXPECT_TRUE(EffectHandlerRegistry::instance().find("Clone")->checkUndo(game, steps.first()).isEmpty());
+    const gamestate::GameStateDelta delta =
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game));
+    QString reason;
+    ASSERT_TRUE(delta.reconcile(game, &reason)) << reason.toStdString();
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
 }
 
@@ -253,12 +258,16 @@ TEST_F(CloneDefinedTest, ImprintedCardIsCopiedWithTheLinksExceptions)
                         bear, f, plan)
                   .toStdString(),
               std::string());
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     QList<ResolveUndoStep> steps;
     run(*this, plan, steps);
     EXPECT_EQ(bear->getCopyOf(), QString("Test Giant"));
     EXPECT_TRUE(bear->getCopyMods().setsPower);
-    GameEventStorage ges;
-    EffectHandlerRegistry::instance().find("Clone")->undo(game, steps.first(), ges);
+    EXPECT_TRUE(EffectHandlerRegistry::instance().find("Clone")->checkUndo(game, steps.first()).isEmpty());
+    const gamestate::GameStateDelta delta =
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game));
+    QString reason;
+    ASSERT_TRUE(delta.reconcile(game, &reason)) << reason.toStdString();
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
     EXPECT_FALSE(bear->getCopyMods().setsPower);
 }
@@ -340,13 +349,17 @@ TEST_F(CloneDefinedTest, GainThisAbilityOnTheTriggerLineKeepsTheTrigger)
     (void)giant;
     EffectPlan plan;
     ASSERT_EQ(planClone(*this, f.svars.value("TrigCopy"), host, f, plan).toStdString(), std::string());
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     QList<ResolveUndoStep> steps;
     run(*this, plan, steps);
     const QString granted = host->getCopyMods().grantedAbility;
     EXPECT_TRUE(granted.contains("T:Mode$ Phase")) << granted.toStdString();
     EXPECT_TRUE(granted.contains("SVar:TrigCopy:AB$ Clone")) << granted.toStdString();
-    GameEventStorage ges;
-    EffectHandlerRegistry::instance().find("Clone")->undo(game, steps.first(), ges);
+    EXPECT_TRUE(EffectHandlerRegistry::instance().find("Clone")->checkUndo(game, steps.first()).isEmpty());
+    const gamestate::GameStateDelta delta =
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game));
+    QString reason;
+    ASSERT_TRUE(delta.reconcile(game, &reason)) << reason.toStdString();
     EXPECT_TRUE(host->getCopyMods().grantedAbility.isEmpty());
 }
 

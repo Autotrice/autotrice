@@ -831,6 +831,40 @@ bool attachmentsAddUp(const QHash<Server_Card *, Server_CardState> &cards,
     return true;
 }
 
+/// Highest card id currently held by @p playerId (in that player's zones, owned by that player, or stashed/merged
+/// into one of those cards), ignoring cards in @p excluded. -1 when none.
+int maxLiveCardId(const Server_Game *game, int playerId, const QSet<Server_Card *> &excluded)
+{
+    QSet<const Server_Card *> seen;
+    QList<const Server_Card *> pending;
+    const auto visit = [&](const Server_Card *card) {
+        if (card && !excluded.contains(const_cast<Server_Card *>(card)) && !seen.contains(card)) {
+            seen.insert(card);
+            pending.append(card);
+        }
+    };
+    for (const Server_AbstractPlayer *player : game->getPlayers()) {
+        const bool isPlayersZone = player->getPlayerId() == playerId;
+        for (const Server_CardZone *zone : player->getZones()) {
+            for (const Server_Card *card : zone->getCards()) {
+                if (isPlayersZone || (card && card->getOwnerPlayerId() == playerId)) {
+                    visit(card);
+                }
+            }
+        }
+    }
+    int maxId = -1;
+    while (!pending.isEmpty()) {
+        const Server_Card *card = pending.takeLast();
+        maxId = qMax(maxId, card->getId());
+        visit(Access::stashOf(card));
+        for (const Server_Card *merged : card->getMergedCards()) {
+            visit(merged);
+        }
+    }
+    return maxId;
+}
+
 /// Writes the given before-values back in place. Validates first: nothing changes unless every card, zone and player
 /// is there to write to. @p entry is null when a whole snapshot is restored, which names every card itself.
 bool writeBack(Server_Game *game,
@@ -1336,11 +1370,16 @@ bool writeBack(Server_Game *game,
             }
         }
     }
+    const QSet<Server_Card *> retiringSet(toRetire.cbegin(), toRetire.cend());
     for (auto it = players.constBegin(); it != players.constEnd(); ++it) {
         Server_AbstractPlayer *player = all.value(it.key());
         const PlayerDelta &delta = it.value();
         if (delta.ap) {
-            Access::restoreScalars(*player, *delta.ap);
+            AbstractPlayerScalars ap = *delta.ap;
+            // #4693: keep nextCardId above every id still in use by this player (including cards kept from later
+            // actions), so apply and reconcile share one rule and never hand out a duplicate id.
+            ap.nextCardId = qMax(ap.nextCardId, maxLiveCardId(game, it.key(), retiringSet) + 1);
+            Access::restoreScalars(*player, ap);
         }
         if (delta.arrows) {
             Access::restoreArrows(*player, *delta.arrows);
@@ -2255,6 +2294,246 @@ template <class T> T reconcileCardField(const T &before, const T &after, const T
     return before;
 }
 
+/// Reconciles CardRulesState field-by-field so a hand-written undo step touching one field (e.g. phasedOut or
+/// damage) does not suppress restoring the rest of the card's rules state. Fields intentionally excluded from
+/// same(CardRulesState) in game_state_same.h stay at @p now.
+CardRulesState reconcileCardRulesState(const CardRulesState &before,
+                                       const CardRulesState &after,
+                                       const CardRulesState &base,
+                                       const CardRulesState &now)
+{
+    [[maybe_unused]] const auto
+        &[activeFace_, summoningSick_, controlStamp_, hasteReported_, exiledByReported_, eotBuffsReported_,
+          grantedKeywordsReported_, attackGoadedBy_, attackGoadedByIds_, attackMustAttack_, attackGoadedByReported_,
+          attackMustAttackReported_, manaReported_, manaReportedValid_, damage_, copyOf_, departedCopyOf_,
+          departedZoneChanges_, departedAttachedTo_, departedAttachedToZoneChanges_, departedAttachedToHostZoneChanges_,
+          copyMods_, tempCopy_, tempCopyDuration_, tempBeforeCopyOf_, tempBeforeNote_, tempBeforeMods_,
+          etbReplacementApplied_, etbCountersApplied_, enteredWith_, monstrous_, ringBearer_, gainedTriggers_,
+          chosenType_, chosenColor_, notedMana_, chosenPlayerId_, chosenName_, chosenNameSecret_, chosenNames_,
+          chosenNumber_, chosenNumberSecret_, chosenParity_, chosenParitySequence_, pendingEnterDraw_, chosenMode_,
+          pairedWith_, charmPicks_, chosenCards_, imprintedCards_, rememberedCards_, rememberedPlayers_,
+          rememberedKnown_, rememberedMissed_, departedMemory_, departedStats_, notedCards_, castFromZone_,
+          castTaxOwed_, castInOwnMainPhase_, castOption_, castOptionExilesOnLeave_, castOptionLeaveReason_, madness_,
+          foretoldEpoch_, foretoldGrantedCost_, plottedEpoch_, faceDownBy_, suspendCastBy_, exiledByPlayerId_,
+          surveilledEpoch_, exileInsteadOfGrave_, spellResolved_, enteredCastFrom_, enteredAnnouncedCounts_, castModes_,
+          castModesChosen_, extraCostChoice_, announcedNumber_, announcedCounts_, splicedCardIds_, splicedCardNames_,
+          spliceChosen_, unearthed_, xPaid_, costCountersRemoved_, costRollResult_, costRollName_, manaSpent_,
+          convoked_, convokedObjects_, spendMatchesPrintedCost_, spentFrom_, altCostPaid_, altCostKind_, cleaveCast_,
+          timesKicked_, timesReplicated_, timesCostRepeated_, optionalCostPaid_, bargained_, teamwork_, giftPromisedTo_,
+          rolledResults_, storedDice_, randomChoiceOffers_, vanishedTargets_, vanishedFacts_, buybackPaid_, castAs_,
+          mayFlashSacrificed_, paidSacrificed_, paidDiscarded_, combatBlockSnapshot_, paidExiled_, paidRevealed_,
+          devoured_, paidReturned_, paidTapped_, paidTappedObjects_, paidSacrificedObjects_, paidDiscardedObjects_,
+          paidExiledObjects_, loyaltyPaidEpoch_, loyaltyPaidCount_, activationEpoch_, activationCounts_,
+          gameActivationCounts_, activationCountedEpoch_, activationCounted_, activationCountedEffectKey_, resolving_,
+          phasedOut_, phasedOutIndirectly_, phasedOutHeld_, doesntUntapOnce_, exerted_, returnAtUntap_, renowned_,
+          enterHaste_, tributePaid_, tributeDeclined_, saddledEpoch_, saddlerEpoch_, saddledMountIds_, crewedEpoch_,
+          pendingCrewCount_, suspected_, prepared_, solved_, plotted_, harnessed_, unlockedDoors_, zoneChanges_,
+          timestamp_, stackStamp_, defaultControllerId_, exhausted_, exhaustKey_, exhaustSourceZoneChanges_,
+          offeredSourceZoneChanges_, offeredSourceOnBattlefield_, offeredSourceSerial_, offeredChosenNumber_,
+          offeredSourceFacts_, mayLookFaceDownPlayers_] = before;
+    CardRulesState out = now;
+#define RECONCILE_RULES_FIELD(f) out.f = reconcileCardField(before.f, after.f, base.f, now.f)
+    RECONCILE_RULES_FIELD(activeFace);
+    RECONCILE_RULES_FIELD(summoningSick);
+    RECONCILE_RULES_FIELD(hasteReported);
+    RECONCILE_RULES_FIELD(exiledByReported);
+    RECONCILE_RULES_FIELD(damage);
+    RECONCILE_RULES_FIELD(copyOf);
+    RECONCILE_RULES_FIELD(departedCopyOf);
+    RECONCILE_RULES_FIELD(departedZoneChanges);
+    RECONCILE_RULES_FIELD(departedAttachedTo);
+    RECONCILE_RULES_FIELD(departedAttachedToZoneChanges);
+    RECONCILE_RULES_FIELD(departedAttachedToHostZoneChanges);
+    RECONCILE_RULES_FIELD(copyMods);
+    RECONCILE_RULES_FIELD(tempCopy);
+    RECONCILE_RULES_FIELD(tempCopyDuration);
+    RECONCILE_RULES_FIELD(tempBeforeCopyOf);
+    RECONCILE_RULES_FIELD(tempBeforeNote);
+    RECONCILE_RULES_FIELD(tempBeforeMods);
+    RECONCILE_RULES_FIELD(etbReplacementApplied);
+    RECONCILE_RULES_FIELD(etbCountersApplied);
+    RECONCILE_RULES_FIELD(enteredWith);
+    RECONCILE_RULES_FIELD(monstrous);
+    RECONCILE_RULES_FIELD(ringBearer);
+    RECONCILE_RULES_FIELD(gainedTriggers);
+    RECONCILE_RULES_FIELD(chosenType);
+    RECONCILE_RULES_FIELD(chosenColor);
+    RECONCILE_RULES_FIELD(notedMana);
+    RECONCILE_RULES_FIELD(chosenPlayerId);
+    RECONCILE_RULES_FIELD(chosenName);
+    RECONCILE_RULES_FIELD(chosenNameSecret);
+    RECONCILE_RULES_FIELD(chosenNames);
+    RECONCILE_RULES_FIELD(chosenNumber);
+    RECONCILE_RULES_FIELD(chosenNumberSecret);
+    RECONCILE_RULES_FIELD(chosenParity);
+    RECONCILE_RULES_FIELD(chosenParitySequence);
+    RECONCILE_RULES_FIELD(pendingEnterDraw);
+    RECONCILE_RULES_FIELD(chosenMode);
+    RECONCILE_RULES_FIELD(pairedWith);
+    RECONCILE_RULES_FIELD(charmPicks);
+    RECONCILE_RULES_FIELD(chosenCards);
+    RECONCILE_RULES_FIELD(imprintedCards);
+    RECONCILE_RULES_FIELD(rememberedCards);
+    RECONCILE_RULES_FIELD(rememberedPlayers);
+    RECONCILE_RULES_FIELD(rememberedKnown);
+    RECONCILE_RULES_FIELD(rememberedMissed);
+    RECONCILE_RULES_FIELD(departedMemory);
+    RECONCILE_RULES_FIELD(departedStats);
+    RECONCILE_RULES_FIELD(notedCards);
+    RECONCILE_RULES_FIELD(castFromZone);
+    RECONCILE_RULES_FIELD(castTaxOwed);
+    RECONCILE_RULES_FIELD(castInOwnMainPhase);
+    RECONCILE_RULES_FIELD(castOption);
+    RECONCILE_RULES_FIELD(castOptionExilesOnLeave);
+    RECONCILE_RULES_FIELD(castOptionLeaveReason);
+    RECONCILE_RULES_FIELD(madness);
+    RECONCILE_RULES_FIELD(foretoldEpoch);
+    RECONCILE_RULES_FIELD(foretoldGrantedCost);
+    RECONCILE_RULES_FIELD(plottedEpoch);
+    RECONCILE_RULES_FIELD(faceDownBy);
+    RECONCILE_RULES_FIELD(suspendCastBy);
+    RECONCILE_RULES_FIELD(exiledByPlayerId);
+    RECONCILE_RULES_FIELD(surveilledEpoch);
+    RECONCILE_RULES_FIELD(exileInsteadOfGrave);
+    RECONCILE_RULES_FIELD(spellResolved);
+    RECONCILE_RULES_FIELD(enteredCastFrom);
+    RECONCILE_RULES_FIELD(enteredAnnouncedCounts);
+    RECONCILE_RULES_FIELD(castModes);
+    RECONCILE_RULES_FIELD(castModesChosen);
+    RECONCILE_RULES_FIELD(extraCostChoice);
+    RECONCILE_RULES_FIELD(announcedNumber);
+    RECONCILE_RULES_FIELD(announcedCounts);
+    RECONCILE_RULES_FIELD(splicedCardIds);
+    RECONCILE_RULES_FIELD(splicedCardNames);
+    RECONCILE_RULES_FIELD(spliceChosen);
+    RECONCILE_RULES_FIELD(unearthed);
+    RECONCILE_RULES_FIELD(xPaid);
+    RECONCILE_RULES_FIELD(costCountersRemoved);
+    RECONCILE_RULES_FIELD(costRollResult);
+    RECONCILE_RULES_FIELD(costRollName);
+    RECONCILE_RULES_FIELD(manaSpent);
+    RECONCILE_RULES_FIELD(convoked);
+    RECONCILE_RULES_FIELD(convokedObjects);
+    RECONCILE_RULES_FIELD(spentFrom);
+    RECONCILE_RULES_FIELD(altCostPaid);
+    RECONCILE_RULES_FIELD(altCostKind);
+    RECONCILE_RULES_FIELD(cleaveCast);
+    RECONCILE_RULES_FIELD(timesKicked);
+    RECONCILE_RULES_FIELD(timesReplicated);
+    RECONCILE_RULES_FIELD(timesCostRepeated);
+    RECONCILE_RULES_FIELD(optionalCostPaid);
+    RECONCILE_RULES_FIELD(bargained);
+    RECONCILE_RULES_FIELD(teamwork);
+    RECONCILE_RULES_FIELD(giftPromisedTo);
+    RECONCILE_RULES_FIELD(rolledResults);
+    RECONCILE_RULES_FIELD(storedDice);
+    RECONCILE_RULES_FIELD(randomChoiceOffers);
+    RECONCILE_RULES_FIELD(vanishedTargets);
+    RECONCILE_RULES_FIELD(vanishedFacts);
+    RECONCILE_RULES_FIELD(buybackPaid);
+    RECONCILE_RULES_FIELD(castAs_);
+    RECONCILE_RULES_FIELD(mayFlashSacrificed);
+    RECONCILE_RULES_FIELD(paidSacrificed);
+    RECONCILE_RULES_FIELD(paidDiscarded);
+    RECONCILE_RULES_FIELD(paidExiled);
+    RECONCILE_RULES_FIELD(paidRevealed);
+    RECONCILE_RULES_FIELD(devoured);
+    RECONCILE_RULES_FIELD(paidReturned);
+    RECONCILE_RULES_FIELD(paidTapped);
+    RECONCILE_RULES_FIELD(paidTappedObjects);
+    RECONCILE_RULES_FIELD(paidSacrificedObjects);
+    RECONCILE_RULES_FIELD(paidDiscardedObjects);
+    RECONCILE_RULES_FIELD(paidExiledObjects);
+    RECONCILE_RULES_FIELD(loyaltyPaidEpoch);
+    RECONCILE_RULES_FIELD(loyaltyPaidCount);
+    RECONCILE_RULES_FIELD(activationEpoch);
+    RECONCILE_RULES_FIELD(activationCounts);
+    RECONCILE_RULES_FIELD(gameActivationCounts);
+    RECONCILE_RULES_FIELD(activationCountedEpoch);
+    RECONCILE_RULES_FIELD(activationCounted);
+    RECONCILE_RULES_FIELD(activationCountedEffectKey);
+    RECONCILE_RULES_FIELD(resolving);
+    RECONCILE_RULES_FIELD(phasedOut);
+    RECONCILE_RULES_FIELD(phasedOutIndirectly);
+    RECONCILE_RULES_FIELD(phasedOutHeld);
+    RECONCILE_RULES_FIELD(doesntUntapOnce);
+    RECONCILE_RULES_FIELD(exerted);
+    RECONCILE_RULES_FIELD(returnAtUntap);
+    RECONCILE_RULES_FIELD(renowned);
+    RECONCILE_RULES_FIELD(enterHaste);
+    RECONCILE_RULES_FIELD(tributePaid);
+    RECONCILE_RULES_FIELD(tributeDeclined);
+    RECONCILE_RULES_FIELD(saddledEpoch);
+    RECONCILE_RULES_FIELD(saddlerEpoch);
+    RECONCILE_RULES_FIELD(saddledMountIds);
+    RECONCILE_RULES_FIELD(crewedEpoch);
+    RECONCILE_RULES_FIELD(pendingCrewCount);
+    RECONCILE_RULES_FIELD(suspected);
+    RECONCILE_RULES_FIELD(prepared);
+    RECONCILE_RULES_FIELD(solved);
+    RECONCILE_RULES_FIELD(plotted);
+    RECONCILE_RULES_FIELD(harnessed);
+    RECONCILE_RULES_FIELD(unlockedDoors);
+    RECONCILE_RULES_FIELD(zoneChanges);
+    RECONCILE_RULES_FIELD(timestamp);
+    RECONCILE_RULES_FIELD(defaultControllerId);
+    RECONCILE_RULES_FIELD(exhausted);
+    RECONCILE_RULES_FIELD(exhaustKey);
+    RECONCILE_RULES_FIELD(exhaustSourceZoneChanges);
+    RECONCILE_RULES_FIELD(offeredSourceZoneChanges);
+    RECONCILE_RULES_FIELD(offeredSourceOnBattlefield);
+    RECONCILE_RULES_FIELD(offeredSourceSerial);
+    RECONCILE_RULES_FIELD(offeredChosenNumber);
+    RECONCILE_RULES_FIELD(offeredSourceFacts);
+    RECONCILE_RULES_FIELD(mayLookFaceDownPlayers);
+#undef RECONCILE_RULES_FIELD
+    return out;
+}
+
+std::optional<CardOfferState> reconcileCardOfferState(const std::optional<CardOfferState> &before,
+                                                      const std::optional<CardOfferState> &after,
+                                                      const std::optional<CardOfferState> &base,
+                                                      const std::optional<CardOfferState> &now)
+{
+    if (!before || !after || !base || !now) {
+        return reconcileCardField(before, after, base, now);
+    }
+    [[maybe_unused]] const auto &[offeredTrigger_, offeredTriggerSvar_, offeredTriggerSource_, offeredEvent_,
+                                  spawnerEvent_, spawnerEventSet_, offeredQueue_, offeredOriginId_,
+                                  offeredChosenPlayerId_, offeredAbility_, riderActivationIndex_,
+                                  offeredActivationKinds_, offeredCantCopy_, originalHost_] = *before;
+    CardOfferState out = *now;
+#define RECONCILE_OFFER_FIELD(f) out.f = reconcileCardField(before->f, after->f, base->f, now->f)
+    RECONCILE_OFFER_FIELD(offeredTrigger);
+    RECONCILE_OFFER_FIELD(offeredTriggerSvar);
+    RECONCILE_OFFER_FIELD(offeredTriggerSource);
+    RECONCILE_OFFER_FIELD(offeredEvent);
+    RECONCILE_OFFER_FIELD(spawnerEvent);
+    RECONCILE_OFFER_FIELD(spawnerEventSet);
+    RECONCILE_OFFER_FIELD(offeredQueue);
+    RECONCILE_OFFER_FIELD(offeredOriginId);
+    RECONCILE_OFFER_FIELD(offeredChosenPlayerId);
+    RECONCILE_OFFER_FIELD(offeredAbility);
+    RECONCILE_OFFER_FIELD(riderActivationIndex);
+    RECONCILE_OFFER_FIELD(offeredActivationKinds);
+    RECONCILE_OFFER_FIELD(offeredCantCopy);
+    RECONCILE_OFFER_FIELD(originalHost);
+#undef RECONCILE_OFFER_FIELD
+    return out;
+}
+
+/// True when @p before and @p after differ solely in grid layout coordinates (an untouched bystander shifted when
+/// another card left the battlefield).
+bool onlyLayoutChanged(const Server_CardState &before, const Server_CardState &after)
+{
+    Server_CardState probe = before;
+    probe.coord_x = after.coord_x;
+    probe.coord_y = after.coord_y;
+    probe.freeX = after.freeX;
+    probe.freeY = after.freeY;
+    return sameCard(probe, after);
+}
+
 /// Transient command queues: a step touching them is internal work, not a state the undo should keep.
 template <class T> T reconcileQueueField(const T &before, const T &after, const T &base, const T &now)
 {
@@ -2340,10 +2619,6 @@ bool GameStateDelta::reconcile(Server_Game *game,
             }
             continue;
         }
-        // A later zone change made the card a new object (CR 400.7): the record's changes were to the old one.
-        if (!same(baseCard.value().rules.zoneChanges, after.value().rules.zoneChanges)) {
-            continue;
-        }
         // A step that moved the card back has already restored it as its move left it (the move resets transient
         // per-zone fields such as attacking or hostLeftBattlefield); that restored card is authoritative.
         if (!same(cur.value().zone, baseCard.value().zone)) {
@@ -2357,11 +2632,30 @@ bool GameStateDelta::reconcile(Server_Game *game,
             }
             continue;
         }
+        // A later zone change made the card a new object (CR 400.7): the record's changes were to the old one.
+        // Skip untouched bystanders whose only diff was grid layout (e.g. coord_x shifting when another card left);
+        // otherwise refuse cleanly instead of silently skipping the card (docs/undo-authority.md).
+        if (!same(baseCard.value().rules.zoneChanges, after.value().rules.zoneChanges)) {
+            if (onlyLayoutChanged(it.value(), after.value())) {
+                continue;
+            }
+            if (reason) {
+                const QString name = !cur.value().facedown ? cur.value().cardRef.name : QStringLiteral("a card");
+                *reason = QStringLiteral("%1 has moved since this resolve; undo what moved it first").arg(name);
+            }
+            return false;
+        }
         Server_CardState target = cur.value();
 #define SERVER_CARD_STATE_RECONCILE(type, name)                                                                        \
     target.name = reconcileCardField(it.value().name, after.value().name, baseCard.value().name, cur.value().name);
         SERVER_CARD_STATE_FIELDS(SERVER_CARD_STATE_RECONCILE)
 #undef SERVER_CARD_STATE_RECONCILE
+        // Reconcile CardOfferState and CardRulesState field-by-field so a hand-written step changing one field does
+        // not drop rollback of unrelated fields in the same struct.
+        target.offer_ = reconcileCardOfferState(it.value().offer_, after.value().offer_, baseCard.value().offer_,
+                                                cur.value().offer_);
+        target.rules =
+            reconcileCardRulesState(it.value().rules, after.value().rules, baseCard.value().rules, cur.value().rules);
         // An empty P/T in the before-state only means it was not worked out yet: a card still on the battlefield
         // keeps its number here, and the command's statics pass puts back the printed one.
         if (it.value().ptString.isEmpty() && !cur.value().ptString.isEmpty()) {
@@ -2460,52 +2754,7 @@ bool GameStateDelta::reconcile(Server_Game *game,
             remaining.zones.insert(it.key(), target);
         }
     }
-    const auto maxCardIdOf = [&now](int playerId) {
-        QSet<const Server_Card *> cards;
-        for (auto zone = now.zones.constBegin(); zone != now.zones.constEnd(); ++zone) {
-            if (zone.key().first != playerId) {
-                continue;
-            }
-            for (const Server_Card *card : zone.value().cards) {
-                if (card) {
-                    cards.insert(card);
-                }
-            }
-        }
-        for (auto card = now.cards.constBegin(); card != now.cards.constEnd(); ++card) {
-            if (card.value().ownerPlayerId == playerId) {
-                cards.insert(card.key());
-            }
-        }
-        QList<const Server_Card *> pending(cards.cbegin(), cards.cend());
-        while (!pending.isEmpty()) {
-            const Server_Card *card = pending.takeLast();
-            const auto state = now.cards.constFind(const_cast<Server_Card *>(card));
-            if (state == now.cards.constEnd()) {
-                continue;
-            }
-            for (const Server_Card *linked : {state.value().stashedCard}) {
-                if (linked && !cards.contains(linked)) {
-                    cards.insert(linked);
-                    pending.append(linked);
-                }
-            }
-            for (const Server_Card *linked : state.value().mergedCards) {
-                if (linked && !cards.contains(linked)) {
-                    cards.insert(linked);
-                    pending.append(linked);
-                }
-            }
-        }
-        int maxId = -1;
-        for (const Server_Card *card : std::as_const(cards)) {
-            const auto state = now.cards.constFind(const_cast<Server_Card *>(card));
-            if (state != now.cards.constEnd()) {
-                maxId = qMax(maxId, state.value().id);
-            }
-        }
-        return maxId;
-    };
+    const QSet<Server_Card *> noRetireSet;
     for (auto it = players.constBegin(); it != players.constEnd(); ++it) {
         const auto curIt = now.players.constFind(it.key());
         if (curIt == now.players.constEnd()) {
@@ -2519,7 +2768,7 @@ bool GameStateDelta::reconcile(Server_Game *game,
         PlayerDelta pd;
         if (before.ap) {
             AbstractPlayerScalars ap = *before.ap;
-            ap.nextCardId = qMax(ap.nextCardId, maxCardIdOf(it.key()) + 1);
+            ap.nextCardId = qMax(ap.nextCardId, maxLiveCardId(game, it.key(), noRetireSet) + 1);
             if (!(cur.ap == ap)) {
                 pd.ap = ap;
             }
@@ -2536,6 +2785,10 @@ bool GameStateDelta::reconcile(Server_Game *game,
                 const auto place = this->places.constFind(card);
                 if (place == this->places.constEnd()) {
                     return true;
+                }
+                if (const auto restoredZone = remaining.zones.constFind(place.value());
+                    restoredZone != remaining.zones.constEnd()) {
+                    return restoredZone.value().cards.contains(const_cast<Server_Card *>(current));
                 }
                 const Server_AbstractPlayer *owner = game->getPlayers().value(place.value().first, nullptr);
                 const Server_CardZone *zone = owner ? owner->getZones().value(place.value().second, nullptr) : nullptr;
@@ -2558,7 +2811,14 @@ bool GameStateDelta::reconcile(Server_Game *game,
                     arrow.targetItem = target;
                 }
             }
-            if (!stale && !same(cur.arrows, arrows)) {
+            if (stale) {
+                if (reason) {
+                    *reason = QStringLiteral(
+                        "a card named by an arrow has moved since this resolve; undo what moved it first");
+                }
+                return false;
+            }
+            if (!same(cur.arrows, arrows)) {
                 pd.arrows = arrows;
             }
         }

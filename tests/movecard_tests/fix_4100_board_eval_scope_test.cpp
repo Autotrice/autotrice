@@ -58,6 +58,12 @@ const char *kScripts[][2] = {
      "Name:Test Moat\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature.OppCtrl\n"},
     {"test_rage",
      "Name:Test Rage\nManaCost:1 R\nTypes:Enchantment\nS:Mode$ MustAttack | ValidCreature$ Creature.YouCtrl\n"},
+    {"test_dfc", "Name:Test Front\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"
+                 "AlternateMode:DoubleFaced\n"
+                 "ALTERNATE\n"
+                 "Name:Test Back\nTypes:Creature Spirit\nPT:3/3\n"},
+    {"test_proto", "Name:Test Giant\nManaCost:6\nTypes:Artifact Creature Construct\nPT:6/6\n"
+                   "K:Prototype:1 R:2:2\n"},
 };
 
 std::string makeDeck()
@@ -356,19 +362,90 @@ TEST_F(BoardEvalScopeTest, CombatDamagePlanningAndKeywordDivisionBuildOneScopedI
 
 } // namespace
 
-// A preview, and putting it back, both drop what an open scope had read.
-TEST_F(BoardEvalScopeTest, CastPreviewOverlayInvalidatesOnPreviewAndRestore)
+// A read-only preview overlay leaves live Server_Card state and BoardEvalCache untouched (no invalidation or rebuild).
+TEST_F(BoardEvalScopeTest, CastPreviewOverlayLeavesCardAndEvalCacheUntouched)
 {
-    Server_Card spell(CardRef{QStringLiteral("Test Bear"), QString()}, 1000, 0, 0);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Front"), ZoneNames::HAND);
+    ASSERT_NE(spell, nullptr);
+    spell->setCastInfo(QStringLiteral("hand"), 0);
     serverrules::BoardEvalScope scope(game, server.library);
     ASSERT_NE(serverrules::scopeStaticIndex(game, server.library), nullptr);
-    const quint64 built = serverrules::boardIndexBuiltCount();
+    serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, server.library);
+    ASSERT_NE(cache, nullptr);
+
+    const rules::CardFace *frontBefore = serverrules::printedFaceOf(server.library, spell);
+    ASSERT_NE(frontBefore, nullptr);
+    EXPECT_EQ(frontBefore->name, QStringLiteral("Test Front"));
+    const quint64 builtBefore = serverrules::boardIndexBuiltCount();
+    const quint64 genBefore = cache->generation;
+    ASSERT_TRUE(cache->printedFaces.contains(spell));
+    ASSERT_TRUE(cache->defaultFaceChoices.contains(spell));
+    const rules::CardFace *cachedFaceBefore = cache->printedFaces.value(spell);
     {
-        CastPreviewOverlay overlay(game, &spell);
-        overlay.previewFace(QStringLiteral("Back Face"));
+        CastPreviewOverlay overlay(spell);
+        overlay.previewCastInfo(QStringLiteral("command"), 2);
+        overlay.previewFace(QStringLiteral("Test Back"));
+        overlay.previewBestowed();
+
+        // Overlaid reads see the previewed face and cast metadata.
+        const rules::CardFace *previewedFace = serverrules::printedFaceOf(server.library, spell);
+        ASSERT_NE(previewedFace, nullptr);
+        EXPECT_EQ(previewedFace->name, QStringLiteral("Test Back"));
+        EXPECT_EQ(CastPreviewOverlay::castFromZoneOf(spell), QStringLiteral("command"));
+        EXPECT_EQ(CastPreviewOverlay::castTaxOwedOf(spell), 2);
+        EXPECT_EQ(CastPreviewOverlay::castModeOf(spell), CastMode::Bestow);
+
+        // Live card state and BoardEvalCache remain untouched during preview.
+        EXPECT_EQ(spell->getActiveFace(), QString());
+        EXPECT_EQ(spell->getCastFromZone(), QStringLiteral("hand"));
+        EXPECT_EQ(spell->getCastTaxOwed(), 0);
+        EXPECT_EQ(spell->castAs().mode, CastMode::Normal);
+        EXPECT_EQ(serverrules::activeEvalCache(game, server.library), cache);
+        EXPECT_EQ(cache->generation, genBefore);
+        EXPECT_EQ(serverrules::boardIndexBuiltCount(), builtBefore);
+        EXPECT_EQ(cache->printedFaces.value(spell), cachedFaceBefore);
         serverrules::scopeStaticIndex(game, server.library);
-        EXPECT_EQ(serverrules::boardIndexBuiltCount(), built + 1);
+        EXPECT_EQ(serverrules::boardIndexBuiltCount(), builtBefore);
     }
-    serverrules::scopeStaticIndex(game, server.library);
-    EXPECT_EQ(serverrules::boardIndexBuiltCount(), built + 2);
+
+    // Exiting the overlay still causes zero invalidation and zero index rebuilds, and returns the cached front face.
+    EXPECT_EQ(cache->generation, genBefore);
+    EXPECT_EQ(serverrules::boardIndexBuiltCount(), builtBefore);
+    EXPECT_EQ(cache->printedFaces.value(spell), cachedFaceBefore);
+    EXPECT_EQ(serverrules::printedFaceOf(server.library, spell), frontBefore);
+    EXPECT_EQ(spell->getActiveFace(), QString());
+    EXPECT_EQ(spell->getCastFromZone(), QStringLiteral("hand"));
+    EXPECT_EQ(spell->getCastTaxOwed(), 0);
+    EXPECT_EQ(spell->castAs().mode, CastMode::Normal);
+}
+
+TEST_F(BoardEvalScopeTest, CastPreviewPrototypeOverlayDoesNotInvalidateCacheOrMutateCard)
+{
+    Server_Card *spell = put(players[0], QStringLiteral("Test Giant"), ZoneNames::HAND);
+    ASSERT_NE(spell, nullptr);
+    serverrules::BoardEvalScope scope(game, server.library);
+    ASSERT_NE(serverrules::scopeStaticIndex(game, server.library), nullptr);
+    serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, server.library);
+    ASSERT_NE(cache, nullptr);
+
+    const rules::CardFace *fullFace = serverrules::printedFaceOf(server.library, spell);
+    ASSERT_NE(fullFace, nullptr);
+    EXPECT_EQ(fullFace->manaCost, QStringLiteral("6"));
+    const quint64 builtBefore = serverrules::boardIndexBuiltCount();
+    const quint64 genBefore = cache->generation;
+    {
+        CastPreviewOverlay overlay(spell);
+        overlay.previewPrototyped();
+        const rules::CardFace *protoFace = serverrules::printedFaceOf(server.library, spell);
+        ASSERT_NE(protoFace, nullptr);
+        EXPECT_EQ(protoFace->manaCost, QStringLiteral("1 R"));
+        EXPECT_EQ(spell->castAs().mode, CastMode::Normal);
+        EXPECT_EQ(cache->generation, genBefore);
+        EXPECT_EQ(serverrules::boardIndexBuiltCount(), builtBefore);
+        EXPECT_EQ(cache->printedFaces.value(spell), fullFace);
+    }
+    EXPECT_EQ(cache->generation, genBefore);
+    EXPECT_EQ(serverrules::boardIndexBuiltCount(), builtBefore);
+    EXPECT_EQ(serverrules::printedFaceOf(server.library, spell), fullFace);
+    EXPECT_EQ(spell->castAs().mode, CastMode::Normal);
 }
