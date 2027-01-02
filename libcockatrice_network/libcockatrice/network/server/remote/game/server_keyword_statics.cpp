@@ -451,8 +451,8 @@ QStringList printedKeywordsOf(const rules::CardScriptLibrary &library, const Ser
     if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
         return swapped->keywords;
     }
-    if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
-        return chosen.script->faces[qMax(0, chosen.face)].keywords;
+    if (const rules::CardFace *face = serverrules::printedFaceOf(library, card)) {
+        return face->keywords;
     }
     return {};
 }
@@ -894,17 +894,30 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             result.uncertainKeywords.removeAll(keyword);
         }
         if (cantUnknown) {
-            result.unknown = true;
             if (mayNotHave.isEmpty()) {
+                result.unknown = true;
                 result.unscopedUnknown = true;
             } else {
-                // Only add keywords the creature may actually have (printed/face-down, granted, EoT, or suspected).
+                // Only add keywords the creature may actually have (printed/face-down, granted, EoT, or suspected)
+                // that are not already stripped by a definite CantHaveKeyword$.
+                const auto definitelyBarred = [&cantHave](const QString &candidate) {
+                    return std::any_of(cantHave.cbegin(), cantHave.cend(), [&candidate](const QString &def) {
+                        return rules::keywordRemovalMatches(def, candidate);
+                    });
+                };
                 QStringList possible = result.keywords;
                 possible.append(result.uncertainKeywords);
+                bool faceUnknown = false;
                 if (card->getFaceDown()) {
                     possible.append(faceDownBaseKeywords(card));
                 } else if (loss.kind != AbilityLossKind::Lost) {
-                    possible.append(printedKeywordsOf(library, card));
+                    if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
+                        possible.append(swapped->keywords);
+                    } else if (const rules::CardFace *face = serverrules::printedFaceOf(library, card)) {
+                        possible.append(face->keywords);
+                    } else {
+                        faceUnknown = true;
+                    }
                 }
                 if (cardZone && cardZone->getPlayer()) {
                     const int ownerId = cardZone->getPlayer()->getPlayerId();
@@ -918,12 +931,22 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 if (card->isSuspected()) {
                     possible.append(QStringLiteral("Menace"));
                 }
+                bool anyMatched = false;
                 for (const QString &barred : std::as_const(mayNotHave)) {
+                    if (faceUnknown && !definitelyBarred(barred)) {
+                        addUncertain({barred});
+                        anyMatched = true;
+                        continue;
+                    }
                     for (const QString &candidate : std::as_const(possible)) {
-                        if (rules::keywordRemovalMatches(barred, candidate)) {
+                        if (rules::keywordRemovalMatches(barred, candidate) && !definitelyBarred(candidate)) {
                             addUncertain({candidate});
+                            anyMatched = true;
                         }
                     }
+                }
+                if (anyMatched) {
+                    result.unknown = true;
                 }
             }
         }

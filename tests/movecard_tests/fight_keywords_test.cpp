@@ -13,6 +13,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
 #include "game/server_game.h"
+#include "game/server_keyword_statics.h"
 #include "game/server_lost_abilities.h"
 #include "game/server_player.h"
 #include "movecard_test_fixture.h"
@@ -178,6 +179,9 @@ const char *kScripts[][2] = {
               "AddType$ Creature\nSVar:AffectedX:Count$CardManaCost\n"},
     {"cant_lifelink_maybe", "Name:Test Cant Lifelink Maybe\nManaCost:2\nTypes:Enchantment\n"
                             "S:Mode$ Continuous | Affected$ Creature.powerGE3 | CantHaveKeyword$ Lifelink\n"},
+    {"cant_lifelink_all", "Name:Test Cant Lifelink All\nManaCost:2\nTypes:Enchantment\n"
+                          "S:Mode$ Continuous | Affected$ Creature | CantHaveKeyword$ Lifelink\n"},
+    {"clone", "Name:Test Clone\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:2/2\n"},
     {"remove_flying_maybe", "Name:Test Remove Flying Maybe\nManaCost:2\nTypes:Enchantment\n"
                             "S:Mode$ Continuous | Affected$ Creature.powerGE3 | RemoveKeyword$ Flying\n"},
 };
@@ -230,6 +234,8 @@ std::string makeDeck()
                              "Test Humility",
                              "Test March",
                              "Test Cant Lifelink Maybe",
+                             "Test Cant Lifelink All",
+                             "Test Clone",
                              "Test Remove Flying Maybe",
                              "Mystery Token"}) {
         for (int i = 0; i < 4; ++i) {
@@ -1478,4 +1484,97 @@ TEST_F(FightKeywordsTest, AbilityLossUnknownScopesToCreatureKeywords)
     EXPECT_FALSE(unscopedUnknown);
     EXPECT_TRUE(uncertain.contains(QStringLiteral("Lifelink")));
     EXPECT_TRUE(damageplanner::damageKeywordsInDoubt(server.library, leech, true, true));
+}
+
+// #4950 / #4952: Copied permanents must inspect the copied card's face (via printedFaceOf), never the Clone's own
+// empty script; unscripted copy targets stay unscopedUnknown; and definite CantHaveKeyword$ must not be re-added by
+// an undecided CantHaveKeyword$ for the same keyword.
+TEST_F(FightKeywordsTest, CloneCopyUnderAbilityLossUnknownAndCantHave)
+{
+    // (1) Clone copying Test Leech (Lifelink) under AbilityLossKind::Unknown must refuse.
+    startGame();
+    put(players[1], "Test Humility");
+    put(players[1], "Test March");
+    Server_Card *clone = put(players[1], "Test Clone");
+    clone->setCopyOf(QStringLiteral("Test Leech"));
+    Server_Card *golem = put(players[2], "Test Golem");
+    ASSERT_EQ(abilityLossOf(game, server.library, clone).kind, AbilityLossKind::Unknown);
+    bool unknown = false;
+    bool unscopedUnknown = false;
+    QStringList uncertain;
+    (void)combatKeywordsOf(server.library, clone, &unknown, &uncertain, &unscopedUnknown);
+    ASSERT_TRUE(unknown);
+    EXPECT_FALSE(unscopedUnknown);
+    EXPECT_TRUE(uncertain.contains(QStringLiteral("Lifelink")));
+    EXPECT_TRUE(damageplanner::damageKeywordsInDoubt(server.library, clone, true, unknown));
+    GameEventStorage ges;
+    EXPECT_NE(duel(clone, golem, ges), Response::RespOk);
+
+    // (2) Clone copying an unscripted card under AbilityLossKind::Unknown must set unscopedUnknown and refuse.
+    delete game;
+    startGame();
+    put(players[1], "Test Humility");
+    put(players[1], "Test March");
+    clone = put(players[1], "Test Clone");
+    clone->setCopyOf(QStringLiteral("Mystery Token"));
+    golem = put(players[2], "Test Golem");
+    ASSERT_EQ(abilityLossOf(game, server.library, clone).kind, AbilityLossKind::Unknown);
+    unknown = false;
+    unscopedUnknown = false;
+    uncertain.clear();
+    (void)combatKeywordsOf(server.library, clone, &unknown, &uncertain, &unscopedUnknown);
+    ASSERT_TRUE(unknown);
+    EXPECT_TRUE(unscopedUnknown);
+    EXPECT_TRUE(damageplanner::damageKeywordsInDoubt(server.library, clone, true, unknown));
+    GameEventStorage ges2;
+    EXPECT_NE(duel(clone, golem, ges2), Response::RespOk);
+
+    // (3) Undecided CantHaveKeyword$ Lifelink on a Clone copying Test Leech must flag Lifelink as uncertain.
+    delete game;
+    startGame();
+    put(players[1], "Test Cant Lifelink Maybe");
+    clone = put(players[1], "Test Clone");
+    clone->setCopyOf(QStringLiteral("Test Leech"));
+    clone->setPT(QStringLiteral("*/*"));
+    unknown = false;
+    unscopedUnknown = false;
+    uncertain.clear();
+    (void)combatKeywordsOf(server.library, clone, &unknown, &uncertain, &unscopedUnknown);
+    ASSERT_TRUE(unknown);
+    EXPECT_FALSE(unscopedUnknown);
+    EXPECT_TRUE(uncertain.contains(QStringLiteral("Lifelink")));
+    EXPECT_TRUE(damageplanner::damageKeywordsInDoubt(server.library, clone, true, unknown));
+
+    // (4) Definite CantHaveKeyword$ Lifelink + undecided CantHaveKeyword$ Lifelink must keep Lifelink stripped and
+    // not re-add it via grantedKeywordsOf::finish() (with or without AbilityLossKind::Unknown).
+    delete game;
+    startGame();
+    put(players[1], "Test Self Remover");
+    put(players[1], "Test Cant Lifelink All");
+    put(players[1], "Test Cant Lifelink Maybe");
+    clone = put(players[1], "Test Clone");
+    clone->setCopyOf(QStringLiteral("Test Leech"));
+    clone->setPT(QStringLiteral("*/*"));
+    ASSERT_EQ(abilityLossOf(game, server.library, clone).kind, AbilityLossKind::Unknown);
+    const GrantedKeywords granted = grantedKeywordsOf(game, server.library, clone);
+    EXPECT_FALSE(granted.keywords.contains(QStringLiteral("Lifelink")));
+    EXPECT_FALSE(granted.uncertainKeywords.contains(QStringLiteral("Lifelink")));
+    EXPECT_FALSE(granted.unscopedUnknown);
+
+    delete game;
+    startGame();
+    put(players[1], "Test Cant Lifelink All");
+    put(players[1], "Test Cant Lifelink Maybe");
+    clone = put(players[1], "Test Clone");
+    clone->setCopyOf(QStringLiteral("Test Leech"));
+    clone->setPT(QStringLiteral("*/*"));
+    unknown = false;
+    unscopedUnknown = false;
+    uncertain.clear();
+    const QStringList kws = combatKeywordsOf(server.library, clone, &unknown, &uncertain, &unscopedUnknown);
+    EXPECT_FALSE(unknown);
+    EXPECT_FALSE(kws.contains(QStringLiteral("Lifelink")));
+    EXPECT_FALSE(uncertain.contains(QStringLiteral("Lifelink")));
+    EXPECT_FALSE(unscopedUnknown);
+    EXPECT_FALSE(damageplanner::damageKeywordsInDoubt(server.library, clone, true, unknown));
 }

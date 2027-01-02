@@ -262,13 +262,14 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
     const bool faceDown = card->getFaceDown();
     if (loss.kind == AbilityLossKind::Unknown) {
         isUnknown = true;
-        // Record the card's own readable keywords as in doubt; only set unscopedUnknown if no script can be read.
+        // Record the card's own readable keywords as in doubt; only set unscopedUnknown if no face can be read.
+        // Use printedFaceOf (not chooseFace) so copies read the copied card and manual tokens stay unknown.
         if (faceDown) {
             inDoubt.append(faceDownBaseKeywords(card));
         } else if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
             inDoubt.append(swapped->keywords);
-        } else if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
-            inDoubt.append(chosen.script->faces[qMax(0, chosen.face)].keywords);
+        } else if (const rules::CardFace *face = serverrules::printedFaceOf(library, card)) {
+            inDoubt.append(face->keywords);
         } else {
             isUnscopedUnknown = true;
         }
