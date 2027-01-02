@@ -289,9 +289,8 @@ inline int replacedLifeLoss(const rules::CardScriptLibrary &library,
         unknown = unknown ? unknown : card;
     };
     for (Server_Player *holder : players) {
-        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            if (permanent->getFaceDown() || permanent->getPhasedOut()) {
+        for (const Server_Card *permanent : serverrules::permanentsOf(holder)) {
+            if (permanent->getFaceDown()) {
                 continue;
             }
             const rules::CardFace *face = serverrules::faceOf(library, permanent);

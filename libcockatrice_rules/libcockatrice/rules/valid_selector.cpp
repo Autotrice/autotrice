@@ -70,8 +70,8 @@ bool isTypeWord(const QString &word)
     // Card types, supertypes and subtypes are single capitalised words. Words that name players,
     // spells or other non-card things are not types.
     static const QRegularExpression shape(QStringLiteral("^[A-Z][A-Za-z]*$"));
-    static const QSet<QString> notTypes = {"Player", "Opponent", "You",     "Any",       "Spell",     "Ability",
-                                           "Emblem", "Targeted", "Defined", "Triggered", "Remembered"};
+    static const QSet<QString> notTypes = {"Player", "Opponent", "You",     "Any",       "Spell",      "Ability",
+                                           "Emblem", "Targeted", "Defined", "Triggered", "Remembered", "ParentTarget"};
     return shape.match(word).hasMatch() && !notTypes.contains(word);
 }
 
@@ -146,21 +146,17 @@ QString damagedByNested(const QString &nested)
     return nested;
 }
 
-/// Yes when one of the damage sources the facts carry matches @p nested; Unknown when the history was
-/// not read or a source can't be judged; No when every source is a firm no (or there is no source).
-Match matchDamagedBy(const QString &nested, const CardFacts &card, const QList<PrecompiledNested> *pre)
+/// Yes when one of the related cards in @p related matches @p selector; Unknown when one can't be judged (a null
+/// entry, or an Unknown match) and none matches; No when every one is a firm no (or there is none).
+Match matchAnyRelated(const ValidSelector &selector, const QList<std::shared_ptr<const CardFacts>> &related)
 {
-    if (!card.damagedByKnown) {
-        return Match::Unknown;
-    }
-    const std::shared_ptr<const ValidSelector> selector = nestedSelector(pre, damagedByNested(nested));
     Match result = Match::No;
-    for (const std::shared_ptr<const CardFacts> &source : card.damagedBySources) {
-        if (!source) {
+    for (const std::shared_ptr<const CardFacts> &other : related) {
+        if (!other) {
             result = Match::Unknown;
             continue;
         }
-        const Match m = selector->matches(*source);
+        const Match m = selector.matches(*other);
         if (m == Match::Yes) {
             return Match::Yes;
         }
@@ -169,6 +165,86 @@ Match matchDamagedBy(const QString &nested, const CardFacts &card, const QList<P
         }
     }
     return result;
+}
+
+/// DAMAGED-BY: the damage sources the facts carry, judged by @p nested; Unknown when the history was not read.
+Match matchDamagedBy(const QString &nested, const CardFacts &card, const QList<PrecompiledNested> *pre)
+{
+    if (!card.damagedByKnown) {
+        return Match::Unknown;
+    }
+    return matchAnyRelated(*nestedSelector(pre, damagedByNested(nested)), card.damagedBySources);
+}
+
+bool isTargetReference(const QString &nested)
+{
+    return nested == QLatin1String("ParentTarget") || nested == QLatin1String("Targeted");
+}
+
+/// A combat property's argument that names objects the ability refers to (Forge's Defined$ words), not a selector.
+bool isDefinedReference(const QString &nested)
+{
+    static const QSet<QString> words = {
+        "Targeted", "TargetedCard", "ThisTargetedCard",  "ParentTarget",     "Remembered",    "Imprinted", "Enchanted",
+        "Equipped", "ChosenCard",   "TriggeredAttacker", "TriggeredBlocker", "TriggeredCard", "Self",      "Defined"};
+    return words.contains(nested.section(QLatin1Char('.'), 0, 0));
+}
+
+/// BLOCK-PARTNERS: `blockingValid` / `blockedValidThisTurn` / `blockedByValidThisTurn <selector>` over the partners the
+/// facts carry. Where the blocks were not read, only a card not in that role at all is certain.
+Match matchBlockPartners(const QString &prop,
+                         const QString &nested,
+                         const CardFacts &card,
+                         const QList<PrecompiledNested> *pre)
+{
+    const bool now = prop.startsWith(QLatin1String("blockingValid"));
+    if (!card.blockPartnersKnown) {
+        const bool blockedBy = prop.startsWith(QLatin1String("blockedByValidThisTurn"));
+        const bool outOfRole = blockedBy ? card.blockedKnown && !card.blocked : card.blockingKnown && !card.blocking;
+        return outOfRole ? Match::No : Match::Unknown;
+    }
+    const bool blockedValid = prop.startsWith(QLatin1String("blockedValidThisTurn"));
+    const QList<CardFacts::ObjectRef> &objects = now            ? card.blockingNowObjects
+                                                 : blockedValid ? card.blockedThisTurnObjects
+                                                                : card.blockedByThisTurnObjects;
+    if (isDefinedReference(nested)) {
+        const auto &refs = nested == QLatin1String("ParentTarget") ? card.parentTargetObjects : card.targetedObjects;
+        if (now || !isTargetReference(nested) || !refs) {
+            return Match::Unknown;
+        }
+        const bool any = std::any_of(objects.cbegin(), objects.cend(),
+                                     [&refs](const CardFacts::ObjectRef &object) { return refs->contains(object); });
+        return any ? Match::Yes : Match::No;
+    }
+    const QList<std::shared_ptr<const CardFacts>> &partners = now            ? card.blockingNow
+                                                              : blockedValid ? card.blockedThisTurnPartners
+                                                                             : card.blockedByThisTurnPartners;
+    if (!partners.isEmpty()) {
+        return matchAnyRelated(*nestedSelector(pre, nested), partners);
+    }
+    if (objects.isEmpty()) {
+        return Match::No; // nothing to judge, and most permanents block nothing
+    }
+    if (!card.blockPartnerSource) {
+        return Match::Unknown;
+    }
+    return matchAnyRelated(*nestedSelector(pre, nested), card.blockPartnerSource->load(objects));
+}
+
+/// `attackingSame`, `attackedBattleThisTurn` and `attackingBattle` (the attack's defender is a Battle permanent):
+/// Unknown unless the facts carry the record each reads.
+Match matchAttackRecord(const QString &prop, const CardFacts &card)
+{
+    if (prop == QLatin1String("attackedBattleThisTurn")) {
+        return !card.attackedBattleKnown ? Match::Unknown : card.attackedBattleThisTurn ? Match::Yes : Match::No;
+    }
+    if (prop == QLatin1String("attackingSame")) {
+        return !card.combat.attackingSameKnown ? Match::Unknown : card.combat.attackingSame ? Match::Yes : Match::No;
+    }
+    return !card.attacking                     ? Match::No
+           : !card.combat.attackingBattleKnown ? Match::Unknown
+           : card.combat.attackingBattle       ? Match::Yes
+                                               : Match::No;
 }
 
 /// The creature types (CR 205.3d): the words a changeling is and a creature filter may name as a subtype
@@ -1244,10 +1320,25 @@ const QSet<QString> &nameOnlyShareRefs()
 /// A reference that is itself a selector (`sharesCreatureTypeWith Valid Creature.YouCtrl`, and
 /// Forge's `ValidExile <selector>` spelling). The nested selector is parsed to know the form is supported; the cards
 /// it matches are filled into CardFacts::selectorRefs by the server.
-bool validShareRef(const QString &ref)
+bool validShareRef(const QString &ref,
+                   const QList<PrecompiledNested> *pre = nullptr,
+                   QHash<QString, std::shared_ptr<const ValidSelector>> *nestedCache = nullptr)
 {
     if (!ref.startsWith(QLatin1String("Valid ")) && !ref.startsWith(QLatin1String("ValidExile "))) {
         return false;
+    }
+    const QString inner = ref.section(QLatin1Char(' '), 1);
+    if (pre) {
+        for (const PrecompiledNested &n : *pre) {
+            if (n.text == inner) {
+                return n.selector && n.selector->isSupported();
+            }
+        }
+    }
+    if (nestedCache) {
+        if (const auto it = nestedCache->constFind(inner); it != nestedCache->constEnd()) {
+            return *it && (*it)->isSupported();
+        }
     }
     // A nested selector may name a shares reference again; a few levels are read, deeper text is refused.
     static thread_local int depth = 0;
@@ -1262,12 +1353,19 @@ bool validShareRef(const QString &ref)
             --depth;
         }
     } guard;
-    return ValidSelector::parse(ref.section(QLatin1Char(' '), 1)).isSupported();
+    const auto parsed = std::make_shared<const ValidSelector>(ValidSelector::parse(inner));
+    if (nestedCache) {
+        nestedCache->insert(inner, parsed);
+    }
+    return parsed->isSupported();
 }
 
-bool shareTypeRef(const QString &ref, const QSet<QString> &typeRefs)
+bool shareTypeRef(const QString &ref,
+                  const QSet<QString> &typeRefs,
+                  const QList<PrecompiledNested> *pre = nullptr,
+                  QHash<QString, std::shared_ptr<const ValidSelector>> *nestedCache = nullptr)
 {
-    return typeRefs.contains(ref) || validShareRef(ref);
+    return typeRefs.contains(ref) || validShareRef(ref, pre, nestedCache);
 }
 
 /// Splits a property list on '+', but keeps a nested `Valid <selector>` / `ValidExile <selector>`
@@ -1292,7 +1390,11 @@ QStringList splitPropsKeepingValidRefs(const QString &text)
     return out;
 }
 
-bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
+bool parseSharesProp(const QString &rawProp,
+                     SharesKind &kind,
+                     QString &ref,
+                     const QList<PrecompiledNested> *pre = nullptr,
+                     QHash<QString, std::shared_ptr<const ValidSelector>> *nestedCache = nullptr)
 {
     // `Imprinted.ExiledWithSource` names the imprinted cards still in exile, the record `Imprinted`
     // keeps (an imprint forget trigger drops a card that leaves exile). Read the suffix as the plain reference.
@@ -1346,7 +1448,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("sharesNameWith "))) {
         ref = prop.mid(15).trimmed();
-        if (!nameRefs.contains(ref) && !validShareRef(ref)) {
+        if (!nameRefs.contains(ref) && !validShareRef(ref, pre, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesName;
@@ -1359,7 +1461,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("doesNotShareNameWith "))) {
         ref = prop.mid(21).trimmed();
-        if (!nameRefs.contains(ref) && !validShareRef(ref)) {
+        if (!nameRefs.contains(ref) && !validShareRef(ref, pre, nestedCache)) {
             return false;
         }
         kind = SharesKind::DoesNotShareName;
@@ -1379,7 +1481,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("sharesCreatureTypeWith "))) {
         ref = prop.mid(23).trimmed();
-        if (ref != QLatin1String("Commander") && !shareTypeRef(ref, typeRefs)) {
+        if (ref != QLatin1String("Commander") && !shareTypeRef(ref, typeRefs, pre, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesCreatureType;
@@ -1392,7 +1494,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("sharesCardTypeWith "))) {
         ref = prop.mid(19).trimmed();
-        if (!shareTypeRef(ref, typeRefs)) {
+        if (!shareTypeRef(ref, typeRefs, pre, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesCardType;
@@ -1400,7 +1502,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("sharesPermanentTypeWith "))) {
         ref = prop.mid(24).trimmed();
-        if (!shareTypeRef(ref, typeRefs)) {
+        if (!shareTypeRef(ref, typeRefs, pre, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesPermanentType;
@@ -1426,7 +1528,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
                                                 QStringLiteral("MostProminentColor"),
                                                 QStringLiteral("TopOfLibrary"),
                                                 QStringLiteral("TriggeredProduced")};
-        if (!colorRefs.contains(ref) && !validShareRef(ref)) {
+        if (!colorRefs.contains(ref) && !validShareRef(ref, pre, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesColor;
@@ -1439,7 +1541,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("sharesLandTypeWith "))) {
         ref = prop.mid(19).trimmed();
-        if (!shareTypeRef(ref, typeRefs)) {
+        if (!shareTypeRef(ref, typeRefs, pre, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesLandType;
@@ -1449,7 +1551,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     if (prop.startsWith(QLatin1String("SharesCMCWith")) || prop.startsWith(QLatin1String("sharesCMCWith"))) {
         const QString refText = prop.mid(13).trimmed();
         ref = refText.isEmpty() ? QStringLiteral("Self") : refText;
-        if (!shareTypeRef(ref, typeRefs)) {
+        if (!shareTypeRef(ref, typeRefs, pre, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesCMC;
@@ -2834,18 +2936,22 @@ bool variableReads(const QString &name, const QMap<QString, QString> &svars)
 ValidSelector ValidSelector::parseWithSVars(const QString &text,
                                             const QMap<QString, QString> *svars,
                                             bool allowCombatRefs,
-                                            bool allowAttackingRefs)
+                                            bool allowAttackingRefs,
+                                            bool allowTargetRefs)
 {
     ValidSelector selector = parse(text, {.allowX = true,
                                           .allowY = true,
                                           .allowCombatRefs = allowCombatRefs,
                                           .allowNamedVar = true,
-                                          .allowAttackingRefs = allowAttackingRefs});
+                                          .allowAttackingRefs = allowAttackingRefs,
+                                          .allowTargetRefs = allowTargetRefs});
     // A built-in `Count$` value (`Count$ChosenNumber`) is read from the board or the event, not from a card SVar.
     if (selector.unsupported.isEmpty() && selector.usesX() && !builtinCountVar(selector.xVar) &&
         (!svars || !svars->contains(selector.xVar) || !variableReads(selector.xVar, *svars))) {
         // Name the stat tests themselves (`cmcLEX`), as without X; a selector with no named reason keeps its text.
-        selector = parse(text, {.allowCombatRefs = allowCombatRefs, .allowAttackingRefs = allowAttackingRefs});
+        selector = parse(text, {.allowCombatRefs = allowCombatRefs,
+                                .allowAttackingRefs = allowAttackingRefs,
+                                .allowTargetRefs = allowTargetRefs});
         if (selector.unsupported.isEmpty()) {
             selector.unsupported.append(text);
         }
@@ -2856,9 +2962,10 @@ ValidSelector ValidSelector::parseWithSVars(const QString &text,
 QStringList ValidSelector::unsupportedWithSVars(const QString &text,
                                                 const QMap<QString, QString> *svars,
                                                 bool allowCombatRefs,
-                                                bool allowAttackingRefs)
+                                                bool allowAttackingRefs,
+                                                bool allowTargetRefs)
 {
-    return parseWithSVars(text, svars, allowCombatRefs, allowAttackingRefs).unsupported;
+    return parseWithSVars(text, svars, allowCombatRefs, allowAttackingRefs, allowTargetRefs).unsupported;
 }
 
 /// `TopGraveyard<N>` (`TopGraveyard2`): one of the top N cards of its graveyard. True when @p prop is that shape.
@@ -2955,17 +3062,29 @@ namespace
 /// Parse, once, every selector a property of @p props holds, under the same text matchProp would parse, including
 /// under the generic `!` negation (matchProp strips the `!` and reads the rest). Matching a card then looks these
 /// up instead of parsing them; only a selector that is not held on a term is parsed at match time.
-QList<QList<PrecompiledNested>> compileNestedProps(const QStringList &props)
+QList<QList<PrecompiledNested>>
+compileNestedProps(const QStringList &props,
+                   QHash<QString, std::shared_ptr<const ValidSelector>> *nestedCache = nullptr)
 {
     QList<QList<PrecompiledNested>> out;
     out.reserve(props.size());
-    const auto add = [](QList<PrecompiledNested> &list, const QString &text) {
+    const auto add = [nestedCache](QList<PrecompiledNested> &list, const QString &text) {
         for (const PrecompiledNested &n : std::as_const(list)) {
             if (n.text == text) {
                 return;
             }
         }
-        list.append({text, std::make_shared<const ValidSelector>(ValidSelector::parse(text))});
+        if (nestedCache) {
+            if (const auto it = nestedCache->constFind(text); it != nestedCache->constEnd()) {
+                list.append({text, *it});
+                return;
+            }
+        }
+        const auto parsed = std::make_shared<const ValidSelector>(ValidSelector::parse(text));
+        if (nestedCache) {
+            nestedCache->insert(text, parsed);
+        }
+        list.append({text, parsed});
     };
     for (const QString &raw : props) {
         QList<PrecompiledNested> list;
@@ -2977,6 +3096,8 @@ QList<QList<PrecompiledNested>> compileNestedProps(const QStringList &props)
             bool negated = false;
             QString damagedSel;
             int count = 0;
+            SharesKind sharesKind = SharesKind::None;
+            QString sharesRef;
             if (parseIsTargetingProp(prop, nested)) {
                 add(list, isTargetingNestedText(nested));
             }
@@ -2988,6 +3109,13 @@ QList<QList<PrecompiledNested>> compileNestedProps(const QStringList &props)
             }
             if (splitControlledByProp(prop, who, negated) && splitDamagedController(who, damagedSel, count)) {
                 add(list, damagedSel);
+            }
+            if (parseSharesProp(prop, sharesKind, sharesRef, nullptr, nestedCache) &&
+                (sharesRef.startsWith(QLatin1String("Valid ")) || sharesRef.startsWith(QLatin1String("ValidExile ")))) {
+                add(list, sharesRef.section(QLatin1Char(' '), 1));
+            }
+            if (QString partner; parseCombatValidProp(prop, partner) && !isDefinedReference(partner)) {
+                add(list, partner);
             }
             if (prop.size() <= 1 || !prop.startsWith(QLatin1Char('!'))) {
                 break;
@@ -3024,7 +3152,8 @@ ValidSelector ValidSelector::withoutPrecompiledNested() const
 
 ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &options)
 {
-    const auto [allowX, allowY, allowCombatRefs, allowNamedVar, allowStackAbilityBase, allowAttackingRefs] = options;
+    const auto [allowX, allowY, allowCombatRefs, allowNamedVar, allowStackAbilityBase, allowAttackingRefs,
+                allowTargetRefs] = options;
     static const QSet<QString> props = {
         "YouCtrl", "YourTeamCtrl", "OppCtrl", "YouDontCtrl", "OwnerDoesntControl", "greatestPower",
         "greatestPowerControlledByYou", "greatestPowerControlledByTargeted", "greatestPowerControlledByRemembered",
@@ -3067,10 +3196,10 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
         "dealtDamageToOppThisTurn", "dealtDamagetoAny", "dealtCombatDamagetoAny", "Damaged", "Party", "IsSaddled",
         "DoubleFaced", "NoAbilities", "IsRenowned", "Transformed", "milledThisTurn", "firstTurnControlled",
         "cameUnderControlSinceLastUpkeep", "CastSaSource", "CastSaSource$CardManaCost", "isDamaged", "!isDamaged",
-        "IsRingbearer", "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn", "attackedLastTurn",
-        "!attackedLastTurn", "turnedFaceUpThisTurn", "!turnedFaceUpThisTurn", "blockedThisTurn", "!blockedThisTurn",
-        "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached",
-        "AttachedHere", "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters", "!HasCounters",
+        "IsRingbearer", "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn", "attackedBattleThisTurn",
+        "attackedLastTurn", "!attackedLastTurn", "turnedFaceUpThisTurn", "!turnedFaceUpThisTurn", "blockedThisTurn",
+        "!blockedThisTurn", "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped",
+        "Attached", "AttachedHere", "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters", "!HasCounters",
         "SaddledThisTurn", "IsSuspected", "harnessed", "tributeDeclined", "HasDevoured", "FullyUnlocked", "foretold",
         "prepared", "IsPrepared", "TopLibrary", "TopGraveyard", "TopGraveyardCreature", "BottomLibrary",
         "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield", "inRealZoneGraveyard", "inRealZoneHand",
@@ -3079,6 +3208,19 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
         "Teamwork", "bargained", "escaped", "surged", "IsSolved",
         // The exert mark, read by Combat Celebrant's `IsPresent$ Creature.Self+notExertedThisTurn`.
         "exertedThisTurn", "notExertedThisTurn"};
+    // Reuse nested selectors parsed while validating this selector so compileNestedProps does not parse them twice.
+    QHash<QString, std::shared_ptr<const ValidSelector>> nestedCache;
+    QHash<QString, std::shared_ptr<const ValidSelector>> nestedCacheX;
+    const auto nestedSupported = [&nestedCache, &nestedCacheX](const QString &nestedText, bool withAllowX) {
+        auto &cache = withAllowX ? nestedCacheX : nestedCache;
+        if (const auto it = cache.constFind(nestedText); it != cache.constEnd()) {
+            return *it && (*it)->isSupported();
+        }
+        const auto parsed = std::make_shared<const ValidSelector>(
+            withAllowX ? ValidSelector::parse(nestedText, {.allowX = true}) : ValidSelector::parse(nestedText));
+        cache.insert(nestedText, parsed);
+        return parsed->isSupported();
+    };
     ValidSelector selector;
     selector.source = text.trimmed();
     // `\,` is a comma inside a card name (`namedToothy\, Imaginary Friend`); it is kept as kEscapedComma until the
@@ -3233,7 +3375,7 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
         // once, so the reason says which property was meant and not only the base.
         if (isPlayerBase(term.base)) {
             selector.unsupported.append(part);
-            term.nested = compileNestedProps(term.props);
+            term.nested = compileNestedProps(term.props, &nestedCache);
             selector.alternatives.append(term);
             continue;
         }
@@ -3288,10 +3430,9 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
                    parseManaFromProp(p, manaFromFact, manaFromAtLeast) ||
                    (parseIsTargetingProp(p, isTargetingNested) &&
                     (isTargetingPlayerForm(isTargetingNested) ||
-                     ValidSelector::parse(isTargetingNestedText(isTargetingNested)).isSupported())) ||
+                     nestedSupported(isTargetingNestedText(isTargetingNested), false))) ||
                    parseDealtCombatDamageProp(p, dealtToCreature, dealtToPlayer, dealtToYou) ||
-                   (parseDamagedByProp(p, damagedNested) &&
-                    ValidSelector::parse(damagedByNested(damagedNested), {.allowX = xOk}).isSupported()) ||
+                   (parseDamagedByProp(p, damagedNested) && nestedSupported(damagedByNested(damagedNested), xOk)) ||
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
                     attachmentSelectorSupported(attachNested, allowX, allowY, allowCombatRefs, allowNamedVar)) ||
                    parseOwnedByProp(p, ownedWho, ownedNegated) ||
@@ -3305,7 +3446,8 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
                    parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||
                    parseCanProduceManaColorProp(p, manaColor) || parseHasAbilityProp(p, abilitySpec) ||
                    p == QLatin1String("hasManaAbility") || p == QLatin1String("canProduceSameManaTypeWith") ||
-                   parseEnteredProp(p, ef, f) || parseNamedProp(p, named) || parseSharesProp(p, sk, sref);
+                   parseEnteredProp(p, ef, f) || parseNamedProp(p, named) ||
+                   parseSharesProp(p, sk, sref, nullptr, &nestedCache);
         };
         // `CastSa Spell.<prop>`: the card was cast as a spell; its properties are the cast record's, read as Card's.
         if (term.base == QLatin1String("CastSa Spell") && !term.props.isEmpty()) {
@@ -3411,8 +3553,7 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
                                                          "blockedBySourceThisTurn",
                                                          "blockedByThisTurn",
                                                          "gotBlockedThisTurn",
-                                                         "attackedYouThisTurn",
-                                                         "attackedBattleThisTurn"};
+                                                         "attackedYouThisTurn"};
             QString attackingWho;
             bool attackingNegated = false;
             QString combatValid;
@@ -3426,8 +3567,13 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
                 continue;
             }
             if (allowCombatRefs && parseCombatValidProp(prop, combatValid)) {
-                // The nested card selector must itself be readable; it is judged against the combat entries.
-                if (!ValidSelector::parse(combatValid, {.allowCombatRefs = true}).isSupported()) {
+                // The argument is a card selector the partners are judged by, or a reference to the effect's targets.
+                // Any other Defined$ word would match as a selector nobody satisfies, so it is not supported.
+                const bool readable = isDefinedReference(combatValid)
+                                          ? allowTargetRefs && isTargetReference(combatValid) &&
+                                                !prop.startsWith(QLatin1String("blockingV"))
+                                          : ValidSelector::parse(combatValid, {.allowCombatRefs = true}).isSupported();
+                if (!readable) {
                     selector.unsupported.append(prop);
                 }
                 continue;
@@ -3449,7 +3595,7 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
                 selector.unsupported.append(prop);
             }
         }
-        term.nested = compileNestedProps(term.props);
+        term.nested = compileNestedProps(term.props, &nestedCache);
         selector.alternatives.append(term);
     }
     return selector;
@@ -4551,24 +4697,10 @@ static Match matchProp(const QString &rawProp,
             // An attacker blockers were declared for (blocked stays set when they leave, CR 509.1h).
             m = !card.blockedKnown ? Match::Unknown : card.blocked ? Match::Yes : Match::No;
         } else if (QString nested; parseCombatValidProp(prop, nested)) {
-            // The blocker's own facts are not carried beside the card's: only "not in that role at all" is certain.
-            const bool blockingForm = prop.startsWith(QLatin1String("blockingValid")) ||
-                                      prop.startsWith(QLatin1String("blockedValidThisTurn"));
-            m = blockingForm ? (!card.blockingKnown ? Match::Unknown
-                                : !card.blocking    ? Match::No
-                                                    : Match::Unknown)
-                             : (!card.blockedKnown ? Match::Unknown
-                                : !card.blocked    ? Match::No
-                                                   : Match::Unknown);
+            m = matchBlockPartners(prop, nested, card, pre);
         } else if (prop == QLatin1String("attackingSame") || prop == QLatin1String("attackedBattleThisTurn") ||
                    prop == QLatin1String("attackingBattle")) {
-            // attackingBattle: the attack's defender is a Battle permanent, unknown unless the facts read the combat.
-            // The others are accepted where the caller reads combat, but the facts carry no record to judge them from.
-            m = prop != QLatin1String("attackingBattle") ? Match::Unknown
-                : !card.attacking                        ? Match::No
-                : !card.combat.attackingBattleKnown      ? Match::Unknown
-                : card.combat.attackingBattle            ? Match::Yes
-                                                         : Match::No;
+            m = matchAttackRecord(prop, card);
         } else if (prop == QLatin1String("blocking")) {
             m = !card.blockingKnown ? Match::Unknown : card.blocking ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("IsCommander")) {
@@ -5132,7 +5264,7 @@ static Match matchPropRest(const QString &prop,
             // The card is that object of the offered trigger; `!` negates it generically below.
             m = matchTriggerObject(card, object);
         } else if (SharesKind sk = SharesKind::None; true) {
-            if (QString sref; parseSharesProp(prop, sk, sref)) {
+            if (QString sref; parseSharesProp(prop, sk, sref, pre)) {
                 m = sk == SharesKind::SharesName            ? matchSharesName(card, sref)
                     : sk == SharesKind::DoesNotShareName    ? detail::negateMatch(matchSharesName(card, sref))
                     : sk == SharesKind::SharesCardType      ? matchSharesTypeOf(card, sref, sharedCardTypeWords())

@@ -398,9 +398,9 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
         if (!typesMutable) {
             typesMutable = serverrules::anyTypeChangingStatic(players, library);
         }
-        const rules::BoardView board =
-            serverrules::buildBoard(players, library, line.player, line.source, *typesMutable);
-        const std::optional<int> amount = rules::CountExpr::parseAmount(varName, line.face->svars).evaluate(board);
+        const std::shared_ptr<const rules::BoardView> board =
+            serverrules::buildBoardShared(players, library, line.player, line.source, *typesMutable);
+        const std::optional<int> amount = rules::CountExpr::parseAmount(varName, line.face->svars).evaluate(*board);
         if (!amount.has_value()) {
             unknown = true;
             return {keyword};
@@ -875,7 +875,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         if (!rules::KeywordStaticsLinkSpec(*line.ability).hasCantHaveKeyword()) {
             return;
         }
-        const rules::KeywordRemoval removal = rules::KeywordRemoval::parse(*line.ability);
+        const rules::KeywordRemoval removal = line.face ? rules::cachedKeywordRemoval(*line.face, *line.ability)
+                                                        : rules::KeywordRemoval::parse(*line.ability);
         if (!removal.supported() || removal.cantHave.isEmpty()) {
             return; // a line the server can't read is manual: coverage names it
         }

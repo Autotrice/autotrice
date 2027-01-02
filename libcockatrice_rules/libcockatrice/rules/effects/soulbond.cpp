@@ -8,11 +8,30 @@
 
 #include "../check_context.h"
 #include "../effect_registry.h"
+#include "effect_spec_cache.h"
+#include "soulbond_spec.h"
 
 #include <QSet>
 
 namespace rules
 {
+
+SoulbondSpec SoulbondSpec::parse(const ScriptAbility &ability)
+{
+    SoulbondSpec spec;
+    const QString pair = ability.param(QStringLiteral("Pair")).trimmed();
+    if (pair == QLatin1String("Pick")) {
+        spec.pair = Pair::Pick;
+    } else if (pair == QLatin1String("Entering")) {
+        spec.pair = Pair::Entering;
+    }
+    return spec;
+}
+
+std::shared_ptr<const SoulbondSpec> SoulbondSpec::cached(const ScriptAbility &link)
+{
+    return detail::cachedLinkSpec<SoulbondSpec>(link, &SoulbondSpec::parse);
+}
 
 namespace
 {
@@ -21,8 +40,8 @@ QStringList checkSoulbond(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"Pair"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    const QString pair = ability.param(QStringLiteral("Pair")).trimmed();
-    if (pair != QLatin1String("Pick") && pair != QLatin1String("Entering")) {
+    const std::shared_ptr<const SoulbondSpec> spec = SoulbondSpec::cached(ability);
+    if (!spec->isValidPair()) {
         reasons.append(QStringLiteral("param:Soulbond.Pair"));
     }
     return reasons;

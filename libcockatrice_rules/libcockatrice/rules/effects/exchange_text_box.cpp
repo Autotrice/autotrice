@@ -12,9 +12,34 @@
 #include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "effect_spec_cache.h"
+#include "exchange_text_box_spec.h"
 
 namespace rules
 {
+
+ExchangeTextBoxSpec ExchangeTextBoxSpec::parse(const ScriptAbility &ability)
+{
+    ExchangeTextBoxSpec spec;
+    spec.hasDefined = ability.has(QStringLiteral("Defined"));
+    spec.targetsTwoCreatures = ability.param(QStringLiteral("ValidTgts")).trimmed() == QLatin1String("Creature");
+    spec.validCount = ability.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("2") &&
+                      ability.param(QStringLiteral("TargetMax")).trimmed() == QLatin1String("2");
+    const QString duration = ability.param(QStringLiteral("Duration")).trimmed();
+    if (duration.isEmpty()) {
+        spec.duration = Duration::BothStay;
+    } else if (duration == QLatin1String("AsLongAsInPlay")) {
+        spec.duration = Duration::AsLongAsInPlay;
+    } else {
+        spec.duration = Duration::Invalid;
+    }
+    return spec;
+}
+
+std::shared_ptr<const ExchangeTextBoxSpec> ExchangeTextBoxSpec::cached(const ScriptAbility &link)
+{
+    return detail::cachedLinkSpec<ExchangeTextBoxSpec>(link, &ExchangeTextBoxSpec::parse);
+}
 
 namespace
 {
@@ -23,18 +48,17 @@ QStringList checkExchangeTextBox(const ScriptAbility &ability, bool playerChosen
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Duration", "TgtPrompt"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
-    if (ability.has(QStringLiteral("Defined"))) {
+    const std::shared_ptr<const ExchangeTextBoxSpec> spec = ExchangeTextBoxSpec::cached(ability);
+    if (spec->hasDefined) {
         reasons.append(QStringLiteral("param:ExchangeTextBox.Defined"));
     }
-    if (ability.param(QStringLiteral("ValidTgts")).trimmed() != QLatin1String("Creature")) {
+    if (!spec->targetsTwoCreatures) {
         reasons.append(QStringLiteral("param:ExchangeTextBox.ValidTgts"));
     }
-    if (ability.param(QStringLiteral("TargetMin")).trimmed() != QLatin1String("2") ||
-        ability.param(QStringLiteral("TargetMax")).trimmed() != QLatin1String("2")) {
+    if (!spec->validCount) {
         reasons.append(QStringLiteral("param:ExchangeTextBox.TargetCount"));
     }
-    const QString duration = ability.param(QStringLiteral("Duration")).trimmed();
-    if (!duration.isEmpty() && duration != QLatin1String("AsLongAsInPlay")) {
+    if (spec->duration == ExchangeTextBoxSpec::Duration::Invalid) {
         reasons.append(QStringLiteral("param:ExchangeTextBox.Duration"));
     }
     reasons.removeDuplicates();

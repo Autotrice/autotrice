@@ -19,9 +19,28 @@
 #include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "control_player_spec.h"
+#include "effect_spec_cache.h"
 
 namespace rules
 {
+
+ControlPlayerSpec ControlPlayerSpec::parse(const ScriptAbility &ability)
+{
+    ControlPlayerSpec spec;
+    spec.control = ControlSpec::parse(ability);
+    spec.hasDefined = ability.has(QStringLiteral("Defined"));
+    spec.definedRaw = ability.param(QStringLiteral("Defined")).trimmed();
+    spec.hasController = ability.has(QStringLiteral("Controller"));
+    spec.controllerRaw = ability.param(QStringLiteral("Controller")).trimmed();
+    spec.combatOnly = ability.param(QStringLiteral("Combat")).trimmed() == QLatin1String("True");
+    return spec;
+}
+
+std::shared_ptr<const ControlPlayerSpec> ControlPlayerSpec::cached(const ScriptAbility &ability)
+{
+    return detail::cachedLinkSpec<ControlPlayerSpec>(ability, ControlPlayerSpec::parse);
+}
 
 namespace
 {
@@ -114,7 +133,8 @@ QStringList checkExchangeControl(const ScriptAbility &ability, bool)
 /// t8_724_control_player_test.cpp and the expectations of the reason there and in t5_api_turn_structure_spec_test.cpp.
 QStringList checkControlPlayer(const ScriptAbility &ability, bool)
 {
-    const ControlSpec spec = ControlSpec::parse(ability);
+    const std::shared_ptr<const ControlPlayerSpec> cpSpec = ControlPlayerSpec::cached(ability);
+    const ControlSpec &spec = cpSpec->control;
     if (spec.api != ControlSpec::Api::ControlPlayer) {
         return {QStringLiteral("unparsed")};
     }

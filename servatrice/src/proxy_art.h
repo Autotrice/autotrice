@@ -51,6 +51,15 @@ bool sameCardName(const QString &a, const QString &b);
 /** @brief True for ids made here; anything else is never used as a file name. */
 bool isValidId(const QString &id);
 
+/**
+ * @brief An upload id in 28 characters instead of 38, for the 32-character deck banner column: "proxy:" and the hash in
+ * base64url. Empty when @p id isn't an upload id.
+ */
+QString toShortId(const QString &id);
+
+/** @brief The upload id toShortId() shortened; empty when @p shortId isn't one of its results. */
+QString fromShortId(const QString &shortId);
+
 /** @brief A card name worth storing: 1-200 characters, no control characters. */
 bool isValidCardName(const QString &name);
 

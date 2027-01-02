@@ -51,6 +51,27 @@ namespace
 const QString kFamily = QStringLiteral("Attach");
 using rules::kMaxChoices;
 
+Server_Card *findPhysicalCard(Server_Player *player, int cardId)
+{
+    // Undo inspects and restores physical cards even if phased out.
+    for (Server_Card *card : serverrules::tableCardsOf(player)) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
+Server_Card *findCardById(const QList<Server_Card *> &cards, int cardId)
+{
+    for (Server_Card *card : cards) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
 /// Moves the Aura from the stack to the battlefield and attaches it. Undo detaches it and puts it back on the
 /// stack where it was, and is refused once the Aura or its host has left the battlefield.
 class AttachEffect : public PlannedEffect
@@ -69,9 +90,9 @@ public:
     {
         Server_CardZone *stack = caster->getZones().value(ZoneNames::STACK);
         Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
-        Server_CardZone *hostTable = hostController->getZones().value(ZoneNames::TABLE);
-        if (!stack || !table || !hostTable || stack->getCard(aura->getId()) != aura ||
-            hostTable->getCard(host->getId()) != host) {
+        // CR 702.26b: an Aura cannot attach to a host that left or phased out before it resolved.
+        if (!stack || !table || stack->getCard(aura->getId()) != aura ||
+            !serverrules::permanentsOf(hostController).contains(host)) {
             return;
         }
         const int auraId = aura->getId();
@@ -307,10 +328,9 @@ public:
                 return;
             }
         }
-        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-        Server_CardZone *hostTable = hostController->getZones().value(ZoneNames::TABLE);
-        if (!table || !hostTable || table->getCard(source->getId()) != source ||
-            hostTable->getCard(host->getId()) != host || source->getParentCard() == host) {
+        // CR 702.26b: neither a phased-out attachment nor a phased-out host can be attached.
+        if (!serverrules::permanentsOf(controller).contains(source) ||
+            !serverrules::permanentsOf(hostController).contains(host) || source->getParentCard() == host) {
             return; // the board moved on, or it is already attached there: nothing to do
         }
         const Server_Card *before = source->getParentCard();
@@ -435,9 +455,9 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         const Server_Card *before = source->getParentCard();
-        if (!table || table->getCard(source->getId()) != source || !before || !before->getZone() ||
+        // CR 702.26b: a phased-out permanent cannot be unattached by this ability.
+        if (!serverrules::permanentsOf(controller).contains(source) || !before || !before->getZone() ||
             !before->getZone()->getPlayer()) {
             return; // the board moved on, or it is already unattached: nothing to do
         }
@@ -734,11 +754,12 @@ public:
             return;
         }
         Server_Player *tokenOwner = findLivePlayer(game, made->playerId);
-        Server_CardZone *tokenTable = tokenOwner ? tokenOwner->getZones().value(ZoneNames::TABLE) : nullptr;
-        Server_Card *token = tokenTable ? tokenTable->getCard(made->createdTokenIds.first()) : nullptr;
+        // CR 702.26b: skip if either the created token or the fixed permanent phased out.
+        Server_Card *token = findCardById(serverrules::permanentsOf(tokenOwner), made->createdTokenIds.first());
         Server_CardZone *fixedZone = fixed->getZone();
         if (!token || !fixedZone || fixedZone->getName() != QLatin1String(ZoneNames::TABLE) || !fixedController ||
-            fixedZone != fixedController->getZones().value(ZoneNames::TABLE) || token == fixed) {
+            fixedZone != fixedController->getZones().value(ZoneNames::TABLE) || !serverrules::exists(fixed) ||
+            token == fixed) {
             return;
         }
         Server_Card *host = fixedIsHost ? fixed : token;
@@ -1730,8 +1751,7 @@ public:
     {
         if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("unattach")) {
             Server_Player *owner = findLivePlayer(game, step.playerId);
-            Server_CardZone *ownTable = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *source = ownTable ? ownTable->getCard(step.cardId) : nullptr;
+            Server_Card *source = findPhysicalCard(owner, step.cardId);
             if (!source) {
                 return QStringLiteral("the unattached permanent is no longer on the battlefield");
             }
@@ -1743,16 +1763,14 @@ public:
                 return {}; // a stale bestowed mark ended with no host: only the mark comes back
             }
             Server_Player *beforeOwner = findLivePlayer(game, step.data.value(QStringLiteral("beforePlayer")).toInt());
-            Server_CardZone *beforeTable = beforeOwner ? beforeOwner->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (!beforeTable || !beforeTable->getCard(step.data.value(QStringLiteral("beforeCard")).toInt())) {
+            if (!findPhysicalCard(beforeOwner, step.data.value(QStringLiteral("beforeCard")).toInt())) {
                 return QStringLiteral("the permanent it was attached to is gone");
             }
             return {};
         }
         if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("playerstep")) {
             Server_Player *owner = findLivePlayer(game, step.playerId);
-            Server_CardZone *ownTable = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *source = ownTable ? ownTable->getCard(step.cardId) : nullptr;
+            Server_Card *source = findPhysicalCard(owner, step.cardId);
             if (!source) {
                 return QStringLiteral("the attached permanent is no longer on the battlefield");
             }
@@ -1762,8 +1780,7 @@ public:
             if (step.data.contains(QStringLiteral("beforeCard"))) {
                 Server_Player *beforeOwner =
                     findLivePlayer(game, step.data.value(QStringLiteral("beforeCardPlayer")).toInt());
-                Server_CardZone *beforeTable = beforeOwner ? beforeOwner->getZones().value(ZoneNames::TABLE) : nullptr;
-                if (!beforeTable || !beforeTable->getCard(step.data.value(QStringLiteral("beforeCard")).toInt())) {
+                if (!findPhysicalCard(beforeOwner, step.data.value(QStringLiteral("beforeCard")).toInt())) {
                     return QStringLiteral("the permanent it was attached to before is gone");
                 }
             } else if (step.data.contains(QStringLiteral("beforePlayer")) &&
@@ -1774,31 +1791,26 @@ public:
         }
         if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("equip")) {
             Server_Player *owner = findLivePlayer(game, step.playerId);
-            Server_CardZone *ownTable = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *source = ownTable ? ownTable->getCard(step.cardId) : nullptr;
+            Server_Card *source = findPhysicalCard(owner, step.cardId);
             if (!source) {
                 return QStringLiteral("the attached permanent is no longer on the battlefield");
             }
             Server_Player *hostOwner = findLivePlayer(game, step.data.value(QStringLiteral("hostPlayer")).toInt());
-            Server_CardZone *hostTable = hostOwner ? hostOwner->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *host =
-                hostTable ? hostTable->getCard(step.data.value(QStringLiteral("hostCard")).toInt()) : nullptr;
+            Server_Card *host = findPhysicalCard(hostOwner, step.data.value(QStringLiteral("hostCard")).toInt());
             if (!host || source->getParentCard() != host) {
                 return QStringLiteral("the permanent is no longer attached where the ability put it");
             }
             if (step.data.contains(QStringLiteral("beforeCard"))) {
                 Server_Player *beforeOwner =
                     findLivePlayer(game, step.data.value(QStringLiteral("beforePlayer")).toInt());
-                Server_CardZone *beforeTable = beforeOwner ? beforeOwner->getZones().value(ZoneNames::TABLE) : nullptr;
-                if (!beforeTable || !beforeTable->getCard(step.data.value(QStringLiteral("beforeCard")).toInt())) {
+                if (!findPhysicalCard(beforeOwner, step.data.value(QStringLiteral("beforeCard")).toInt())) {
                     return QStringLiteral("the permanent it was attached to before is gone");
                 }
             }
             return {};
         }
         Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-        if (!table || !table->getCard(step.cardId)) {
+        if (!findPhysicalCard(p, step.cardId)) {
             return QStringLiteral("the Aura is no longer on the battlefield");
         }
         if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("grave")) {
@@ -1809,8 +1821,7 @@ public:
             }
         } else {
             Server_Player *hostOwner = findLivePlayer(game, step.data.value(QStringLiteral("hostPlayer")).toInt());
-            Server_CardZone *hostTable = hostOwner ? hostOwner->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (!hostTable || !hostTable->getCard(step.data.value(QStringLiteral("hostCard")).toInt())) {
+            if (!findPhysicalCard(hostOwner, step.data.value(QStringLiteral("hostCard")).toInt())) {
                 return QStringLiteral("the enchanted permanent is no longer on the battlefield");
             }
         }
@@ -1825,8 +1836,7 @@ public:
         const QString mode = step.data.value(QStringLiteral("mode")).toString();
         if (mode == QLatin1String("playerstep")) {
             Server_Player *owner = findLivePlayer(game, step.playerId);
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *source = table ? table->getCard(step.cardId) : nullptr;
+            Server_Card *source = findPhysicalCard(owner, step.cardId);
             if (!source) {
                 return;
             }
@@ -1868,8 +1878,7 @@ public:
                 cmd.set_target_card_id(step.data.value(QStringLiteral("beforeCard")).toInt());
             }
             if (step.data.value(QStringLiteral("bestowed")).toBool()) {
-                Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
-                if (Server_Card *source = table ? table->getCard(step.cardId) : nullptr) {
+                if (Server_Card *source = findPhysicalCard(owner, step.cardId)) {
                     source->setCastMode(CastMode::Bestow);
                     serverrules::invalidateActiveEvalCache(owner->getGame()); // the printed face is cached per card
                 }
@@ -1882,8 +1891,7 @@ public:
             ResponseContainer rc(0);
             owner->cmdAttachCard(cmd, rc, ges);
             if (step.data.contains(QStringLiteral("graveCard"))) {
-                Server_CardZone *auraTable = owner->getZones().value(ZoneNames::TABLE);
-                if (Server_Card *aura = auraTable ? auraTable->getCard(step.cardId) : nullptr) {
+                if (Server_Card *aura = findPhysicalCard(owner, step.cardId)) {
                     aura->setEnchantedGraveHost(step.data.value(QStringLiteral("graveCard")).toInt(),
                                                 step.data.value(QStringLiteral("graveOwner")).toInt(),
                                                 step.data.value(QStringLiteral("graveZoneChanges"), -1).toInt(),
@@ -1891,10 +1899,8 @@ public:
                 }
             }
             if (step.data.contains(QStringLiteral("timestampBefore"))) {
-                if (Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE)) {
-                    if (Server_Card *source = table->getCard(step.cardId)) {
-                        source->setTimestamp(step.data.value(QStringLiteral("timestampBefore")).toULongLong());
-                    }
+                if (Server_Card *source = findPhysicalCard(owner, step.cardId)) {
+                    source->setTimestamp(step.data.value(QStringLiteral("timestampBefore")).toULongLong());
                 }
             }
             return;
@@ -1902,7 +1908,7 @@ public:
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         Server_CardZone *stack = p->getZones().value(ZoneNames::STACK);
-        Server_Card *aura = table->getCard(step.cardId);
+        Server_Card *aura = findPhysicalCard(p, step.cardId);
         if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("grave")) {
             aura->setEnchantedGraveHost(-1, -1, -1, 0);
         } else if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("player")) {
@@ -1946,7 +1952,9 @@ public:
     {
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         Server_CardZone *grave = controller->getZones().value(ZoneNames::GRAVE);
-        if (!table || !grave || table->getCard(role->getId()) != role || role->getParentCard() != host) {
+        // CR 702.26b: a phased-out Role does not exist for CR 303.7 cleanup.
+        if (!table || !grave || !serverrules::permanentsOf(controller).contains(role) ||
+            role->getParentCard() != host) {
             return;
         }
         // 303.7 only applies once the new Role is on the host too; a new Role left unattached changes nothing.
@@ -2043,8 +2051,9 @@ public:
                     ges.enqueueGameEvent(playerNotice, owner->getPlayerId());
                     continue;
                 }
-                if (hostTable->getCard(host->getId()) != host) {
-                    continue; // the host left the battlefield first: the token stays unattached
+                // CR 702.26b: do not attach a newly created token to a phased-out host.
+                if (!serverrules::permanentsOf(hostController).contains(host)) {
+                    continue; // the host left or phased out first: the token stays unattached
                 }
                 bool unsure = false;
                 if (!attachRefusal(game, *library, token, host, owner == hostController, &unsure).isEmpty() ||

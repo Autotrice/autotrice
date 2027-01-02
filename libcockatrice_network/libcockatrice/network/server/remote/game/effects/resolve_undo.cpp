@@ -299,17 +299,24 @@ void remapRestoredIds(ResolveUndoStep &step, const QHash<CardIdKey, int> &remap)
     }
 }
 
+Server_Card *findPhysicalCard(Server_Player *player, int cardId)
+{
+    // Undo inspects and restores physical cards even if phased out.
+    for (Server_Card *card : serverrules::tableCardsOf(player)) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
 } // namespace
 
 QList<ResolveTableSlot> undoslots::capture(Server_Game *game)
 {
     QList<ResolveTableSlot> tableSlots;
     for (Server_AbstractPlayer *p : game->getPlayers()) {
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *c : table->getCards()) {
+        for (const Server_Card *c : serverrules::tableCardsOf(qobject_cast<Server_Player *>(p))) {
             tableSlots.append({p->getPlayerId(), c->getId(), c->getX(), c->getY()});
         }
     }
@@ -321,8 +328,7 @@ void undoslots::restore(Server_Game *game, const QList<ResolveTableSlot> &tableS
     QList<ResolveTableSlot> pending;
     for (const ResolveTableSlot &slot : tableSlots) {
         Server_Player *p = findLivePlayer(game, slot.playerId);
-        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-        const Server_Card *c = table ? table->getCard(slot.cardId) : nullptr;
+        const Server_Card *c = findPhysicalCard(p, slot.cardId);
         if (c && (c->getX() != slot.x || c->getY() != slot.y)) {
             pending.append(slot);
         }
@@ -340,7 +346,7 @@ void undoslots::restore(Server_Game *game, const QList<ResolveTableSlot> &tableS
             Server_Player *p = findLivePlayer(game, stuck.playerId);
             Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
             Server_CardZone::ExactPlacementScope exact(table);
-            table->moveCardInRow(ges, table->getCard(stuck.cardId), 3000 + 3 * parked, stuck.y);
+            table->moveCardInRow(ges, findPhysicalCard(p, stuck.cardId), 3000 + 3 * parked, stuck.y);
         }
         moved = false;
         for (int i = 0; i < pending.size(); ++i) {
@@ -348,13 +354,13 @@ void undoslots::restore(Server_Game *game, const QList<ResolveTableSlot> &tableS
             Server_Player *p = findLivePlayer(game, slot.playerId);
             Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
             bool taken = false;
-            for (const Server_Card *other : table->getCards()) {
+            for (const Server_Card *other : serverrules::tableCardsOf(p)) {
                 taken = taken || (other->getId() != slot.cardId && other->getX() == slot.x && other->getY() == slot.y);
             }
             if (taken) {
                 continue;
             }
-            Server_Card *card = table->getCard(slot.cardId);
+            Server_Card *card = findPhysicalCard(p, slot.cardId);
             {
                 Server_CardZone::ExactPlacementScope exact(table);
                 table->moveCardInRow(ges, card, slot.x, slot.y);
@@ -529,7 +535,6 @@ QString CardEffectResolver::checkUndo(Server_Game *game, const ResolveRecord &re
                     }
                     break;
                 }
-                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
                 bool leftLater = false; // a later step of this resolve moved it away; its undo puts it back first
                 for (int later = stepIndex + 1; later < int(record.steps.size()) && !leftLater; ++later) {
                     const ResolveUndoStep &laterStep = record.steps.at(later);
@@ -541,7 +546,7 @@ QString CardEffectResolver::checkUndo(Server_Game *game, const ResolveRecord &re
                         }
                     }
                 }
-                if (!leftLater && (!table || !table->getCard(step.cardId))) {
+                if (!leftLater && !findPhysicalCard(p, step.cardId)) {
                     return QStringLiteral("a permanent whose counters changed is no longer on the battlefield");
                 }
                 break;
@@ -570,7 +575,7 @@ QString CardEffectResolver::checkUndo(Server_Game *game, const ResolveRecord &re
                     if (restoredLater.contains(cardId)) {
                         continue;
                     }
-                    if (!table->getCard(cardId)) {
+                    if (!findPhysicalCard(p, cardId)) {
                         return QStringLiteral("a token created by %1 has moved or is gone")
                             .arg(record.spellNameHidden || record.spellName.isEmpty()
                                      ? QStringLiteral("the resolved spell")
@@ -759,10 +764,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     // Take the tokens off the source's imprinted set again.
                     Server_Player *holder =
                         findLivePlayer(game, step.data.value(QStringLiteral("imprintSourcePlayerId")).toInt());
-                    Server_CardZone *holderTable = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
                     Server_Card *source =
-                        holderTable ? holderTable->getCard(step.data.value(QStringLiteral("imprintSourceId")).toInt())
-                                    : nullptr;
+                        findPhysicalCard(holder, step.data.value(QStringLiteral("imprintSourceId")).toInt());
                     if (source) {
                         QList<int> imprintedIds;
                         for (const QVariant &id : step.data.value(QStringLiteral("imprintTokenIds")).toList()) {
@@ -782,9 +785,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                         QList<Server_Card *> restored;
                         for (int k = 0; k < earlierCards.size() && k < earlierPlayers.size(); ++k) {
                             Server_Player *owner = findLivePlayer(game, earlierPlayers.at(k).toInt());
-                            Server_CardZone *ownerTable = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-                            if (Server_Card *card =
-                                    ownerTable ? ownerTable->getCard(earlierCards.at(k).toInt()) : nullptr) {
+                            if (Server_Card *card = findPhysicalCard(owner, earlierCards.at(k).toInt())) {
                                 restored.append(card);
                             }
                         }
@@ -802,7 +803,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 removedTokenIds.reserve(step.createdTokenIds.size());
                 for (int k = step.createdTokenIds.size() - 1; k >= 0; --k) {
                     game->removeEndStepDuty(step.playerId, step.createdTokenIds.at(k));
-                    if (Server_Card *token = table->getCard(step.createdTokenIds.at(k))) {
+                    if (Server_Card *token = findPhysicalCard(p, step.createdTokenIds.at(k))) {
                         tokensToRemove.append(token);
                         removedTokenIds.prepend(token->getId());
                     }
@@ -872,8 +873,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 Server_Card *controlMovedCard = nullptr;
                 if (step.handler == QLatin1String("GainControl") && step.data.value(QStringLiteral("moved")).toBool()) {
                     Server_Player *taker = findLivePlayer(game, step.playerId);
-                    Server_CardZone *takerTable = taker ? taker->getZones().value(ZoneNames::TABLE) : nullptr;
-                    controlMovedCard = takerTable ? takerTable->getCard(step.cardId) : nullptr;
+                    controlMovedCard = findPhysicalCard(taker, step.cardId);
                 }
                 const QList<EndOfTurnBuff> buffsBefore = game->buffs().getEotBuffs();
                 EffectHandlerRegistry::instance().findFamily(step.handler)->undo(game, step, ges);
@@ -932,12 +932,11 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
                 // A permanent that died in this resolve was put back above, under a new id.
                 const int cardId = leftIds.value({step.playerId, step.cardId}, step.cardId);
-                const Server_Card *c = table ? table->getCard(cardId) : nullptr;
+                Server_Card *c = findPhysicalCard(p, cardId);
                 if (c && step.counterIdExact) {
                     // A removal recorded the id it took the counter from: it comes back under that id and name.
-                    auto *card = table->getCard(cardId);
-                    (void)mutators::setCardCounter(ges, p->getPlayerId(), table, card, step.counterId, step.counterType,
-                                                   qMax(0, card->getCounter(step.counterId) - step.delta));
+                    (void)mutators::setCardCounter(ges, p->getPlayerId(), table, c, step.counterId, step.counterType,
+                                                   qMax(0, c->getCounter(step.counterId) - step.delta));
                 } else if (c) {
                     Command_SetCardCounter cmd;
                     cmd.set_zone(ZoneNames::TABLE);
@@ -977,16 +976,14 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             }
             case ResolveUndoStep::EnterHaste: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
-                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-                if (Server_Card *hasty = table ? table->getCard(step.cardId) : nullptr) {
+                if (Server_Card *hasty = findPhysicalCard(p, step.cardId)) {
                     hasty->setEnterHaste(false);
                 }
                 break;
             }
             case ResolveUndoStep::TributePaid: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
-                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-                if (Server_Card *paid = table ? table->getCard(step.cardId) : nullptr) {
+                if (Server_Card *paid = findPhysicalCard(p, step.cardId)) {
                     paid->setTributePaid(false);
                     paid->setTributeDeclined(false);
                 }
@@ -994,8 +991,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             }
             case ResolveUndoStep::Renowned: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
-                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-                if (Server_Card *renowned = table ? table->getCard(step.cardId) : nullptr) {
+                if (Server_Card *renowned = findPhysicalCard(p, step.cardId)) {
                     renowned->setRenowned(false);
                 }
                 break;

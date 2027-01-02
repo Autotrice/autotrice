@@ -190,6 +190,17 @@ void parseCounterRemovedKind(const ScriptAbility &trigger, TriggerSpec &spec, co
         known.insert(QStringLiteral("NewCounterAmount"));
     }
     eventparams::checkParams(trigger, spec, mode, known);
+    const QString badZonesReason = QStringLiteral("trigger-param:") + mode + QStringLiteral(".TriggerZones");
+    for (const QString &raw :
+         trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString zone = raw.trimmed();
+        if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Exile")) {
+            if (!spec.unsupported.contains(badZonesReason)) {
+                spec.unsupported.append(badZonesReason);
+            }
+            break;
+        }
+    }
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.validCard =
