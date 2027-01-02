@@ -1,5 +1,5 @@
 /** @file t8_148_rest_of_misfiled_or_unplaced_rules_in_test.cpp
- *  @brief t8-148: a granted `CantAttack | Target$ Player.CardOwner` (Elrond of the White Council), a granted mana
+ *  @brief A granted `CantAttack | Target$ Player.CardOwner` (Elrond of the White Council), a granted mana
  *         ability whose rider is read from the grantor's SVars (Under-Construction Skyscraper) and a granted
  *         `Panharmonicon | ValidMode$ RoomEntered` (Dungeon Delver). Real Forge scripts.
  *  @ingroup Tests

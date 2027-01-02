@@ -1,5 +1,5 @@
 /** @file train_t8_505_attach_to_where_a_sacrificed_aura_was_test.cpp
- *  @brief T8-505: `Defined$ AttachedBy Sacrificed` reads the host a sacrificed Aura was on (the Crown cycle),
+ *  @brief `Defined$ AttachedBy Sacrificed` reads the host a sacrificed Aura was on (the Crown cycle),
  *         including `Valid ... sharesCreatureTypeWith AttachedBy Sacrificed`, and
  *         `ChangeZone ... AttachAfter$ <selector>` asks for a host after the card pick and attaches the found
  *         card there (Quest for the Holy Relic, Stonehewer Giant). Uses made-up scripts only.

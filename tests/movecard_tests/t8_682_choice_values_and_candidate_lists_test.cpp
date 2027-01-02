@@ -238,7 +238,7 @@ TEST(T8_682Parser, ADefinedSubjectBesideATargetedPickStaysManual)
     }
 }
 
-/// The slice spec's priority cards that need nothing from this change: each one already reads as supported.
+/// Priority cards that needed no change: each one already reads as supported.
 TEST(T8_682Parser, PriorityCardsReadAsSupported)
 {
     for (const char *file :

@@ -83,7 +83,7 @@ Match castFrom(const CardFacts &facts, const char *zone)
     return facts.castFromZone == QLatin1String(zone) ? Match::Yes : Match::No;
 }
 
-/// MANA-FACTS: a spell fact. No only when sure: a keyword the card was granted, a cost nobody parsed, an origin the
+/// A spell fact. No only when sure: a keyword the card was granted, a cost nobody parsed, an origin the
 /// server never saw are all Unknown.
 Match factMatch(const ManaRestriction::Prop &prop, const SpendPurpose &purpose)
 {
@@ -429,7 +429,7 @@ ManaRestriction ManaRestriction::parse(const QString &text)
         bool ok = term.isSpell || head == QLatin1String("Activated");
         QStringList names = dot < 0 ? QStringList() : term.raw.mid(dot + 1).split(QLatin1Char('+'));
         if (head == QLatin1String("Static")) {
-            // F4-S7: a special action. The first word says which; the rest are properties of the card as usual.
+            // A special action. The first word says which; the rest are properties of the card as usual.
             // Other `Static.` words (ManifestUp, Equip, ...) stay unreadable: the server does not say which ability.
             static const QHash<QString, ManaRestriction::StaticKind> kinds = {
                 {"isTurnFaceUp", ManaRestriction::IsTurnFaceUp},

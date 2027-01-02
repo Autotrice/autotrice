@@ -27,7 +27,7 @@ class CardScriptLibrary;
 /**
  * Reading the board for a resolve: amounts (amountOf, evalAmount, readAmount, readCount), names, remembered sets and
  * the target and player facts a selector reads, and hand reveals.
- * Part of effect_support.h (#4657); include this header for these helpers alone.
+ * Part of effect_support.h; include this header for these helpers alone.
  */
 namespace effectsupport
 {
@@ -36,7 +36,7 @@ namespace effectsupport
 /// one. Unset for an offer that isn't counted (granted, effect, Saga, Ward, ...).
 std::optional<int> resolutionNumberOf(const EffectPlanContext &ctx);
 
-/// CHOOSE-TYPE-SPELLS: lets `ChosenType` / `IsNotChosenType` read the type an earlier ChooseType link of this resolve
+/// Lets `ChosenType` / `IsNotChosenType` read the type an earlier ChooseType link of this resolve
 /// chose for an instant or sorcery. Without such a choice the facts are left alone, so the selector stays unanswerable.
 inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards *remembered)
 {
@@ -52,13 +52,13 @@ inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards 
         facts.sourceChosenKnown = true;
         facts.sourceChosenName = *remembered->plannedChosenName;
     }
-    // CHOOSE-EVEN-ODD: `cmcChosenEvenOdd` reads the parity choice a ChooseEvenOdd link made for this resolve.
+    // `cmcChosenEvenOdd` reads the parity choice a ChooseEvenOdd link made for this resolve.
     if (remembered && remembered->chosenEvenOdd) {
         facts.chosenEvenOdd = remembered->chosenEvenOdd;
     }
 }
 
-/// MEMORY-REFS: the `Remembered` reference set for Forge's `Remembered.sameName`, read as `sharesNameWith Remembered`:
+/// The `Remembered` reference set for Forge's `Remembered.sameName`, read as `sharesNameWith Remembered`:
 /// the names of the cards this resolve remembered. Known only once the memory produced something; a face-down card
 /// shares no name and is skipped.
 void applyRememberedRef(rules::CardFacts &facts,
@@ -78,13 +78,13 @@ void applyCurrentName(rules::CardFacts &facts, const rules::CardScriptLibrary &l
 /// plain words, without the script text.
 QString sweepUnknownReason(const Server_Card *card, const QString &valid);
 
-/// The current names (currentNameOf) of @p cards for a `sharesNameWith <ref>` test (Q2a: Forge's `sameName` is relative
+/// The current names (currentNameOf) of @p cards for a `sharesNameWith <ref>` test (Forge's `sameName` is relative
 /// to the base word the script writes, such as `TargetedCard.sameName`). A face-down card adds none. Known only when
 /// every face-up card's name is.
 rules::CardFacts::NameRef
 nameRefOf(const rules::CardScriptLibrary &library, const QList<Server_Card *> &cards, bool known);
 
-/// #2527: the players this resolve remembered (a RepeatEach pass frames its player as one), for `RememberedPlayerCtrl`
+/// The players this resolve remembered (a RepeatEach pass frames its player as one), for `RememberedPlayerCtrl`
 /// on a card @p controller controls. Left Unknown when nothing remembered a player.
 void applyRememberedPlayers(rules::CardFacts &facts,
                             const RememberedCards *remembered,
@@ -104,7 +104,7 @@ std::optional<QList<rules::CardFacts>>
 spellTargetFacts(const rules::CardScriptLibrary &library, const Server_Card *spell, const Server_Player *caster);
 
 /// Reads the integer parameter @p key of @p link (@p fallback when absent). Returns false, with *out set to 0,
-/// when it is not a plain integer. The one place a handler or the resolver reads an amount, so later slices can
+/// when it is not a plain integer. The one place a handler or the resolver reads an amount, so later work can
 /// resolve X and SVar amounts here through @p ctx.
 bool amountOf(const rules::ScriptAbility &link,
               const QString &key,
@@ -152,7 +152,7 @@ inline std::optional<Amount> readAmount(const rules::ScriptAbility &link,
     return amount;
 }
 
-/// #4493: how many times, how much or how many of something @p link does. The one rule for an amount of zero: a known
+/// How many times, how much or how many of something @p link does. The one rule for an amount of zero: a known
 /// amount below 1 is 0 (CR 107.1b), and an effect told to do something 0 times resolves and does nothing (CR 609.3), so
 /// an arm that gets 0 returns with no step and no refusal, having recorded a known 0 where the link remembers its
 /// amount. Empty only when the amount can't be worked out: that stays refused, with the arm's own reason. Refusing
@@ -169,7 +169,7 @@ inline std::optional<int> readCount(const rules::ScriptAbility &link,
     return qMax(0, value);
 }
 
-/// WITH-TOTAL-CMC: reads `WithTotalCMC$` of @p link. *present says whether the key is there; returns false when it
+/// Reads `WithTotalCMC$` of @p link. *present says whether the key is there; returns false when it
 /// is there but can't be worked out (the caller refuses and the effect stays manual).
 inline bool totalCmcLimit(const rules::ScriptAbility &link, const EffectPlanContext &ctx, bool *present, int *limit)
 {
@@ -187,7 +187,7 @@ inline bool totalCmcLimit(const rules::ScriptAbility &link, const EffectPlanCont
 /// amount for one colour letter (WUBRG) from the board as it is now; empty when @p text is no such amount.
 std::function<std::optional<int>(const QString &)> chosenColorAmount(const QString &text, const EffectPlanContext &ctx);
 
-/// VALID-TAIL: gives @p selector the value of SVar X when it has a `cmcLEX` style test. Returns the reason X can't be
+/// Gives @p selector the value of SVar X when it has a `cmcLEX` style test. Returns the reason X can't be
 /// worked out (empty when it can, or when the selector has no X test). @p readableHand is a player whose hand the
 /// link itself reads (a Discard picks from it): its cards are listed for the count even without a reveal.
 QString bindSelectorX(rules::ValidSelector &selector,

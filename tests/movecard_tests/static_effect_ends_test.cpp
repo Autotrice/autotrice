@@ -1,5 +1,5 @@
 /** @file static_effect_ends_test.cpp
- *  @brief M1-1: static triggers that end their own Effect (43 cards): M1-1: static triggers that end their own Effect
+ *  @brief Static triggers that end their own Effect
  * (43 cards) Uses made-up scripts only.
  *  @ingroup Tests
  */

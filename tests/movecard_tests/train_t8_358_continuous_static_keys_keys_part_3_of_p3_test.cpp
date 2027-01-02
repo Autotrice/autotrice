@@ -1,5 +1,5 @@
 /** @file train_t8_358_continuous_static_keys_keys_part_3_of_p3_test.cpp
- *  @brief t8-358 p3: `GainControl$ Player.isMonarch` on an aura: the monarch controls the enchanted creature while
+ *  @brief `GainControl$ Player.isMonarch` on an aura: the monarch controls the enchanted creature while
  *         the static applies. Scripts are made-up cards.
  *  @ingroup Tests
  */

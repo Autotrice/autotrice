@@ -1,4 +1,4 @@
-// T8-608: optional prompts after an earlier step. A Sacrifice or Discard that only remembers what it took
+// Optional prompts after an earlier step. A Sacrifice or Discard that only remembers what it took
 // (RememberSacrificed$ / RememberDiscarded$) may pause after an earlier link, like one that does not remember.
 // Scripts are made-up cards in Forge syntax.
 

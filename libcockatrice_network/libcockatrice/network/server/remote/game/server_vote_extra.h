@@ -1,7 +1,7 @@
 #ifndef COCKATRICE_SERVER_VOTE_EXTRA_H
 #define COCKATRICE_SERVER_VOTE_EXTRA_H
 
-// ADDITIONAL-VOTE: how many extra votes a player casts while voting (`Mode$ Continuous | Affected$ You |
+// How many extra votes a player casts while voting (`Mode$ Continuous | Affected$ You |
 // AdditionalVote$ N`, Brago's Representative). Read at the moment the voter votes: every face-up permanent (phased-out
 // ones do not exist, CR 702.26b) the voter controls adds its N; the votes of several sources stack. Nothing is stored,
 // so planning again reads the same count. `AdditionalOptionalVote$ N` (Ballot Broker, Tivit) adds votes the voter may

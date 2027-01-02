@@ -1,5 +1,5 @@
 /** @file mana_defined_player_test.cpp
- *  @brief MANA-DEFINED-PLAYER: `Defined$` on a Mana link names who gets the mana; undo takes it back from each. Made-up
+ *  @brief `Defined$` on a Mana link names who gets the mana; undo takes it back from each. Made-up
  * cards.
  *  @ingroup Tests
  */

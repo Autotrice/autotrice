@@ -80,7 +80,7 @@ QString costPropVar(const QString &prop)
     return parseCostProp(prop, compare, xVar) ? xVar : QString();
 }
 
-/// CS8 mana provenance: `ManaFromTreasure|Artifact|Creature[_N]` (at least N mana, default 1, from a permanent of that
+/// Mana provenance: `ManaFromTreasure|Artifact|Creature[_N]` (at least N mana, default 1, from a permanent of that
 /// kind), `ManaFromCard.StrictlySelf` (from the watcher's own permanent). `CastSa Spell.<prop>` is the same on a
 /// ValidCard$. Returns the fact index (ManaOrigin), -2 for StrictlySelf, -1 when not one.
 int provenanceProp(const QString &raw, int &atLeast)
@@ -174,7 +174,7 @@ Match colorMatch(const SpellFacts &spell, const QString &prop)
         return compare.test(spell.manaSpent, compare.value) ? Match::Yes : Match::No;
     }
     if (!spell.colorsKnown) {
-        reportGap(QStringLiteral("trigger:spell-colors-unknown"), prop); // GAP-LOG-2
+        reportGap(QStringLiteral("trigger:spell-colors-unknown"), prop);
         return Match::Unknown;
     }
     if (prop == QLatin1String("Colorless")) {
@@ -638,7 +638,7 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
     // ValidSA$ Spell / Spell.<props>: every cast is a spell, so the bare word filters nothing; the props are judged
     // against the spell as ValidCard$ is. `Instant` / `Sorcery` bases work the same way. Anything else (Activated,
     // SpellAbility, ...) stays manual.
-    // `ValidSAonCard$` (CS3) is read the same way: the spell the host card is judged against is the one just cast.
+    // `ValidSAonCard$` is read the same way: the spell the host card is judged against is the one just cast.
     const QString saKey =
         trigger.has(QStringLiteral("ValidSA")) ? QStringLiteral("ValidSA") : QStringLiteral("ValidSAonCard");
     if (trigger.has(QStringLiteral("ValidSA")) && trigger.has(QStringLiteral("ValidSAonCard"))) {
@@ -678,7 +678,7 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.ValidSA"));
         }
     }
-    // CS8: `ValidCard$ Card.CastSa Spell.ManaFromArtifact` reads the mana spent too, so it waits for the paid event.
+    // `ValidCard$ Card.CastSa Spell.ManaFromArtifact` reads the mana spent too, so it waits for the paid event.
     if (valid.contains(QLatin1String("ManaFrom"))) {
         spec.needsCostFacts = true;
         if (trigger.has(QStringLiteral("TargetsValid"))) {
@@ -705,7 +705,7 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.IsSingleTarget"));
         }
     }
-    // #2307: the X of a spell is known once its cost is paid, and only the spell's own trigger reads it there.
+    // The X of a spell is known once its cost is paid, and only the spell's own trigger reads it there.
     if (trigger.param(QStringLiteral("CheckSVar")).trimmed() == QLatin1String("CastSA>Count$xPaid")) {
         if (spec.selfOnly && !spec.hasTargetsValid) {
             spec.needsCostFacts = true;

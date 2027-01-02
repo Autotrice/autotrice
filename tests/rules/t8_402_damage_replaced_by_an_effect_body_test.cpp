@@ -1,4 +1,4 @@
-// T8-402: an Effect-held `DamageDone` redirect to the damage source's controller (Mirror Strike, Reverberation).
+// An Effect-held `DamageDone` redirect to the damage source's controller (Mirror Strike, Reverberation).
 // The line is planned when the source is the set the Effect remembers: the server reads that player from the
 // damage itself. Made-up scripts in the shape the Forge cards use.
 
@@ -36,7 +36,7 @@ TEST(T8_402DamageReplacedByAnEffectBody, EffectHeldRedirectToSourceControllerIsS
     EXPECT_TRUE(effect.replacements.contains(QStringLiteral("DamageEvent")));
 }
 
-// Reverberation: a redirect with no victim filter is read (t8-904): the remembered source's damage to anything.
+// Reverberation: a redirect with no victim filter is read: the remembered source's damage to anything.
 TEST(T8_402DamageReplacedByAnEffectBody, EffectHeldRedirectWithoutVictimIsSupported)
 {
     const QMap<QString, QString> svars{

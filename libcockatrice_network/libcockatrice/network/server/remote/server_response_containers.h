@@ -155,7 +155,7 @@ public:
     /// Takes the events queued after the first @p count out again: what they tell was put back.
     void dropEventsAfter(int count);
 
-    /// OPPONENT-RESOLVES: while it lives, the notices that say how a resolve of @p controllerId went also say that
+    /// While it lives, the notices that say how a resolve of @p controllerId went also say that
     /// @p resolvedById pressed Resolve (Event_GameLogNotice.resolved_by_player_id). -1: the controller did, and the
     /// notices stay as they are.
     class ResolvedByScope

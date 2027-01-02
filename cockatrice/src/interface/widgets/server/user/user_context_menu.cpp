@@ -619,7 +619,7 @@ void UserContextMenu::execInvite(const QString &userName)
 void UserContextMenu::execInvite(const QString &userName, const GameInviteOption &option)
 {
     // Name the game by description first, then its id — "Join my game 'Magic'
-    // (#123)" — so a description-less fallback still identifies the game.
+    //" — so a description-less fallback still identifies the game.
     // The multi-arg .arg() overloads replace in a single pass, so a description
     // containing "%…" cannot corrupt later placeholders.
     const QString prefix =

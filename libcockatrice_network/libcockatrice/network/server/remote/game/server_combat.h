@@ -94,7 +94,7 @@ struct BlockChange
     int attackerCardId = -1;
     int blockerPlayerId = -1;
     int blockerCardId = -1;
-    /// Offer AttackerBlocked too: the attacker was not blocked before this change.
+    /// Offer AttackerBlocked too: when the attacker was not blocked before.
     bool becomesBlocked = true;
 };
 
@@ -121,13 +121,13 @@ private:
     int damageStep_ = 0;
     QSet<QPair<int, int>> dealtFirstStrike_;
     QSet<QPair<int, int>> tappedByDeclare_;
-    /// ATTACK-REQ (#4306): the (player id, card id) requirements that were already unmet when the attackers were
+    /// The (player id, card id) requirements that were already unmet when the attackers were
     /// confirmed. A creature that became able or required to attack later is not reported, but these stay unmet.
     QSet<QPair<int, int>> attackRequirementsAtConfirm_;
     QList<CombatIssue> issues_;
     QList<QPair<int, int>> attackOffers_;
     QList<QPair<int, int>> blockOffers_;
-    /// #2069: block events an effect raised before the blockers were confirmed (Noble Ox entering in the declare
+    /// Block events an effect raised before the blockers were confirmed (Noble Ox entering in the declare
     /// attackers step, Dazzling Beauty before the defender confirms). Confirming the blockers offers the whole combat,
     /// so it skips these to fire each event once: the attackers (player id, card id) that already offered "becomes
     /// blocked", and the (attacker, blocker) pairs that already offered "blocked by" / "blocks". Per combat.
@@ -136,7 +136,7 @@ private:
     /// (attacker, blocker) pairs whose blocker was put onto the battlefield blocking and never declared: its
     /// "whenever this blocks" never fires (CR 509.3a). Per combat.
     QSet<QPair<QPair<int, int>, QPair<int, int>>> putBlockingPairs_;
-    /// KW-NINJUTSU / KW-SNEAK: (payer player id, card id) (an ability token on the activator's stack, or a spell cast
+    /// (payer player id, card id) (an ability token on the activator's stack, or a spell cast
     /// for its Sneak cost) -> (defender player id, defender card id) of the attacker returned to pay for it; the card
     /// put onto the battlefield attacks the same defender. Card ids are only unique per player, so the payer is part of
     /// the key. Per combat, so it clears with it.
@@ -161,7 +161,7 @@ public:
     {
         blockOffers_ = offers;
     }
-    /// #2069: the block events an effect already offered before the blockers were confirmed.
+    /// The block events an effect already offered before the blockers were confirmed.
     bool effectOfferedBlocked(const QPair<int, int> &attacker) const
     {
         return effectBlockedOffered_.contains(attacker);
@@ -336,7 +336,7 @@ public:
     void fillInfo(ServerInfo_Combat *info) const;
 };
 
-/// #3617: the combat as it was when a permanent that took part in it left the battlefield, so an undo can give that
+/// The combat as it was when a permanent that took part in it left the battlefield, so an undo can give that
 /// permanent its place back.
 struct CombatPlace
 {
@@ -351,7 +351,7 @@ struct CombatPlace
     int serial = 0;                        ///< which combat it was (Server_Game::getCombatSerial)
 };
 
-/// SKIP-PHASE: one pending step/phase skip, as COMBAT-UNDO snapshots it (Server_Game::phaseSkipsSnapshot). Kept
+/// One pending step/phase skip, as the combat undo snapshots it (Server_Game::phaseSkipsSnapshot). Kept
 /// plain so a combat snapshot can hold it without the game's private rules state.
 struct PhaseSkipState
 {
@@ -373,7 +373,7 @@ struct EffectsBeforeDeaths
     int recordId = -1;         ///< the combat damage they belong to (Server_Game::settleEffectsOfDeal)
 };
 
-/// COMBAT-UNDO: what the server's own step changes after a combat damage deal (damage -> end of combat -> second main
+/// What the server's own step changes after a combat damage deal (damage -> end of combat -> second main
 /// phase) did, kept with the deal's ResolveRecord so the deal can still be undone. Taken before the first hop; the
 /// hops fill in the rest. When something besides the step change happened, `blockedBy` says what and undo refuses.
 struct CombatAdvance
@@ -432,7 +432,7 @@ void noteExpired(Server_Game *game,
                  CombatAdvance &advance,
                  const QList<int> &staticIds,
                  const QList<EndOfTurnBuff> &buffs);
-/// #3229: true when @p deaths, the state-based actions right after the hops, can become part of @p record, the damage
+/// True when @p deaths, the state-based actions right after the hops, can become part of @p record, the damage
 /// or the resolve the hops followed, so that one undo takes back both.
 bool canJoin(const ResolveRecord &record, const ResolveRecord &deaths);
 /// After @p deaths joined the record: the capture then describes the game after them.
@@ -520,7 +520,7 @@ bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, in
 void reset(Server_Game *game, GameEventStorage &ges);
 /// The declare attackers step began: what stands before anything is declared (a must-attack static) is reported.
 void attackStepBegan(Server_Game *game, GameEventStorage &ges);
-/// ATTACK-REQ (#4306): why a step change from @p fromPhase to @p toPhase (or a pass of the turn when @p leavingTurn)
+/// Why a step change from @p fromPhase to @p toPhase (or a pass of the turn when @p leavingTurn)
 /// would pass the declare attackers step with an able creature still required to attack (CR 508.1d), or empty when
 /// it may go ahead. The requirements are read from the live board and the current combat state; the caller refuses
 /// the change unless it is forced.
@@ -533,7 +533,7 @@ QString attackRequirementWarning(Server_Game *game,
 void discard(Server_Game *game);
 } // namespace combat
 
-/// Combat damage (Combat S3 players, S4 creatures): one plan builder used by both the preview and the deal,
+/// Combat damage (players and creatures): one plan builder used by both the preview and the deal,
 /// the deal itself as one undo unit, and its undo. Blocked attackers divide their damage among their
 /// blockers (by default lethal damage to each in declaration order, the rest to the last or, with trample, to
 /// the player), blockers damage the attacker they block (one blocking several divides its damage), and creatures with
@@ -556,7 +556,7 @@ public:
     /// Deals the combat damage as one undo unit and pushes it on the resolve history. Returns the reason
     /// nothing happened, or an empty string; @p summary then says who took what.
     ///
-    /// F2-7: when a player has to choose what prevents damage to one of their creatures, nothing is dealt: the question
+    /// When a player has to choose what prevents damage to one of their creatures, nothing is dealt: the question
     /// is opened and the reason says who it waits for. The answer runs the same command again with @p answers.
     QString deal(Server_Player *dealer,
                  const Command_DealCombatDamage &cmd,
@@ -569,13 +569,13 @@ public:
     static Response::ResponseCode
     answerDeal(Server_Game *game, const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
 
-    /// I4: asks each blocked attacker's controller whether it assigns its combat damage as though unblocked (an
+    /// Asks each blocked attacker's controller whether it assigns its combat damage as though unblocked (an
     /// `Optional$ True` AssignCombatDamageAsUnblocked static), recording the yes answers in `unblockedChosen` for
     /// plan(). Returns a refusal when a stored answer is stale; with cursor.needed.valid there is a question to ask
     /// first.
     QString askUnblocked(const Command_DealCombatDamage &cmd, PromptCursor &cursor);
 
-    /// KW-COMBAT-DIVISION: asks the controller of an attacker with "You may assign CARDNAME's combat damage divided as
+    /// Asks the controller of an attacker with "You may assign CARDNAME's combat damage divided as
     /// you choose among defending player and/or any number of creatures they control." (any split) or "If CARDNAME is
     /// unblocked, you may have it assign its combat damage to a creature defending player controls." how its damage
     /// goes, recording the answer in `keywordDivision` for the plan.
@@ -601,7 +601,7 @@ public:
     QSet<QPair<int, int>> unblockedChosen;
     /// Attackers (player id, card id) whose controller chose a division: the damage for each blocker, in order.
     QMap<QPair<int, int>, QList<int>> divisionChosen;
-    /// KW-COMBAT-DIVISION: attackers (player id, card id) whose controller divided the damage among the defending
+    /// Attackers (player id, card id) whose controller divided the damage among the defending
     /// player (first amount) and `keywordDivisionTargets` (the rest, same order), as (player id, card id).
     QMap<QPair<int, int>, QList<int>> keywordDivision;
     QMap<QPair<int, int>, QList<QPair<int, int>>> keywordDivisionTargets;

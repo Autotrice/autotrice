@@ -200,7 +200,7 @@ private:
     /// Sends one command as @p seat. The response container of the last call stays readable until the next send.
     Response::ResponseCode send(int seat, const GameCommand &command, const QString &note = QString());
 
-    /// Passes a step or the turn as a player does: when the server refuses because a trigger waits (#3313), resolves
+    /// Passes a step or the turn as a player does: when the server refuses because a trigger waits, resolves
     /// what waits, moves off the stack what doesn't resolve, and passes again.
     void sendPass(int seat, const GameCommand &pass, const QString &note);
 

@@ -56,7 +56,7 @@ struct ManaPool
     }
 };
 
-/// MANA-CONVERT: "you may spend mana as though it were mana of any color" (CR 609.4b). Which costs each type of mana
+/// "you may spend mana as though it were mana of any color" (CR 609.4b). Which costs each type of mana
 /// may pay. Only how the mana may be spent changes: the pool, restrictions and the colours recorded as spent stay real.
 struct ManaConversion
 {
@@ -178,7 +178,7 @@ struct BeholdExileCost
  */
 std::optional<BeholdExileCost> takeBeholdExile(QList<CostModifier> &modifiers);
 
-/// W22-15: Parsed `ModeCost$` on a `SP$ Charm` mode SVar (Spree / Tiered).
+/// Parsed `ModeCost$` on a `SP$ Charm` mode SVar (Spree / Tiered).
 struct ModeCostSpec
 {
     bool present = false; ///< true when the mode link has `ModeCost$`

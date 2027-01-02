@@ -1,4 +1,4 @@
-// t8-321 cost parts: unless cost (part 5): a cost written as another card's mana cost (the chosen card, the
+// Unless cost: a cost written as another card's mana cost (the chosen card, the
 // remembered card less {2}, the triggering spell) and Kuroki's "target opponent may draw four cards". Scripts are
 // made-up links in Forge syntax shaped like Flash, Tariff, Ice Cave and Kuroki, Thief of Talents.
 

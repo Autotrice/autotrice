@@ -1,4 +1,4 @@
-// t8-818a: a StoreSVar at the root of a chain makes its SVar readable by the links after
+// A StoreSVar at the root of a chain makes its SVar readable by the links after
 // it. The script mirrors the real Strategy, Schmategy.
 
 #include <gtest/gtest.h>

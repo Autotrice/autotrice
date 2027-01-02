@@ -264,7 +264,7 @@ TEST_F(ZoneAllShuffleTest, OwnGraveyardGoesIntoTheLibraryThenDrawsAndIsUndone)
     EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 1);
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Enchantment"), 0);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 1);
-    // The drawn card may be one that was just shuffled in: undo puts it back in the library first (#2790).
+    // The drawn card may be one that was just shuffled in: undo puts it back in the library first.
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::DECK), deck);
     EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
@@ -409,7 +409,7 @@ TEST_F(ZoneAllShuffleTest, ShuffleNonMandatorySupportCheck)
             .isEmpty());
 }
 
-// #2181 made `ShuffleNonMandatory$` on a library search a mark of a conditional shuffle, never a question: the
+// `ShuffleNonMandatory$` on a library search is a mark of a conditional shuffle, never a question: the
 // search goes straight to the pick and the library is shuffled afterwards.
 TEST_F(ZoneAllShuffleTest, SearchAsksNoShuffleQuestionAndShuffles)
 {

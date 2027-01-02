@@ -1,4 +1,4 @@
-// t8-141: Other static modes: 3 small support check pieces. The parser refused shapes the server reads:
+// Other static modes: 3 small support check pieces. The parser refused shapes the server reads:
 // an effect-hosted type grant with a chosen type, IgnoreLandWalk beyond `Landwalk:X` (every landwalk, a
 // ValidBlocker), and an IsPresent gate on OptionalAttackCost / UntapOtherPlayer. Scripts are made-up cards.
 

@@ -34,7 +34,7 @@ using AmountReader = std::function<bool(GameEventStorage &ges, int &out)>;
 namespace resolvearms
 {
 
-/// F2-5: where a discarded card goes when its owner chose between replacement lines (hand cards only).
+/// Where a discarded card goes when its owner chose between replacement lines (hand cards only).
 struct DiscardRedirect
 {
     QString zone;         ///< the owner's zone (`ZoneNames`): exile, or the hand (the card stays)
@@ -73,7 +73,7 @@ struct Step
     QList<Server_Card *> discarded = {};
     /// Discard: who controls the spell or ability that made them discard (ValidCause$); -1 unknown.
     int causeControllerId = -1;
-    /// Discard: F2-5: the owner's answer for a card two replacement lines treat differently, by card id
+    /// Discard: the owner's answer for a card two replacement lines treat differently, by card id
     QMap<int, DiscardRedirect> discardRedirects = {};
     /// Discard: the resolve pauses after this step, so the question for a madness card waits until it has finished
     bool holdMadness = false;
@@ -91,7 +91,7 @@ struct Step
     bool shuffle = false;
     /// LeaveBattlefield: the cards are sacrificed (noted for Mode$ Sacrificed triggers and TurnHistory::sacrifices)
     bool sacrificed = false;
-    /// LeaveBattlefield: the cards are destroyed (a Destroy effect or lethal damage), for Mode$ Destroyed (#2269)
+    /// LeaveBattlefield: the cards are destroyed (a Destroy effect or lethal damage), for Mode$ Destroyed
     bool destroyed = false;
     /// LeaveBattlefield: the player who controls the spell or ability destroying them (-1 unknown), for ValidCauser$
     int causerId = -1;
@@ -102,19 +102,19 @@ struct Step
     /** CreateTokens: token script names and how many of each, and whether they enter tapped */
     QList<std::pair<QString, int>> tokens = {};
     bool tapped = false;
-    /// CreateTokens: TOKEN-ATEOT: what happens to the tokens at the beginning of the next end step (a
+    /// CreateTokens: what happens to the tokens at the beginning of the next end step (a
     /// rules::TokenEffect::EndStep value, 0 for nothing).
     int endStepAction = 0;
     /// CreateTokens: AtEOTCondition$ (a rules::TokenEffect::EndStepCondition value, 0 for none) of that duty.
     int endStepCondition = 0;
-    /// CreateTokens: EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` worked out at plan time ("3/3"); empty keeps the
+    /// CreateTokens: `TokenPower$`/`TokenToughness$` worked out at plan time ("3/3"); empty keeps the
     /// script's P/T.
     QString tokenPt;
-    /// CreateTokens: TOKEN-COUNTERS: the counters each new token enters with (`WithCountersType$`/`Amount$`); empty
+    /// CreateTokens: the counters each new token enters with (`WithCountersType$`/`Amount$`); empty
     /// means none. They are put on within this step, so undo removes them with the tokens.
     QString tokenCounterType;
     int tokenCounterAmount = 0;
-    /// CreateTokens / NamedCounter / Pump: TOKEN-ATEOT & PumpAll: a CreateTokens step files the tokens it made under
+    /// CreateTokens / NamedCounter / Pump: a CreateTokens step files the tokens it made under
     /// `tokenGroup`; a NamedCounter or Pump step with the same id (no card) puts its counters or template buff on each
     /// matching token (if `tokenScripts` is non-empty, only tokens whose script is in `tokenScripts`).
     int tokenGroup = -1;
@@ -124,10 +124,10 @@ struct Step
     /// NamedCounter: RemovePhase$ End of Turn: a rules::TokenEffect::EndStep value (0 for none). The counters this step
     /// really puts on `card` come off again at the next end step, by an end-step duty.
     int removeAction = 0;
-    /// IMPRINT-TOKENS: the tokens this CreateTokens step makes are imprinted on the resolving source permanent, where
+    /// The tokens this CreateTokens step makes are imprinted on the resolving source permanent, where
     /// a later link of the resolve reads them as `Defined$ Imprinted` (`ImprintTokens$ True`).
     bool imprintOnSource = false;
-    /// TOKEN-REMEMBER-SOURCE: the tokens this CreateTokens step makes remember the resolving source permanent
+    /// The tokens this CreateTokens step makes remember the resolving source permanent
     /// (`RememberSource$ True`), so their own static reads that card as `Remembered`.
     bool rememberSourceOnTokens = false;
     /// `TokenRemembered$ ExiledCards`: the cards the cost exiled earlier in the resolve; each token this CreateTokens
@@ -139,17 +139,17 @@ struct Step
     /// CreateTokens: AddTriggersFrom: {card name, "#T<n>"} of the triggered abilities each token is made with.
     QList<QPair<QString, QString>> tokenGainedTriggers = {};
     QSet<QString> tokenScripts = {};
-    /// CreateTokens: TOKEN-ATTACKING: the tokens join the combat attacking this player (and planeswalker/battle, or -1)
+    /// CreateTokens: the tokens join the combat attacking this player (and planeswalker/battle, or -1)
     bool attackIn = false;
     int attackPlayerId = -1;
     int attackCardId = -1;
-    /// CreateTokens: TOKEN-BLOCKING: the tokens join the combat blocking this attacker (`TokenBlocking$`)
+    /// CreateTokens: the tokens join the combat blocking this attacker (`TokenBlocking$`)
     bool blockIn = false;
     int blockAttackerPlayerId = -1;
     int blockAttackerCardId = -1;
     /// Pump: the until-end-of-turn buffs to add
     QList<EndOfTurnBuff> buffs = {};
-    /// Pump: (player id, card id) of the permanents marked to skip their controller's next untap step (PUMP-HIDDEN-KW)
+    /// Pump: (player id, card id) of the permanents marked to skip their controller's next untap step
     QList<std::pair<int, int>> noUntap = {};
     /// Pump: the permanents that `buffs` and `noUntap` name by (player id, card id), as they were on the battlefield
     /// before the first step ran (EffectPlanContext::plannedPermanent). An earlier step may change their controller, so
@@ -168,11 +168,11 @@ struct Step
     /// NamedCounter / PlayerCounter: the damage the counter change stands for, for DamageDone triggers (the
     /// counter count can differ from it through the counter replacement lines).
     int damageAmount = 0;
-    /// F1-5: the step's condition, read when the step is reached. Skip does nothing and adds no undo entry; Unreadable
+    /// The step's condition, read when the step is reached. Skip does nothing and adds no undo entry; Unreadable
     /// does nothing and is reported as a partial resolve (guardLabel names the part).
     guardedeffect::Reader guard = {};
     QString guardLabel = {};
-    /// F1-5: an amount that reads what an earlier link changes is worked out when the step is reached (false: it can't
+    /// An amount that reads what an earlier link changes is worked out when the step is reached (false: it can't
     /// be read now, the step is reported like an unreadable guard). The signed change, as `amount` is.
     guardedeffect::AmountReader lateAmount = {};
     /// Life: the amount is the damage the resolving spell has dealt so far (a later link's

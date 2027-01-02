@@ -1,4 +1,4 @@
-// t6-duration-ateot: AtEOT duties on ChangeZone and CopyPermanent, StaticEffect animations on
+// AtEOT duties on ChangeZone and CopyPermanent, StaticEffect animations on
 // ChangeZone moves, LeaveBattlefield$ Exile on an entering permanent, and ReplaceDyingDefined forms.
 // Scripts are made-up cards.
 
@@ -81,7 +81,7 @@ TEST(T6DurationAtEot, ChangeZoneStaticEffect)
                           "Destination$ Battlefield | StaticEffect$ Animate",
                           "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Skeleton | "
                           "RemoveAllAbilities$ True\n"));
-    // #2268: the imprinted or remembered card from a graveyard gets it too (planCards on the server).
+    // The imprinted or remembered card from a graveyard gets it too (planCards on the server).
     EXPECT_TRUE(supported("ChangeZone | Defined$ Imprinted | Origin$ Graveyard | Destination$ Battlefield | "
                           "StaticEffect$ Animate",
                           "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Zombie\n"));

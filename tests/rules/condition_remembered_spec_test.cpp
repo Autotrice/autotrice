@@ -1,4 +1,4 @@
-// F1: condition:Remembered (a registered family's ConditionCheckSVar$ counting what an earlier link of the same
+// condition:Remembered (a registered family's ConditionCheckSVar$ counting what an earlier link of the same
 // resolve remembered) and Effect | RememberObjects$ Targeted behind a targeted parent link.
 // Scripts are made-up cards.
 
@@ -76,7 +76,7 @@ TEST(ConditionRememberedSpecTest, RememberedSizeGateWithoutAProducerStaysManual)
 
 TEST(ConditionRememberedSpecTest, RememberedCardValueGateStandsBehindAPlannedProducer)
 {
-    // T5b: the guard is handed the planned cards, so a card property is read when the step runs.
+    // The guard is handed the planned cards, so a card property is read when the step runs.
     EXPECT_EQ(reasonsOf("Discard | Mode$ TgtChoose | NumCards$ 1 | Defined$ You | RememberDiscarded$ True | "
                         "SubAbility$ DBInv",
                         "SVar:DBInv:DB$ Investigate | ConditionCheckSVar$ Count | ConditionSVarCompare$ GE2\n"
@@ -86,7 +86,7 @@ TEST(ConditionRememberedSpecTest, RememberedCardValueGateStandsBehindAPlannedPro
 
 TEST(ConditionRememberedSpecTest, RememberedSizeGateStandsBehindTwoProducers)
 {
-    // The second pick waits for its answer (#3294) and the gate counts the cards of both.
+    // The second pick waits for its answer and the gate counts the cards of both.
     EXPECT_EQ(reasonsOf("Discard | Mode$ TgtChoose | NumCards$ 1 | Defined$ You | RememberDiscarded$ True | "
                         "SubAbility$ DBMore",
                         "SVar:DBMore:DB$ Discard | Mode$ TgtChoose | NumCards$ 1 | Defined$ You | "

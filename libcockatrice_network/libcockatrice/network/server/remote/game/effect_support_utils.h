@@ -29,7 +29,7 @@ class CardScriptLibrary;
 /**
  * Small helpers shared by the resolver and handlers: plan contexts, yes/no questions, kept random picks, link
  * targets, live subjects and card refs.
- * Part of effect_support.h (#4657); include this header for these helpers alone.
+ * Part of effect_support.h; include this header for these helpers alone.
  */
 namespace effectsupport
 {
@@ -59,7 +59,7 @@ QString uncheckedLabel(const QString &name);
 /// The prompt text addition saying how many listed cards weren't checked; names no card. Empty for 0.
 QString uncheckedNote(int unchecked);
 
-/// R13: the context a resolve built outside the stack (an entering permanent, a combat redirect) starts from: the game,
+/// The context a resolve built outside the stack (an entering permanent, a combat redirect) starts from: the game,
 /// library, caster, @p spell, source permanent, the SVars of the face read and the players still in the game.
 inline EffectPlanContext makePlanContext(Server_Game *game,
                                          const rules::CardScriptLibrary &library,
@@ -80,7 +80,7 @@ inline EffectPlanContext makePlanContext(Server_Game *game,
     return ctx;
 }
 
-/// B1: asks a yes/no question through ctx.ask. Empty when the question was asked (or is stale): stop planning and
+/// Asks a yes/no question through ctx.ask. Empty when the question was asked (or is stale): stop planning and
 /// return an empty string, as for ask(). Otherwise true for `yes`, false for any other answer.
 inline std::optional<bool> askYesNo(const EffectPlanContext &ctx, const PromptSpec &spec)
 {
@@ -157,7 +157,7 @@ inline QList<EffectTarget> parentLinkTargets(const EffectPlanContext &ctx, bool 
     return ctx.parentTargets.isEmpty() ? linkTargets(ctx, cardOnly) : ctx.parentTargets;
 }
 
-/// DR2c: why `Defined$ TargetedPlayer` cannot be read from @p targets (the list the site reads: linkTargets for the
+/// Why `Defined$ TargetedPlayer` cannot be read from @p targets (the list the site reads: linkTargets for the
 /// resolver, parentLinkTargets for a reflexive trigger), or empty when it can. It refuses when the list holds no
 /// player but does hold a card: a card target is not a player, and reading it as "nobody" would let the effect
 /// silently do nothing (CR 608.2c: the instruction uses the object the spell chose, and none is a player). @p form is
@@ -173,7 +173,7 @@ template <typename List, typename Generator> void shuffleInPlace(List &items, Ge
     });
 }
 
-/// A7: what a handler does with a subject card an earlier link of this resolve already sends off the battlefield.
+/// What a handler does with a subject card an earlier link of this resolve already sends off the battlefield.
 /// By CR 400.7 a later instruction does nothing to a card that left (Skip); Refuse hands the link to the players.
 enum class LeavingPolicy
 {

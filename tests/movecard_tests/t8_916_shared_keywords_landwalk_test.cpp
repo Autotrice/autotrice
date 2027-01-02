@@ -1,5 +1,5 @@
 /** @file t8_916_shared_keywords_landwalk_test.cpp
- *  @brief t8-916: a shared `Landwalk` entry (Cairn Wanderer, Death-Mask Duplicant) grants every landwalk keyword of the
+ *  @brief A shared `Landwalk` entry (Cairn Wanderer, Death-Mask Duplicant) grants every landwalk keyword of the
  *         cards the grant reads, with its land selector.
  *  @ingroup Tests
  */

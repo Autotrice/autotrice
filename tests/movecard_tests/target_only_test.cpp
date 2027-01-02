@@ -297,7 +297,7 @@ TEST_F(TargetOnlyTest, SupportCheck)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Artifact | TgtZone$ Battlefield")),
               QStringList{});
-    // S1a1: Stack and Exile are read by the shared TgtZone$ reader; other zones stay manual.
+    // Stack and Exile are read by the shared TgtZone$ reader; other zones stay manual.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | TgtZone$ Stack")),
               QStringList{});
     EXPECT_FALSE(
@@ -305,7 +305,7 @@ TEST_F(TargetOnlyTest, SupportCheck)
     EXPECT_EQ(
         checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | RememberObjects$ Targeted")),
         QStringList{});
-    // T8-331: the targeted card's controller and a targeted player are remembered as players (the runtime proof is
+    // The targeted card's controller and a targeted player are remembered as players (the runtime proof is
     // EffectStaticProhibitBTest.TargetOnlyRemembered*, where an Effect reads them as Player.IsRemembered).
     EXPECT_EQ(checkAbilityLink(
                   ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | RememberObjects$ TargetedController")),
@@ -613,7 +613,7 @@ TEST_F(TargetOnlyTest, SupportCheckForTargetedSweepsAndFlips)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DestroyAll | ValidTgts$ Player | ValidCards$ Land")),
               QStringList{});
-    // A card target is read on DestroyAll (#2759), but not with an X nothing defines; on DamageAll it stays manual.
+    // A card target is read on DestroyAll, but not with an X nothing defines; on DamageAll it stays manual.
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ DestroyAll | ValidTgts$ Creature | ValidCards$ Creature.powerGTX"))
             .isEmpty());
@@ -623,7 +623,7 @@ TEST_F(TargetOnlyTest, SupportCheckForTargetedSweepsAndFlips)
     EXPECT_EQ(checkAbilityLink(
                   ScriptAbility::parse("SP$ FlipCoin | ValidTgts$ Creature | WinSubAbility$ A | LoseSubAbility$ B")),
               QStringList{});
-    // T8-361: a combat relation in the target is read (the arrow check fills the combat state).
+    // A combat relation in the target is read (the arrow check fills the combat state).
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ FlipCoin | ValidTgts$ Creature.blockingEquipped | WinSubAbility$ A"))
             .isEmpty());

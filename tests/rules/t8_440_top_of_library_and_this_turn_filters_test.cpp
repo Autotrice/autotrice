@@ -1,4 +1,4 @@
-// T8-440: top of library and this-turn filters.
+// Top of library and this-turn filters.
 // The card scripts: Kid Loki and La Forge (counters received this turn), Conspicuous Snoop and Skill
 // Borrower (gaining the abilities of the top card of a library), Cloudstone Curio (`Triggered.Other+
 // sharesPermanentTypeWith`). Lines are made up in Forge syntax (the cards' shapes only); no card text is copied.

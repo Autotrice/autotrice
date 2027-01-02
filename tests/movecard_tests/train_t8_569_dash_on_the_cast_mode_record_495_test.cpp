@@ -1,5 +1,5 @@
 /** @file train_t8_569_dash_on_the_cast_mode_record_495_test.cpp
- *  @brief #2982: a creature cast for its blitz cost (CR 702.152) is sacrificed at the next end step and draws its card
+ *  @brief A creature cast for its blitz cost (CR 702.152) is sacrificed at the next end step and draws its card
  *         however it dies; one cast normally, or not cast at all, does neither. What the server can't see or run (a
  *         blitz paid by hand or given by another card) is left to the player with a notice.
  *  @ingroup Tests
@@ -115,7 +115,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

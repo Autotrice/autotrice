@@ -1,5 +1,5 @@
 /** @file fixed_tokens_test.cpp
- *  @brief Tests for Investigate (MASS-S1): the fixed-token APIs run as Token effects. The support check, the
+ *  @brief Tests for Investigate: the fixed-token APIs run as Token effects. The support check, the
  *         Clue made for the caster, amounts, the missing token script refusal, the 100 token cap and undo.
  *         Scripts are made-up cards; the Clue token script is a made-up stand-in for the operator's checkout.
  *  @ingroup Tests
@@ -46,7 +46,7 @@ const char *kScripts[][2] = {
     {"investigate", "Name:Test Investigate\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Investigate\n"},
     {"investigate3", "Name:Test Investigate Three\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Investigate | Num$ 3\n"},
     {"investigatemany", "Name:Test Investigate Many\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Investigate | Num$ 101\n"},
-    // TOKEN-AMOUNT-EXPR: Num$ is a computed amount (here, one Clue per opponent).
+    // Num$ is a computed amount (here, one Clue per opponent).
     {"investigateopps", "Name:Test Investigate Opponents\nManaCost:2 U\nTypes:Sorcery\n"
                         "A:SP$ Investigate | Num$ X\nSVar:X:PlayerCountOpponents$Amount\n"},
     // A summed player number: each opponent's hand size added up once.
@@ -218,13 +218,13 @@ TEST_F(FixedTokensTest, SupportCheck)
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ X")).isEmpty()); // no SVar to read X from
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ 0")).isEmpty());
-    // TOKEN-AMOUNT-EXPR: a computed Num$ stands when the board can work the SVar out, as for Token's TokenAmount$.
+    // A computed Num$ stands when the board can work the SVar out, as for Token's TokenAmount$.
     const QMap<QString, QString> opponentCount{{"X", "PlayerCountOpponents$Amount"}};
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ X"), false, &opponentCount), QStringList{});
     const QMap<QString, QString> unreadable{{"X", "Count$Colors"}};
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ X"), false, &unreadable).isEmpty());
-    // #1983: Investigate reads ValidTgts$ naming a player. Defined$ Player names several token makers, which the
-    // handler refuses, so it stays manual (#2283).
+    // Investigate reads ValidTgts$ naming a player. Defined$ Player names several token makers, which the
+    // handler refuses, so it stays manual.
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Defined$ Player")).isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | ValidTgts$ Player")).isEmpty());
     EXPECT_TRUE(

@@ -1,4 +1,4 @@
-// t8-340-replacement-bodies-draw-p2: Replacement bodies: Draw (part 2 of 3). The Effect-held once-only Draw line
+// Replacement bodies: Draw. The Effect-held once-only Draw line
 // ("the next time you would draw a card this turn, ... instead", with the self-exile tail) and the permanent-held
 // Draw bodies that move a card out of a pile the permanent exiled. Real card lines are quoted; the rest is made up.
 

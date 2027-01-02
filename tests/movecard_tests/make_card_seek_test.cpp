@@ -1,5 +1,5 @@
 /** @file make_card_seek_test.cpp
- *  @brief MakeCard and Seek remaining shapes: MakeCard and Seek remaining shapes
+ *  @brief MakeCard and Seek remaining shapes
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

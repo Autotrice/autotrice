@@ -23,7 +23,7 @@ bool isUnreadDefinedQuality(const QString &quality)
     return words.contains(quality);
 }
 
-/// PROTECTION-PLAYER: Forge names the controller of the source in a quality (`Protection:Player.Opponent`,
+/// Forge names the controller of the source in a quality (`Protection:Player.Opponent`,
 /// `Protection:Player.PlayerUID_ChosenPlayerUID`) and in an exception (`...:Aura.ControlledBy
 /// Player.PlayerUID_HostCardControllerUID`). The matcher reads the same player as a `ControlledBy` property, and the
 /// host's controller as the enchanted controller the facts carry, so the line is read instead of left unknown.

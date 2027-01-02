@@ -1,4 +1,4 @@
-// F1-2: a later link's condition is disturbed by an earlier link only when that link can write something the
+// A later link's condition is disturbed by an earlier link only when that link can write something the
 // condition reads. Fixtures are made-up scripts in Forge's syntax.
 
 #include <QMap>
@@ -32,7 +32,7 @@ bool afterReason(const QStringList &reasons)
     return false;
 }
 
-// F1-5: a plain Draw behind a writer is now guarded at step time, so the probe asks (Optional$), which keeps it manual
+// A plain Draw behind a writer is now guarded at step time, so the probe asks (Optional$), which keeps it manual
 // and shows whether the fact conflicts.
 const QString kDraw = QStringLiteral("DB$ Draw | Optional$ True | ConditionPresent$ %1 | ConditionCompare$ GE1");
 } // namespace
@@ -173,7 +173,7 @@ TEST(LinkFacts, BranchCountIsReadAgainstWhatEarlierLinksWrite)
     }())));
 }
 
-// P1a: a pausing link's gate on the chain's target is read when the pause is planned, before the earlier link has moved
+// A pausing link's gate on the chain's target is read when the pause is planned, before the earlier link has moved
 // the target, so it is no longer "after" that move. What the earlier link writes can still disturb the read.
 TEST(LinkFacts, PausingGateOnAMovedTargetIsReadBeforeTheMove)
 {
@@ -208,10 +208,10 @@ TEST(LinkFacts, PausingGateOnADestroyedTargetIsReadBeforeTheDestroy)
                                         "Card.tapped")}})));
 }
 
-// P1a: a registered link's ConditionCheckSVar count is read when the link is planned, before the earlier links have
+// A registered link's ConditionCheckSVar count is read when the link is planned, before the earlier links have
 // run. It stands when no earlier link writes a fact the count reads (link_facts.h svarReads), whatever the earlier link
 // is. The ungated draw behind it touches the library the Dig writes, which keeps the step from being guarded (a tail
-// that reads nothing of it would not, #3210), so the count has to stand on its own. Made-up scripts.
+// that reads nothing of it would not), so the count has to stand on its own. Made-up scripts.
 namespace
 {
 QStringList svarGateReasons(const QString &first, const QString &count, const QString &gated = QString())
@@ -273,7 +273,7 @@ TEST(LinkFacts, SvarCountThatCannotBeReadStaysManual)
                                             QStringLiteral("DB$ Dig | DigNum$ 2 | ChangeNum$ 1 | Optional$ True"))));
 }
 
-// #1911: a link carrying both presence spellings keeps the Forge key for its own parser (one count can't stand
+// A link carrying both presence spellings keeps the Forge key for its own parser (one count can't stand
 // for two gates), so the support check stays manual and names it instead of dropping the second condition.
 TEST(LinkFacts, BothPresenceSpellingsStayManualWithTheForgeKeyNamed)
 {
@@ -284,7 +284,7 @@ TEST(LinkFacts, BothPresenceSpellingsStayManualWithTheForgeKeyNamed)
     EXPECT_TRUE(reasons.contains(QStringLiteral("param:Draw.IsPresent"))) << reasons.join(' ').toStdString();
 }
 
-// #1924: a second compare with no second count names its key and stays manual instead of being dropped.
+// A second compare with no second count names its key and stays manual instead of being dropped.
 TEST(LinkFacts, Compare2AloneStaysManualWithItsKeyNamed)
 {
     const QStringList reasons =
@@ -293,7 +293,7 @@ TEST(LinkFacts, Compare2AloneStaysManualWithItsKeyNamed)
     EXPECT_TRUE(reasons.contains(QStringLiteral("param:Draw.ConditionCompare2"))) << reasons.join(' ').toStdString();
 }
 
-// #1924: the contained set needs the defined one; without it the empty form used to decide the gate.
+// The contained set needs the defined one; without it the empty form used to decide the gate.
 TEST(LinkFacts, PlayerContainsWithoutDefinedStaysManual)
 {
     const QStringList reasons =
@@ -303,7 +303,7 @@ TEST(LinkFacts, PlayerContainsWithoutDefinedStaysManual)
         << reasons.join(' ').toStdString();
 }
 
-// #1974: a spell line's Forge presence keys are its cast restriction (castTimingRefusal), not a resolve gate the
+// A spell line's Forge presence keys are its cast restriction (castTimingRefusal), not a resolve gate the
 // generic link gate owns; a sub-ability's or a trigger's are still owned there.
 TEST(LinkFacts, ForgePresenceIsOwnedEverywhereButOnASpellLine)
 {
@@ -313,7 +313,7 @@ TEST(LinkFacts, ForgePresenceIsOwnedEverywhereButOnASpellLine)
     EXPECT_TRUE(LinkGate::ownsForgePresence(link("Mode$ ChangesZone | IsPresent$ Creature.YouCtrl")));
 }
 
-// G7: the Self-gate refusal label (script_support.cpp, t8-1050) used to skip a hand-coded list of APIs before asking
+// The Self-gate refusal label (script_support.cpp) used to skip a hand-coded list of APIs before asking
 // which earlier link's own writes conflict: Token and the five neutral APIs. disturbsBesidesTokens() asks the write
 // table instead. Every API of the old list is passed over, and every other link gets the old answer (its own writes).
 TEST(LinkFacts, DisturbsBesidesTokensPassesOverTheOldSkipList)

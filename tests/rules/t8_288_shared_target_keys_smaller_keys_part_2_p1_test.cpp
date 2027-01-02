@@ -1,4 +1,4 @@
-// t8-288 part 1 (Shared target keys: smaller keys): the shared target-key gate reads a Fight's
+// The shared target-key gate reads a Fight's
 // TargetsWithoutSameCreatureType, a Pump's ThisDefinedAndTgts$ Self, and a Vote's stack target (TgtZone$ Stack with
 // TargetType$ Spell). Scripts are made-up cards.
 

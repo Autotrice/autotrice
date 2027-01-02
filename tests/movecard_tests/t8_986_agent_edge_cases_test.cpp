@@ -1,5 +1,5 @@
 /** @file t8_986_agent_edge_cases_test.cpp
- *  @brief t8-986: Opposition Agent edge cases: two Agents, the Agent leaving while its controller's search prompt is
+ *  @brief Opposition Agent edge cases: two Agents, the Agent leaving while its controller's search prompt is
  *         open, the searcher conceding, undoing the search, and the moves the Agent leaves alone.
  *  @ingroup Tests
  */

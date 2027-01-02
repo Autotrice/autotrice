@@ -1,5 +1,5 @@
 /** @file t8_237_selector_terms_x_binding_combat_groups_shares_p4_test.cpp
- *  @brief t8-237 part 4: `CantBeCast` with `sharesNameWith ExiledWith` / `Remembered.ExiledWithSource` /
+ *  @brief `CantBeCast` with `sharesNameWith ExiledWith` / `Remembered.ExiledWithSource` /
  *  `ValidExile Card.ExiledWithSource` reads the cards the hosting permanent exiled. Made-up cards.
  *  @ingroup Tests
  */

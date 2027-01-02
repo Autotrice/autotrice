@@ -1,5 +1,5 @@
 /** @file t6_tgt_constraints_b_test.cpp
- *  @brief t6-tgt-constraints-b: shared target constraints read once per API. A Branch carries its TargetType$ to the
+ *  @brief Shared target constraints read once per API. A Branch carries its TargetType$ to the
  *         target carrier, and a targeted ChangeZone reads MaxTotalTargetPower$, TargetsWithSameCreatureType$ and
  *         TargetsWithDifferentNames$ when the targets are read (the support check and the resolver agree).
  *  @ingroup Tests

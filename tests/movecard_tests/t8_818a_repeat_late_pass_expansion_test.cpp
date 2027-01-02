@@ -1,5 +1,5 @@
 /** @file t8_818a_repeat_late_pass_expansion_test.cpp
- *  @brief TRAIN-T8-818A-REPEAT-LATE-PASS-EXPANSION: Focused slice tests
+ *  @brief Tests for late-pass expansion of repeats.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file targets_none_attach_test.cpp
- *  @brief A1: targets:none in attach.cpp
+ *  @brief targets:none in attach.cpp
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

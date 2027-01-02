@@ -1,5 +1,5 @@
 /** @file hiddenkeyword_test.cpp
- *  @brief Continuous AddHiddenKeyword$: Continuous AddHiddenKeyword$
+ *  @brief Continuous AddHiddenKeyword$
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

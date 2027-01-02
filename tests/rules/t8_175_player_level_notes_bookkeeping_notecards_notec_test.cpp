@@ -1,4 +1,4 @@
-// T8-175: Bookkeeping NoteCards / NoteCardsFor / ClearNotedCardsFor and the Player.NotedFor<name> word.
+// Bookkeeping NoteCards / NoteCardsFor / ClearNotedCardsFor and the Player.NotedFor<name> word.
 // Scripts are copies of the printed shapes (Borderland Explorer) and made-up variants.
 
 #include <gtest/gtest.h>

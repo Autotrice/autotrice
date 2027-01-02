@@ -1,4 +1,4 @@
-// t5b-mana-tail: mana ability cost and product leftovers. A +0/-0 loyalty cost is still a loyalty cost, storage
+// Mana ability cost and product leftovers. A +0/-0 loyalty cost is still a loyalty cost, storage
 // mana can add any colour or an amount named by another SVar, `Combo ColorID`/`Combo Chosen` name a colour, reflected
 // mana can read the activator's graveyard, and a TapsForMana bonus can add several mana in any combination.
 // Scripts are made-up cards.

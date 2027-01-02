@@ -1,5 +1,5 @@
 /** @file player_target_forms_test.cpp
- *  @brief PLAYER-TARGET-FORMS: more player spellings in `Defined$`, `ValidTgts$`, `Choices$` and `ValidTarget$`.
+ *  @brief More player spellings in `Defined$`, `ValidTgts$`, `Choices$` and `ValidTarget$`.
  *  @ingroup Tests
  */
 
@@ -23,7 +23,7 @@ QStringList check(const char *text)
 TEST(PlayerTargetFormsTest, PlayerEnchantedByIsTheEnchantedPlayer)
 {
     EXPECT_EQ(PlayerSpec::parse("Player.EnchantedBy").kind, PlayerSpec::Kind::EnchantedPlayer);
-    // t5a-defplayer-selector-forms: Player.<property> reads the property after the base, so this is the players
+    // Player.<property> reads the property after the base, so this is the players
     // controlling a permanent enchanted by the source.
     EXPECT_EQ(PlayerSpec::parse("Player.controlsPermanent.EnchantedBy").kind, PlayerSpec::Kind::ControlsPermanent);
     EXPECT_EQ(check("DB$ Mill | Defined$ Player.EnchantedBy | NumCards$ 2"), QStringList{});
@@ -74,7 +74,7 @@ TEST(PlayerTargetFormsTest, ChoosePlayerAcceptsEverySpellingOfOpponents)
     EXPECT_EQ(check("DB$ ChoosePlayer | Defined$ You | Choices$ Player.Active"), QStringList{});
 }
 
-// S1a2: `TargetingPlayer$` names who picks the target; `TargetingPlayerControls$ True` limits the pick to what that
+// `TargetingPlayer$` names who picks the target; `TargetingPlayerControls$ True` limits the pick to what that
 // player controls. The rules side accepts the forms the server can read and refuses the rest.
 TEST(PlayerTargetFormsTest, TargetingPlayerOpponentIsReadOnTheTargetedApis)
 {
@@ -100,7 +100,7 @@ TEST(PlayerTargetFormsTest, TargetingPlayerNeedsATargetAndAReadableChooser)
     // A chooser no one can resolve.
     EXPECT_EQ(check("DB$ Destroy | ValidTgts$ Creature | TargetingPlayer$ Player.Frobnicated"),
               QStringList{"param:Destroy.TargetingPlayer"});
-    // automated by #1934: the shared target reader reads any defined player as the chooser, so the controller
+    // automated: the shared target reader reads any defined player as the chooser, so the controller
     // (the default chooser anyway) is accepted too.
     EXPECT_EQ(check("DB$ Destroy | ValidTgts$ Creature | TargetingPlayer$ You"), QStringList{});
     // A trigger's player is only known inside a trigger.
@@ -116,7 +116,7 @@ TEST(PlayerTargetFormsTest, TargetingPlayerNeedsATargetAndAReadableChooser)
 
 TEST(PlayerTargetFormsTest, TargetingPlayerIsReadOnAnyTargetedApiOnly)
 {
-    // automated by #1934: the shared pick prompt reads TargetingPlayer$ for every targeted API, Draw included.
+    // automated: the shared pick prompt reads TargetingPlayer$ for every targeted API, Draw included.
     EXPECT_EQ(check("DB$ Draw | ValidTgts$ Player | TargetingPlayer$ Player.Opponent | NumCards$ 1"), QStringList{});
     // With no target of its own there is nothing to pick: still refused.
     EXPECT_TRUE(check("DB$ Draw | Defined$ You | TargetingPlayer$ Player.Opponent | NumCards$ 1")
@@ -155,7 +155,7 @@ TEST(PlayerTargetFormsTest, PlayerTargetMassTakeStillRead)
 {
     EXPECT_EQ(check("DB$ GainControl | ValidTgts$ Player | AllValid$ Creature.TargetedPlayerCtrl | NewController$ You"),
               QStringList{});
-    // #2344 (fix for #2306) hands a mass take to the targeted player when NewController$ names it.
+    // A mass take goes to the targeted player when NewController$ names it.
     EXPECT_EQ(check("DB$ GainControl | ValidTgts$ Opponent | AllValid$ Permanent.StrictlyOther+YouCtrl | "
                     "NewController$ TargetedPlayer"),
               QStringList{});

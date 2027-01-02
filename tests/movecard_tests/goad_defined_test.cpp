@@ -191,8 +191,8 @@ TEST(GoadDefinedSupport, DefinedForms)
     EXPECT_TRUE(supported("DB$ Goad | Defined$ Self"));
     EXPECT_TRUE(supported("DB$ Goad | Defined$ Targeted"));
     EXPECT_TRUE(supported("DB$ Goad | Defined$ Valid Creature.OppCtrl"));
-    // #2189 reads TriggeredObject[LKICopy] as TriggeredCard[LKICopy] (the trigger scope gates it in the chain); a form
-    // no Defined$ reader takes for Goad stays manual.
+    // The server reads TriggeredObject[LKICopy] as TriggeredCard[LKICopy] (the trigger scope gates it in the chain); a
+    // form no Defined$ reader takes for Goad stays manual.
     EXPECT_TRUE(supported("DB$ Goad | Defined$ TriggeredObjectLKICopy"));
     EXPECT_FALSE(supported("DB$ Goad | Defined$ TopOfLibrary"));
     EXPECT_TRUE(supported("DB$ Goad | Defined$ Targeted | Duration$ Permanent"));

@@ -1,5 +1,5 @@
 /** @file changezone_diff_cmc_test.cpp
- *  @brief W23-5 ChangeZone TargetsWithDifferentCMC: Distinct mana value target enforcement on targeted ChangeZone
+ *  @brief ChangeZone TargetsWithDifferentCMC: Distinct mana value target enforcement on targeted ChangeZone
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

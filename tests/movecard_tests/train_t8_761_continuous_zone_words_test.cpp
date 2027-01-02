@@ -1,4 +1,4 @@
-// T8-761: Continuous statics that name `AffectedZone$ All` / `EffectZone$ All`.
+// Continuous statics that name `AffectedZone$ All` / `EffectZone$ All`.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rng/rng_abstract.h>

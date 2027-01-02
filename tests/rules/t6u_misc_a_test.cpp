@@ -1,6 +1,6 @@
 /**
  * @file t6u_misc_a_test.cpp
- * @brief u-misc-a: mixed one-offs read from shared seams. `Animate`'s `Colors$ All` sets every colour, and
+ * @brief Mixed one-offs read from shared seams. `Animate`'s `Colors$ All` sets every colour, and
  *        `SP$ PermanentNoncreature` enters like a creature permanent spell. Made-up cards in Forge's script syntax.
  */
 

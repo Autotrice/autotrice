@@ -1,4 +1,4 @@
-// T8-717: `LoseControl$ EndOfCombat` on a single-permanent GainControl. The server end (the permanent goes back as the
+// `LoseControl$ EndOfCombat` on a single-permanent GainControl. The server end (the permanent goes back as the
 // combat phase ends) is tested in gain_control_test.cpp; this file pins what the script reader accepts.
 
 #include <gtest/gtest.h>

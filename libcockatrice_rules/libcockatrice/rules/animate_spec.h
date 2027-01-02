@@ -19,7 +19,7 @@ namespace rules
 /**
  * What one `AB$/SP$/DB$ Animate` or `AnimateAll` line does, as far as the server understands it: the
  * affected permanents become something else (usually a creature with a power and toughness) for a duration.
- * Parser only; applying it is the server half, a later slice.
+ * Parser only; applying it is the server half.
  *
  * `Animate` names its permanent with `Defined$` (`Self` or `Targeted`) or `ValidTgts$`; `AnimateAll` names
  * them with `ValidCards$`. Power and Toughness are integers, or an SVar name that CountExpr can evaluate.
@@ -57,10 +57,10 @@ struct AnimateSpec
     QString defineTargetedForm;
     bool defineRemembered = false; ///< `Defined$ Remembered`: the cards an earlier link of the chain remembered
     bool defineTriggered = false;  ///< `Defined$ TriggeredCard[LKICopy]`: the permanent whose event set the trigger off
-    /// LKI-TRIGGERED: the `Triggered<...>LKICopy` spelling `defineTriggered` read (empty: `TriggeredCard`). The
+    /// the `Triggered<...>LKICopy` spelling `defineTriggered` read (empty: `TriggeredCard`). The
     /// handler resolves this exact form, so an attacking or blocking creature is read from the offer's record.
     QString defineTriggeredForm;
-    /// MEMORY-DEFINED: `Defined$ Enchanted|Equipped|ChosenCard|Imprinted`: the card the shared Defined reader names
+    /// `Defined$ Enchanted|Equipped|ChosenCard|Imprinted`: the card the shared Defined reader names
     /// (the host of an attachment, or a card an earlier link kept). The handler resolves this exact form, so the
     /// per-effect allow list does not have to know each one.
     bool defineMemory = false;
@@ -83,7 +83,7 @@ struct AnimateSpec
     bool toughnessIsExpr = false;
     CountExpr powerExpr;
     CountExpr toughnessExpr;
-    /// D2: a `staticAbilities$` line's plain `AddPower$` / `AddToughness$` on the permanent itself (a layer 7c bonus
+    /// A `staticAbilities$` line's plain `AddPower$` / `AddToughness$` on the permanent itself (a layer 7c bonus
     /// beside the set P/T). Needs both `Power$` and `Toughness$` to add to.
     int addPower = 0;
     int addToughness = 0;
@@ -94,7 +94,7 @@ struct AnimateSpec
     bool liveAddToughness = false;
     CountExpr addPowerExpr;
     CountExpr addToughnessExpr;
-    /// A6: the power / toughness came from a `staticAbilities$` line's `SetPower$ X` count, so the server keeps the
+    /// The power / toughness came from a `staticAbilities$` line's `SetPower$ X` count, so the server keeps the
     /// expression and re-reads it on every recompute instead of storing the number (powerExpr / toughnessExpr).
     bool livePt = false;
     bool livePower = false;
@@ -104,7 +104,7 @@ struct AnimateSpec
 
     QStringList types;    ///< card types and supertypes added, e.g. "Artifact", "Creature"
     QStringList subTypes; ///< subtypes added, e.g. "Elemental"
-    /// `Name$ X`: the permanent's name becomes X for the duration (NAME-IN-EFFECT). A plain name only: the card's
+    /// `Name$ X`: the permanent's name becomes X for the duration. A plain name only: the card's
     /// script is still found by its own name, and a dynamic name (a chosen or imprinted one) is refused.
     QString newName;
     bool removeCardTypes = false;
@@ -140,16 +140,16 @@ struct AnimateSpec
     /// activated-ability grant on the same line is applied after the removal (the buff is one effect), so it survives;
     /// a trigger or static grant stays manual.
     bool removeAllAbilities = false;
-    /// M5c: `RemoveThisAbility$ True`: the activated ability that made this animation is removed while it stands (a
+    /// `RemoveThisAbility$ True`: the activated ability that made this animation is removed while it stands (a
     /// Licid stops being a creature and cannot turn itself into a second Aura).
     bool removeThisAbility = false;
-    /// M5c: `RevertCost$ <cost>`: what the controller may pay to end the animation early. Recorded on the buff; the
+    /// `RevertCost$ <cost>`: what the controller may pay to end the animation early. Recorded on the buff; the
     /// payment itself is offered by hand.
     QString revertCost;
-    /// M5c: `RemoveEnchantmentTypes$ True`: the enchantment subtypes go (layer 4); read as RemoveSubTypes, as the only
+    /// `RemoveEnchantmentTypes$ True`: the enchantment subtypes go (layer 4); read as RemoveSubTypes, as the only
     /// cards using it animate a creature into an Aura whose added subtypes come back.
     bool removeEnchantmentTypes = false;
-    /// M5c: `Keywords$ Enchant:<selector>`: the Aura's enchant restriction, kept beside `keywords` (the keyword walk
+    /// `Keywords$ Enchant:<selector>`: the Aura's enchant restriction, kept beside `keywords` (the keyword walk
     /// does not read it; attach legality does).
     QStringList enchantKeywords;
     /// `RemoveKeywords$ Enchant:<selector>`: a printed enchant restriction the animated Aura loses (Animate Dead swaps
@@ -157,7 +157,7 @@ struct AnimateSpec
     /// reads.
     QStringList removeEnchantKeywords;
     Duration duration = EndOfTurn;
-    /// ANIMATE-HAND-PERPETUAL: `AnimateAll | Zone$ Hand | Duration$ Perpetual | staticAbilities$ <ReduceCost>`: every
+    /// `AnimateAll | Zone$ Hand | Duration$ Perpetual | staticAbilities$ <ReduceCost>`: every
     /// matching card in a hand perpetually gains a self cost reduction ("this spell costs {1} less to cast"). The
     /// buff follows the card object; the cost reader prices the spell from it. Only this one shape is read.
     bool zoneHand = false;
@@ -178,10 +178,10 @@ struct AnimateSpec
     bool optional = false;
     /// `Triggers$`: the SVars of the trigger lines the permanent gets for the duration (offered like printed ones).
     QStringList triggers;
-    /// CONT-GRANTS-5, `Abilities$`: the SVars of the activated `AB$` lines the permanent gets for the duration (the
+    /// `Abilities$`: the SVars of the activated `AB$` lines the permanent gets for the duration (the
     /// server derives them like a static's AddAbility$: each must be one the activate path pays and runs).
     QStringList abilities;
-    /// AG2, `staticAbilities$`: the SVars of the combat-mode (or CantRegenerate) lines the permanent has for the
+    /// `staticAbilities$`: the SVars of the combat-mode (or CantRegenerate) lines the permanent has for the
     /// duration. The server keeps them on the buff (EndOfTurnBuff::addStatics) and the combat readers take them from
     /// the grantor's face; "Self" in the line is the permanent. The self keyword/P/T lines fold into the buff instead.
     QStringList statics;
@@ -211,7 +211,7 @@ struct AnimateSpec
     /// `types:<value>`, `colors:<value>`, `pt:<value>`, `keyword:<kw>`, `valid:<part>`, `target:<what>`,
     /// `targets:many`, `count:...` from CountExpr.
     QStringList unsupported;
-    /// GRANTED-KW-MANUAL: support-only reasons (`granted-kw-manual:<family>`) for granted keywords that are shown on
+    /// Support-only reasons (`granted-kw-manual:<family>`) for granted keywords that are shown on
     /// the animated permanent while their trigger, permission or cost stays with the players. They do not refuse the
     /// animation (the types, P/T and other keywords still apply).
     QStringList manualReasons;

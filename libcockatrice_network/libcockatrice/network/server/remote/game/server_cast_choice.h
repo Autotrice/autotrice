@@ -5,7 +5,7 @@
 #include <QString>
 #include <QtGlobal>
 
-/// How a spell was cast (#4657). The modes exclude each other: a spell has at most one of them.
+/// How a spell was cast. The modes exclude each other: a spell has at most one of them.
 enum class CastMode : quint8
 {
     Normal,

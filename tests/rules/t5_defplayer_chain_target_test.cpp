@@ -1,4 +1,4 @@
-// T5-DEFPLAYER-CHAIN-TARGET: Defined$ Targeted / TargetedPlayer / ThisTargetedPlayer / TargetedOwner /
+// Defined$ Targeted / TargetedPlayer / ThisTargetedPlayer / TargetedOwner /
 // TargetedController / TargetedAndYou / ParentTarget name a player the chain's latest target supplies, read once
 // for every effect family (definedresolver::resolvePlayers) instead of a patch per API. A link's own ValidTgts$
 // supplies them too: the player words when it may target a player, the owner when it may target a card.
@@ -141,8 +141,8 @@ TEST(DefPlayerChainTarget, UnreadPlayerFormsStayManual)
     // No target of this link or an earlier one.
     const QStringList noTarget = reasonsOf("A:SP$ LoseLife | Defined$ Targeted | LifeAmount$ 1");
     EXPECT_TRUE(noTarget.contains(QStringLiteral("defined:LoseLife.Targeted"))) << joined(noTarget).toStdString();
-    // ParentTargetedController is the controller of the parent link's one target (t8-064), which the
-    // resolver reads (T5-TARGET-KEYS, shared with TargetsWithDefinedController$).
+    // ParentTargetedController is the controller of the parent link's one target, which the
+    // resolver reads (shared with TargetsWithDefinedController$).
     const QStringList controller = reasonsOf("A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBShuffle\n"
                                              "SVar:DBShuffle:DB$ Shuffle | Defined$ ParentTargetedController");
     EXPECT_FALSE(controller.contains(QStringLiteral("defined:Shuffle.ParentTargetedController")))

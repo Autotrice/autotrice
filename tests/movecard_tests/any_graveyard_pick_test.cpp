@@ -1,5 +1,5 @@
 /** @file any_graveyard_pick_test.cpp
- *  @brief #4829: a pick from "a graveyard" that names no player offers every graveyard; one that says "your graveyard"
+ *  @brief A pick from "a graveyard" that names no player offers every graveyard; one that says "your graveyard"
  *         offers the picker's own. Made-up scripts with the shapes of the real cards; the real scripts are played in
  *         tests/scenarios/issue-4829-any-graveyard-pick.json.
  *  @ingroup Tests

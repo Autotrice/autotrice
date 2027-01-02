@@ -1,4 +1,4 @@
-// The typed read side of a link (#4656): each accessor reads its own key, and an absent key reads as its default.
+// The typed read side of a link: each accessor reads its own key, and an absent key reads as its default.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/link_specs/goad_link_spec.h>
 #include <libcockatrice/rules/link_specs/zone_link_spec.h>

@@ -1,5 +1,5 @@
 /** @file filter_mana_test.cpp
- *  @brief FILTER-MANA (issue #658): a hybrid-cost `Produced$ Combo` ability beside a free one is offered by the "any
+ *  @brief A hybrid-cost `Produced$ Combo` ability beside a free one is offered by the "any
  *         ability" tap when the pool can pay it. Made-up cards.
  *  @ingroup Tests
  */
@@ -262,7 +262,7 @@ TEST_F(FilterManaTest, WithBothHalvesFloatingItSpendsTheColourItGivesBack)
     EXPECT_EQ(pool(players[0], "b"), 1);
 }
 
-// cockatrice-commander#1164: with both halves floating the player is asked which pays, and nothing changes yet.
+// With both halves floating the player is asked which pays, and nothing changes yet.
 TEST_F(FilterManaTest, OneOfEachWithBothHalvesFloatingAsksWhichPays)
 {
     startGame();

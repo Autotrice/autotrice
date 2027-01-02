@@ -1,5 +1,5 @@
 /** @file t8_449_durations_and_effect_bookkeeping_test.cpp
- *  @brief t8-449: an Effect's `SetChosenNumber$` number bound into the selectors its statics evaluate
+ *  @brief An Effect's `SetChosenNumber$` number bound into the selectors its statics evaluate
  *         (`Affected$ Creature.cmcEQChosen`, `ValidCard$ Creature.powerLEX` with `X:Count$ChosenNumber`).
  *  @ingroup Tests
  */

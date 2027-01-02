@@ -1,4 +1,4 @@
-// t8-764: a trigger Cost$ `ExiledMoveToGrave<N/Card.ExiledWithSource/...>` moves the cards this source exiled from
+// A trigger Cost$ `ExiledMoveToGrave<N/Card.ExiledWithSource/...>` moves the cards this source exiled from
 // exile into their owners' graveyards. Scripts are made-up cards.
 
 #include "game/game_config.h"

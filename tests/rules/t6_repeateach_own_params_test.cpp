@@ -1,4 +1,4 @@
-// t6-repeateach-own-params (second pass): RepeatEach header shapes the resolver can plan once the
+// RepeatEach header shapes the resolver can plan once the
 // earlier link's state is known, and the ones that still name a loop the rules layer can't hand it.
 // Scripts are made-up cards unless they are the real shapes quoted from Forge.
 
@@ -77,7 +77,7 @@ TEST(RepeatEachOwnParamsT6, ChosenCardLoopReadingTheIterationCardIsSupported)
 
 TEST(RepeatEachOwnParamsT6, ChosenCardWithChooseOrderIsOrdered)
 {
-    // The resolver asks for the order when it expands the loop over the chosen cards (#3002, Sylvan Library).
+    // The resolver asks for the order when it expands the loop over the chosen cards (Sylvan Library).
     const RepeatEachPlan plan = planFor(QStringLiteral("DefinedCards$ ChosenCard | ChooseOrder$ True"));
     EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
     EXPECT_TRUE(plan.chooseOrder);
@@ -113,7 +113,7 @@ TEST(RepeatEachOwnParamsT6, LoopSourcesTheResolverCannotPlanStayManual)
 
 TEST(RepeatEachOwnParamsT6, AnOptionalPassPerPlayerIsPlanned)
 {
-    // Each player is asked about their own pass (#2700).
+    // Each player is asked about their own pass.
     const RepeatEachPlan plan = planFor(QStringLiteral("RepeatPlayers$ Player | RepeatOptionalForEachPlayer$ True"));
     EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
     EXPECT_TRUE(plan.optionalForEachPlayer);

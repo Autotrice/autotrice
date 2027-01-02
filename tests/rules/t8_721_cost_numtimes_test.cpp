@@ -1,4 +1,4 @@
-// t8-721: a trigger cost `Mana<...\NumTimes>` with `Announce$ NumTimes` is paid N times, N announced by the payer and
+// A trigger cost `Mana<...\NumTimes>` with `Announce$ NumTimes` is paid N times, N announced by the payer and
 // carried into the reflexive trigger. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

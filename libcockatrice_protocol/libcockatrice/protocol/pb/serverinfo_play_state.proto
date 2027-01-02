@@ -1,6 +1,6 @@
 syntax = "proto2";
 
-// One permission to play a card from a zone other than the hand (PLAY-PERMISSION). Advisory: a player can still move
+// One permission to play a card from a zone other than the hand. Advisory: a player can still move
 // any card by hand. The permission ends when the card leaves the zone, or sooner per duration.
 message ServerInfo_PlayPermission {
     enum Duration {
@@ -59,7 +59,7 @@ message ServerInfo_PlayPermission {
     optional Reason reason = 7;
 }
 
-// What a player may play beyond the usual (PLAY-PERMISSION). Sent in ServerInfo_PlayerProperties.play_state and
+// What a player may play beyond the usual. Sent in ServerInfo_PlayerProperties.play_state and
 // replaced whole by Event_PlayerPropertiesChanged whenever it changes. Only produced while automation is on.
 message ServerInfo_PlayState {
     // Lands the player has played this turn (cleared when a turn begins) and how many they may play (-1: any number).

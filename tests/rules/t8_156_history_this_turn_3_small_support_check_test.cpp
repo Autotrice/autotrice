@@ -1,4 +1,4 @@
-// t8-156: history this turn, small support-check pieces.
+// History this turn, small support-check pieces.
 // - `ValidTgts$ Player.LostLifeThisTurn`: the player target form the history already answers for counts.
 // - `ValidTgts$ Any.wasDealtDamageThisTurn`: players are kept when the property can be asked of them too.
 // Scripts are made-up cards; no card names are branched on.

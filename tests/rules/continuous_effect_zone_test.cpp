@@ -39,7 +39,7 @@ const QString kCosted = QStringLiteral("Mode$ Continuous | Affected$ Card.Self |
 
 } // namespace
 
-// R2b: a granted Flashback with its own plain-mana cost, from a host in the graveyard or on the battlefield.
+// A granted Flashback with its own plain-mana cost, from a host in the graveyard or on the battlefield.
 TEST(ContinuousEffectZone, CostedFlashbackGrantIsRead)
 {
     const PlayPermissionStatic spec = PlayPermissionStatic::parse(ScriptAbility::parse(QStringLiteral(
@@ -136,7 +136,7 @@ TEST(ContinuousEffectZone, GainControlStatic)
     EXPECT_FALSE(off.isSupported());
 }
 
-// R2b: a TypeCycling a battlefield static gives to cards in hand is read by the server's cycling check.
+// A TypeCycling a battlefield static gives to cards in hand is read by the server's cycling check.
 TEST(ContinuousEffectZone, TypeCyclingHandGrantIsRead)
 {
     const char *line = "Mode$ Continuous | Affected$ Sliver | EffectZone$ Battlefield | AffectedZone$ Hand | "
@@ -167,7 +167,7 @@ TEST(ContinuousEffectZone, GraveyardActivatedGrantAndNameCopyStayManual)
                                        "SVar:ABDraw:AB$ Draw | Cost$ 3 ExileFromGrave<1/CARDNAME> | "
                                        "ActivationZone$ Graveyard | NumCards$ 1"))
                      .isEmpty());
-    // #2506 reads a graveyard static's AddHiddenKeyword$ into the graveyard cards' facts (Muscle Burst counts).
+    // A graveyard static's AddHiddenKeyword$ is read into the graveyard cards' facts (Muscle Burst counts).
     EXPECT_TRUE(vetoOf(QStringLiteral("Mode$ Continuous | Affected$ Card.Self | EffectZone$ Graveyard | "
                                       "AffectedZone$ Graveyard | AddHiddenKeyword$ CARDNAME count as Muscle Burst."))
                     .isEmpty());

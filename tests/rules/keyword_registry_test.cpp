@@ -1,4 +1,4 @@
-// The KeywordRegistry owns the keyword families (#4656): their status, expansion and diagnosis.
+// The KeywordRegistry owns the keyword families: their status, expansion and diagnosis.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/keyword_automation.h>

@@ -85,7 +85,7 @@ public:
             return;
         }
         Server_Card *top = deck->getCards().isEmpty() ? nullptr : deck->getCards().first();
-        // P5d: the revealed card's facts for Mode$ Explores (ValidExplored$), taken before it leaves the library.
+        // The revealed card's facts for Mode$ Explores (ValidExplored$), taken before it leaves the library.
         rules::CardFacts exploredFacts;
         bool exploredKnown = false;
         if (top && topCardId >= 0 && top->getId() == topCardId) {
@@ -95,7 +95,7 @@ public:
             }
         }
         if ((topCardId < 0) != (top == nullptr) || (top && top->getId() != topCardId)) {
-            rules::reportGap(QStringLiteral("manual:library-changed"), QStringLiteral("Explore")); // GAP-LOG-2
+            rules::reportGap(QStringLiteral("manual:library-changed"), QStringLiteral("Explore"));
             notice.set_value(0);
             notice.set_reason(
                 QStringLiteral("explore was skipped because the top of %1's library changed; do it by hand")
@@ -162,7 +162,7 @@ public:
         notice.set_value(top ? 1 : 0);
         notice.set_reason(what.toStdString());
         ges.enqueueGameEvent(notice, controller->getPlayerId());
-        // P5d: Mode$ Explores triggers see the exploring creature (the subject) and the revealed card
+        // Mode$ Explores triggers see the exploring creature (the subject) and the revealed card
         // (ValidExplored$), noted once the explore is done.
         if (subject) {
             TriggerEvent event;
@@ -210,7 +210,7 @@ public:
             rules::ExploreLinkSpec(link).hasDefined() ? rules::ExploreLinkSpec(link).defined() : QStringLiteral("Self");
         QList<EffectTarget> named;
         if (rules::ExploreLinkSpec(link).hasValidTgts()) {
-            // W23: "target creature you control explores". A target that has gone leaves nothing to explore.
+            // "target creature you control explores". A target that has gone leaves nothing to explore.
             if (!ctx.targeted) {
                 return {};
             }

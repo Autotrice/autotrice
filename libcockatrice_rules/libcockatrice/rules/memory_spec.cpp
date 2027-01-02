@@ -103,7 +103,7 @@ Root classify(const CardFace &face, const ScriptAbility &line, const QString &so
             rememberedSoFar = true;
             root.remembers = true;
         } else if (startsAnObject(link)) {
-            // T7-025: the Effect / delayed trigger is a different object; the set it reads was carried into it.
+            // The Effect / delayed trigger is a different object; the set it reads was carried into it.
             rememberedSoFar = false;
             newObject = true;
         }
@@ -132,7 +132,7 @@ MemoryUse compute(const CardFace &face)
         const QString &keyword = face.keywords[k];
         // `K:Chapter:3:DBOne,DBTwo,DBThree`: each SVar is the first link of one chapter.
         const QStringList parts = keyword.split(QLatin1Char(':'));
-        // ETB-REPLACEMENT-MEMORY: `K:ETBReplacement:<Type>:<SVar>` runs its SVar as the permanent enters, and what it
+        // `K:ETBReplacement:<Type>:<SVar>` runs its SVar as the permanent enters, and what it
         // remembers stays on the permanent for later abilities (the server keeps that memory), so it is a producer
         // root like a chapter. Only when the keyword line is one the support check reads and its SVar chain is
         // supported (judged with the other writers below, by the `K:<i>` source).
@@ -161,7 +161,7 @@ MemoryUse compute(const CardFace &face)
         }
         for (int reader = 0; reader < roots.size(); ++reader) {
             // A different ability reads what this one remembered, or this very chain reads it after an Effect /
-            // DelayedTrigger link carried it into a new object (T7-025).
+            // DelayedTrigger link carried it into a new object.
             if (reader == writer ? roots[reader].readsCarried : roots[reader].readsFirst) {
                 use.persistsRemembered = true;
             }

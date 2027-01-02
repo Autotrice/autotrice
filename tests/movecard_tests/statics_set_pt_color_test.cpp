@@ -1,5 +1,5 @@
 /** @file statics_set_pt_color_test.cpp
- *  @brief W21-3: Set P/T and color statics with timestamp ordering.
+ *  @brief Set P/T and color statics with timestamp ordering.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -98,7 +98,7 @@ const char *kScripts[][2] = {
                     "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 2 | "
                     "AddToughness$ 2 | AddKeyword$ Intimidate | AddType$ Zombie | RemoveCreatureTypes$ True | "
                     "SetColor$ Black\n"},
-    // Fallaji Wayfarer's shape: its own colour, on the battlefield and (since #3484) in every other zone.
+    // Fallaji Wayfarer's shape: its own colour, on the battlefield and in every other zone.
     {"every_color", "Name:Test Every Color\nManaCost:G\nTypes:Creature Scout\nPT:1/1\n"
                     "S:Mode$ Continuous | EffectZone$ All | Affected$ Card.Self | CharacteristicDefining$ False | "
                     "SetColor$ All\n"},
@@ -522,7 +522,7 @@ TEST_F(StaticsSetPtColorTest, CdaCounterAndPartialSetPtAndAutomationOff)
 
 } // namespace
 
-// J2d: one line removes creature types, sets a color, adds a type and grants a keyword and P/T.
+// One line removes creature types, sets a color, adds a type and grants a keyword and P/T.
 TEST_F(StaticsSetPtColorTest, TypeRemovingLineWithSetColorKeywordAndPtRunsAndUndoes)
 {
     startGame();
@@ -544,7 +544,7 @@ TEST_F(StaticsSetPtColorTest, TypeRemovingLineWithSetColorKeywordAndPtRunsAndUnd
     EXPECT_TRUE(grantedKeywordsOf(game, server.library, bear).keywords.isEmpty());
 }
 
-// J2d: a grant on a `RemoveAllAbilities$` line survives its own line's removal (Toxicrene), but not a later removal.
+// A grant on a `RemoveAllAbilities$` line survives its own line's removal (Toxicrene), but not a later removal.
 TEST_F(StaticsSetPtColorTest, SameLineAddAbilitySurvivesOwnRemovalAndNotALaterOne)
 {
     startGame();

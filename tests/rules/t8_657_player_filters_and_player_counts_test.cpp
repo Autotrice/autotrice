@@ -1,4 +1,4 @@
-// t8-657: player filters and player counts. Scripts are copies of card shapes; checks go through checkSupport only.
+// Player filters and player counts. Scripts are copies of card shapes; checks go through checkSupport only.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -47,7 +47,7 @@ TEST(PlayerFiltersAndCounts, TriggeredEachExistingCounterOnAPermanentOrPlayerIsR
 
 TEST(PlayerFiltersAndCounts, PickedExistingCounterOnAPermanentOrPlayerIsRead)
 {
-    // Without EachExistingCounter$ the caster picks one of the kinds already there (t8-621).
+    // Without EachExistingCounter$ the caster picks one of the kinds already there.
     const FaceSupport s = check("Name:T\nManaCost:3\nTypes:Artifact\n"
                                 "A:AB$ PutCounter | Cost$ 3 T | ValidTgts$ Permanent,Player | CounterType$ "
                                 "ExistingCounter | CounterNum$ 1\n");

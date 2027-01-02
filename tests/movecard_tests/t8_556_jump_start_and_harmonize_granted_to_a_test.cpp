@@ -1,5 +1,5 @@
 /** @file t8_556_jump_start_and_harmonize_granted_to_a_test.cpp
- *  @brief t8-556: A Pump granting Harmonize or Jump-start to a targeted graveyard card is recorded where the server
+ *  @brief A Pump granting Harmonize or Jump-start to a targeted graveyard card is recorded where the server
  *         reads granted graveyard keywords, so the card is priced from it (Harmonize with the tap-a-creature
  *         reduction, Jump-start with its discard), cast from the graveyard, and exiled instead of going back there.
  *         Made-up scripts only.

@@ -1,5 +1,5 @@
 /** @file behold_exile_test.cpp
- *  @brief BEHOLD-EXILE: `Mode$ RaiseCost | Cost$ BeholdExile<N/valid>` on a spell; CostPayer asks which matching
+ *  @brief `Mode$ RaiseCost | Cost$ BeholdExile<N/valid>` on a spell; CostPayer asks which matching
  * permanent or hand card to behold, exiles it with the payment, and undo puts it back.
  *  @ingroup Tests
  */
@@ -200,7 +200,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -444,7 +444,7 @@ TEST_F(BeholdExileTest, RefusedWithNothingToBeholdAndNothingChanges)
     EXPECT_EQ(pool(p, "g"), 1);
 }
 
-/// #4594: the card a cost exiled is exiled with the spell, and the record follows it onto the battlefield, so the
+/// The card a cost exiled is exiled with the spell, and the record follows it onto the battlefield, so the
 /// leaves-the-battlefield trigger returns it (CR 607.2a, CR 400.7). @p undoFirst resolves, undoes the resolve and
 /// resolves again before the creature leaves.
 #define LEAVES_RETURNS_BEHELD(creatureName, beheldName, undoFirst)                                                     \
@@ -529,7 +529,7 @@ TEST_F(BeholdExileTest, UndoOfThePaymentDropsTheExiledWithRecord)
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
-/// #4594, CR 607.2a: Fear of Abduction's own printed cost exiles one of its controller's creatures; with the
+/// CR 607.2a: Fear of Abduction's own printed cost exiles one of its controller's creatures; with the
 /// creature it exiles on entering, both return to their owners' hands when it leaves.
 TEST_F(BeholdExileTest, FearOfAbductionReturnsBothExiledCreaturesWhenItLeaves)
 {
@@ -678,7 +678,7 @@ TEST_F(BeholdExileTest, AGrantedDelveExilesNothingWithTheSpell)
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
-/// #4594, CR 607.2a: the cards Murktide Regent's own Delve exiles are exiled with it, so it enters with a counter for
+/// CR 607.2a: the cards Murktide Regent's own Delve exiles are exiled with it, so it enters with a counter for
 /// each instant and sorcery among them (and none for the creature card).
 TEST_F(BeholdExileTest, MurktideRegentCountsTheInstantsAndSorceriesItDelved)
 {

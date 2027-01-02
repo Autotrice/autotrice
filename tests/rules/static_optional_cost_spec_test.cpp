@@ -1,4 +1,4 @@
-// STATIC-OPTIONAL-COST: the Defiler cycle's `Mode$ OptionalCost | Cost$ PayLife<N> | ReduceColor$ <colour>` static is
+// The Defiler cycle's `Mode$ OptionalCost | Cost$ PayLife<N> | ReduceColor$ <colour>` static is
 // vouched for (the server keeps auto-pay off for the spells it covers); other additional-cost shapes stay manual.
 // Scripts are made-up cards.
 

@@ -1,5 +1,5 @@
 /** @file selector_compare_test.cpp
- *  @brief W20-7 / W20-6: `namedX`, the generic `!` negation, `hasKeywordX`, `wasCastFromGraveyard`, and the `X` numeric
+ *  @brief `namedX`, the generic `!` negation, `hasKeywordX`, `wasCastFromGraveyard`, and the `X` numeric
  *         comparisons (`cmcEQX`, `cmcLEX`, `cmcGEX`). Facts are made up; no card names from any set.
  *  @ingroup Tests
  */
@@ -220,7 +220,7 @@ TEST(SelectorXConsumers, NewStatsNeedNoSVar)
     EXPECT_TRUE(ValidSelector::parse("Card.numColorsGE2").isSupported());
     EXPECT_FALSE(ValidSelector::parse("Card.numColorsGEX").isSupported()); // X needs a caller that binds it
     EXPECT_TRUE(ValidSelector::parse("Card.numColorsGEX", {.allowX = true}).isSupported());
-    EXPECT_TRUE(ValidSelector::parse("Card.numColorsNE2").isSupported());  // NE automated by #2049
+    EXPECT_TRUE(ValidSelector::parse("Card.numColorsNE2").isSupported());  // NE automated
     EXPECT_FALSE(ValidSelector::parse("Card.numColorsZZ2").isSupported()); // an unknown operator stays refused
     EXPECT_FALSE(ValidSelector::parse("Card.basePowerEQ").isSupported());
 }

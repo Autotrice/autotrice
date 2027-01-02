@@ -1,5 +1,5 @@
 /** @file t8_699_sel_history_part_1_test.cpp
- *  @brief t8-699: selector words that read per-object history. Scripts are made-up copies in Forge syntax.
+ *  @brief Selector words that read per-object history. Scripts are made-up copies in Forge syntax.
  *  @ingroup Tests
  */
 

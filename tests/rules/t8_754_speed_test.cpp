@@ -1,4 +1,4 @@
-// t8-754: ChangeSpeed (Mode$ Increase|Decrease on a player) and the speed comparisons that gate it.
+// ChangeSpeed (Mode$ Increase|Decrease on a player) and the speed comparisons that gate it.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>

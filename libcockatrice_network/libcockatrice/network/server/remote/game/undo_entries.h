@@ -1,7 +1,7 @@
 #ifndef UNDO_ENTRIES_H
 #define UNDO_ENTRIES_H
 
-/// UNDO-S3: every state-changing command (and the server's own untap and turn draw) of an automated game becomes one
+/// Every state-changing command (and the server's own untap and turn draw) of an automated game becomes one
 /// undoable Snapshot entry in the resolve history, unless it pushed a record of its own.
 ///
 /// A Scope captures the game before the work and, when it finishes, diffs that against the state after (game_state_
@@ -51,7 +51,7 @@ enum class ScopeKind
     Pacing   ///< the server's own turn structure: an entry only when something moved, changed or was created
 };
 
-/// UNDO-S4: the one rewind request of a game that waits for the other players it would undo (rewind_vote.h).
+/// The one rewind request of a game that waits for the other players it would undo (rewind_vote.h).
 struct PendingRewind
 {
     int id = 0;
@@ -104,7 +104,7 @@ struct State
     bool keepsEntry = false; ///< see keepEntry, as the two below
     int payerId = -1;
     int payerSerial = -1;
-    std::optional<PendingRewind> rewind; ///< UNDO-S4: at most one per game
+    std::optional<PendingRewind> rewind; ///< At most one per game
     int nextRewindId = 1;
     bool rewindApproved = false; ///< true only while an approved rewind runs: it skips the caster and vote checks
 };
@@ -167,7 +167,7 @@ constexpr int SYSTEM_ACTOR = -1;
 void closeSegment(Server_Game *game);
 
 /// True while a prompt is open whose answer makes the record that undo takes back, so the command that opened it makes
-/// no entry. A card's own enter question is not one (#2569): the card was played by the command itself.
+/// no entry. A card's own enter question is not one: the card was played by the command itself.
 bool promptMakesRecord(const Server_Game *game);
 /// True while the open prompt belongs to a resolve that already ran part of its effect and waits for an answer.
 bool promptPaused(const Server_Game *game);
@@ -256,7 +256,7 @@ void clearKeyframes(Server_Game *game);
 /// Puts the game back to the keyframe taken right before entry @p entryId was pushed; false when there is none.
 bool restoreKeyframeBefore(Server_Game *game, int entryId);
 
-/// #3713: a paid activation makes no entry, so the undo of an older one would take its ability off the stack and leave
+/// A paid activation makes no entry, so the undo of an older one would take its ability off the stack and leave
 /// the payment. Why the entries from history index @p firstIndex on can't be undone by @p playerId while Undo mana can
 /// still take such a payment back; empty when nothing is in the way.
 QString paidAbilityInTheWay(Server_Game *game, int firstIndex, int playerId);
@@ -301,7 +301,7 @@ struct PaymentUndo
 /// Applies a Snapshot entry's reverse delta. Empty on success, else why it was refused.
 QString undoEntry(Server_Game *game, const ResolveRecord &entry, const PaymentUndo &payments = {});
 
-/// #3746: undoEntry, and with it takes back the payments for the spells and abilities it takes
+/// undoEntry, and with it takes back the payments for the spells and abilities it takes
 /// off the stack: a payment makes no entry, so it would be left behind and block Undo mana. Empty on success, else why
 /// it was refused, and then nothing has changed. A payment that can't be taken back while its player's Undo mana is
 /// stuck too is left behind, and the players are told.

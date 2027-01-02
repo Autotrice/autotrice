@@ -1,5 +1,5 @@
 /** @file t8_687c_effect_hosted_continuous_test.cpp
- *  @brief t8-687c: an Effect-hosted `ControlVote$ True` static (Illusion of Choice): its controller answers every
+ *  @brief An Effect-hosted `ControlVote$ True` static (Illusion of Choice): its controller answers every
  *         voter's prompt for the rest of the turn.
  *  @ingroup Tests
  */

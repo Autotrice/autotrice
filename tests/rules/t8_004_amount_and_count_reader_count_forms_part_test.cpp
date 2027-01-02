@@ -1,5 +1,5 @@
 /** @file t8_004_amount_and_count_reader_count_forms_part_test.cpp
- *  @brief T8-004 (part 1): the amount and count reader's `PlayerCount<set>$` extremes share one table.
+ *  @brief The amount and count reader's `PlayerCount<set>$` extremes share one table.
  *         `HighestValid` / `LowestValid` read any player set, the players themselves included, and the
  *         `ValidHand Card.YouOwn` spelling reads the hand sizes the reader already knows.
  *  @ingroup Tests
@@ -133,7 +133,7 @@ TEST(T8_004AmountAndCountReaderCountFormsPart, CommandZoneCounts)
     view.battlefield[1].cmcKnown = true;
     view.battlefield[1].cmc = 7;
     EXPECT_EQ(eval("Count$ValidBattlefield,Command Creature$GreatestCardManaCost", view), 7);
-    // A zone the board does not carry stays manual: only the controller's own sideboard is listed (t8-748).
+    // A zone the board does not carry stays manual: only the controller's own sideboard is listed.
     const CountExpr sideboard = CountExpr::parseAmount("Count$ValidSideboard Card.OppOwn", {});
     EXPECT_FALSE(sideboard.isSupported());
 }

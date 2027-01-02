@@ -20,7 +20,7 @@ struct RememberObjectPart
 /// part PlayerSpec reads is a player form. A part neither reader knows comes back unsupported.
 QList<RememberObjectPart> rememberObjectParts(const QString &value);
 
-/// F3-4: whether a permanent has to keep what it remembers between resolves.
+/// Whether a permanent has to keep what it remembers between resolves.
 struct MemoryUse
 {
     /// One ability chain of the face remembers (`RememberObjects$`, `RememberChanged$`, `RememberTargets$`, ...) and a
@@ -53,7 +53,7 @@ struct CachedMemoryUse
 /// checkSupport, which asks again); see memoryProbeActive.
 MemoryUse memoryUseOf(const CardFace &face);
 
-/// F3-5: whether a chain of @p face may read `Remembered` that no earlier link of its own resolve produced: another
+/// Whether a chain of @p face may read `Remembered` that no earlier link of its own resolve produced: another
 /// ability of the face remembers it onto the permanent and every such writer is automated, so the permanent's stored
 /// cards stand for it. The server still refuses when the permanent's memory is unknown.
 bool readsStoredMemory(const CardFace &face);
@@ -74,13 +74,13 @@ bool linkPlansRememberedCards(const ScriptAbility &ability);
 /// server refuses to read those cards back, so a Branch after such a link stays manual.
 bool linkMovesRememberedTargets(const ScriptAbility &ability);
 
-/// T8-384: whether a Branch arm's @p link asks the player something or works on hidden cards (a pick, a choice, a
+/// Whether a Branch arm's @p link asks the player something or works on hidden cards (a pick, a choice, a
 /// look at the library), so a gated arm - planned before its condition is read - would prompt for a step that may
 /// then be skipped. Any registered family not known to plan without a prompt counts. The parser and the server both
 /// refuse such arms.
 bool branchArmAsks(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);
 
-/// T8-384: whether the SVar text @p text, or any SVar it names (followed through operands, to a bounded depth), reads
+/// Whether the SVar text @p text, or any SVar it names (followed through operands, to a bounded depth), reads
 /// chain state a Branch gate cannot re-read: Imprinted, Chosen, Targeted or Parent, and Remembered unless
 /// @p memoryReadable.
 bool svarReadsChainState(const QString &text, const QMap<QString, QString> &svars, bool memoryReadable, int depth = 0);

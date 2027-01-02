@@ -102,41 +102,41 @@ message ServerInfo_Card {
     // otherwise. Reported even when card effects are not automated.
     optional bool phased_out = 42;
 
-    // OPT-ATTACK-COST: true for a permanent that was exerted and has not yet skipped its controller's next untap step;
+    // True for a permanent that was exerted and has not yet skipped its controller's next untap step;
     // omitted otherwise. Reported even when card effects are not automated.
     optional bool exerted = 43;
 
-    // ALTER-ATTRIBUTE: true for a suspected permanent (it has menace and can't block); omitted otherwise. Reported even
+    // True for a suspected permanent (it has menace and can't block); omitted otherwise. Reported even
     // when card effects are not automated.
     optional bool suspected = 44;
 
-    // TRIGGER-MODES-4: the names of a Room permanent's unlocked doors (its halves; the others are locked); omitted
+    // The names of a Room permanent's unlocked doors (its halves; the others are locked); omitted
     // while none is unlocked and off the battlefield. Reported even when card effects are not automated.
     repeated string unlocked_doors = 45;
 
-    // DECK-FOIL: the finish of a foil card ("traditional", "galaxy", "etched", ...), from its deck entry; omitted for a
+    // The finish of a foil card ("traditional", "galaxy", "etched", ...), from its deck entry; omitted for a
     // non-foil card and whenever the card's name is hidden.
     optional string foil = 46;
 
-    // PREPARED-2 (CR 723): true for a permanent with the prepared designation (its prepare spell may be cast); omitted
+    // CR 723: true for a permanent with the prepared designation (its prepare spell may be cast); omitted
     // otherwise. Reported even when card effects are not automated.
     optional bool prepared = 47;
 
-    // TOKEN-IDENTITY: the token script (file name) a token was made from and its type line. Set only for a face-up card
+    // The token script (file name) a token was made from and its type line. Set only for a face-up card
     // that has a token script, so a reconnect matches Event_CreateToken.
     optional string token_script = 48;
     optional string types = 49;
 
-    // G1a: how many triggers a grouped trigger offer on the stack stands for (each resolve takes one); omitted when the
+    // How many triggers a grouped trigger offer on the stack stands for (each resolve takes one); omitted when the
     // offer stands for one trigger or the card is not an offer. Shown on the card live through its annotation ("x30").
     optional sint32 offer_count = 50;
 
-    // ATTACK-REQ (#4306): the names of the players goading this permanent, and whether it must attack if able (a
+    // The names of the players goading this permanent, and whether it must attack if able (a
     // MustAttack static, a MustAttackPlayer$ buff or a goad). Omitted when none. Only for a face-up permanent.
     repeated string goaded_by = 51;
     optional bool must_attack = 52;
 
-    // EXILED-BY: for a card in exile held by a permanent (exiled "until <source> leaves the battlefield" like Banisher
+    // For a card in exile held by a permanent (exiled "until <source> leaves the battlefield" like Banisher
     // Priest or O-Ring, or "exiled with <source>" like Hideaway or Imprint): the player and card id of that permanent,
     // which is on the battlefield. Omitted for any other card and once the permanent has left the battlefield. Public
     // even for a face-down card. exiled_until_leaves is true when the card returns when the permanent leaves.

@@ -1,6 +1,5 @@
 // Scope: ForColor$ (Call the Spirit Dragons) and SpecifyCounter$ (Exotic Pets) on PutCounter.
 // Picked up by the tests/movecard_tests *_test.cpp glob.
-// Picked up by the tests/movecard_tests *_test.cpp glob (develop removed test-list.cmake in #3694).
 /** @file t8_826c_putcounter_forcolor_specifycounter_test.cpp
  *  @brief PutCounter `ForColor$` (one pick per colour) and `SpecifyCounter$` (one pick of a new token per kind of
  *         counter), support check, resolve and undo. Made-up copies of Call the Spirit Dragons and Exotic Pets.

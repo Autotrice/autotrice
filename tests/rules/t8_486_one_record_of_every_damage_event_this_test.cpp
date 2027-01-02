@@ -1,4 +1,4 @@
-// t8-486: one record of every damage event this turn, and the counts over it (DamageThisTurn,
+// One record of every damage event this turn, and the counts over it (DamageThisTurn,
 // NumDamageThisTurn, NumCombatDamageThisTurn, TotalDamageThisTurn, SingleMaxDamageThisTurn).
 // The board is built by hand: no card names are branched on.
 #include <gtest/gtest.h>

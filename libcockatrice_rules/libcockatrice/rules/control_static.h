@@ -11,7 +11,7 @@
 namespace rules
 {
 
-/// CONT-GRANTS-3: whether the server runs this `S:Mode$ Continuous | GainControl$ ...` line: the controller of the
+/// Whether the server runs this `S:Mode$ Continuous | GainControl$ ...` line: the controller of the
 /// aura or equipment (`GainControl$ You`) takes the permanent it is attached to (`AffectedDefined$ Enchanted` or
 /// `Equipped`), optionally narrowed by `Affected$`. Server_ControlStatics reads the same predicate.
 inline bool controlStaticRuns(const ControlSpec &spec)

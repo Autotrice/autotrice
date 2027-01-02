@@ -1,5 +1,5 @@
 /** @file t8_509_effects_other_players_use_or_that_start_test.cpp
- *  @brief T8-509: "during that player's next turn" effects (RepeatEach NextTurnForEachPlayer)
+ *  @brief "during that player's next turn" effects (RepeatEach NextTurnForEachPlayer)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

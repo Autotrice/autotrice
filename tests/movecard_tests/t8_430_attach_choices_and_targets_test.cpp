@@ -1,5 +1,5 @@
 /** @file t8_430_attach_choices_and_targets_test.cpp
- *  @brief t8-430: `Choices$ <sel>.sharesControllerWith AttachedBy Targeted` on an Attach (Simic Guildmage): the
+ *  @brief `Choices$ <sel>.sharesControllerWith AttachedBy Targeted` on an Attach (Simic Guildmage): the
  *         parser reads the form, and the server offers only permanents controlled by the controller of the
  *         permanent the targeted Aura is attached to. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

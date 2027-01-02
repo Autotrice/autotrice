@@ -1,4 +1,4 @@
-// t8-791: Continuous grants of static abilities. Scripts are the real card scripts.
+// Continuous grants of static abilities. Scripts are the real card scripts.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

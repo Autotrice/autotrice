@@ -1,4 +1,4 @@
-// T5B-TRIG-COMBAT-PARAMS (attackers_declared.cpp part): the AttackedTarget$ and AttackingPlayer$ forms the batch
+// The AttackedTarget$ and AttackingPlayer$ forms the batch
 // modes read, and the server facts they judge. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -54,7 +54,7 @@ TEST(TrainT5bTrigCombatParamsAttackersDeclared, EveryAttackedTargetFormTheCorpus
 
 TEST(TrainT5bTrigCombatParamsAttackersDeclared, LifeGreaterThanIsRead)
 {
-    // `Opponent.lifeGTX` compares the attacked player's life with an SVar: the offer fills it since t8-947 (#4342).
+    // `Opponent.lifeGTX` compares the attacked player's life with an SVar: the offer fills it.
     EXPECT_TRUE(specOf("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeGTX | Execute$ X")
                     .attacks.unsupported.isEmpty());
 }

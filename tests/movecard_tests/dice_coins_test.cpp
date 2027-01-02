@@ -1,5 +1,5 @@
 /** @file dice_coins_test.cpp
- *  @brief Tests for RollDice and FlipCoin (DICE-AND-COINS): the support check, the roll announced to every
+ *  @brief Tests for RollDice and FlipCoin: the support check, the roll announced to every
  *         player, the result's sub-ability, and undo, with a deterministic RNG. The Path of the Animist script is a
  * copy of the card's chain.
  *  @ingroup Tests
@@ -278,10 +278,10 @@ TEST_F(DiceCoinsTest, SupportCheck)
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("DB$ FlipCoin | FlipUntilYouLose$ True | WinSubAbility$ A")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ FlipCoin | Flipper$ Player | WinSubAbility$ A")).isEmpty());
-    // L6a: a plain ValidTgts is read from the caster's arrow; one the spec can't evaluate stays manual.
+    // A plain ValidTgts is read from the caster's arrow; one the spec can't evaluate stays manual.
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ FlipCoin | ValidTgts$ Creature | WinSubAbility$ A")).isEmpty());
-    // T8-361: a combat relation in the target is read (the arrow check fills the combat state).
+    // A combat relation in the target is read (the arrow check fills the combat state).
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ FlipCoin | ValidTgts$ Creature.blockingEquipped | WinSubAbility$ A"))
             .isEmpty());
@@ -397,7 +397,7 @@ TEST_F(DiceCoinsTest, BlankLineIsASupportedLinkWithNoEffectThatKeepsTheChainRunn
 
 // Path of the Animist's shape, resolved directly (a hand-written copy of the chain: the ChangeZone search, the
 // BlankLine spacer, then the vote). The real card is refused at cast (vote:after-asked-ChangeZone, see
-// vote_after_asked_link_test) until slice 995b asks the vote after the search; this runs the resolver's BlankLine and
+// vote_after_asked_link_test) until the vote is asked after the search; this runs the resolver's BlankLine and
 // search pieces. It answers whichever question is pending, so it asserts the end state, not the order asked.
 TEST_F(DiceCoinsTest, PathOfTheAnimistSearchesTwoTappedBasicsAndHoldsTheVote)
 {

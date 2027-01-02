@@ -1,4 +1,4 @@
-// A1: targets:none in rearrange_top.cpp: A1: targets:none in rearrange_top.cpp
+// Targets:none in rearrange_top.cpp
 // Scripts are made-up cards.
 
 #include "test_helpers.h"
@@ -12,7 +12,6 @@ using namespace rules;
 namespace
 {
 using rules_test::supported;
-} // namespace
 
 QStringList reasons(const char *ability)
 {
@@ -21,6 +20,7 @@ QStringList reasons(const char *ability)
     const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
     return s.abilities.isEmpty() ? QStringList() : s.abilities[0].reasons;
 }
+} // namespace
 
 TEST(TargetsNoneRearrangeSpecTest, NoSubjectRearrangeDefaultsToYou)
 {

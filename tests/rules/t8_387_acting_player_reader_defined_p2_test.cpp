@@ -1,4 +1,4 @@
-// T8-387 (part 2): the acting-player reader for `Defined$` on the group effects that act on one player's
+// The acting-player reader for `Defined$` on the group effects that act on one player's
 // permanents (TapAll / UntapAll / PumpAll), the "top card of that player's library" forms Manifest and Cloak
 // read, and PeekAndReveal's target beside a Defined player. Scripts are made-up cards in the shape the real
 // cards use (Power Sink, Mana Web, War's Toll, Sands of Time, Curse of Bounty, Reins of Power, Concussive Bolt,

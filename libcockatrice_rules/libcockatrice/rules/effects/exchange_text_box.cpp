@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
-// ExchangeTextBox (EXCHANGE-TEXT-BOX): the support side. The resolve side is game/effects/exchange_text_box_handler.cpp
+// ExchangeTextBox: the support side. The resolve side is game/effects/exchange_text_box_handler.cpp
 // in the network library.
 //
 // Supported: "choose two target creatures; exchange their text boxes" (`ValidTgts$ Creature | TargetMin$ 2 |

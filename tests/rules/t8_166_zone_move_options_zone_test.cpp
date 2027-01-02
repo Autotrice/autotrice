@@ -1,4 +1,4 @@
-// ZONE-MOVE-OPTIONS: `Zone$` is one zone-word option shared by every variant that reads cards out of a zone. The
+// `Zone$` is one zone-word option shared by every variant that reads cards out of a zone. The
 // reader is ZoneMoveSpec's (zone_move_spec.h): a Forge zone word maps to the server's zone name. RepeatEach reads it
 // for its RepeatCards pool (a comma list scans each zone, as Scythe Specter's discard loop does) and for a
 // DefinedCards loop, whose cards an earlier link remembered from those zones.
@@ -93,7 +93,7 @@ TEST(T8ZoneMoveOptionsZone, RepeatCardsReadsSeveralZones)
     EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
     EXPECT_EQ(plan.zones, (QStringList{QStringLiteral("table"), QStringLiteral("grave"), QStringLiteral("rfg"),
                                        QStringLiteral("deck"), QStringLiteral("hand")}));
-    // #2586: the pool is the set an earlier link of the resolve remembers, so the resolver reads it there.
+    // The pool is the set an earlier link of the resolve remembers, so the resolver reads it there.
     EXPECT_TRUE(plan.deferred);
     EXPECT_TRUE(plan.fromRemembered);
     // A pool the board answers is still read when the chain is expanded.
@@ -104,7 +104,7 @@ TEST(T8ZoneMoveOptionsZone, RepeatCardsReadsSeveralZones)
 
 TEST(T8ZoneMoveOptionsZone, RepeatCardsOnTheMemoryNeedsADiscardAndEveryZone)
 {
-    // #2586: the loop is planned before the remembered cards move, so whether one ends up in the zones named can't be
+    // The loop is planned before the remembered cards move, so whether one ends up in the zones named can't be
     // answered unless every zone is.
     const QStringList memory{QStringLiteral("param:RepeatEach.RepeatCards:memory")};
     const QString everywhere = QStringLiteral(" | Zone$ Battlefield,Graveyard,Exile,Library,Hand");
@@ -146,7 +146,7 @@ static RepeatEachPlan loopOf(const char *text)
 TEST(T8ZoneMoveOptionsZone, MohiamsLoopOverTheCardsItExilesStaysManual)
 {
     // The real loop (upcoming/mohiam_imperial_truthsayer.txt): it looks in exile before the Dig has put a card there,
-    // so it would run no pass at all. ClearRemembered$ doesn't make it readable (#2605).
+    // so it would run no pass at all. ClearRemembered$ doesn't make it readable.
     const RepeatEachPlan plan = loopOf(R"(Name:Mohiam, Imperial Truthsayer
 Types:Legendary Creature Human Advisor
 SVar:TrigExile:DB$ Dig | DigNum$ 1 | ChangeNum$ All | ValidTgts$ Player | TargetMin$ 2 | TargetMax$ 2 | DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBRepeat
@@ -184,7 +184,6 @@ SVar:X:Remembered$CardManaCost
 TEST(T8ZoneMoveOptionsZone, CreepingDreadsLoopAfterForgettingTheImprintedCardsIsSupported)
 {
     // The real chain (c/creeping_dread.txt): forgetting the imprinted cards only narrows the set the loop runs over
-    // (T8-675).
     const RepeatEachPlan plan = loopOf(R"(Name:Creeping Dread
 Types:Enchantment
 SVar:TrigDiscard:DB$ Discard | Defined$ Player | NumCards$ 1 | Mode$ TgtChoose | RememberDiscarded$ True | SubAbility$ DBImprint

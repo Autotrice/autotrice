@@ -1,4 +1,4 @@
-// T8-287 (part 2, part 5 of 5): `Player.NotedForDiscard` on Discard, as the each-player-may-discard
+// `Player.NotedForDiscard` on Discard, as the each-player-may-discard
 // cards (Borderland Explorer, Mog) write it. Scripts are the real cards' lines.
 
 #include <gtest/gtest.h>

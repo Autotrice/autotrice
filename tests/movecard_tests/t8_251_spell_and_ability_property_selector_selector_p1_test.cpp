@@ -1,5 +1,5 @@
 /** @file t8_251_spell_and_ability_property_selector_selector_p1_test.cpp
- *  @brief t8-251: spell and ability property selector (part 1): the shared `Spell.<prop>` / `Activated.<prop>`
+ *  @brief Spell and ability property selector (part 1): the shared `Spell.<prop>` / `Activated.<prop>`
  *         reader, read by CastWithFlash (`Spell.IsTargeting`, `Spell.XCostLE3`) and by the cost modifiers.
  *         Uses made-up scripts only.
  *  @ingroup Tests

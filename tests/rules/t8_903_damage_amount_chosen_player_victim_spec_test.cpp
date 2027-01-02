@@ -1,5 +1,5 @@
 /** @file t8_903_damage_amount_chosen_player_victim_spec_test.cpp
- *  @brief t8-903: a permanent's `Event$ DamageDone | ReplaceWith$` doubling line whose victim is the player the holder
+ *  @brief A permanent's `Event$ DamageDone | ReplaceWith$` doubling line whose victim is the player the holder
  *         chose or a permanent that player controls (Sawhorn Nemesis).
  *  @ingroup Tests
  */

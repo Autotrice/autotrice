@@ -1,5 +1,5 @@
 /** @file train_t8_510_chosen_player_or_number_kept_on_the_test.cpp
- *  @brief t8-510: a static that pumps `Creature.attacking ChosenPlayer` reads the player kept on its source.
+ *  @brief A static that pumps `Creature.attacking ChosenPlayer` reads the player kept on its source.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

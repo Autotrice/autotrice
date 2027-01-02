@@ -1,6 +1,6 @@
 /** @file choose_card_defined_test.cpp
- *  @brief Q3b2: ChooseCard from DefinedCards or by a trigger's player, and ChooseNumber without bounds (64 cards):
- * Q3b2: ChooseCard from DefinedCards or by a trigger's player, and ChooseNumber without bounds (64 cards) Uses made-up
+ *  @brief ChooseCard from DefinedCards or by a trigger's player, and ChooseNumber without bounds (64 cards):
+ * ChooseCard from DefinedCards or by a trigger's player, and ChooseNumber without bounds (64 cards) Uses made-up
  * scripts only.
  *  @ingroup Tests
  */

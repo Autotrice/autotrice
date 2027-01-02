@@ -132,7 +132,7 @@ TEST(PhasePresentSpec, UnknownPropsStillRefused)
         const TriggerSpec spec = parsePhase(QString::fromLatin1(gate));
         EXPECT_FALSE(spec.unsupported.isEmpty()) << gate;
     }
-    // A stat compared with another stat is read from the facts (automated by #2049).
+    // A stat compared with another stat is read from the facts.
     const TriggerSpec statVsStat =
         parsePhase(QStringLiteral("IsPresent$ Creature.YouCtrl+powerGTbasePower | PresentCompare$ GE1"));
     EXPECT_TRUE(statVsStat.unsupported.isEmpty()) << reasons(statVsStat);
@@ -210,7 +210,7 @@ TEST(PhasePresentSpec, FormsNeedingNewDataStayRefused)
 
 TEST(PhasePresentSpec, TheChosenPlayersPhaseIsReadAndAnUnknownPlayerWordIsNot)
 {
-    // Read since #3478: the turn player is the one the source chose (The Rack).
+    // Read: the turn player is the one the source chose (The Rack).
     const TriggerSpec chosen = TriggerSpec::parse(rules::ScriptAbility::parse(
         QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.Chosen | Execute$ T")));
     EXPECT_TRUE(chosen.unsupported.isEmpty()) << reasons(chosen);

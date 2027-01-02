@@ -1,5 +1,5 @@
 /** @file train_t8_696_combat_relation_valid_filters_test.cpp
- *  @brief t8-696: combat relation valid filters (enlisted, goaded, attacking a player, exhaust abilities) are read
+ *  @brief Combat relation valid filters (enlisted, goaded, attacking a player, exhaust abilities) are read
  *         by the support check. Scripts are made-up copies in Forge syntax.
  *  @ingroup Tests
  */

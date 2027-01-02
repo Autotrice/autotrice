@@ -1,5 +1,5 @@
 /** @file tgtzone_stack_test.cpp
- *  @brief Tests for ChangeZone with `Origin$ Stack` / `TgtZone$ Stack` (I-009): a spell leaves a stack without
+ *  @brief Tests for ChangeZone with `Origin$ Stack` / `TgtZone$ Stack`: a spell leaves a stack without
  *         resolving or being countered, alone or mixed with a battlefield target, with undo. Reprieve and Sink into
  *         Stupor are the Forge scripts' own text; the rest are made-up cards.
  *  @ingroup Tests
@@ -69,7 +69,7 @@ const char *kScripts[][2] = {
     {"second", "Name:Test Second\nManaCost:U\nTypes:Instant\n"
                "A:SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Library "
                "| LibraryPosition$ 1\n"},
-    // L6c: TgtZone$ outside ChangeZone, on the counter families and Counter (made-up cards).
+    // TgtZone$ outside ChangeZone, on the counter families and Counter (made-up cards).
     {"gravecounter",
      "Name:Test Grave Counter\nManaCost:B\nTypes:Sorcery\n"
      "A:SP$ PutCounter | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | CounterType$ P1P1 | CounterNum$ 2\n"},
@@ -84,7 +84,7 @@ const char *kScripts[][2] = {
     {"addremove",
      "Name:Test Add Remove\nManaCost:B\nTypes:Sorcery\n"
      "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | TgtZone$ Graveyard | CounterType$ P1P1 | CounterNum$ 1\n"},
-    // S1a1: TargetOnly with TgtZone$ Stack / Exile (made-up cards).
+    // TargetOnly with TgtZone$ Stack / Exile (made-up cards).
     {"pickspell",
      "Name:Test Pick Spell\nManaCost:U\nTypes:Instant\n"
      "A:SP$ TargetOnly | ValidTgts$ Card | TgtZone$ Stack | RememberObjects$ Targeted | SubAbility$ DBDraw\n"
@@ -97,7 +97,7 @@ const char *kScripts[][2] = {
     {"decay", "Name:Test Decay\nManaCost:B G\nTypes:Instant\nK:CantBeCountered\nA:SP$ Draw | NumCards$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"waste", "Name:Test Waste\nTypes:Land\n"},
-    // Q7c: TgtZone$ on a copy effect (Shifting Woodland's shape, without its Delirium gate, and a Feldon-like token
+    // TgtZone$ on a copy effect (Shifting Woodland's shape, without its Delirium gate, and a Feldon-like token
     // copy). The target is a permanent card in a graveyard.
     {"shifting", "Name:Test Shifting\nManaCost:no cost\nTypes:Land\n"
                  "A:AB$ Clone | Cost$ 2 G G | TgtZone$ Graveyard | TgtPrompt$ Select target permanent card in your "
@@ -109,7 +109,7 @@ const char *kScripts[][2] = {
               "A:SP$ ChooseCard | ValidTgts$ Creature | TgtZone$ Graveyard | TargetMin$ 0 | TargetMax$ 2 | "
               "SubAbility$ DBReturn\n"
               "SVar:DBReturn:DB$ ChangeZone | Defined$ ChosenCard | Origin$ Graveyard | Destination$ Battlefield\n"},
-    // Builder's Bane (#2548), without its {X}{X} cost.
+    // Builder's Bane, without its {X}{X} cost.
     {"bane", "Name:Test Bane\nManaCost:R\nTypes:Sorcery\n"
              "A:SP$ Destroy | ValidTgts$ Artifact | TargetMin$ 0 | TargetMax$ MaxTgt | RememberTargets$ True | "
              "SubAbility$ DBRepeat\n"
@@ -601,7 +601,7 @@ TEST_F(TgtZoneStackTest, NothingResolvesWhenTheGameDoesNotAutomate)
               Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Insight"), 1);
 }
-// ---- L6c: TgtZone$ outside ChangeZone ----
+// ---- TgtZone$ outside ChangeZone ----
 
 TEST_F(TgtZoneStackTest, SharedReaderParsesTheZoneList)
 {
@@ -740,7 +740,7 @@ TEST_F(TgtZoneStackTest, AddOrRemoveCounterOnAGraveyardCard)
     EXPECT_TRUE(hasCard(listed.legal_cards(), players[0], dead));
 }
 
-// ---- S1a1: TargetOnly with TgtZone$ Stack / Exile ----
+// ---- TargetOnly with TgtZone$ Stack / Exile ----
 
 TEST_F(TgtZoneStackTest, TargetOnlyPicksAnotherSpellOnTheStack)
 {
@@ -805,7 +805,7 @@ TEST_F(TgtZoneStackTest, TargetOnlyExileTargetIsListedAndChosen)
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Insight"), 1);
 }
 
-// ---- Q7c: TgtZone$ on copy effects (Shifting Woodland) ----
+// ---- TgtZone$ on copy effects (Shifting Woodland) ----
 
 TEST_F(TgtZoneStackTest, CloneAndCopyPermanentTgtZoneSupport)
 {
@@ -945,7 +945,7 @@ TEST_F(TgtZoneStackTest, OtherApisKeepTheirOwnAnswers)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    // Already worked before L6c: a Flashback grant on a graveyard card, Counter on a spell and Assimilate.
+    // Also covered: a Flashback grant on a graveyard card, Counter on a spell and Assimilate.
     for (const char *works : {
              "SP$ Pump | ValidTgts$ Instant.YouCtrl | TgtZone$ Graveyard | PumpZone$ Graveyard | KW$ Flashback",
              "SP$ Counter | TargetType$ Spell | TgtZone$ Stack | ValidTgts$ Card | UnlessCost$ 2",
@@ -953,11 +953,11 @@ TEST_F(TgtZoneStackTest, OtherApisKeepTheirOwnAnswers)
          }) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(works)), QStringList{}) << works;
     }
-    // #2552: a ChooseCard takes its graveyard targets as the choice, however many were drawn.
+    // A ChooseCard takes its graveyard targets as the choice, however many were drawn.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChooseCard | ValidTgts$ Creature | TgtZone$ Graveyard | "
                                                     "TargetMin$ 0 | TargetMax$ 2")),
               QStringList{});
-    // Still manual: a granted Eternalize (Embalm and Encore are read since #3758), a MakeCard that copies a target's
+    // Still manual: a granted Eternalize (Embalm and Encore are read), a MakeCard that copies a target's
     // name, a ChooseCard from a zone its handler does not read, and a TgtZone the shared reader does not know.
     for (const char *manual : {
              "AB$ Pump | Cost$ T | TgtZone$ Graveyard | ValidTgts$ Creature.YouOwn | PumpZone$ Graveyard | "

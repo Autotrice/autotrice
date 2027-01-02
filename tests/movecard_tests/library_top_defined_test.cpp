@@ -1,5 +1,5 @@
 /** @file library_top_defined_test.cpp
- *  @brief ZO1: library cards named by Defined$ TopOfLibrary (23 cards): ZO1: library cards named by Defined$
+ *  @brief Library cards named by Defined$
  * TopOfLibrary (23 cards) Uses made-up scripts only.
  *  @ingroup Tests
  */

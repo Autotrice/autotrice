@@ -309,7 +309,7 @@ TEST_F(CloneTargetTest, TargetedRefusesWhenBecomerIsLeavingButSnapshotsLeavingCo
     }
 }
 
-// VALID-CLONE-TARGET: `Defined$ Targeted` with no target of its own copies the earlier link's target, and the
+// `Defined$ Targeted` with no target of its own copies the earlier link's target, and the
 // Valid selector names the permanents that become copies (the copied card itself is left out).
 TEST_F(CloneTargetTest, InheritedTargetWithValidSelectorBecomesACopyOfTheParentTarget)
 {

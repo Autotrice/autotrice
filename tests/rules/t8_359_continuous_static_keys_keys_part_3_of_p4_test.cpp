@@ -1,4 +1,4 @@
-// t8-359 (part 4 of 4): Continuous static keys. An `AddAbility$` name that is also the `Execute$` of a same-line
+// Continuous static keys. An `AddAbility$` name that is also the `Execute$` of a same-line
 // `AddTrigger$` is the granted trigger's body, not an activated ability (Decaying Soil). Scripts are made-up cards.
 
 #include <gtest/gtest.h>

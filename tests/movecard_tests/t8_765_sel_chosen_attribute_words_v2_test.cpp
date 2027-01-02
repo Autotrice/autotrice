@@ -1,5 +1,5 @@
 /** @file t8_765_sel_chosen_attribute_words_v2_test.cpp
- *  @brief t8-765: protection from a quality the permanent chose as it entered (odd or even mana values; every mana
+ *  @brief Protection from a quality the permanent chose as it entered (odd or even mana values; every mana
  *         value but a number drawn at random). The real Forge scripts are read from FORGE_CARDSFOLDER; the zaps and
  *         the reanimation are made up.
  *  @ingroup Tests

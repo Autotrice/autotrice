@@ -1,4 +1,4 @@
-// W19-1: Mana ability riders and restricted spend riders
+// Mana ability riders and restricted spend riders
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

@@ -1,7 +1,7 @@
 syntax = "proto2";
 import "game_commands.proto";
 
-// Admin-only test players (#2325). Only accepted when the server runs with [game] allow_test_players=true, which it
+// Admin-only test players. Only accepted when the server runs with [game] allow_test_players=true, which it
 // advertises in Event_ServerIdentification.supports_test_players, and only from a seated admin (never from a
 // spectator, a test player or a judge-forced command). Other servers refuse both with RespFunctionNotAllowed.
 //

@@ -23,7 +23,7 @@ TEST(T8108Keywords, MustBeBlockedByADalekIsRead)
                     .isEmpty());
 }
 
-// Read since #3598: a Saga asks for its chapter when a static grants it.
+// Read: a Saga asks for its chapter when a static grants it.
 TEST(T8108Keywords, GrantedReadAheadIsRead)
 {
     EXPECT_TRUE(

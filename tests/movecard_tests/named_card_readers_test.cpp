@@ -1,5 +1,5 @@
 /** @file named_card_readers_test.cpp
- *  @brief E7: Effects and statics that read the named card: E7: Effects and statics that read the named card
+ *  @brief Effects and statics that read the named card
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

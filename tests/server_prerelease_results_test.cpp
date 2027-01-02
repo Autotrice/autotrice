@@ -1,5 +1,5 @@
 /** @file server_prerelease_results_test.cpp
- *  @brief Prerelease match results: best of 3, agreed draws, host correction (cockatrice-commander#721).
+ *  @brief Prerelease match results: best of 3, agreed draws, host correction.
  *  @ingroup Tests
  */
 
@@ -272,7 +272,7 @@ protected:
 
 TEST_F(PrereleaseResultsTest, EachGameStartsWithARollForTheFirstTurn)
 {
-    // webatrice#291: prerelease matches play without commander rules, but still roll a d20 for who goes first.
+    // Prerelease matches play without commander rules, but still roll a d20 for who goes first.
     ASSERT_FALSE(matchGame()->getCommanderRules());
     const int before = host->d20Rolls;
     startGame();
@@ -346,7 +346,7 @@ TEST_F(PrereleaseResultsTest, AnAgreedDrawEndsTheMatchAsADrawWhateverTheScore)
     EXPECT_TRUE(host->scores.last().agreed_draw());
 }
 
-// #4683: there is no draw to agree before the first game starts.
+// There is no draw to agree before the first game starts.
 TEST_F(PrereleaseResultsTest, NoDrawIsOfferedBeforeTheFirstGame)
 {
     GameCommand offer;
@@ -619,7 +619,7 @@ TEST_F(CommanderPodResultsTest, APodDrawNeedsEveryRemainingPlayer)
     }
 }
 
-// #4683: only a player still in the game offers or accepts a draw, and an offer dies with its player.
+// Only a player still in the game offers or accepts a draw, and an offer dies with its player.
 TEST_F(CommanderPodResultsTest, ADrawVoteNeedsPlayersStillInTheGame)
 {
     startGame();

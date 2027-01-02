@@ -18,7 +18,7 @@ namespace effecthandlers::detail
 void addEotBuffs(Server_Game *game, const QList<EndOfTurnBuff> &buffs);
 } // namespace effecthandlers::detail
 
-/// #4657 slice 3: the until-end-of-turn buffs (Server_Game::RulesState keeps the data; this owns the methods).
+/// The until-end-of-turn buffs (Server_Game::RulesState keeps the data; this owns the methods).
 class BuffStore
 {
 public:
@@ -36,7 +36,7 @@ public:
     /// @p cardKey (the leaving card's identity) lets a granted leaves-the-battlefield trigger outlive the buff for the
     /// one command that moved the card (see departedTriggerBuffs).
     void pruneEotBuffsOf(int playerId, int cardId, Server_Card *card = nullptr);
-    /// #3010: a buff that started on a spell stays with it as it resolves onto the battlefield (CR 400.7a), as that
+    /// A buff that started on a spell stays with it as it resolves onto the battlefield (CR 400.7a), as that
     /// resolve is taken back to the stack, and as the spell changes controller there. holdStackBuffs is called with
     /// the place the card leaves, settleStackBuffs once it is in its new zone.
     void holdStackBuffs(int playerId, int cardId, Server_Card *card);
@@ -47,37 +47,37 @@ public:
     /// "when this dies" is judged from them. Transient (cleared once the command's triggers are offered).
     const QList<QPair<quintptr, EndOfTurnBuff>> &getDepartedTriggerBuffs() const;
     void clearDepartedTriggerBuffs();
-    /// PUMP-DURATIONS: whether the source of a `whileSource` buff still meets its condition.
+    /// Whether the source of a `whileSource` buff still meets its condition.
     bool buffSourceHolds(const EndOfTurnBuff &buff) const;
     /// Total (power, toughness) the active buffs add to the card, and the keywords they grant it. The keyword list
     /// is what combat math should merge into the card's own keywords.
     void eotDeltaOf(int playerId, int cardId, int &power, int &toughness) const;
     QStringList eotKeywordsOf(int playerId, int cardId) const;
-    /// PUMP-HIDDEN-KW: how many "power and toughness switched" buffs sit on the permanent (odd: switched, layer 7d).
+    /// How many "power and toughness switched" buffs sit on the permanent (odd: switched, layer 7d).
     int eotPtSwitchesOf(int playerId, int cardId) const;
-    /// ANIM-S1b: the base power and toughness the latest Animate buff on the card sets; false when none does.
+    /// The base power and toughness the latest Animate buff on the card sets; false when none does.
     /// Only the sides a buff sets are written; @p bothSides (if given) tells whether power and toughness were both set.
     bool eotSetPtOf(int playerId, int cardId, int &power, int &toughness, bool *bothSides = nullptr) const;
-    /// ANIM-S1b: the types Animate buffs add to the card.
+    /// The types Animate buffs add to the card.
     QStringList eotTypesOf(int playerId, int cardId) const;
     /// "+3/+3, Trample" for the card, or an empty string when no buff applies (ServerInfo_Card.eot_buffs).
     QString eotSummaryOf(int playerId, int cardId) const;
-    /// web#856: the same, part by part (ServerInfo_Card.eot_summary); the string is written from it.
+    /// The same, part by part (ServerInfo_Card.eot_summary); the string is written from it.
     void eotSummaryInfoOf(int playerId, int cardId, ServerInfo_EotSummary &out) const;
     static QString eotSummaryText(const ServerInfo_EotSummary &summary);
-    /// ANIM-POLISH: runs the card's Animate type changes over @p types in the order they were made (layer 4: removals,
+    /// Runs the card's Animate type changes over @p types in the order they were made (layer 4: removals,
     /// then additions). Returns true when any buff changed the types.
     bool eotApplyTypes(int playerId, int cardId, QStringList &types) const;
-    /// CONT-GRANTS-4: an Animate with `AddAllCreatureTypes$` is on the card (it counts as every creature type).
+    /// An Animate with `AddAllCreatureTypes$` is on the card (it counts as every creature type).
     bool eotAllCreatureTypesOf(int playerId, int cardId) const;
-    /// ANIM-POLISH: runs the card's Animate colour changes over @p colors in order (layer 5). Returns true when any
+    /// Runs the card's Animate colour changes over @p colors in order (layer 5). Returns true when any
     /// did.
     bool eotApplyColors(int playerId, int cardId, QStringList &colors, bool *overwrote = nullptr) const;
     /// Regeneration shields (EndOfTurnBuff::regenShield) on the card. A shield is consumed through
     /// effectsupport-style helpers in server_card_effects.cpp, and cleared with the other EOT buffs.
     int regenShieldsOf(int playerId, int cardId) const;
-    /// REPL-S4: the damage the card's prevention shields (EndOfTurnBuff::preventAmount) would still prevent.
-    /// CHOOSESOURCE-PREVENT: a shield tied to a chosen source counts when @p source is that source; with no @p source
+    /// The damage the card's prevention shields (EndOfTurnBuff::preventAmount) would still prevent.
+    /// A shield tied to a chosen source counts when @p source is that source; with no @p source
     /// (damage whose source the caller doesn't know) it counts too, so a caller that only refuses on a shield still
     /// does.
     ///

@@ -201,7 +201,7 @@ Response::ResponseCode Server_PrereleaseDeckValidation::validate(Server_Game *ga
     auto status = pools.fetch(eventId, userName, userName, pool);
     QStringList found;
     if (status == Server_PrereleasePools::Status::NoPool) {
-        // A deck built outside the event becomes the pool (webatrice#290), once it is a legal deck for itself.
+        // A deck built outside the event becomes the pool, once it is a legal deck for itself.
         const QList<PrereleasePoolCard> adopted = poolFromDeck(*deck);
         found = problems(*deck, adopted, rules);
         if (found.isEmpty()) {

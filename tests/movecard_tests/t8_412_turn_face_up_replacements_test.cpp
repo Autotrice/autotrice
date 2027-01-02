@@ -1,5 +1,5 @@
 /** @file t8_412_turn_face_up_replacements_test.cpp
- *  @brief T8-412: `Event$ TurnFaceUp` replacements. A `Layer$ CantHappen` line refuses turning a matching permanent
+ *  @brief `Event$ TurnFaceUp` replacements. A `Layer$ CantHappen` line refuses turning a matching permanent
  *         face up (Karlov Watchdog, Unable to Scream) and a `Card.Self` PutCounter line puts counters on the
  *         permanent as it turns up (Bubble Smuggler, Hooded Hydra, Crowd-Control Warden).
  */

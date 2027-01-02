@@ -537,7 +537,7 @@ TEST(ExprEval, WasCastFromHand)
     EXPECT_EQ(eval("A", svars, board), std::nullopt);
 }
 
-// CS4: the two-way cast-origin counts, each answering from its own board fact and staying unknown without it.
+// The two-way cast-origin counts, each answering from its own board fact and staying unknown without it.
 TEST(ExprEval, CastOriginCounts)
 {
     const QMap<QString, QString> svars = {{"E", "Count$wasCastFromExile.3.1"},
@@ -578,7 +578,7 @@ CardFacts typed(const QStringList &types, bool you = true)
 }
 } // namespace
 
-// EXPR-AMOUNTS-3: `$CardTypes` counts the different card types among the matching cards (delirium).
+// `$CardTypes` counts the different card types among the matching cards (delirium).
 TEST(ExprEval, DistinctCardTypesAndDelirium)
 {
     BoardView board;
@@ -596,7 +596,7 @@ TEST(ExprEval, DistinctCardTypesAndDelirium)
     EXPECT_EQ(eval("X", svars, board), std::nullopt); // a card whose types can't be read: stays manual
 }
 
-// EXPR-AMOUNTS-3: Metalcraft, Threshold and Hellbent are comparisons over counts the server already makes.
+// Metalcraft, Threshold and Hellbent are comparisons over counts the server already makes.
 TEST(ExprEval, MetalcraftThresholdHellbent)
 {
     BoardView board;
@@ -621,7 +621,7 @@ TEST(ExprEval, MetalcraftThresholdHellbent)
     EXPECT_FALSE(CountExpr::parseAmount("Bad", svars).isSupported());
 }
 
-// EXPR-AMOUNTS-3: a planeswalker subtype is a valid property (the "Triumph" cycle).
+// A planeswalker subtype is a valid property (the "Triumph" cycle).
 TEST(ExprEval, PlaneswalkerSubtypeCount)
 {
     BoardView board;
@@ -634,7 +634,7 @@ TEST(ExprEval, PlaneswalkerSubtypeCount)
     EXPECT_EQ(eval("X", svars, board), 3);
 }
 
-// EXPR-AMOUNTS-4: list values beyond power and mana value, creature types, graveyard distinct counts.
+// List values beyond power and mana value, creature types, graveyard distinct counts.
 TEST(ExprEval, ListSumPtCountersAndTypes)
 {
     CardFacts a;

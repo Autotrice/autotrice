@@ -1,6 +1,6 @@
 /** @file server_test_players_test.cpp
- *  @brief Admin-only test players (#2325): gating, adding and removing, acting as a test player, routing its private
- *  events to the controlling admin, and a 3-player game with two test players reaching turn 2. Also the #4662 checks on
+ *  @brief Admin-only test players: gating, adding and removing, acting as a test player, routing its private
+ *  events to the controlling admin, and a 3-player game with two test players reaching turn 2. Also the checks on
  *  what a client sends: who may pass the turn, commands sent with a leave, and the size of a container.
  *  @ingroup Tests
  */
@@ -622,7 +622,7 @@ TEST_F(TestPlayersTest, ThreePlayerGameWithTwoTestPlayersReachesTurnTwo)
     ASSERT_EQ(keep(admin, game), Response::RespOk);
     ASSERT_EQ(keep(admin, game, secondTest), Response::RespOk);
 
-    // The test players start with an opening hand (#2584); the admin draws their own. The admin sees the test player's
+    // The test players start with an opening hand; the admin draws their own. The admin sees the test player's
     // cards; the spectator sees only how many were drawn.
     for (const int testSeat : {firstTest, secondTest}) {
         EXPECT_EQ(game->getPlayer(testSeat)->getZones().value(ZoneNames::HAND)->getCards().size(), 7);
@@ -726,7 +726,7 @@ TEST_F(TestPlayersTest, AdminLeavingOnTheTestPlayersTurnPassesTheTurnOn)
     EXPECT_TRUE(game->turn().getActivePlayer() == plainSeat || game->turn().getActivePlayer() == otherSeat);
 }
 
-// #4662: server checks on what a client sends, on a started three-seat game. The game goes on after one seat leaves.
+// Server checks on what a client sends, on a started three-seat game. The game goes on after one seat leaves.
 class ServerInputValidationTest : public TestPlayersTest
 {
 protected:
@@ -874,7 +874,7 @@ TEST_F(ServerInputValidationTest, CommandsSentWithALeaveDoNotRunForTheSeatThatLe
     EXPECT_EQ(countEvents(admin, plainSeat, Event_DrawCards::ext.number()), 0);
 }
 
-// #4681: a judge changes the game through a seat, never who sits in it. Nothing in the same judge command runs.
+// A judge changes the game through a seat, never who sits in it. Nothing in the same judge command runs.
 TEST_F(ServerInputValidationTest, AJudgeCommandCannotChangeSeating)
 {
     Server_Game *game = startThreeSeatGame();
@@ -910,7 +910,7 @@ TEST_F(ServerInputValidationTest, AJudgeCommandCannotChangeSeating)
     EXPECT_EQ(game->getPlayerCount(), 3);
 }
 
-// #4681: what a judge command carries counts against the flood limit like the same commands sent on their own.
+// What a judge command carries counts against the flood limit like the same commands sent on their own.
 TEST_F(ServerInputValidationTest, CommandsAJudgeSendsAreFloodCounted)
 {
     Server_Game *game = startThreeSeatGame();
@@ -927,7 +927,7 @@ TEST_F(ServerInputValidationTest, CommandsAJudgeSendsAreFloodCounted)
     EXPECT_EQ(gameCommand(judge, game, wrapped), Response::RespChatFlood);
 }
 
-// #4682: room commands are flood-counted.
+// Room commands are flood-counted.
 TEST_F(ServerInputValidationTest, RoomCommandsAreFloodCounted)
 {
     login(admin, "admin");
@@ -942,7 +942,7 @@ TEST_F(ServerInputValidationTest, RoomCommandsAreFloodCounted)
     EXPECT_EQ(room->getGames().size(), 2);
 }
 
-// #4682: rooms have their own flood budget, so room use never gets a game action refused.
+// Rooms have their own flood budget, so room use never gets a game action refused.
 TEST_F(ServerInputValidationTest, RoomCommandsDoNotSpendTheGameBudget)
 {
     Server_Game *game = startThreeSeatGame();
@@ -960,7 +960,7 @@ TEST_F(ServerInputValidationTest, RoomCommandsDoNotSpendTheGameBudget)
     EXPECT_EQ(gameCommand(admin, game, say), Response::RespOk);
 }
 
-// #4682: the log gets what is delivered, not everything that was sent.
+// The log gets what is delivered, not everything that was sent.
 TEST_F(ServerInputValidationTest, APrivateMessageIsLoggedCapped)
 {
     login(admin, "admin");
@@ -975,7 +975,7 @@ TEST_F(ServerInputValidationTest, APrivateMessageIsLoggedCapped)
     EXPECT_EQ(db.loggedMessages.first().size(), MAX_TEXT_LENGTH);
 }
 
-// #4682: a message relayed from another server is capped in bytes too.
+// A message relayed from another server is capped in bytes too.
 TEST_F(ServerInputValidationTest, ARelayedRoomMessageIsCappedInBytes)
 {
     server.externalRoomSay(1, "remote", QString(MAX_TEXT_LENGTH, QChar(0x00e9)), QString());
@@ -984,7 +984,7 @@ TEST_F(ServerInputValidationTest, ARelayedRoomMessageIsCappedInBytes)
     EXPECT_EQ(db.loggedMessages.first(), QString(MAX_TEXT_LENGTH / 2, QChar(0x00e9)));
 }
 
-// #4682: the byte caps end on a character, not in the middle of one.
+// The byte caps end on a character, not in the middle of one.
 TEST(ServerStringLimits, ByteCapsDoNotSplitACharacter)
 {
     const std::string accent = "\xc3\xa9";       // two bytes
@@ -997,7 +997,7 @@ TEST(ServerStringLimits, ByteCapsDoNotSplitACharacter)
     EXPECT_EQ(textFromStdString(std::string(MAX_TEXT_LENGTH - 2, 'a') + accent).size(), MAX_TEXT_LENGTH - 1);
 }
 
-// #4682 follow-up: a view of the whole zone (-1) counts every card in it as looked at.
+// A view of the whole zone (-1) counts every card in it as looked at.
 TEST_F(ServerInputValidationTest, AWholeZoneViewCountsAsLookedAt)
 {
     Server_Game *game = startThreeSeatGame();
@@ -1015,7 +1015,7 @@ TEST_F(ServerInputValidationTest, AWholeZoneViewCountsAsLookedAt)
     EXPECT_TRUE(deck->isCardAtPosLookedAt(int(deck->getCards().size()) - 1));
 }
 
-// #4682: a container runs last to first, so the leave runs before the other command.
+// A container runs last to first, so the leave runs before the other command.
 TEST_F(ServerInputValidationTest, NoRoomCommandRunsAfterLeavingTheRoom)
 {
     login(admin, "admin");
@@ -1028,7 +1028,7 @@ TEST_F(ServerInputValidationTest, NoRoomCommandRunsAfterLeavingTheRoom)
     EXPECT_EQ(room->getGames().size(), 0);
 }
 
-// #4682: a game has at least one seat and at most the number the client offers.
+// A game has at least one seat and at most the number the client offers.
 TEST_F(ServerInputValidationTest, TheNumberOfSeatsIsBounded)
 {
     login(admin, "admin");
@@ -1040,7 +1040,7 @@ TEST_F(ServerInputValidationTest, TheNumberOfSeatsIsBounded)
     EXPECT_NE(createGame(admin, 100), nullptr);
 }
 
-// #4682: chat text is capped whether or not messages are counted.
+// Chat text is capped whether or not messages are counted.
 TEST_F(ServerInputValidationTest, ChatTextIsCapped)
 {
     Server_Game *game = startThreeSeatGame();
@@ -1079,7 +1079,7 @@ TEST_F(ServerInputValidationTest, ChatTextIsCapped)
     }
 }
 
-// #4682: neither a player's counters nor the kinds of counters on a card grow without end.
+// Neither a player's counters nor the kinds of counters on a card grow without end.
 TEST_F(ServerInputValidationTest, CountersAreBounded)
 {
     Server_Game *game = startThreeSeatGame();
@@ -1107,7 +1107,7 @@ TEST_F(ServerInputValidationTest, CountersAreBounded)
     EXPECT_TRUE(hand.at(0)->setCounter(0, 2)) << "a kind already there still changes";
 }
 
-// #4683: a change to a zone needs a started game and a player still in it.
+// A change to a zone needs a started game and a player still in it.
 TEST_F(ServerInputValidationTest, ZonePropertiesNeedALivePlayerInAStartedGame)
 {
     login(judge, "judge");
@@ -1127,7 +1127,7 @@ TEST_F(ServerInputValidationTest, ZonePropertiesNeedALivePlayerInAStartedGame)
     EXPECT_EQ(gameCommand(plain, game, reveal), Response::RespContextError);
 }
 
-// #4683: a force start from anyone but the host changes nothing.
+// A force start from anyone but the host changes nothing.
 TEST_F(ServerInputValidationTest, AForceStartFromAGuestDoesNotReadyThem)
 {
     login(admin, "admin");
@@ -1146,7 +1146,7 @@ TEST_F(ServerInputValidationTest, AForceStartFromAGuestDoesNotReadyThem)
     EXPECT_FALSE(game->getPlayer(ownPlayerId(game, "plain"))->getReadyStart());
 }
 
-// #4683: numbers out of range are refused.
+// Numbers out of range are refused.
 TEST_F(ServerInputValidationTest, OutOfRangeNumbersAreRefused)
 {
     Server_Game *game = startThreeSeatGame();
@@ -1217,7 +1217,7 @@ TEST_F(ServerInputValidationTest, AHugeMulliganIsRefused)
     EXPECT_EQ(gameCommand(plain, game, mulligan), Response::RespContextError);
 }
 
-// CR 704.5a, #4683: the life counter cannot be deleted.
+// CR 704.5a: the life counter cannot be deleted.
 TEST_F(ServerInputValidationTest, TheLifeCounterCannotBeDeleted)
 {
     Server_Game *game = startThreeSeatGame();
@@ -1275,7 +1275,7 @@ TEST_F(ServerInputValidationTest, ASeatLowersItsOwnPoisonAndAdjustsItsLife)
     EXPECT_EQ(player->getCounters().value(life)->getCount(), startingLife - 3);
 }
 
-// #4683: showing a spectator cards never lets them move those cards.
+// Showing a spectator cards never lets them move those cards.
 TEST_F(ServerInputValidationTest, ARevealGivesNoWritePermissionToASpectator)
 {
     Server_Game *game = startThreeSeatGame();
@@ -1296,7 +1296,7 @@ TEST_F(ServerInputValidationTest, ARevealGivesNoWritePermissionToASpectator)
     EXPECT_FALSE(hand->getPlayersWithWritePermission().contains(spectator));
 }
 
-// CR 724, CR 725, CR 702.131, #4680: designations are not for any seat to hand out.
+// CR 724, CR 725, CR 702.131: designations are not for any seat to hand out.
 TEST_F(ServerInputValidationTest, AnotherSeatCannotHandOutDesignations)
 {
     Server_Game *game = startThreeSeatGame(false, true);
@@ -1429,7 +1429,7 @@ TEST_F(ServerInputValidationTest, TheCitysBlessingIsAPlayersOwn)
     EXPECT_EQ(gameCommand(plain, game, command), Response::RespOk);
 }
 
-// #4680: with the rules on, only the active player turns the turn order round.
+// With the rules on, only the active player turns the turn order round.
 TEST_F(ServerInputValidationTest, AnotherSeatCannotReverseTheTurnOrder)
 {
     Server_Game *game = startThreeSeatGame(false, true);
@@ -1446,7 +1446,7 @@ TEST_F(ServerInputValidationTest, AnotherSeatCannotReverseTheTurnOrder)
     EXPECT_EQ(gameCommand(handlerFor(game, active), game, reverse), Response::RespOk);
 }
 
-// CR 405.5, CR 608.1, #4680: the top of the stack resolves first.
+// CR 405.5, CR 608.1: the top of the stack resolves first.
 TEST_F(ServerInputValidationTest, OnlyTheTopOfTheStackResolves)
 {
     server.hasLibrary = true;
@@ -1481,7 +1481,7 @@ TEST_F(ServerInputValidationTest, OnlyTheTopOfTheStackResolves)
     EXPECT_EQ(zones.value(ZoneNames::STACK)->getCards().size(), 1);
 }
 
-// #4683: a player who conceded resolves nothing, not even for somebody else.
+// A player who conceded resolves nothing, not even for somebody else.
 TEST_F(ServerInputValidationTest, AConcededPlayerResolvesNothingForAnother)
 {
     server.hasLibrary = true;
@@ -1539,7 +1539,7 @@ TEST_F(ServerInputValidationTest, AJudgeCommandWithTooManyCommandsRunsNone)
 
 } // namespace
 
-// #4188: Gisela, played by hand from the stack for a test player's seat, doubles and halves combat damage. The commands
+// Gisela, played by hand from the stack for a test player's seat, doubles and halves combat damage. The commands
 // are those of the reported game; the creatures around her have no abilities of their own and their final P/T.
 TEST_F(TestPlayersTest, GiselaChangesCombatDamageForATestPlayersSeat)
 {

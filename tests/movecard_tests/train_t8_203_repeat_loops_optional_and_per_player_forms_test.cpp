@@ -1,5 +1,5 @@
 /** @file t8_203_repeat_loops_optional_and_per_player_forms_test.cpp
- *  @brief T8-203: `ChooseOrder$ True` on a RepeatEach over cards an earlier link remembered (the planning-loop
+ *  @brief `ChooseOrder$ True` on a RepeatEach over cards an earlier link remembered (the planning-loop
  *         splice asks the order there), and no order question without the flag. Scripts are made-up cards in
  *         Forge syntax.
  *  @ingroup Tests

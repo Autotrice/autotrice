@@ -1,5 +1,5 @@
 /** @file t8_174_key_votecard_param_across_1_effects_test.cpp
- *  @brief T8-174: the `VoteCard$` parameter of Vote: a vote over a ValidSelector card pool instead of Choices$
+ *  @brief The `VoteCard$` parameter of Vote: a vote over a ValidSelector card pool instead of Choices$
  *         SVars. Each voter picks one card, judged as that voter sees it, the cards with the most votes are
  *         remembered for VoteSubAbility$, and a tie remembers every tied card. Scripts are made up.
  *  @ingroup Tests
@@ -98,7 +98,7 @@ TEST(T8_174VoteCardRules, UnsupportedSelectorPartStaysManual)
 
 TEST(T8_174VoteCardRules, ZoneAndPerVoteModesStayManual)
 {
-    // Only a battlefield or graveyard pool is read (t8-516 added the graveyard); other zones stay manual here.
+    // Only a battlefield or graveyard pool is read; other zones stay manual here.
     EXPECT_FALSE(voteReasons(QStringLiteral("Vote | Defined$ Player | VoteCard$ Creature | Zone$ Hand")).isEmpty());
     // A card vote runs one sub-ability on its winners: the per-vote passes and the inlined counts stay manual.
     EXPECT_FALSE(voteReasons(QStringLiteral("Vote | Defined$ Player | VoteCard$ Creature | EachVote$ True")).isEmpty());

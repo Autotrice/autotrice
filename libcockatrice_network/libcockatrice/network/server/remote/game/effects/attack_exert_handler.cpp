@@ -35,7 +35,7 @@ public:
             return; // already exerted: nothing to change or undo
         }
         card->setExerted(true);
-        // P5d: Mode$ Exerted triggers see the exerted permanent.
+        // Mode$ Exerted triggers see the exerted permanent.
         controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::Exerted, card);
         ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         undoSteps.append(undoStep);

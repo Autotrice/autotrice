@@ -1,4 +1,4 @@
-// t8-130: small support-check pieces of the zone-move family: the Discard Mode$ Reveal forms (the revealing
+// Small support-check pieces of the zone-move family: the Discard Mode$ Reveal forms (the revealing
 // player's hand, chosen by the caster or by the link's target), Mill's Mode$ TgtChoose (Forge reads no Mode on a
 // mill: the top cards go), and the ChangeZone alternative destination / Destroy MaxTotalTargetCMC forms that stay
 // manual.

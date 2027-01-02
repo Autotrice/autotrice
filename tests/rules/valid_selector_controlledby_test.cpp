@@ -1,4 +1,4 @@
-// #2003: attachment selectors answer from full nested facts, honest Unknowns and ORed restrictions.
+// Attachment selectors answer from full nested facts, honest Unknowns and ORed restrictions.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/valid_selector.h>

@@ -1,6 +1,6 @@
 // Built by the *_test.cpp glob in tests/movecard_tests/CMakeLists.txt.
 /** @file t8_837_mana_rider_activation_limit_test.cpp
- *  @brief t8-837: an `EndOfTurn` rider with `ConditionActivationLimit$` on a mana ability (Farrelite Priest) reads this
+ *  @brief An `EndOfTurn` rider with `ConditionActivationLimit$` on a mana ability (Farrelite Priest) reads this
  *         turn's activations of that ability: the mana path counts them and hands the index to the rider token.
  *         Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

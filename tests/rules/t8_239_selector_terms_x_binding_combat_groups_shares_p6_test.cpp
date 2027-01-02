@@ -1,4 +1,4 @@
-// t8-239 part 6 (+ merged t8-240): shares-with references: `Remembered.ExiledWithSource`, `ValidExile <selector>`,
+// Shares-with references: `Remembered.ExiledWithSource`, `ValidExile <selector>`,
 // `RememberedLKI`, `Valid <selector>`, `Convoked`, `sharesAllCardTypesWithOther`, `sharesControllerWith`.
 // Scripts are made-up cards.
 

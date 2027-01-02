@@ -34,7 +34,7 @@ struct GameConfig
     bool shufflePlayers = false;
     bool commanderRules = false;
     bool automateCardEffects = false;
-    /// A prerelease event lobby (cockatrice-commander#720): never starts, the host pairs match games from it.
+    /// A prerelease event lobby: never starts, the host pairs match games from it.
     bool prereleaseEvent = false;
     /// A Draft Commander game: the seated players draft in the lobby, then play one Commander pod.
     bool draftEvent = false;

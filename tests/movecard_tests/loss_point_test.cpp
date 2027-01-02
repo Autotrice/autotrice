@@ -1,5 +1,5 @@
 /** @file loss_point_test.cpp
- *  @brief #3974: every way to lose the game goes through Server_Game::playerWouldLose: held "would lose" bodies run,
+ *  @brief Every way to lose the game goes through Server_Game::playerWouldLose: held "would lose" bodies run,
  *         GameLoss CantHappen shields apply per reason, an unreadable replacement is named instead of a plain notice,
  *         and no server source sends a loss notice outside the loss point.
  *  @ingroup Tests

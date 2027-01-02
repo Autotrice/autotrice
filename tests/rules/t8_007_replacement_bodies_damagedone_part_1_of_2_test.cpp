@@ -1,4 +1,4 @@
-// T8-007-REPLACEMENT-BODIES-DAMAGEDONE (part 1 of 2): a DamageDone refusal is named by the body API the chain
+// A DamageDone refusal is named by the body API the chain
 // reader stops on (`DamageDone.body:<api>`) instead of the card's SVar, and the ImmediateTrigger link carries the
 // replaced amount. Made-up cards only (Forge's syntax, no real card scripts).
 

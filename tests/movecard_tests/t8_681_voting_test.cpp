@@ -1,5 +1,5 @@
 /** @file t8_681_voting_test.cpp
- *  @brief t8-681/785: the vote result record. A vote over players keeps each player's vote count; a RepeatEach over
+ *  @brief The vote result record. A vote over players keeps each player's vote count; a RepeatEach over
  *         players with AmountFromVotes$ reads it as `Votes`. Scripts are copies of the real cards.
  *  @ingroup Tests
  */
@@ -70,7 +70,7 @@ const char *kCircle =
     "ConditionSVarCompare$ EQ0\n";
 
 // A two-choice vote, then the three real Vote-trigger cards (Erestor of the Council, Grudge Keeper, Model of Unity),
-// as written in Forge (T8-681 Vote trigger).
+// as written in Forge.
 const char *kCouncil =
     "Name:Test Council\nManaCost:B\nTypes:Sorcery\n"
     "A:SP$ Vote | Defined$ Player | Choices$ DBLeft,DBRight | SpellDescription$ Will of the council\n"

@@ -56,7 +56,7 @@ private:
     QList<PhaseBeganHook> phaseBegan;
 };
 
-/// SKIP-PHASE: matching a move between phases against the pending skips, kept here so the turn-structure rules can be
+/// Matching a move between phases against the pending skips, kept here so the turn-structure rules can be
 /// checked without a game. Server_Game owns the entries (who they belong to, when they last) and uses this to decide
 /// what a move uses up and whether it has to be redirected.
 namespace phasetrack

@@ -1,5 +1,5 @@
 /** @file train_t8_617_granting_static_abilities_and_continuous_param_test.cpp
- *  @brief t8-617: a TargetOnly link's staticAbilities$ gives its targets a combat static
+ *  @brief A TargetOnly link's staticAbilities$ gives its targets a combat static
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -35,7 +35,7 @@ checkTapUntapAll(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
     // built-in table's Valid group (the handler binds the variable before matching).
     QStringList reasons = checkLinkParams(ability, tapOrUntapAll ? tapOrUntapAllowed : tapAllowed, playerChosen, svars);
     if (ability.has(QStringLiteral("ControllerUntaps"))) {
-        // T6u: "target player untaps all basic lands they control": a player target already limits the sweep to
+        // "target player untaps all basic lands they control": a player target already limits the sweep to
         // that player's permanents (tap_untap_all_handler), so the flag changes nothing. Anything else stays manual.
         const bool playerTarget =
             ability.api == QLatin1String("UntapAll") && ability.has(QStringLiteral("ValidTgts")) &&

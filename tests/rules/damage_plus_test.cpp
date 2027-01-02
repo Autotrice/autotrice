@@ -1,5 +1,5 @@
 /** @file damage_plus_test.cpp
- *  @brief DAMAGE-AMOUNT: `ReplaceCount$DamageAmount/Plus.N` and "less than its power becomes its power" lines.
+ *  @brief `ReplaceCount$DamageAmount/Plus.N` and "less than its power becomes its power" lines.
  *  @ingroup Tests
  */
 

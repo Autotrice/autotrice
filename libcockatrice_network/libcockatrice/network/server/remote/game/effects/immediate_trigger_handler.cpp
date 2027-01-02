@@ -155,7 +155,7 @@ public:
             offer->setActiveFace(activeFace);
         }
         offer->setOfferedTriggerSvar(executeSvar);
-        // The reflexive trigger sees the same players as the trigger that made it (S2: one field per Triggered* name).
+        // The reflexive trigger sees the same players as the trigger that made it (one field per Triggered* name).
         TriggerEventRecord record = eventPlayers;
         record.cmc = eventCmc;
         // TriggerAmount$: the number the setting-up chain remembered, read by Execute$ as `TriggerCount$Amount`.
@@ -169,7 +169,7 @@ public:
             // last-known facts as it was when the trigger was made.
             offer->setOfferedSourceFacts(*sourceFacts);
         }
-        // SPAWNER-REF: the reflexive trigger also keeps the record of the trigger that spawned it, for the
+        // The reflexive trigger also keeps the record of the trigger that spawned it, for the
         // `Spawner>` subjects of its Execute chain (the card that set it off, the spell it was about...).
         offer->setSpawnerEvent(spawnerEvent);
         // RememberObjects$: the offer keeps the cards and players, as they are now, so its chain reads them as
@@ -263,7 +263,7 @@ public:
             const rules::DefinedSpec defined = rules::DefinedSpec::parse(definedForm);
             // No ConditionDefined$: Forge counts the permanents on the battlefield. Self: the source permanent.
             // Remembered (and its LKI spellings): the cards an earlier link remembered, else the source's stored
-            // memory (F3-5). ChosenCard, Imprinted and Sacrificed (the cards the cost sacrificed): the cards they
+            // memory. ChosenCard, Imprinted and Sacrificed (the cards the cost sacrificed): the cards they
             // name. Any other form is left to the players: the resolver never runs it wrongly.
             const bool overBattlefield = definedForm.isEmpty();
             const bool overSelf = !overBattlefield && defined.kind == rules::DefinedSpec::Kind::Self;
@@ -586,7 +586,7 @@ public:
         QList<QPointer<Server_ArrowTarget>> carriedChosen;
         bool carriesCards = false;
         bool carriesPlayers = false;
-        // DR2j: the objects RememberObjects$ names are copied into the offer; it re-checks each card by zone-change
+        // The objects RememberObjects$ names are copied into the offer; it re-checks each card by zone-change
         // count when it is read (CR 400.7). The support check (rules/effects/immediate_trigger.cpp) vets the same
         // forms; keep the two in step.
         const auto refuse = [&](const QString &why) {
@@ -620,7 +620,7 @@ public:
                     }
                     carriedGroups = ctx.remembered->pendingTokenGroups; // filled in when the plan runs
                 } else if (ctx.remembered && ctx.remembered->produced) {
-                    // The cards this resolve remembered, else the source permanent's stored memory (F3-5).
+                    // The cards this resolve remembered, else the source permanent's stored memory.
                     cards = ctx.remembered->cards;
                     if (ctx.remembered->playersProduced) {
                         for (const Server_Player *p : ctx.remembered->players) {
@@ -710,7 +710,7 @@ public:
                 }
             } else if (form == QLatin1String("Sacrificed") || form == QLatin1String("Discarded")) {
                 carriesCards = true;
-                // The cards an earlier link remembered, else the objects the cost payment recorded (COST-PAID-LKI).
+                // The cards an earlier link remembered, else the objects the cost payment recorded.
                 if (ctx.remembered && ctx.remembered->produced) {
                     cards = ctx.remembered->cards;
                 } else if (ctx.spell) {
@@ -857,7 +857,7 @@ public:
         };
 
         if (rules::ImmediateTriggerLinkSpec(link).rememberEach().trimmed() == QLatin1String("True")) {
-            // REMEMBER-EACH: one "when you do" trigger per remembered object, each carrying only that object. The
+            // One "when you do" trigger per remembered object, each carrying only that object. The
             // remembered amount is not used again to multiply them: TriggerAmount$ is a number the chain reads, not
             // a count of triggers here. Nothing remembered makes no trigger at all.
             for (const QPointer<Server_ArrowTarget> &target : carried) {

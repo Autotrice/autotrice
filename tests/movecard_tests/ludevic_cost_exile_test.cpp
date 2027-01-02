@@ -457,7 +457,7 @@ TEST_F(LudevicCostExileTest, TransformCostExilesAreExiledWithTheCardForTheBackFa
     EXPECT_TRUE(mods.addColors.contains(QStringLiteral("Blue")) && mods.addColors.contains(QStringLiteral("Black")))
         << "blue and black";
     EXPECT_EQ(ludevic->getCounter(ludevic->counterIdForType("+1/+1")), 1) << "one creature card was exiled with it";
-    // #4804: Olag's own text finds it; the text he has as a copy of the bear is another card's.
+    // Olag's own text finds it; the text he has as a copy of the bear is another card's.
     const auto olag = server.library.find("Olag, Ludevic's Hubris");
     ASSERT_TRUE(olag);
     EXPECT_EQ(serverrules::exiledWithHost(game, server.library, ludevic, &olag.script->faces[olag.face]),
@@ -668,7 +668,7 @@ TEST_F(LudevicCostExileTest, XMin1RefusesAnXOfZero)
     EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 1) << "nothing was exiled";
 }
 
-/// #4809: Ludevic's cost exiles cards and none was ever paid, so what Olag copies can't be worked out. It turns over
+/// Ludevic's cost exiles cards and none was ever paid, so what Olag copies can't be worked out. It turns over
 /// all the same, with a notice, and so do the Human planned before it and the rest of Moonmist.
 TEST_F(LudevicCostExileTest, ALineThatCantBeWorkedOutStopsNeitherTheOthersNorTheRestOfTheEffect)
 {
@@ -699,7 +699,7 @@ TEST_F(LudevicCostExileTest, ALineThatCantBeWorkedOutStopsNeitherTheOthersNorThe
     EXPECT_EQ(players[1]->getLifeTotal(), 40) << "the Bear's combat damage is prevented";
 }
 
-/// #4809: the same with nothing else to turn over: the only subject keeps its turn too.
+/// The same with nothing else to turn over: the only subject keeps its turn too.
 TEST_F(LudevicCostExileTest, ALineThatCantBeWorkedOutDoesntStopTheOnlyPermanentThatTurns)
 {
     startGame();
@@ -735,7 +735,7 @@ TEST_F(LudevicCostExileTest, ACopyOfItsOwnCardStillHasTheLine)
     EXPECT_EQ(noticed(kLeftToThePlayers), 1) << notices.join('\n').toStdString();
 }
 
-/// #4809, CR 707.2: Olag as a copy of Delver of Secrets has Delver's text, not its own. Delver's ability turns it to
+/// CR 707.2: Olag as a copy of Delver of Secrets has Delver's text, not its own. Delver's ability turns it to
 /// the other side and back; coming back asks for no new copy and adds no counters.
 TEST_F(LudevicCostExileTest, OlagAsACopyOfDelverDoesntCopyAgainWhenItTurnsBack)
 {

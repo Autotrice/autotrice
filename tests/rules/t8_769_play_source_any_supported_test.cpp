@@ -1,4 +1,4 @@
-// t8-769: a Play whose card is picked at random from named cards (AnySupportedCard$ Names:...) is supported.
+// A Play whose card is picked at random from named cards (AnySupportedCard$ Names:...) is supported.
 // A type pool (Jhoira's `AnySupportedCard$ Instant`) stays manual.
 
 #include <gtest/gtest.h>

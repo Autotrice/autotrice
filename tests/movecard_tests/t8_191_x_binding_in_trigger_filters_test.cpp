@@ -1,5 +1,5 @@
 /** @file t8_191_x_binding_in_trigger_filters_test.cpp
- *  @brief t8-191: X binding in trigger filters. A SpellCast `ValidCard$` stat test against the watcher's SVar
+ *  @brief X binding in trigger filters. A SpellCast `ValidCard$` stat test against the watcher's SVar
  *         (`Card.cmcEQX` with `SVar:X:Count$CardCounters.DOOM`) is bound from the watcher when the cast is judged.
  *         Uses made-up scripts only.
  *  @ingroup Tests

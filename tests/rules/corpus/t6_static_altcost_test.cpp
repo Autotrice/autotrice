@@ -1,5 +1,5 @@
 /** @file t6_static_altcost_test.cpp
- *  @brief T6: more AlternativeCost shapes the server reads: X in the cost (chosen by the payer) and the GainLife pick
+ *  @brief More AlternativeCost shapes the server reads: X in the cost (chosen by the payer) and the GainLife pick
  *         that makes each other player gain life. Shapes that need another seam stay manual with their reason.
  *  @ingroup Tests
  */
@@ -25,7 +25,7 @@ AlternativeCostStatic alt(const QString &cost)
 TEST(T6StaticAltCost, XInTheCostIsChargedAsThePayerChose)
 {
     // Street Spasm's overload cost `X X R R`: the payer announces the spell's X and the server charges each X shard as
-    // that much generic mana (the same X-PAID path a printed cost uses).
+    // that much generic mana (the same path a printed cost uses).
     const AlternativeCostStatic parsed = alt(QStringLiteral("X X R R"));
     ASSERT_TRUE(parsed.isSupported()) << parsed.reasons.join(", ").toStdString();
     EXPECT_EQ(parsed.cost.mana.xCount(), 2);

@@ -1,5 +1,5 @@
 /** @file t8_757_changezoneall_abilitycount_test.cpp
- *  @brief Tests for KW-EXPLOIT (CR 702.110): `K:Exploit` is an optional sacrifice on entering, and Mode$ Exploited
+ *  @brief Tests for exploit (CR 702.110): `K:Exploit` is an optional sacrifice on entering, and Mode$ Exploited
  *         triggers watch it (ValidCard$ the sacrificed creature, ValidSource$ the exploiter).
  *  @ingroup Tests
  */
@@ -97,7 +97,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

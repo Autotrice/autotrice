@@ -1,4 +1,4 @@
-// t8-665: choice values read from defined objects. Grave Consequences-shaped chain: each player picks a number up to
+// Choice values read from defined objects. Grave Consequences-shaped chain: each player picks a number up to
 // their own graveyard's size, then picks that many cards of it; picking changes no card, so the bound is stable.
 
 #include <QMap>

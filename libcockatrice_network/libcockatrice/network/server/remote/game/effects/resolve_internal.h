@@ -181,7 +181,7 @@ enum class Legality
     Unknown, ///< the server can't tell; resolve refuses and the query leaves the card unmarked
 };
 
-/// One targeted link of a spell, as MUST-TARGET reads it.
+/// One targeted link of a spell, as the must-target check reads it.
 struct MustTargetLink
 {
     const rules::ScriptAbility *link = nullptr;
@@ -526,7 +526,7 @@ QString umbraSave(Server_Game *game,
                   GameEventStorage &ges,
                   int noticePlayerId);
 
-/// The mana a payer chose to pay for an UnlessCost$ link (PROMPT-S6), taken from their pool when the resolve runs.
+/// The mana a payer chose to pay for an UnlessCost$ link, taken from their pool when the resolve runs.
 /// Undone through the resolver's own Counter steps.
 class UnlessPaymentEffect : public PlannedEffect
 {
@@ -563,7 +563,7 @@ private:
     rules::ManaPool spend;
 };
 
-/// F1-4: a pick that asks nobody ("sacrifice this", "discard your hand", "discard N at random") behind an earlier
+/// A pick that asks nobody ("sacrifice this", "discard your hand", "discard N at random") behind an earlier
 /// effect of the same resolve. Nothing is chosen, shown or removed while planning: the cards are collected when the
 /// step runs, so a card an earlier step drew or fetched counts. A change of mind at run time (a replacement effect, a
 /// source that is gone) skips the step with the notice guarded steps use, and changes nothing.
@@ -706,7 +706,7 @@ private:
     std::shared_ptr<std::function<void(const Step &)>> leaveStep;
 };
 
-/// F3-4: writes the cards a chain remembered together with the tokens its Token links make, which exist only once the
+/// Writes the cards a chain remembered together with the tokens its Token links make, which exist only once the
 /// plan runs. The resolver binds the groups of tokens made so far just before it runs this step.
 class RememberWithTokensEffect : public PlannedEffect
 {
@@ -757,7 +757,7 @@ namespace resolvearms
 class CommitTokenEnterEffect;
 class TokenBatcher;
 
-// RESOLVER-SPLIT: the Token link's plan arm (moved out of runResolveSegment as is). The enter plans of its tokens
+// The Token link's plan arm (moved out of runResolveSegment as is). The enter plans of its tokens
 // wait in the TokenBatcher when the passes of one RepeatEach only make tokens.
 
 /// What the Token arm reads and changes beyond PlanArmContext.
@@ -777,7 +777,7 @@ QString planTokenArm(PlanArmContext &arm,
                      int linkIndex,
                      ArmOutcome &outcome);
 
-// RESOLVER-SPLIT: the enter plans of the tokens a resolve makes. The passes of one RepeatEach that only make tokens
+// The enter plans of the tokens a resolve makes. The passes of one RepeatEach that only make tokens
 // enter as one batch (CR 616.1: they are one event), so their enter plans wait in the TokenBatcher and commit together
 // once the last pass has made its tokens. Any other Token link commits its plan at once.
 

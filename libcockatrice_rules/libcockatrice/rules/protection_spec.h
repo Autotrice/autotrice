@@ -12,7 +12,7 @@ namespace rules
 {
 
 /**
- * KW-PROTECTION: one `Protection` keyword line, read as "protection from <quality>".
+ * One `Protection` keyword line, read as "protection from <quality>".
  *
  * Shapes: `Protection from black` (a colour word), `Protection from everything`, `Protection from each color`,
  * and `Protection:<ValidCard>[:<description>]` (`Protection:Artifact:artifacts`, `Protection:Card.Red`,

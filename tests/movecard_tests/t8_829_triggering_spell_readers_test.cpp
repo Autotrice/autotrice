@@ -1,5 +1,5 @@
 /** @file t8_829_triggering_spell_readers_test.cpp
- *  @brief t8-324: `Count$Bargain.A.B`, `Collected$Amount` read as "was evidence collected", and `AffectedX` over the
+ *  @brief `Count$Bargain.A.B`, `Collected$Amount` read as "was evidence collected", and `AffectedX` over the
  *         Equipment attached to each affected creature. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -98,7 +98,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -251,9 +251,12 @@ TEST(T8829TriggeringSpellReaders, GateIsReadAsPaid)
     const rules::ScriptAbility bare = rules::withoutOptionalPaidGate(link);
     EXPECT_FALSE(bare.has(QStringLiteral("ConditionDefined")));
     EXPECT_FALSE(bare.has(QStringLiteral("ConditionPresent")));
-    // Another compare is not this gate.
+    // "If evidence wasn't collected" is the same question, answered the other way. Another compare is not this gate.
     EXPECT_EQ(rules::optionalPaidGateOf(rules::ScriptAbility::parse(
                   "DB$ Draw | ConditionDefined$ CastSA>Collected | ConditionPresent$ Card | ConditionCompare$ EQ0")),
+              rules::OptionalPaidGate::IfNotPaid);
+    EXPECT_EQ(rules::optionalPaidGateOf(rules::ScriptAbility::parse(
+                  "DB$ Draw | ConditionDefined$ CastSA>Collected | ConditionPresent$ Card | ConditionCompare$ GE2")),
               rules::OptionalPaidGate::None);
 }
 

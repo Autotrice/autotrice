@@ -1,5 +1,5 @@
 /** @file t8_964_tyrant_of_discord_random_sacrifice_repeat_test.cpp
- *  @brief T8-964: a random Sacrifice inside a Repeat (Tyrant of Discord) sacrifices what the server RNG draws.
+ *  @brief A random Sacrifice inside a Repeat (Tyrant of Discord) sacrifices what the server RNG draws.
  *  @ingroup Tests
  */
 

@@ -1,5 +1,5 @@
 /** @file swflash_test.cpp
- *  @brief Static CastWithFlash: Static CastWithFlash
+ *  @brief Static CastWithFlash
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

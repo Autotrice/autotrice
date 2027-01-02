@@ -1,5 +1,5 @@
 /** @file t8_677_centaur_test.cpp
- *  @brief t8-677 p3: stored dice (`RollDice | StoreResults$`), the reroll prompt (`RerollResults$`) and
+ *  @brief Stored dice (`RollDice | StoreResults$`), the reroll prompt (`RerollResults$`) and
  *  `Count$MaxSameStoredRolls` (Centaur of Attention).
  *  @ingroup Tests
  */

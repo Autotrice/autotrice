@@ -1,5 +1,5 @@
 /** @file train_t5a_random_picks_test.cpp
- *  @brief RANDOM-PICKS: Random/AtRandom on Charm, GenericChoice, ChoosePlayer and ChooseNumber makes the server draw
+ *  @brief Random/AtRandom on Charm, GenericChoice, ChoosePlayer and ChooseNumber makes the server draw
  *         the answer itself (its RNG) instead of prompting. Made-up scripts.
  *  @ingroup Tests
  */

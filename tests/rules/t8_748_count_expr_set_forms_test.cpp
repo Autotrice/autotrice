@@ -1,4 +1,4 @@
-// t8-748: count forms over the caster's sideboard (`Count$ValidSideboard`, CR 400.11: outside the game).
+// Count forms over the caster's sideboard (`Count$ValidSideboard`, CR 400.11: outside the game).
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

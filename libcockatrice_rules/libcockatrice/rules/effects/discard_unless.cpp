@@ -3,7 +3,6 @@
 #include "../check_context.h"
 #include "../effect_registry.h"
 #include "../paused_pick.h"
-#include "../script_support.h"
 #include "../valid_selector.h"
 
 namespace rules
@@ -12,35 +11,53 @@ namespace rules
 namespace
 {
 
-/// DISCARD-UNLESS: "discard N cards unless you discard a [type] card". Everything but UnlessType$ is judged as the
-/// plain Discard link would be; the alternative needs a player who picks (Mode$ TgtChoose).
-QStringList checkDiscardUnless(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+/// Single check for Discard: plain links go straight to checkGenericLink(); `UnlessType$` ("discard N cards unless
+/// you discard a [type] card") and `AnyNumber$` validate everything else through the same generic branch and then
+/// check their own parameters (both require Mode$ TgtChoose).
+void checkDiscard(const CheckContext &context, CheckResult &out)
 {
+    // The affected player picks the cards to discard from their hand (Mode$ TgtChoose only).
+    // Mode$ Defined discards exactly the cards Defined / DefinedCards names, nobody picks.
+    static const QSet<QString> genericParams = {
+        "Mode",         "NumCards",  "Defined",      "DefinedCards",      "ValidTgts",
+        "TargetMin",    "TargetMax", "DiscardValid", "RememberDiscarded", "RememberDiscardingPlayers",
+        "RevealNumber", "PayerIsYou"};
+    const ScriptAbility &ability = context.ability;
+    const bool hasUnless = ability.has(QStringLiteral("UnlessType"));
+    const bool hasAnyNumber = ability.has(QStringLiteral("AnyNumber"));
+    if (!hasUnless && !hasAnyNumber) {
+        // Generic Discard branch.
+        checkGenericLink(context, genericParams, out);
+        return;
+    }
+    // UnlessType$ / AnyNumber$ branch: judge all other keys through the generic Discard branch.
     ScriptAbility plain = ability;
     plain.params.removeIf([](const QPair<QString, QString> &p) {
         return p.first == QLatin1String("UnlessType") || p.first == QLatin1String("AnyNumber");
     });
-    QStringList reasons = checkAbilityLink(plain, playerChosen, svars);
+    checkGenericLink(
+        {plain, context.svars, context.scope, context.playerChosen, context.hasTarget, context.loneParentTarget},
+        genericParams, out);
+    QStringList reasons;
     const bool tgtChoose = discardModeIs(ability, "TgtChoose");
-    if (ability.has(QStringLiteral("UnlessType")) && !tgtChoose) {
+    if (hasUnless && !tgtChoose) {
         reasons.append(QStringLiteral("param:Discard.UnlessType"));
     }
     // AnyNumber$ True: the player picks none up to all of the matching cards (TgtChoose only). It replaces NumCards$,
     // so it can't combine with it, an UnlessType$ alternative or RevealNumber$.
-    if (ability.has(QStringLiteral("AnyNumber"))) {
+    if (hasAnyNumber) {
         if (ability.param(QStringLiteral("AnyNumber")).trimmed() != QLatin1String("True") || !tgtChoose ||
-            ability.has(QStringLiteral("NumCards")) || ability.has(QStringLiteral("UnlessType")) ||
-            ability.has(QStringLiteral("RevealNumber"))) {
+            ability.has(QStringLiteral("NumCards")) || hasUnless || ability.has(QStringLiteral("RevealNumber"))) {
             reasons.append(QStringLiteral("param:Discard.AnyNumber"));
         }
     }
-    if (ability.has(QStringLiteral("UnlessType"))) {
+    if (hasUnless) {
         for (const QString &part :
              ValidSelector::parse(ability.param(QStringLiteral("UnlessType")).trimmed()).unsupported) {
             reasons.append(QStringLiteral("valid:") + part);
         }
     }
-    return reasons;
+    out.refuse(reasons);
 }
 
 } // namespace
@@ -48,18 +65,8 @@ QStringList checkDiscardUnless(const ScriptAbility &ability, bool playerChosen, 
 void registerDiscardUnlessChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.coversLink = [](const ScriptAbility &ability) {
-        return ability.has(QStringLiteral("UnlessType")) || ability.has(QStringLiteral("AnyNumber"));
-    };
-    check.check = listCheck(checkDiscardUnless);
-    check.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
-    // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
-    // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
-    // DISCARD-DEFINED: Mode$ Defined discards exactly the cards Defined / DefinedCards names, nobody picks.
-    check.linkParams =
-        QSet<QString>{"Mode",         "NumCards",  "Defined",      "DefinedCards",      "ValidTgts",
-                      "TargetMin",    "TargetMax", "DiscardValid", "RememberDiscarded", "RememberDiscardingPlayers",
-                      "RevealNumber", "PayerIsYou"};
+    check.check = checkDiscard;
+    check.definedNamesPlayers = true; // Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("Discard"), check);
 }
 

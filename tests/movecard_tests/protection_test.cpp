@@ -1,5 +1,5 @@
 /** @file protection_test.cpp
- *  @brief Tests for combat slices S3 and S4: Command_DealCombatDamage to players and creatures (plan, deal, undo).
+ *  @brief Tests: Command_DealCombatDamage to players and creatures (plan, deal, undo).
  * Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

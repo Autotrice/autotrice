@@ -1,5 +1,5 @@
 /** @file venture_test.cpp
- *  @brief Tests for Venture (RING-VENTURE): the support check, entering a dungeon (a token in the command zone with a
+ *  @brief Tests for Venture: the support check, entering a dungeon (a token in the command zone with a
  *         room counter), the room trigger on the stack, branching rooms, completing a dungeon, and undo. The card and
  *         the dungeons are made-up scripts.
  *  @ingroup Tests
@@ -286,7 +286,7 @@ TEST_F(VentureTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Venture")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Venture | Defined$ You")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ Venture | Cost$ 1")), QStringList{});
-    // Single-player Defined$ forms are automated (venture-targeted-rooms); a multi-player form is not (#2283).
+    // Single-player Defined$ forms are automated (venture-targeted-rooms); a multi-player form is not.
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Venture | Defined$ Opponent")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Venture | Defined$ Self")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Venture | Bogus$ 1")).isEmpty());

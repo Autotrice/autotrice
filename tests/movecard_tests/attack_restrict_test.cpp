@@ -75,7 +75,7 @@ const char *kScripts[][2] = {
     {"walker", "Name:Test Walker\nManaCost:3\nTypes:Planeswalker\nLoyalty:3\n"},
     {"bastion", "Name:Test Bastion\nManaCost:2\nTypes:Planeswalker\nLoyalty:4\n"
                 "S:Mode$ AttackRestrict | MaxAttackers$ 1 | ValidDefender$ Card.Self\n"},
-    // R6a: a static another permanent grants: the cap is read as the receiver's own.
+    // A static another permanent grants: the cap is read as the receiver's own.
     {"donor", "Name:Test Donor\nManaCost:2 W\nTypes:Artifact\n"
               "S:Mode$ Continuous | Affected$ Planeswalker.YouCtrl | AddStaticAbility$ GrantedCap\n"
               "SVar:GrantedCap:Mode$ AttackRestrict | MaxAttackers$ 1 | ValidDefender$ Card.Self\n"},
