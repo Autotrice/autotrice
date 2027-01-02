@@ -6,6 +6,7 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -420,14 +421,12 @@ TEST_F(ObjectMemoryTest, LaterLinkMoveOfAnImprintedCardIsKeptAtTheEndOfTheResolv
 }
 
 // Remembered on the permanent.
-static void undoAll(Server_Game *game, QList<ResolveUndoStep> &steps)
+static void reconcileUndo(Server_Game *game, const gamestate::GameStateSnapshot &before)
 {
-    GameEventStorage ges;
-    for (int i = steps.size() - 1; i >= 0; --i) {
-        ASSERT_TRUE(steps[i].kind == ResolveUndoStep::Handler);
-        EffectHandlerRegistry::instance().findFamily(steps[i].handler)->undo(game, steps[i], ges);
-    }
-    steps.clear();
+    QString reason;
+    ASSERT_TRUE(
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game)).reconcile(game, &reason))
+        << reason.toStdString();
 }
 
 using effecthandlers::makeRememberEffect;
@@ -449,6 +448,7 @@ TEST_F(ObjectMemoryTest, RememberReplaceWritesCardsAndPlayersAndMakesThemKnown)
     Server_Card *a = put(players[0], "Test Bear", ZoneNames::EXILE);
     Server_Card *b = put(players[1], "Test Bear", ZoneNames::GRAVE);
     ASSERT_TRUE(a && b);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     GameEventStorage ges;
     QList<ResolveUndoStep> undo;
     makeRememberEffect(source, {a}, {1}, RememberMode::Replace)->execute(ges, undo);
@@ -459,7 +459,7 @@ TEST_F(ObjectMemoryTest, RememberReplaceWritesCardsAndPlayersAndMakesThemKnown)
     EXPECT_EQ(source->getRememberedCards(), QList<Server_Card *>({b}));
     EXPECT_EQ(source->getRememberedPlayers(), QList<int>({2}));
     EXPECT_EQ(undo.size(), 2);
-    undoAll(game, undo);
+    reconcileUndo(game, before);
     EXPECT_TRUE(source->getRememberedCards().isEmpty());
     EXPECT_TRUE(source->getRememberedPlayers().isEmpty());
     EXPECT_FALSE(source->isRememberedKnown());
@@ -475,13 +475,13 @@ TEST_F(ObjectMemoryTest, RememberAppendAddsWithoutDuplicatesAndUndoes)
     GameEventStorage ges;
     QList<ResolveUndoStep> undo;
     makeRememberEffect(source, {a}, {1}, RememberMode::Replace)->execute(ges, undo);
+    const gamestate::GameStateSnapshot beforeAppend = gamestate::GameStateSnapshot::capture(game);
     makeRememberEffect(source, {a, b}, {1, 2}, RememberMode::Append)->execute(ges, undo);
     EXPECT_EQ(source->getRememberedCards(), QList<Server_Card *>({a, b}));
     EXPECT_EQ(source->getRememberedPlayers(), QList<int>({1, 2}));
     EXPECT_TRUE(source->isRememberedKnown());
     // undo only the append: the replace stays
-    QList<ResolveUndoStep> last{undo.last()};
-    undoAll(game, last);
+    reconcileUndo(game, beforeAppend);
     EXPECT_EQ(source->getRememberedCards(), QList<Server_Card *>({a}));
     EXPECT_EQ(source->getRememberedPlayers(), QList<int>({1}));
     EXPECT_TRUE(source->isRememberedKnown());
@@ -509,11 +509,12 @@ TEST_F(ObjectMemoryTest, RememberClearEmptiesAndMakesTheEmptyMemoryKnown)
     QList<ResolveUndoStep> undo;
     makeRememberEffect(source, {a}, {1}, RememberMode::Replace)->execute(ges, undo);
     undo.clear();
+    const gamestate::GameStateSnapshot beforeClear = gamestate::GameStateSnapshot::capture(game);
     makeRememberEffect(source, {a}, {2}, RememberMode::Clear)->execute(ges, undo); // the arguments are ignored
     EXPECT_TRUE(source->getRememberedCards().isEmpty());
     EXPECT_TRUE(source->getRememberedPlayers().isEmpty());
     EXPECT_TRUE(source->isRememberedKnown()); // "nothing remembered" is an answer, not "unknown"
-    undoAll(game, undo);
+    reconcileUndo(game, beforeClear);
     EXPECT_EQ(source->getRememberedCards(), QList<Server_Card *>({a}));
     EXPECT_EQ(source->getRememberedPlayers(), QList<int>({1}));
 }
@@ -522,11 +523,12 @@ TEST_F(ObjectMemoryTest, ClearUndoRestoresAnUnknownMemory)
 {
     startGame();
     Server_Card *source = put(players[0], "Test Bear");
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     GameEventStorage ges;
     QList<ResolveUndoStep> undo;
     makeRememberEffect(source, {}, {}, RememberMode::Clear)->execute(ges, undo);
     EXPECT_TRUE(source->isRememberedKnown());
-    undoAll(game, undo);
+    reconcileUndo(game, before);
     EXPECT_FALSE(source->isRememberedKnown());
 }
 

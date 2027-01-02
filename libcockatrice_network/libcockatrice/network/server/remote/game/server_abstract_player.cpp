@@ -234,7 +234,14 @@ static Event_CreateToken makeCreateTokenEvent(Server_CardZone *zone,
 
     event.set_color(card->getColor().toStdString());
     event.set_pt(card->getPT().toStdString());
-    event.set_annotation(card->getAnnotation().toStdString());
+    const QString annotation = card->getAnnotation();
+    event.set_annotation(annotation.toStdString());
+    if (!annotation.isEmpty()) {
+        const Server_Game *ownerGame = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
+        if (const int ownerId = annotationOwnerId(ownerGame, annotation); ownerId >= 0) {
+            event.set_owner_player_id(ownerId);
+        }
+    }
     if (!card->getFaceDown() && !card->getTokenScript().isEmpty()) {
         event.set_token_script(card->getTokenScript().toStdString());
         if (!card->getTokenTypes().isEmpty()) {
@@ -251,6 +258,7 @@ static Event_CreateToken makeCreateTokenEvent(Server_CardZone *zone,
         if (card->isOfferedAbility()) {
             event.set_ability_index(card->getOfferedAbility());
         }
+        event.set_offer_count(card->getOfferCount());
     }
     event.set_x(xCoord);
     event.set_y(yCoord);

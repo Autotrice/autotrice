@@ -1,5 +1,6 @@
 syntax = "proto2";
 import "game_event.proto";
+import "event_game_state_changed.proto";
 
 // Automated card effects: the lasting effects in force changed. Carries the whole list
 // after the change, one display line each ("Emblem — Elspeth, Sun's Champion: Creatures you control get +2/+2 ...",
@@ -10,4 +11,6 @@ message Event_EffectsChanged {
     }
 
     repeated string effects = 1;
+    // web#856: the parts of each effects line, one entry per line and in the same order.
+    repeated EffectStaticInfo effect_static_details = 2;
 }

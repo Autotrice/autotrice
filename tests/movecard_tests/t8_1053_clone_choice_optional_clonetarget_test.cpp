@@ -7,6 +7,7 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
@@ -153,6 +154,7 @@ TEST_F(T81053CloneChoiceOptionalClonetargetTest, ChosenStaysAndOthersBecomeCopie
     EffectPlan plan;
     ASSERT_EQ(handler->plan(rules::ScriptAbility::parse(kLine), ctx, plan).toStdString(), std::string());
     ASSERT_EQ(plan.effects.size(), 2);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     GameEventStorage ges;
     QList<ResolveUndoStep> steps;
     for (auto &e : plan.effects) {
@@ -163,8 +165,12 @@ TEST_F(T81053CloneChoiceOptionalClonetargetTest, ChosenStaysAndOthersBecomeCopie
     EXPECT_TRUE(myr->getCopyOf().isEmpty());
     EXPECT_TRUE(theirs->getCopyOf().isEmpty()); // not YouCtrl
     for (int i = steps.size() - 1; i >= 0; --i) {
-        handler->undo(game, steps[i], ges);
+        EXPECT_TRUE(handler->checkUndo(game, steps[i]).isEmpty());
     }
+    QString reason;
+    ASSERT_TRUE(
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game)).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
     EXPECT_TRUE(giant->getCopyOf().isEmpty());
 }

@@ -7,6 +7,7 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
@@ -319,11 +320,15 @@ TEST_F(T8506Test, BladeCopyUndoPutsTheCopyStateBack)
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *giant = put(players[1], "Test Giant");
     blade->setParentCard(bear);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     QList<ResolveUndoStep> steps;
     copyWhileAttached(*this, blade, bear, giant, steps);
     ASSERT_TRUE(bear->isTempCopy());
-    GameEventStorage ges;
-    EffectHandlerRegistry::instance().find("Clone")->undo(game, steps.first(), ges);
+    EXPECT_TRUE(EffectHandlerRegistry::instance().find("Clone")->checkUndo(game, steps.first()).isEmpty());
+    QString reason;
+    ASSERT_TRUE(
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game)).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
     EXPECT_FALSE(bear->isTempCopy());
     EXPECT_FALSE(bear->getTempCopyDuration().tiedToSource());

@@ -6,6 +6,7 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
@@ -224,6 +225,7 @@ TEST_F(FramedCloneTest, DeceiverRevealedLibraryCardIsCopiedByTheImprintedCreatur
                   .toStdString(),
               std::string());
     ASSERT_EQ(plan.effects.size(), 1);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     QList<ResolveUndoStep> steps;
     GameEventStorage ges;
     for (const auto &effect : plan.effects) {
@@ -232,7 +234,11 @@ TEST_F(FramedCloneTest, DeceiverRevealedLibraryCardIsCopiedByTheImprintedCreatur
     EXPECT_EQ(bear->getCopyOf(), QString("Test Giant"));
     EXPECT_TRUE(bear->isTempCopy());
     ASSERT_EQ(steps.size(), 1);
-    EffectHandlerRegistry::instance().find("Clone")->undo(game, steps.first(), ges);
+    EXPECT_TRUE(EffectHandlerRegistry::instance().find("Clone")->checkUndo(game, steps.first()).isEmpty());
+    QString reason;
+    ASSERT_TRUE(
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game)).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
 }
 

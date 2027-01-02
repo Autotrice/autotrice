@@ -6,6 +6,7 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_abstract_player.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -272,6 +273,7 @@ TEST_F(StickerPutTest, ResolveAndUndoFindTheSheetInTheSideboard)
     Chain chain;
     ASSERT_TRUE(planLink(chain, bear, QStringLiteral("Defined$ Self"), QStringLiteral("STK2")).isEmpty());
     ASSERT_EQ(chain.plan.effects.size(), 1);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     QList<ResolveUndoStep> steps;
     GameEventStorage ges;
     chain.plan.effects[0]->execute(ges, steps);
@@ -282,8 +284,10 @@ TEST_F(StickerPutTest, ResolveAndUndoFindTheSheetInTheSideboard)
 
     const EffectHandler *handler = EffectHandlerRegistry::instance().find(QStringLiteral("PutSticker"));
     EXPECT_TRUE(handler->checkUndo(game, steps[0]).isEmpty());
-    GameEventStorage undoGes;
-    handler->undo(game, steps[0], undoGes);
+    QString reason;
+    ASSERT_TRUE(
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game)).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_TRUE(bear->getStickers().isEmpty());
     EXPECT_FALSE(sheet->getStickers().contains(QStringLiteral("STK2")));
     EXPECT_EQ(tickets(), 5);
@@ -300,9 +304,11 @@ TEST_F(StickerPutTest, BounceUndoRestoresTheStickerAndPutStickerStillUndoes)
 
     Chain chain;
     ASSERT_TRUE(planLink(chain, bear, QStringLiteral("Defined$ Self"), QStringLiteral("STK1")).isEmpty());
+    const gamestate::GameStateSnapshot beforePut = gamestate::GameStateSnapshot::capture(game);
     QList<ResolveUndoStep> steps;
     GameEventStorage ges;
     chain.plan.effects[0]->execute(ges, steps);
+    const gamestate::GameStateSnapshot afterPut = gamestate::GameStateSnapshot::capture(game);
     ASSERT_EQ(steps.size(), 1);
     ASSERT_EQ(bear->getStickers().size(), 1);
 
@@ -330,8 +336,8 @@ TEST_F(StickerPutTest, BounceUndoRestoresTheStickerAndPutStickerStillUndoes)
 
     const EffectHandler *handler = EffectHandlerRegistry::instance().find(QStringLiteral("PutSticker"));
     EXPECT_TRUE(handler->checkUndo(game, steps[0]).isEmpty());
-    GameEventStorage putUndoGes;
-    handler->undo(game, steps[0], putUndoGes);
+    QString reason;
+    ASSERT_TRUE(gamestate::GameStateDelta::diff(beforePut, afterPut).reconcile(game, &reason)) << reason.toStdString();
     EXPECT_TRUE(bear->getStickers().isEmpty());
 }
 
@@ -393,15 +399,17 @@ TEST_F(StickerPutTest, UndoFindsAStolenPermanentInItsControllersZone)
 
     Chain chain;
     ASSERT_TRUE(planLink(chain, bear, QStringLiteral("Defined$ Self"), QStringLiteral("STK1")).isEmpty());
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     QList<ResolveUndoStep> steps;
     GameEventStorage ges;
     chain.plan.effects[0]->execute(ges, steps);
+    const gamestate::GameStateSnapshot after = gamestate::GameStateSnapshot::capture(game);
     ASSERT_EQ(steps.size(), 1);
     // The step names the zone holder (the controller), not a changed owner field.
     bear->setOwnerPlayerId(players[1]->getPlayerId());
     const EffectHandler *handler = EffectHandlerRegistry::instance().find(QStringLiteral("PutSticker"));
     EXPECT_TRUE(handler->checkUndo(game, steps[0]).isEmpty());
-    GameEventStorage undoGes;
-    handler->undo(game, steps[0], undoGes);
+    QString reason;
+    ASSERT_TRUE(gamestate::GameStateDelta::diff(before, after).reconcile(game, &reason)) << reason.toStdString();
     EXPECT_TRUE(bear->getStickers().isEmpty());
 }

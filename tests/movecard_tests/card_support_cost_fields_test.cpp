@@ -199,6 +199,7 @@ TEST_F(CardSupportCostFieldsTest, ATapForManaSacrificeOptionHasParts)
     EXPECT_EQ(option.sacrifice_cost_parts(0).kind(), ServerInfo_CostPart::SACRIFICE);
     EXPECT_EQ(option.sacrifice_cost_parts(0).selector(), "Creature");
     EXPECT_EQ(option.sacrifice_cost_parts(0).text(), "Sacrifice a creature");
+    EXPECT_EQ(option.sacrifice_cost_parts(0).selector_text(), "creature");
 }
 
 } // namespace
