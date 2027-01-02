@@ -1,4 +1,4 @@
-// M2-3: player keywords from statics with You/Player subjects: `You,Creature.YouCtrl` hexproof/shroud/protection and
+// Player keywords from statics with You/Player subjects: `You,Creature.YouCtrl` hexproof/shroud/protection and
 // `AddKeyword$ UntapAdjust:<sel>:<n>` on players. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

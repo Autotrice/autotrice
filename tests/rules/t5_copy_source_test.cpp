@@ -1,4 +1,4 @@
-// T5B-COPY-SOURCE: a copy names what it copies through the link that ran before it (`Defined$ Targeted`), and a
+// A copy names what it copies through the link that ran before it (`Defined$ Targeted`), and a
 // parameterized keyword the keyword machinery grants is a readable copy exception. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -45,8 +45,8 @@ TEST(CopySource, AParameterizedKeywordTheKeywordMachineryGrantsIsRead)
     EXPECT_FALSE(reasons("AB$ CopyPermanent | Defined$ TriggeredCardLKICopy | AddKeywords$ Ward:2", scope).isEmpty());
 }
 
-// A populate copies with no exceptions, so pumped keywords stay manual: the handler refuses them (#2290). Only Haste on
-// a token that leaves at the next end step is applied, as a buff on the token (#2680).
+// A populate copies with no exceptions, so pumped keywords stay manual: the handler refuses them. Only Haste on
+// a token that leaves at the next end step is applied, as a buff on the token.
 TEST(CopySource, PopulateWithPumpedKeywordsStaysManual)
 {
     EXPECT_TRUE(reasons("DB$ CopyPermanent | Populate$ True | PumpKeywords$ Haste | AtEOT$ Sacrifice").isEmpty());

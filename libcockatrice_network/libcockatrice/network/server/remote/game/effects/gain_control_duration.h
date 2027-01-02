@@ -7,7 +7,7 @@ class GameEventStorage;
 namespace effecthandlers
 {
 
-/// GAINCONTROL-DURATION: gives back every permanent taken "for as long as" its source stays (`LoseControl$ LeavesPlay`,
+/// Gives back every permanent taken "for as long as" its source stays (`LoseControl$ LeavesPlay`,
 /// `LoseControl`, `Untap`) whose source has left the battlefield, changed controller or untapped. Called from
 /// Server_Game::recomputeStatics, so it runs after every command and turn step. Moves go into @p ges.
 void endGainedControlWhileSource(Server_Game &game, GameEventStorage &ges);

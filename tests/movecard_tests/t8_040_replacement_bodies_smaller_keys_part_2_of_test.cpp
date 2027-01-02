@@ -1,5 +1,5 @@
 /** @file t8_040_replacement_bodies_smaller_keys_part_2_of_test.cpp
- *  @brief T8-040: `Event$ GameWin | Layer$ CantHappen` is read as the can't-win shield, like the GameLoss can't-lose
+ *  @brief `Event$ GameWin | Layer$ CantHappen` is read as the can't-win shield, like the GameLoss can't-lose
  *         shield, and the life-end handler drops a shielded player from the winners of a WinsGame effect. Scripts are
  *         made-up cards.
  *  @ingroup Tests

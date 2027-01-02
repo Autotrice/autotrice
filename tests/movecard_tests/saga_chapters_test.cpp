@@ -1,5 +1,5 @@
 /** @file saga_chapters_test.cpp
- *  @brief Saga chapters offered when a lore counter reaches them (SAGA-S2).
+ *  @brief Saga chapters offered when a lore counter reaches them.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -265,7 +265,7 @@ const char *kScripts[][2] = {
      "Permanent.inZoneBattlefield,Player | ReplaceWith$ HalfCounters\n"
      "SVar:HalfCounters:DB$ ReplaceCounter | ValidSource$ Opponent | Amount$ Y\n"
      "SVar:Y:ReplaceCount$CounterNum/HalfDown\n"},
-    // Urza's Saga's chapters under another name (#2074, #2075).
+    // Urza's Saga's chapters under another name.
     {"construct_saga",
      "Name:Test Construct Saga\nManaCost:no cost\nTypes:Enchantment Land Saga\n"
      "K:Chapter:3:Animate1,Animate2,Tutor\n"
@@ -785,7 +785,7 @@ TEST_F(SagaChaptersTest, TheMainPhaseAddsALoreCounterOnlyToSagasWithChaptersLeft
     EXPECT_TRUE(offers(players[1]).isEmpty());
 }
 
-// #4451: the turn's lore counter is a turn-based action, not an effect (CR 714.3c, 703.4f, 609.1), so Doubling Season
+// The turn's lore counter is a turn-based action, not an effect (CR 714.3c, 703.4f, 609.1), so Doubling Season
 // ("if an effect would put") leaves it alone. Vorinclex ("if an opponent would put") doesn't care who or what puts it.
 TEST_F(SagaChaptersTest, TheTurnsLoreCounterMeetsOnlyTheLinesAboutMoreThanEffects)
 {
@@ -872,7 +872,7 @@ TEST_F(SagaChaptersTest, TheMainPhaseAddsALoreCounterToASagaWhoseCountersWereAll
     for (Server_Card *token : offers(players[0])) {
         zone(players[0], ZoneNames::STACK)->removeCard(token);
     }
-    // Another card's ability removes the counter (webatrice#195): 0 lore, the counter entry gone.
+    // Another card's ability removes the counter: 0 lore, the counter entry gone.
     ASSERT_EQ(setLore(players[0], saga, 0), Response::RespOk);
     ASSERT_EQ(lore(saga), 0);
     ASSERT_TRUE(offers(players[0]).isEmpty());
@@ -1364,7 +1364,7 @@ TEST_F(SagaChaptersTest, WithAutomationOffNothingIsOfferedOrAnnounced)
     EXPECT_EQ(noticeCount(Event_GameLogNotice::SBA_SAGA_SACRIFICE), 0);
 }
 
-// SAGA-DFC: the last chapter of a double-faced Saga exiles it and returns it transformed.
+// The last chapter of a double-faced Saga exiles it and returns it transformed.
 
 /// Enters @p name, adds two lore counters, and returns the offered token of the last chapter (chapter II).
 #define SAGA_TO_LAST_CHAPTER(name, saga, chapter)                                                                      \
@@ -1449,7 +1449,7 @@ TEST_F(SagaChaptersTest, ABindingSagasChaptersRunInOrderAndItIsSacrificedAfterTh
     EXPECT_EQ(lore(saga), 1);
     ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
     Server_Card *chapter = offers(players[0])[0];
-    // Without an arrow the chapter asks for its target (OFFER-TARGET). Its own Saga is not an option: the target
+    // Without an arrow the chapter asks for its target. Its own Saga is not an option: the target
     // must be a nonland permanent an opponent controls, so it never destroys the Saga itself.
     int options = 0;
     ASSERT_NE(resolveAsking(players[0], chapter, &options), 0u);
@@ -1524,7 +1524,7 @@ TEST_F(SagaChaptersTest, ABindingSagaWithAutomationOffOffersNothingAndManualLore
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
-// #2074: chapter II's Animate gives the Saga "{2}, {T}: create a Construct token". The client lists it by asking for
+// Chapter II's Animate gives the Saga "{2}, {T}: create a Construct token". The client lists it by asking for
 // the permanent's abilities with its card id, activates it by key, and the server pays {2} and the tap, then makes the
 // token.
 TEST_F(SagaChaptersTest, AnUrzaStyleChapterTwoGrantsATokenAbilityThatActivatesPaysAndUndoes)
@@ -1575,7 +1575,7 @@ TEST_F(SagaChaptersTest, AnUrzaStyleChapterTwoGrantsATokenAbilityThatActivatesPa
         }
     }
     ASSERT_NE(ability, nullptr);
-    // pay_cost pays a granted ability's {T} too, not only its mana (#2737).
+    // pay_cost pays a granted ability's {T} too, not only its mana.
     EXPECT_TRUE(saga->getTapped()) << "{T} is paid";
     EXPECT_EQ(manaOf(players[0], QLatin1Char('C')), 0) << "{2} is paid";
 
@@ -1588,7 +1588,7 @@ TEST_F(SagaChaptersTest, AnUrzaStyleChapterTwoGrantsATokenAbilityThatActivatesPa
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, constructName), 0) << "undo takes the token back";
 }
 
-// #2075: chapter III searches the library for an artifact card with mana cost {0} or {1} (`ManaCost0` / `ManaCost1`).
+// Chapter III searches the library for an artifact card with mana cost {0} or {1} (`ManaCost0` / `ManaCost1`).
 TEST_F(SagaChaptersTest, AnUrzaStyleChapterThreeSearchesForAZeroOrOneCostArtifact)
 {
     startGame();
@@ -1622,7 +1622,7 @@ TEST_F(SagaChaptersTest, AnUrzaStyleChapterThreeSearchesForAZeroOrOneCostArtifac
     EXPECT_EQ(countNamed(players[0], ZoneNames::DECK, picked), 1);
 }
 
-// OFFER-TARGET (webatrice #129): Binding the Old Gods, automation on.
+// Binding the Old Gods, automation on.
 class OfferTargetTest : public SagaChaptersTest
 {
 protected:

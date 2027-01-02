@@ -1,5 +1,5 @@
 /** @file storm_test.cpp
- *  @brief KW-STORM (CR 702.40a): `K:Storm` copies the spell once per other spell cast earlier this turn by any player,
+ *  @brief CR 702.40a: `K:Storm` copies the spell once per other spell cast earlier this turn by any player,
  *         counted when the storm spell is cast. Made-up cards and a real Forge storm script (Grapeshot); zero prior
  *         spells, several, copies and their targets, undo, opponents' spells, a spell cast in response to the trigger,
  *         and automation off.

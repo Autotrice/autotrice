@@ -16,7 +16,7 @@ namespace rules
 {
 
 /**
- * GOAD-STATIC: `S:Mode$ Continuous | Goad$ True` ("enchanted creature ... is goaded"). The affected creatures are
+ * `S:Mode$ Continuous | Goad$ True` ("enchanted creature ... is goaded"). The affected creatures are
  * goaded by the static's controller for as long as the static applies; the server reads the line on every combat check
  * and stores nothing. Only `Goad$ True` is read: the other keys on the line (P/T, keywords) are their own readers'.
  */

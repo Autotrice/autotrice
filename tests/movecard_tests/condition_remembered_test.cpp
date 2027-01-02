@@ -1,5 +1,5 @@
 /** @file condition_remembered_test.cpp
- *  @brief Effect | RememberObjects$ Targeted keeps the parent link's target (F1, was `targets:none`); with
+ *  @brief Effect | RememberObjects$ Targeted keeps the parent link's target (was `targets:none`); with
  *         automation off nothing is applied. Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -51,12 +51,12 @@ using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // F1: the Effect link after a targeted Pump keeps the Pump's target and buffs only it.
+    // The Effect link after a targeted Pump keeps the Pump's target and buffs only it.
     {"chain", "Name:Test Chain\nManaCost:1 G\nTypes:Sorcery\n"
               "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ 1 | SubAbility$ DBFx\n"
               "SVar:DBFx:DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ Big | Duration$ EndOfTurn\n"
               "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
-    // DR2g: RememberDamaged$ True fills the chain's Remembered list with the permanents the link damaged.
+    // RememberDamaged$ True fills the chain's Remembered list with the permanents the link damaged.
     {"hit", "Name:Test Hit\nManaCost:R\nTypes:Instant\n"
             "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1 | RememberDamaged$ True | SubAbility$ DBPump\n"
             "SVar:DBPump:DB$ Pump | Defined$ Remembered | NumAtt$ 3 | NumDef$ 3 | SubAbility$ DBClean\n"
@@ -66,7 +66,7 @@ const char *kScripts[][2] = {
      "A:SP$ DamageAll | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | RememberDamaged$ True | SubAbility$ DBPump\n"
      "SVar:DBPump:DB$ Pump | Defined$ Remembered | NumAtt$ 1 | NumDef$ 1 | SubAbility$ DBClean\n"
      "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"},
-    // F3-5: the first ability remembers a card onto the permanent; the second one's gate reads that stored
+    // The first ability remembers a card onto the permanent; the second one's gate reads that stored
     // memory in a later resolve, where this resolve's RememberedCards has no producer.
     {"recall", "Name:Test Recall\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ ChangeZone | Cost$ T | Origin$ Graveyard | Destination$ Exile | ChangeType$ Creature | "

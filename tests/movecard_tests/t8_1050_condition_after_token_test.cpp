@@ -1,5 +1,5 @@
 /** @file t8_1050_condition_after_token_test.cpp
- *  @brief t8-1050: a Token link does not disturb a Self-only counter gate that follows it (Edgar Markov's Coffin);
+ *  @brief A Token link does not disturb a Self-only counter gate that follows it (Edgar Markov's Coffin);
  *  a gate that also reads a second count a token can change stays refused. Made-up scripts only.
  *  @ingroup Tests
  */
@@ -100,7 +100,7 @@ QStringList reasonsOf(ScriptedServer &server, const QString &name)
 TEST_F(T81050ConditionAfterTokenTest, ASelfCounterTestIsNotBlamedOnAToken)
 {
     // The Token before the counter test does not disturb it; the guarded PutCounter/RemoveCounter/SetState chain is
-    // supported (#3622), so neither it nor the Token leaves a condition:after- refusal.
+    // supported, so neither it nor the Token leaves a condition:after- refusal.
     const QStringList reasons = reasonsOf(server, "Test Coffin");
     EXPECT_FALSE(reasons.contains(QStringLiteral("condition:after-token"))) << reasons.join(' ').toStdString();
     EXPECT_FALSE(reasons.contains(QStringLiteral("condition:after-putcounter"))) << reasons.join(' ').toStdString();

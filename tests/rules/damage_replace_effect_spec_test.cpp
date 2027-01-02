@@ -1,4 +1,4 @@
-// C3a: Event$ DamageDone | ReplaceWith$ <DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self>: a permanent's
+// Event$ DamageDone | ReplaceWith$ <DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self>: a permanent's
 // "damage that would be dealt to you [and other permanents you control] is dealt to CARDNAME instead" line.
 // Scripts are made-up cards.
 
@@ -110,7 +110,7 @@ TEST(DamageReplaceEffectSpecTest, RedirectDoesNotVetoTheFace)
                        "DamageTarget$ Self"),
         kSelfBody);
     EXPECT_FALSE(checkSupport(script.faces[0]).vetoedByReplacement);
-    // t6-repl-dmg-redirect: a gate the server measures no longer vetoes the face.
+    // A gate the server measures no longer vetoes the face.
     const CardScript gated = card(
         QStringLiteral("R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DmgSelf | "
                        "DamageTarget$ Self | IsPresent$ Card.Self+untapped"),
@@ -129,7 +129,7 @@ TEST(DamageReplaceEffectSpecTest, GateOnAPermanentRedirectIsKeptForTheServer)
     EXPECT_TRUE(spec.damageRedirect().filter.condition.isSupported());
 }
 
-// RX3: an Effect's once-only `DamageDone` line whose ReplaceEffect body sends the damage to a player, then the
+// An Effect's once-only `DamageDone` line whose ReplaceEffect body sends the damage to a player, then the
 // self-exile tail. Made-up SVars.
 #include <libcockatrice/rules/effects/effect_static.h>
 

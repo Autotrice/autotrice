@@ -1,4 +1,4 @@
-// Zone-move replacements: moveVerdict and automatedMove, split out of effect_support.cpp (#4657).
+// Zone-move replacements: moveVerdict and automatedMove, split out of effect_support.cpp.
 
 #include "effect_support_move_verdict.h"
 
@@ -186,7 +186,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         return verdict;
     }
     const bool toGraveyard = destination == QLatin1String("Graveyard");
-    // C1-1: with a scope active, no replacement line anywhere in these events means neither scan below can find one.
+    // With a scope active, no replacement line anywhere in these events means neither scan below can find one.
     bool noReplacementForEvents = false;
     if (!players.isEmpty() && players.first()->getGame()) {
         if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(players.first()->getGame(), library)) {
@@ -194,8 +194,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             noReplacementForEvents = (rules::ReplacementSpec::MoveEvent & cache->replacementEventsMask) == 0;
         }
     }
-    // F2-5: every line that would send the card somewhere (CR 616.1: all in class 5, each applies to the move and
-    // replaces it, so each gives one result); equal results count once. A Moved body (S2a1) applies to any move its
+    // Every line that would send the card somewhere (CR 616.1: all in class 5, each applies to the move and
+    // Replaces it, so each gives one result); equal results count once. A Moved body applies to any move its
     // line matches, a graveyard redirect only to a move to a graveyard.
     QList<MoveChoice> results;
     auto addResult = [&results, &verdict](
@@ -240,7 +240,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         result.controllerId = controllerId;
         results.append(result);
     };
-    // DISCARD-LIBRARY: the holder of an optional line that applies; the owner may decline it (the card then goes to the
+    // The holder of an optional line that applies; the owner may decline it (the card then goes to the
     // graveyard).
     const Server_Card *optionalHolder = nullptr;
     // One replacement line held by @p holder (a permanent, or for an effect the card whose script made it) that
@@ -292,7 +292,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             }
         }
         if (body && spec.moveBody().castMayPlay) {
-            // CAST-VIA-MAYPLAY: the line applies to the spell only when this holder's own play permission let it be
+            // The line applies to the spell only when this holder's own play permission let it be
             // cast ("a spell cast this way"): the cast's noted sources name the granting permanents and Effects.
             Server_Game *castGame = p ? p->getGame() : nullptr;
             const QList<const Server_Card *> sources =
@@ -330,12 +330,12 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                 facts.ownerId = affectedOwner->getPlayerId();
             }
             if (validCard.readsDamagedBy()) {
-                // DAMAGED-BY: this turn's damage history, with the line's holder as `Self` and the remembered
+                // This turn's damage history, with the line's holder as `Self` and the remembered
                 // cards (an Effect-held line) read by `Remembered`.
                 serverrules::fillDamagedByFacts(facts, library, p->getGame(), affected, -1, holder, -1, remembered);
             }
             if (fromEffect) {
-                // EFFECT-REMEMBERED: `ValidCard$ <Type>.IsRemembered` is judged against the effect's own set.
+                // `ValidCard$ <Type>.IsRemembered` is judged against the effect's own set.
                 facts.rememberedKnown = true;
                 facts.isRemembered = remembered && remembered->contains(affected);
             }
@@ -425,7 +425,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             }
         }
     }
-    // FX-REPL: the replacement lines of resolved Effects count beside the permanents' own.
+    // The replacement lines of resolved Effects count beside the permanents' own.
     if (!noReplacementForEvents && !players.isEmpty() && players.first()->getGame()) {
         for (const serverrules::EffectReplacementSource &source :
              serverrules::effectReplacementSources(players.first()->getGame(), library)) {
@@ -437,7 +437,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             }
         }
     }
-    // CAST-VIA-MAYPLAY: the resolving spell's own Moved lines read the stack move (Eelectrocute: "if you cast it
+    // The resolving spell's own Moved lines read the stack move (Eelectrocute: "if you cast it
     // this way and it would be put into your graveyard, exile it instead"). The spell is not a battlefield permanent
     // and holds no Effect, so the scans above never reach its face.
     if (affected && affectedController && origin == QLatin1String("Stack") && affected->getZone() &&
@@ -453,7 +453,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             }
         }
     }
-    // DISCARD-BATTLEFIELD (Dodecapod): "if a spell or ability an opponent controls causes you to discard CARDNAME, put
+    // Dodecapod: "if a spell or ability an opponent controls causes you to discard CARDNAME, put
     // it onto the battlefield instead". Only an effect discard by the card's opponent replaces; a cost, a cleanup or
     // cycling discard, or the owner's own effect, does not. The server can't enter the card from a discard step yet,
     // so a discard that does match is refused (by hand) rather than sent to the graveyard.
@@ -474,7 +474,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         }
     }
     if (toGraveyard) {
-        // KW-MADNESS (CR 702.35a): a card with madness that would be discarded is exiled instead, the card's own
+        // CR 702.35a: a card with madness that would be discarded is exiled instead, the card's own
         // replacement from the hand. It differs from another exile in what its owner may do next (cast it).
         if (affected && origin == QLatin1String("Hand") && !affected->getFaceDown()) {
             const rules::CardFace *madnessFace = faceOf(library, affected);
@@ -483,11 +483,11 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                 addResult(affected, QString::fromLatin1(ZoneNames::EXILE), 0, true, false);
             }
         }
-        // ALT-S2: an unearthed permanent that would go to the graveyard is exiled instead (the card's own replacement).
+        // An unearthed permanent that would go to the graveyard is exiled instead (the card's own replacement).
         if (affected && affected->isUnearthed() && origin == QLatin1String("Battlefield")) {
             addResult(affected, QString::fromLatin1(ZoneNames::EXILE), 0, false, true);
         }
-        // DAMAGE-PARAMS: a permanent marked by `ReplaceDyingDefined$` (EndOfTurnBuff::exileIfDies, until end of turn),
+        // A permanent marked by `ReplaceDyingDefined$` (EndOfTurnBuff::exileIfDies, until end of turn),
         // one with a finality counter, or one granted "exile it instead" that would die is exiled instead. These are
         // not self-replacement effects (CR 616.1a): they rank with every other line.
         if (affected && affectedController && affectedController->getGame() && origin == QLatin1String("Battlefield")) {
@@ -573,7 +573,7 @@ AutomatedMoveResult automatedMove(const rules::CardScriptLibrary &library,
                     options.cycled, options.planFollowUp, options.causeControllerId, options.foundSearching);
     out.hadChoices = out.verdict.choices.size() >= 2;
 
-    // #4353: CantExile / CantSacrifice for a move of a permanent (a cost checks only the cost forms).
+    // CantExile / CantSacrifice for a move of a permanent (a cost checks only the cost forms).
     auto refuseIfProhibited = [&](bool checkSacrifice, bool checkExile) {
         if (!affected || origin != QLatin1String("Battlefield")) {
             return false;

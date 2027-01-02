@@ -1,5 +1,5 @@
 /** @file trigger_gates_test.cpp
- *  @brief TRIGGER-GATES-2: Phase triggers from the graveyard, "End Of Turn" spelling, Player.Opponent, and the werewolf
+ *  @brief Phase triggers from the graveyard, "End Of Turn" spelling, Player.Opponent, and the werewolf
  *         transform conditions (no spells / two or more spells cast last turn). Made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -92,12 +92,12 @@ const char *kScripts[][2] = {
                "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"bolt", "Name:Test Bolt\nManaCost:1\nTypes:Instant\nA:SP$ Draw | Cost$ 1 | Defined$ You | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    // H9a: an intervening-if on a counter count (`counters_LT2_AGE`) and on your team's creatures (`YourTeamCtrl`).
+    // An intervening-if on a counter count (`counters_LT2_AGE`) and on your team's creatures (`YourTeamCtrl`).
     {"sapling", "Name:Test Sapling\nManaCost:1\nTypes:Creature Treefolk\nPT:1/1\n"
                 "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
                 "IsPresent$ Card.Self+counters_LT2_AGE | Execute$ TrigDraw\n"
                 "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
-    // H9a: `attackedThisCombat` / `blockedThisCombat` read from the combat state at the end of combat step.
+    // `attackedThisCombat` / `blockedThisCombat` read from the combat state at the end of combat step.
     {"clockwork", "Name:Test Clockwork\nManaCost:1\nTypes:Artifact Creature Bird\nPT:2/2\n"
                   "T:Mode$ Phase | Phase$ EndCombat | ValidPlayer$ Player | TriggerZones$ Battlefield | "
                   "IsPresent$ Card.Self+attackedThisCombat,Card.Self+blockedThisCombat | Execute$ TrigDraw\n"
@@ -110,7 +110,7 @@ const char *kScripts[][2] = {
                "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
                "IsPresent$ Warrior.Other+YourTeamCtrl | Execute$ TrigDraw\n"
                "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
-    // P5c: CheckSVar$ on an AttackersDeclared trigger, read from the board when the attackers are confirmed.
+    // CheckSVar$ on an AttackersDeclared trigger, read from the board when the attackers are confirmed.
     {"wardrum", "Name:Test War Drum\nManaCost:1\nTypes:Artifact\n"
                 "T:Mode$ AttackersDeclared | AttackingPlayer$ You | CheckSVar$ X | SVarCompare$ GE2 | "
                 "Execute$ TrigDraw\n"
@@ -498,7 +498,7 @@ TEST_F(TriggerGatesTest, YourTeamCtrlReadsAsYourOwnCreatures)
     Server_Card *ally = put(players[0], "Test Squire");
     ASSERT_NE(ally, nullptr);
     toNextUpkeepOfPlayerZero();
-    // G1a: both Warriors' triggers share one grouped token (its source is the first), with a member each.
+    // Both Warriors' triggers share one grouped token (its source is the first), with a member each.
     EXPECT_EQ(offerCount(players[0], squire), 1) << "another Warrior you control";
     int members = 0;
     for (Server_Card *offer : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
@@ -557,7 +557,7 @@ TEST_F(TriggerGatesTest, AttackedOrBlockedThisCombatGatesTheEndOfCombatOffer)
     EXPECT_EQ(offerCount(players[1], bystander), 0) << "it did neither";
 }
 
-// P5c: an AttackersDeclared trigger's CheckSVar$ is measured when the attackers are confirmed.
+// An AttackersDeclared trigger's CheckSVar$ is measured when the attackers are confirmed.
 TEST_F(TriggerGatesTest, AttackersDeclaredCheckSVarBelowTheGateOffersNothing)
 {
     startGame();

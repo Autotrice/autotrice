@@ -1,5 +1,5 @@
 /** @file etb_choose_refusal_spec_test.cpp
- *  @brief #4488: an "as this enters, ..." decision is asked or refused, never read as "no choice". Made-up cards.
+ *  @brief An "as this enters, ..." decision is asked or refused, never read as "no choice". Made-up cards.
  *  @ingroup Tests
  */
 

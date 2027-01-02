@@ -1,5 +1,5 @@
 /** @file t8_905_effect_phase_trigger_remembered_controls_server_test.cpp
- *  @brief t8-905: an Effect's Phase trigger on the player who controls a remembered card. Made-up cards.
+ *  @brief An Effect's Phase trigger on the player who controls a remembered card. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -73,7 +73,7 @@ const char *kScripts[][2] = {
                   "True\nSVar:Go:DB$ Animate | Defined$ Remembered | staticAbilities$ Must | Duration$ "
                   "UntilEndOfCombat | SubAbility$ Gone\nSVar:Must:Mode$ MustAttack | ValidCreature$ Card.Self\n"
                   "SVar:Gone:DB$ ChangeZone | Origin$ Command | Destination$ Exile | Defined$ Self\n"},
-    // t8-934, Ugin, the Ineffable's +1: a face-down exile, a Spirit, and an Effect that returns the card when the
+    // Ugin, the Ineffable's +1: a face-down exile, a Spirit, and an Effect that returns the card when the
     // Spirit leaves and lets the controller look at the card meanwhile.
     {"test ugin",
      "Name:Test Ugin\nManaCost:1 U\nTypes:Artifact\nA:AB$ Dig | Cost$ 0 | Defined$ You | DigNum$ 1 | ChangeNum$ All | "
@@ -289,7 +289,7 @@ TEST_F(T8905ServerTest, NoEndOnceTheRememberedCardLeft)
     EXPECT_EQ(game->getEffectStatics().size(), 1) << "nobody controls the remembered card any more";
 }
 
-// t8-934: Ugin's +1. Returns the exiled card (still in exile) and the Spirit; the spell has resolved.
+// Ugin's +1. Returns the exiled card (still in exile) and the Spirit; the spell has resolved.
 struct UginRun
 {
     Server_Card *spirit = nullptr;

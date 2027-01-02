@@ -1,5 +1,5 @@
 /** @file targets_none_fight_test.cpp
- *  @brief A1: targets:none in fight.cpp: A1: targets:none in fight.cpp
+ *  @brief Targets:none in fight.cpp
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

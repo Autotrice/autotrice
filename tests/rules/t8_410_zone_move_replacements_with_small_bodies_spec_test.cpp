@@ -1,7 +1,7 @@
-// T8-410: Zone-move replacements with small bodies. A Moved line whose ReplaceWith$ body is a plain
+// Zone-move replacements with small bodies. A Moved line whose ReplaceWith$ body is a plain
 // `DB$ ChangeZone | Defined$ ReplacedCard` that only re-buckets the moved card is the card's own zone-move
 // replacement. The subject `Card.CastSa Spell.MayPlaySource` names a spell cast through a play permission, which
-// the move verdict judges against the cast's sources (CAST-VIA-MAYPLAY): it is not a card selector.
+// the move verdict judges against the cast's sources: it is not a card selector.
 // The scripts here are made-up cards shaped like the real ones (Bösium Strip and friends).
 
 #include <gtest/gtest.h>

@@ -1,4 +1,4 @@
-// TRAIN-T6-EFFECT-REMEMBER-OBJECTS-B: the TargetOnly link keeps its own targets as imprinted, so a later link of the
+// The TargetOnly link keeps its own targets as imprinted, so a later link of the
 // same resolve reads them as `Defined$ Imprinted`. Only the forms the server can keep are read; a player target or an
 // unread form stays manual with the link's own reason. Scripts are made-up cards.
 

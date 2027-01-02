@@ -1,5 +1,5 @@
 /** @file spawner_refs_test.cpp
- *  @brief A5: `ControlledBy Spawner>TriggeredDefendingPlayer` in a reflexive trigger's Execute reads the players the
+ *  @brief `ControlledBy Spawner>TriggeredDefendingPlayer` in a reflexive trigger's Execute reads the players the
  *         trigger that spawned it carried. A plain trigger has no spawner, so the same filter stays manual.
  *         Scripts are made-up cards.
  *  @ingroup Tests
@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_trigger_event.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"

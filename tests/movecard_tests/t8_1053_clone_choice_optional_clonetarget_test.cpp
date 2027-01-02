@@ -1,6 +1,6 @@
 /** @file t8_1053_clone_choice_optional_clonetarget_test.cpp
- *  @brief t8-1053: Clone API: ChoiceOptional$, CloneTarget$ Valid, ExcludeChosen$ (Brudiclad, Telchor Engineer + 4):
- * t8-1053: Clone API: ChoiceOptional$, CloneTarget$ Valid, ExcludeChosen$ (Brudiclad, Telchor Engineer + 4) Uses
+ *  @brief Clone API: ChoiceOptional$, CloneTarget$ Valid, ExcludeChosen$ (Brudiclad, Telchor Engineer + 4):
+ * Clone API: ChoiceOptional$, CloneTarget$ Valid, ExcludeChosen$ (Brudiclad, Telchor Engineer + 4) Uses
  * made-up scripts only.
  *  @ingroup Tests
  */

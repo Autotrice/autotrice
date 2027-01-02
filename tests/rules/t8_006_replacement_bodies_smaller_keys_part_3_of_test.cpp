@@ -1,4 +1,4 @@
-// T8-006-REPLACEMENT-BODIES-SMALLER-KEYS (part 3 of 3): the body allow-list is keyed by event (one row per event,
+// The body allow-list is keyed by event (one row per event,
 // not one reader per SVar name), and a refused run chain is labelled by the first body API that fails. Made-up cards
 // only (Forge's syntax, no real card scripts).
 
@@ -60,8 +60,8 @@ TEST(T8_006ReplacementBodies, DamageDoneRowRunsTheDamageChain)
 
 TEST(T8_006ReplacementBodies, RefusalIsLabelledByTheFirstUnsupportedBodyApi)
 {
-    // Gift of Doom's shape: a TurnFaceUp line whose body attaches the card (the PutCounter body is read now, the
-    // T8-412 turn-face-up counters). The label is the body API (the smaller key), not the SVar name.
+    // Gift of Doom's shape: a TurnFaceUp line whose body attaches the card (the PutCounter body is read, including
+    // turn-face-up counters). The label is the body API (the smaller key), not the SVar name.
     const Parsed p =
         parseCard("Event$ TurnFaceUp | ValidCard$ Card.Self | ActiveZones$ Battlefield | ReplaceWith$ Body",
                   "DB$ Attach | Defined$ Self");
@@ -94,7 +94,7 @@ TEST(T8_006ReplacementBodies, AChainOutsideTheAllowListKeepsTheSVarLabel)
     EXPECT_FALSE(p.spec.bodySupported(p.face));
     EXPECT_TRUE(p.spec.firstUnsupportedBodyApi(p.face).isEmpty());
     EXPECT_EQ(p.spec.label, "Draw.Body");
-    // An event with no row takes no body at all (#2391), so there the body API is the reason.
+    // An event with no row takes no body at all, so there the body API is the reason.
     const Parsed untap =
         parseCard("Event$ Untap | ValidCard$ Card.Self | ReplaceWith$ Body", "DB$ GenericChoice | Choices$ OnlyOne");
     EXPECT_EQ(untap.spec.label, "Untap.GenericChoice");

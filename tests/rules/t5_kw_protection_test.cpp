@@ -1,5 +1,5 @@
 /** @file t5_kw_protection_test.cpp
- *  @brief t5b-kw-protection: ProtectionSpec reads the qualities a Forge Protection line names (a colour word,
+ *  @brief ProtectionSpec reads the qualities a Forge Protection line names (a colour word,
  *         ProtectionColor, a defined quality, the Spell base, player qualities), keeps a quality it can't evaluate
  *         Unknown rather than wrong, and a trailing exception exempts only the source it names.
  *  @ingroup Tests

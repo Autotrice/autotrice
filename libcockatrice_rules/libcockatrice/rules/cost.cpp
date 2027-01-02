@@ -501,14 +501,47 @@ Cost Cost::withX(int x) const
             p.raw = p.raw.left(open + 1) + inside + p.raw.mid(close);
         }
     }
-    for (ManaShard &s : out.mana.shards) {
-        if (s.kind == ManaShard::X) {
+    QList<ManaShard> shards;
+    for (ManaShard s : out.mana.shards) {
+        if (s.kind != ManaShard::X) {
+            shards.append(s);
+        } else if (xColors.isEmpty()) {
             s.kind = ManaShard::Generic;
             s.generic = amount;
             s.text = text;
+            shards.append(s);
+        } else {
+            s.kind = xColors.size() == 1 ? ManaShard::Colored : ManaShard::Hybrid;
+            s.generic = 0;
+            s.colors = xColors;
+            s.text = xColors;
+            s.fromRestrictedX = true;
+            for (int i = 0; i < amount; ++i) {
+                shards.append(s);
+            }
         }
     }
+    out.mana.shards = shards;
     return out;
+}
+
+QString xColorLetters(const QString &value)
+{
+    QString found;
+    for (const QString &raw : value.split(QLatin1Char(','))) {
+        const int index = wubrgIndexCi(raw.trimmed());
+        if (index < 0) {
+            return {};
+        }
+        found.append(wubrgLetters().at(index));
+    }
+    QString ordered;
+    for (const QChar letter : wubrgLetters()) {
+        if (found.contains(letter)) {
+            ordered.append(letter);
+        }
+    }
+    return ordered.size() <= 2 ? ordered : QString();
 }
 
 Cost Cost::plus(const Cost &extra, int times) const
@@ -628,7 +661,7 @@ QStringList Cost::unsupportedReasons(bool allowRollDice) const
         } else if (cls.kind == CostPartKind::RevealHand) {
             add(QStringLiteral("cost:Reveal")); // nothing shows the hand to the opponents yet (CR 701.20a): manual
         } else if (p.loyaltyDelta().has_value() || p.isLoyaltyX()) {
-            continue; // PW-LOYALTY (and LOYALTY-X): CostPayer moves the loyalty counters itself
+            continue; // Loyalty (and loyalty X): CostPayer moves the loyalty counters itself
         } else if (p.isCountersAll()) {
             continue; // CostPayer removes every counter of the type from the source and records how many
         } else if (allowRollDice && p.isRollDice()) {

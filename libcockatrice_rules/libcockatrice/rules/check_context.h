@@ -16,7 +16,7 @@
 namespace rules
 {
 
-/// What an effect family's check may read about the link it judges (#4656). `svars` and `scope` are null when the
+/// What an effect family's check may read about the link it judges. `svars` and `scope` are null when the
 /// caller has no face or offered trigger.
 struct CheckContext
 {

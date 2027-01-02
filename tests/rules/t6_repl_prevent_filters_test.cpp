@@ -1,6 +1,6 @@
 /** @file t6_repl_prevent_filters_test.cpp
- *  @brief t6-repl-prevent-filters: the holder's chosen type / colour as a `ValidSource$` filter on a
- *         `Event$ DamageDone | Prevent$ True` line (the second pass over t5b's prevention filters). Made-up scripts
+ *  @brief The holder's chosen type / colour as a `ValidSource$` filter on a
+ *         `Event$ DamageDone | Prevent$ True` line (prevention filters). Made-up scripts
  *         only.
  *  @ingroup Tests
  */
@@ -26,7 +26,7 @@ ReplacementSpec parseLine(const QString &line, const QMap<QString, QString> &sva
 }
 } // namespace
 
-// AURI-1: `Card.ChosenColor` is the holder's own colour choice, which the damage check passes on the holder's
+// `Card.ChosenColor` is the holder's own colour choice, which the damage check passes on the holder's
 // facts: an Effect's line can read it against the card whose script holds it (Avacyn, Guardian Angel).
 TEST(TrainT6ReplPreventFilters, ChosenColorSourceIsSupported)
 {
@@ -35,7 +35,7 @@ TEST(TrainT6ReplPreventFilters, ChosenColorSourceIsSupported)
     EXPECT_TRUE(spec.prevention().supported()) << spec.prevention().reasons.join(",").toStdString();
 }
 
-// CIRCLE-1: `Card.ChosenType+inZoneBattlefield` reads the holder's chosen creature type and that the source is on
+// `Card.ChosenType+inZoneBattlefield` reads the holder's chosen creature type and that the source is on
 // the battlefield (Circle of Solace).
 TEST(TrainT6ReplPreventFilters, ChosenTypeSourceIsSupported)
 {
@@ -54,7 +54,7 @@ TEST(TrainT6ReplPreventFilters, ChosenColorSourceOnAnEffectStaticIsSupported)
     EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
 }
 
-// Circle of Solace's line: a once-only shield whose body only exiles the Effect (RX1 keeps it as a plain
+// Circle of Solace's line: a once-only shield whose body only exiles the Effect (the parser keeps it as a plain
 // prevention).
 TEST(TrainT6ReplPreventFilters, ChosenTypeSourceOnAnEffectStaticIsSupported)
 {

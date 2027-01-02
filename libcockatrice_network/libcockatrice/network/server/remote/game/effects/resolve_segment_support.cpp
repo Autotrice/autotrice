@@ -16,7 +16,7 @@ using namespace resolveinternal;
 namespace
 {
 
-/// KW-PARADIGM (CR 702.192a): makes the rest-of-game effect that offers @p controller a free copy of a spell named
+/// CR 702.192a: makes the rest-of-game effect that offers @p controller a free copy of a spell named
 /// like @p name at each of their first main phases, unless they already have one for that name. It belongs to the
 /// player and the name, not to a card: it outlives the exiled card, and a second copy does not add another. Returns
 /// the id of the new effect, or -1 when there was nothing to make.
@@ -46,7 +46,7 @@ int armParadigm(Server_Game *game,
     return game->addEffectStatic(entry);
 }
 
-/// T8-816: @p selector with the controller terms (`RememberedPlayerCtrl`, `YouCtrl` ...) left out, so it reads as a
+/// @p selector with the controller terms (`RememberedPlayerCtrl`, `YouCtrl` ...) left out, so it reads as a
 /// superset that no controller can narrow: the lands a basic-land move takes are judged on every board.
 QString selectorWithoutControllers(const QString &selector)
 {
@@ -73,7 +73,7 @@ QString selectorWithoutControllers(const QString &selector)
 namespace resolveinternal
 {
 
-/// T8-816: whether the basic lands a ChangeZoneAll @p move takes off the battlefield
+/// Whether the basic lands a ChangeZoneAll @p move takes off the battlefield
 /// (rules::linkfacts::basicLandsMoved) include a card @p selector (a Sacrifice's SacValid$ or a count's selector)
 /// matches or might match. The parser let the link by because the selector asks for a colour or another land type; a
 /// land that is that colour, or has both types, is read here from the board as it stands, and a selector the server
@@ -101,7 +101,7 @@ bool basicLandMoveTouches(Server_Game *game,
     return false;
 }
 
-/// C1-6/C1-10: whether a link reads, draws from or changes a library (a Dig body then can't trust the real top cards).
+/// Whether a link reads, draws from or changes a library (a Dig body then can't trust the real top cards).
 bool linkTouchesLibrary(const rules::ScriptAbility &other)
 {
     static const QSet<QString> libraryApis = {"Draw",          "Mill",          "Dig",
@@ -123,7 +123,7 @@ bool readsCardDamageSource(const rules::ScriptAbility &link)
             source == QLatin1String("Imprinted"));
 }
 
-/// #2790: whether @p link only moves the resolving spell off the stack (`Origin$ Stack | Defined$ Parent`). Such a link
+/// Whether @p link only moves the resolving spell off the stack (`Origin$ Stack | Defined$ Parent`). Such a link
 /// may put the spell into a library, but it reads no card there.
 bool linkMovesOwnSpell(const rules::ScriptAbility &link)
 {
@@ -134,7 +134,7 @@ bool linkMovesOwnSpell(const rules::ScriptAbility &link)
            (defined.isEmpty() || defined == QLatin1String("Parent"));
 }
 
-/// #2790: whether @p link moves whole graveyards, picked by what is in them when it runs. A selector that reads the
+/// Whether @p link moves whole graveyards, picked by what is in them when it runs. A selector that reads the
 /// remembered cards is left out: the handler already adds a milled card it names.
 bool linkSweepsGraveyard(const rules::ScriptAbility &link)
 {
@@ -158,7 +158,7 @@ bool linkFillsHand(const rules::ScriptAbility &link)
            linkSpec.destination().trimmed() == QLatin1String("Hand");
 }
 
-/// T8-480: whether @p link shuffles a library when it runs: an explicit Shuffle, a move into or out of a library
+/// Whether @p link shuffles a library when it runs: an explicit Shuffle, a move into or out of a library
 /// that shuffles, or a plain library search (it shuffles unless it says not to).
 bool linkShufflesLibrary(const rules::ScriptAbility &link)
 {
@@ -178,7 +178,7 @@ bool linkShufflesLibrary(const rules::ScriptAbility &link)
            (destination == QLatin1String("Library") || origin == QLatin1String("Library"));
 }
 
-/// PER-API routing (target_spec.cpp): the zones a link's target may be in. The shared routing list wins when the
+/// Per-API routing (target_spec.cpp): the zones a link's target may be in. The shared routing list wins when the
 /// link writes a `TgtZone$` it supports, so the support check and this pick agree; otherwise the effect family's own
 /// answer stands (the battlefield by default).
 QStringList targetZonesOf(const rules::ScriptAbility &link)
@@ -258,7 +258,7 @@ QStringList playerPassBody(const rules::CardFace &face, const rules::ScriptAbili
 
 /// The links of @p links from @p at that are passes of @p loop, a RepeatEach over players expanded ahead of the
 /// resolve: whole copies of its playerPassBody(). Returns how many links they take, 0 when there are none or a pass
-/// could pause itself. #4412: the passes count wherever they stand, not only ahead of a later RepeatCards$ marker, so a
+/// could pause itself. The passes count wherever they stand, not only ahead of a later RepeatCards$ marker, so a
 /// late vote after the loop pauses.
 int playerPassLinks(const rules::CardFace &face,
                     const rules::ScriptAbility &loop,
@@ -282,7 +282,7 @@ int playerPassLinks(const rules::CardFace &face,
     return taken;
 }
 
-/// t8-1007: whether the Branch @p branch, met after the first @p at of @p links, is one the plan pauses before.
+/// Whether the Branch @p branch, met after the first @p at of @p links, is one the plan pauses before.
 bool branchPausableAt(const rules::CardFace &face,
                       const rules::ScriptAbility &branch,
                       const QList<rules::ScriptAbility> &links,
@@ -301,7 +301,7 @@ bool branchPausableAt(const rules::CardFace &face,
     return rules::branchPausable(branch, links.mid(0, at), face.svars, after);
 }
 
-/// REPEAT-TYPES: the marker of a `RepeatTypesFrom$` loop over this resolve's imprinted cards.
+/// The marker of a `RepeatTypesFrom$` loop over this resolve's imprinted cards.
 bool isTypesMarker(const rules::ScriptAbility &link)
 {
     const rules::ResolveSegmentSupportLinkSpec linkSpec{link};
@@ -313,7 +313,7 @@ bool isTypesMarker(const rules::ScriptAbility &link)
 namespace resolveinternal
 {
 
-/// F1-6: whether @p links are the chain from @p first read straight down, every link before the last one that runs
+/// Whether @p links are the chain from @p first read straight down, every link before the last one that runs
 /// through (nothing spliced in by a choice, a vote or a Branch). @p lateLinks: which of @p allLinks the plan expands
 /// late.
 bool pausableChain(const rules::CardFace &face,
@@ -322,10 +322,10 @@ bool pausableChain(const rules::CardFace &face,
                    const QList<resolvesegment::LateLink> &lateLinks,
                    const QHash<int, std::pair<int, int>> &repeatPass)
 {
-    // CY3: a handler's continuation links (a connive's draw and discard stages) are inserted after the script's own
+    // A handler's continuation links (a connive's draw and discard stages) are inserted after the script's own
     // chain by the resolver, so they are not part of it.
     QList<rules::ScriptAbility> links;
-    QList<bool> voteLate; // t8-995b: per link of links, a vote that waits for an earlier question
+    QList<bool> voteLate; // Per link of links, a vote that waits for an earlier question
     for (int at = 0; at < allLinks.size(); ++at) {
         if (!rules::ResolveSegmentSupportLinkSpec(allLinks.at(at)).hasConniveStage()) {
             links.append(allLinks.at(at));
@@ -333,7 +333,7 @@ bool pausableChain(const rules::CardFace &face,
                 resolvesegment::lateLinkIs(lateLinks, at, resolvesegment::LateLink::Why::VoteAfterQuestion));
         }
     }
-    // t8-707-s1b: a Token link that remembers the cards its own cost exiled (`TokenRemembered$ ExiledCards`) comes
+    // A Token link that remembers the cards its own cost exiled (`TokenRemembered$ ExiledCards`) comes
     // after that payment's ChangeZone link, which runs straight through ahead of it, so it is not part of the chain
     // read here.
     if (first.api == QLatin1String("Token") &&
@@ -342,7 +342,7 @@ bool pausableChain(const rules::CardFace &face,
         links.removeFirst();
         voteLate.removeFirst();
     }
-    // T8-678: a Charm that opens the chain stands for the modes the caster chose, spliced in its place; the chain is
+    // A Charm that opens the chain stands for the modes the caster chose, spliced in its place; the chain is
     // those links read straight down, every one but the last running through (the parser's headCharm flow).
     if (first.api == QLatin1String("Charm")) {
         for (int i = 0; i + 1 < links.size(); ++i) {
@@ -354,7 +354,7 @@ bool pausableChain(const rules::CardFace &face,
         }
         return !links.isEmpty();
     }
-    // #4403: a clash that waits for a hand move ends the planned chain; the links behind it are expanded, with it, in
+    // A clash that waits for a hand move ends the planned chain; the links behind it are expanded, with it, in
     // the resumed segment.
     const bool endsInLateClash = resolvesegment::lateLinkIs(lateLinks, int(allLinks.size()) - 1,
                                                             resolvesegment::LateLink::Why::ClashAfterHandMove);
@@ -381,7 +381,7 @@ bool pausableChain(const rules::CardFace &face,
         }
         if (step.isValid() && step.api == QLatin1String("GenericChoice") &&
             links.at(i).api != QLatin1String("GenericChoice")) {
-            // t8-1034: the caster's choice was asked while the chain was planned and the branch picked is spliced in
+            // The caster's choice was asked while the chain was planned and the branch picked is spliced in
             // its place; an optional Repeat heading it runs as if it stood in the chain, so the walk goes on there.
             for (const QString &choice :
                  rules::splitTrimmed(rules::ResolveSegmentSupportLinkSpec(step).choices(), ',')) {
@@ -405,12 +405,12 @@ bool pausableChain(const rules::CardFace &face,
             asksInPass = asksInPass || rules::passAsks(step, face.svars);
         }
         if (rules::isOptionalRepeat(step) || asksInPass) {
-            // #2900: its own targets, one pass as written, then the marker that asks for the next pass
+            // Its own targets, one pass as written, then the marker that asks for the next pass
             if (rules::ResolveSegmentSupportLinkSpec(step).hasValidTgts() &&
                 links.at(i++).api != QLatin1String("TargetOnly")) {
                 return false;
             }
-            // t8-818d: a pass with a coin, die or choice was rewritten by its expansion; what it made must all run
+            // A pass with a coin, die or choice was rewritten by its expansion; what it made must all run
             // straight through, up to the marker.
             bool lateExpanded = false;
             for (QString key = rules::ResolveSegmentSupportLinkSpec(step).repeatSubAbility().trimmed();
@@ -437,7 +437,7 @@ bool pausableChain(const rules::CardFace &face,
                 const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
                 if (!inPass.isValid() || i >= links.size() || inPass.api != links.at(i).api ||
                     (!rules::plainInOptionalPass(inPass.api) && !rules::asksExiledCardMove(inPass) &&
-                     // t8-1039b: Tainted Pact's pass remembers the imprinted card (Bookkeeping) and stores the
+                     // Tainted Pact's pass remembers the imprinted card (Bookkeeping) and stores the
                      // library check (StoreSVar); both run straight through, so the pass still pauses at its move
                      !(asksInPass &&
                        (inPass.api == QLatin1String("Bookkeeping") || inPass.api == QLatin1String("StoreSVar"))))) {
@@ -462,7 +462,7 @@ bool pausableChain(const rules::CardFace &face,
             // A deferred loop over players is spliced by the planning loop; its plain passes count as pausable.
         } else if (step.isValid() && step.api == QLatin1String("Branch") && i > 0 &&
                    branchPausableAt(face, step, links, i)) {
-            // t8-1007: a Branch the plan pauses before (branchPausable) stands as its expanded arm links, read in turn.
+            // A Branch the plan pauses before (branchPausable) stands as its expanded arm links, read in turn.
             const QList<rules::ScriptAbility> arms = rules::BranchPlan::parse(step, face.svars).links;
             if (i + arms.size() > links.size()) {
                 return false;
@@ -479,22 +479,22 @@ bool pausableChain(const rules::CardFace &face,
             i += arms.size() - 1;
         } else if (!step.isValid() || step.api != links.at(i).api ||
                    (!rules::plainBeforePause(step.api) &&
-                    // t8-1034: a Shuffle that opens the chain runs in the first part, before the question, like any
+                    // A Shuffle that opens the chain runs in the first part, before the question, like any
                     // plain link (the choice that follows is asked as the chain is planned).
                     !(i == 0 && step.api == QLatin1String("Shuffle") &&
                       rules::opensOptionalRepeatChoice(step, face.svars)) &&
-                    // REVEAL-THEN-CHOICE: a GenericChoice left in the chain is asked after the reveal before it ran,
+                    // A GenericChoice left in the chain is asked after the reveal before it ran,
                     // and that reveal is the pause point's lead-in.
                     !(step.api == QLatin1String("GenericChoice") ||
-                      // #4412: a vote that waits for an earlier question is a pause point wherever it stands; the
+                      // A vote that waits for an earlier question is a pause point wherever it stands; the
                       // links after it run in the resumed segment.
                       voteLate.at(i) ||
-                      // t8-995b: the spacer a vote that waits (its late link record) follows asks nothing and has no
+                      // The spacer a vote that waits (its late link record) follows asks nothing and has no
                       // effect.
                       (step.api == QLatin1String("BlankLine") && i + 1 < links.size() && voteLate.at(i + 1)) ||
                       (step.api == QLatin1String("PeekAndReveal") && i + 1 < links.size() &&
                        links.at(i + 1).api == QLatin1String("GenericChoice")) ||
-                      // REPEAT-TYPES: the reveal that imprints the pool, then the types marker the plan pauses at (the
+                      // The reveal that imprints the pool, then the types marker the plan pauses at (the
                       // marker's own passes and what follows them are planned in the resumed segment).
                       (step.api == QLatin1String("PeekAndReveal") && i + 1 < links.size() &&
                        isTypesMarker(links.at(i + 1))) ||
@@ -532,7 +532,7 @@ void resolvearms::followDyingPermanents(Step &step)
     }
 }
 
-// The LeaveBattlefield step of a resolve, also run by the last pick of a paused one (F1-6).
+// The LeaveBattlefield step of a resolve, also run by the last pick of a paused one.
 void resolvearms::runLeaveStep(Server_Game *game,
                                const rules::CardScriptLibrary &library,
                                const Step &step,
@@ -556,8 +556,8 @@ void resolvearms::runLeaveStep(Server_Game *game,
     };
     auto leavingCards = step.cards;
     for (auto it = leavingCards.begin(); it != leavingCards.end();) {
-        const Server_CardZone *table = it.key().first->getZones().value(ZoneNames::TABLE);
-        const QList<Server_Card *> present = table ? table->getCards() : QList<Server_Card *>();
+        // CR 702.26b: a permanent phased out by an earlier step is treated as no longer on the battlefield.
+        const QList<Server_Card *> present = serverrules::permanentsOf(it.key().first);
         const QSet<Server_Card *> onTable(present.cbegin(), present.cend());
         const qsizetype missing = it.value().removeIf([&](Server_Card *c) { return !onTable.contains(c); });
         if (missing > 0) {
@@ -621,9 +621,9 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 Response::RespOk) {
                 notMoved(QStringLiteral("some cards of %1 could not leave the battlefield; move them by hand")
                              .arg(owner->getPlayerName()));
-                // Undo must not bring back what is still here.
-                const QList<Server_Card *> here = owner->getZones().value(ZoneNames::TABLE)->getCards() +
-                                                  battlefield->getZones().value(ZoneNames::TABLE)->getCards();
+                // Undo must not bring back what is still physically on a battlefield.
+                const QList<Server_Card *> here =
+                    serverrules::tableCardsOf(owner) + serverrules::tableCardsOf(battlefield);
                 QList<QPair<int, Server_Card *>> moved;
                 QList<ResolveSnapshotCard> kept = undoStep.leftBattlefield.mid(0, batchStart);
                 for (const auto &entry : snapped) {
@@ -674,7 +674,7 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 undoSteps.append(shuffleStep);
             }
         }
-        // S2a1: the links after the move (they undo before the move, which is the step before them in the record).
+        // The links after the move (they undo before the move, which is the step before them in the record).
         for (const auto &followUp : step.followUps) {
             followUp->execute(ges, undoSteps);
             followUp->finish();
@@ -764,7 +764,7 @@ resolvepause::SavedCardRef resolveMovedSnap(Server_Game *game,
                 }
             }
         } else if (undoStep.kind == ResolveUndoStep::Draw) {
-            // S4c2: a remembered drawn card, noted in the library when the draw was planned, is in the hand now.
+            // A remembered drawn card, noted in the library when the draw was planned, is in the hand now.
             if (undoStep.playerId == cur.playerId && cur.zone == ZoneNames::DECK &&
                 undoStep.drawnCardIds.contains(cur.cardId)) {
                 cur.zone = ZoneNames::HAND;
@@ -894,11 +894,11 @@ void moveSpellOffStack(Server_Game *game,
     }
     Server_Player *moveOwner = card->isOfferedTrigger() ? moveActor : spellOwner;
     const Server_AbstractPlayer::CrossOwnerMoves cross(moveActor);
-    // KW-PARADIGM: what the effect names, read before the move (a copy is gone once it leaves the stack).
+    // What the effect names, read before the move (a copy is gone once it leaves the stack).
     const QString armedName = !card->getCopyOf().isEmpty() ? card->getCopyOf() : card->getName();
     const QString armedProviderId = card->getProviderId();
     const QString armedFace = card->getActiveFace();
-    // G1a: a grouped trigger offer resolved one member: the token stays for the next one, where it already is in the
+    // A grouped trigger offer resolved one member: the token stays for the next one, where it already is in the
     // stack order.
     if (card->isOfferedTrigger() && !card->isOfferedAbility() && !card->getOfferedQueue().isEmpty()) {
         record.groupMember = card->currentOfferedMember();
@@ -1044,7 +1044,7 @@ void moveSpellOffStack(Server_Game *game,
             record.spellMovedCardId = card->getId();
         }
     }
-    // KW-PARADIGM: the caster's trigger for this name, armed once however the spell (or its copy) left the stack.
+    // The caster's trigger for this name, armed once however the spell (or its copy) left the stack.
     if (paradigmArm) {
         const int effectId = armParadigm(game, caster, armedName, armedProviderId, armedFace);
         if (effectId >= 0) {
@@ -1054,7 +1054,7 @@ void moveSpellOffStack(Server_Game *game,
             record.steps.append(undoStep);
         }
     }
-    // S2a1: the links after the move (their undo steps follow the move's, so undo takes them back first).
+    // The links after the move (their undo steps follow the move's, so undo takes them back first).
     for (const auto &followUp : followUps) {
         followUp->execute(ges, record.steps);
         followUp->finish();
@@ -1069,7 +1069,7 @@ void moveSpellOffStack(Server_Game *game,
 namespace
 {
 
-/// F3-4: the first link of the chain an offered token @p card stands for, or an invalid link. Reads the face the
+/// The first link of the chain an offered token @p card stands for, or an invalid link. Reads the face the
 /// resolver reads: the grantor's face for a granted ability, the source's face for every other offer.
 rules::ScriptAbility offeredRoot(Server_Game *game,
                                  const rules::CardScriptLibrary &library,
@@ -1144,7 +1144,7 @@ rules::ScriptAbility offeredRoot(Server_Game *game,
 namespace resolveinternal
 {
 
-/// F3-4: the offered trigger or ability @p card was refused. When it is a chain that remembers on a permanent that
+/// The offered trigger or ability @p card was refused. When it is a chain that remembers on a permanent that
 /// keeps its memory for another ability, a player resolves it by hand and the server cannot know what was remembered:
 /// the permanent's memory is unknown from now on. Changes no visible state.
 void noteRefusedRemember(Server_Game *game,
@@ -1308,9 +1308,8 @@ bool staticMaySetBasePt(const QList<Server_Player *> &players,
                         const Server_Card *subject)
 {
     for (const Server_Player *player : players) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            if (permanent->getFaceDown() || permanent->getPhasedOut()) {
+        for (const Server_Card *permanent : serverrules::permanentsOf(player)) {
+            if (permanent->getFaceDown()) {
                 continue;
             }
             const rules::CardFace *held = serverrules::faceOf(library, permanent);
@@ -1509,7 +1508,7 @@ QString resumeSegment(Server_Game *game,
         seg.tokenGroupCards.insert(it.key(), toks);
     }
     if (!seg.remembered.pendingTokenGroups.isEmpty()) {
-        // TOKEN-MEMORY: the pause was made so a later link could read the tokens an earlier Token link made. They are
+        // The pause was made so a later link could read the tokens an earlier Token link made. They are
         // on the battlefield now, so the resumed segment reads them as the ordinary remembered cards.
         for (int group : seg.remembered.pendingTokenGroups) {
             for (Server_Card *token : seg.tokenGroupCards.value(group)) {
@@ -1522,7 +1521,7 @@ QString resumeSegment(Server_Game *game,
         seg.remembered.produced = true;
     }
     if (!seg.remembered.pendingImprintGroups.isEmpty()) {
-        // IMPRINT-TOKENS: the tokens an earlier Token/CopyPermanent link of this resolve imprinted exist now. A later
+        // The tokens an earlier Token/CopyPermanent link of this resolve imprinted exist now. A later
         // link of this resolve reads them as this resolve's imprinted cards, not every card the source kept from
         // earlier resolves.
         for (int group : seg.remembered.pendingImprintGroups) {
@@ -1562,7 +1561,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
     if (!spell) {
         return;
     }
-    // #2790: a link that was to move the spell did nothing (its condition failed when it ran), so it is moved here.
+    // A link that was to move the spell did nothing (its condition failed when it ran), so it is moved here.
     pending.paused->record.spellPlaced = false;
     const rules::CardScriptLibrary *libraryPtr = game && game->getRoom() && game->getRoom()->getServer()
                                                      ? game->getRoom()->getServer()->getCardScriptLibrary()
@@ -1587,7 +1586,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
     bool adventureExile = false;
     bool buybackToHand = false;
     bool spellToExile = false;
-    bool paradigmArm = false; // KW-PARADIGM: the resolved spell arms its caster's rest-of-game trigger
+    bool paradigmArm = false; // The resolved spell arms its caster's rest-of-game trigger
     rules::ZoneMoveSpec exileCounters = st ? st->exileCounters : rules::ZoneMoveSpec();
     const bool fizzled = st ? st->fizzled : false;
     QList<std::shared_ptr<PlannedEffect>> spellFollowUp;
@@ -1609,7 +1608,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             pending.paused->record.noSpell = true; // the spell stays on the stack for the players to finish by hand
             return;
         }
-        // CAST-OPTION: the spell's stored cast option (or a Play's ReplaceGraveyard$ Exile mark) decides whether it
+        // The spell's stored cast option (or a Play's ReplaceGraveyard$ Exile mark) decides whether it
         // exiles instead of going to the graveyard; the card's keywords are not read here.
         if ((spell->getCastOptionExilesOnLeave() || spell->getExileInsteadOfGrave()) &&
             !(spellVerdict.redirector && spellVerdict.zone == QLatin1String(ZoneNames::EXILE))) {
@@ -1646,7 +1645,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
                 spellVerdict.zone = ZoneNames::EXILE;
             }
         }
-        // KW-REBOUND on a resume: same exile as the first-pass branch; anything it cannot place goes to the graveyard.
+        // Rebound on a resume: same exile as the first-pass branch; anything it cannot place goes to the graveyard.
         paradigmArm = st && !fizzled && !adventureExile && !omenToLibrary && !spell->getFaceDown() &&
                       st->face.keywords.contains(QStringLiteral("Paradigm"));
         if (st && !fizzled && !flashbackExile && !adventureExile && !omenToLibrary && !buybackToHand && !spellToExile &&

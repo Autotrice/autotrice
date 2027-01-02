@@ -10,6 +10,7 @@ RUN pacman --sync --refresh --sysupgrade --needed --noconfirm \
         ninja \
         openssl \
         protobuf \
+        python \
         qt6-base \
         qt6-declarative \
         qt6-imageformats \

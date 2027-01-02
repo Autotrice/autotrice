@@ -118,7 +118,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (const char *rel : std::initializer_list<const char *>{}) { // UNLESS-COSTS real cards
+        for (const char *rel : std::initializer_list<const char *>{}) { // unless-cost real cards
             QFile file(cardsFolder() + QStringLiteral("/") + QString::fromLatin1(rel));
             if (!cardsFolder().isEmpty() && file.open(QIODevice::ReadOnly)) {
                 server.library.addScript(rel, QString::fromUtf8(file.readAll()));

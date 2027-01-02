@@ -53,7 +53,7 @@ TEST(PlayerSpecTest, UnknownFormsAreUnsupportedAndKeepTheirName)
 
 TEST(PlayerSpecTest, PlayerOtherIsEveryPlayerButTheCaster)
 {
-    EXPECT_EQ(PlayerSpec::parse("Player.Other").kind, Kind::Opponents); // CHANGEZONE-V5
+    EXPECT_EQ(PlayerSpec::parse("Player.Other").kind, Kind::Opponents);
 }
 
 TEST(PlayerSpecTest, OnlyTheTriggeredKindsReadTheOffer)

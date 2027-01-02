@@ -1,4 +1,4 @@
-// RP1: Repeat-until over flat passes, measured at plan time (23 cards): RP1: Repeat-until over flat passes, measured at
+// Repeat-until over flat passes, measured at
 // plan time (23 cards) Scripts are made-up cards.
 
 #include "test_helpers.h"

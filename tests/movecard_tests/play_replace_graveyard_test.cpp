@@ -1,5 +1,5 @@
 /** @file play_replace_graveyard_test.cpp
- *  @brief PLAY-REPLACE-GRAVEYARD: a Play with ReplaceGraveyard$ Exile exiles the spell it cast instead of
+ *  @brief A Play with ReplaceGraveyard$ Exile exiles the spell it cast instead of
  *         graveyarding it; the flag clears on any other move, and the Play undo restores it. Made-up scripts only.
  *  @ingroup Tests
  */

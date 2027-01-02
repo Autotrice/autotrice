@@ -397,7 +397,7 @@ TEST_F(CopySpellControllerTest, OtherControllersAndRememberNewCardStayManual)
     EXPECT_TRUE(copiesOn(players[1]).isEmpty());
     EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(other));
 
-    // #2652 reads RememberNewCard$: with no later link reading it, the copy is simply made (see #2660 for the rest).
+    // The server reads RememberNewCard$: with no later link reading it, the copy is simply made.
     Server_Card *remember = place(players[0], "Test Remember", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[0], {remember}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_EQ(arrowTo(players[0], remember, players[0], bolt), Response::RespOk);

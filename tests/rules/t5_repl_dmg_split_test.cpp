@@ -1,5 +1,5 @@
 /** @file t5_repl_dmg_split_test.cpp
- *  @brief t5b-repl-dmg-split: `ReplaceSplitDamage` damage redirects read a card victim and the `VarName$` /
+ *  @brief `ReplaceSplitDamage` damage redirects read a card victim and the `VarName$` /
  *         `DivideShield$` keys, not only a player victim with a split of 1.
  *         Uses made-up scripts in the shapes the Forge cards use.
  *  @ingroup Tests
@@ -143,7 +143,7 @@ TEST(DamageSplitSpec, DivideShieldIsRead)
     EXPECT_EQ(specOfEffect(falseDivide, "DamageEvent").kind, ReplacementSpec::Unsupported);
 }
 
-// Carom / Razia / Hazduhr: `DamageTarget$ Imprinted` still needs effect_static (owned by another slice) and the
+// Carom / Razia / Hazduhr: `DamageTarget$ Imprinted` still needs effect_static (a separate reader) and the
 // server's card-victim body path.
 TEST(DamageSplitSpec, ImprintedDestinationStaysManual)
 {

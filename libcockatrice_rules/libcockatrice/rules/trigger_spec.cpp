@@ -253,7 +253,7 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     // the trigger's host. The gate can read it when the gate holds no other expression (one gate, one source): for an
     // entering card, which is on the battlefield to be the gate's source, and for one that left the battlefield, which
     // is judged as it last was there, under the identity it had then (its damage and sacrifice history). Other zone
-    // changes stay manual (#1957).
+    // changes stay manual.
     bool eventCardSource = false;
     if (trigger.has(QStringLiteral("CheckOnTriggeredCard")) && copy.params.isEmpty() &&
         (spec.event == TriggerSpec::Event::Entered || spec.event == TriggerSpec::Event::Dies)) {
@@ -267,13 +267,13 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
             eventCardSource = true;
         }
     }
-    // Every other `CheckOnTriggeredCard$` keeps its reason (#1957): a trigger on another kind of event, a gate that
+    // Every other `CheckOnTriggeredCard$` keeps its reason: a trigger on another kind of event, a gate that
     // already holds an expression, and a delayed
     // trigger (where it belongs to the link that makes the trigger, not to the trigger).
     // `ConditionYouCastThisTurn$` ("the second spell you cast") is a fact about one cast, not a count that may change
     // before the recheck at resolution. `Condition*` on a trigger (ConditionCheckSVar$, ConditionPresent$) is judged at
     // resolution only: read as the gate it would also stop the offer when the count fails at first but would hold by
-    // then (#2697). All keep their reasons.
+    // then. All keep their reasons.
     // `Delirium$ True` on a Phase trigger is the Delirium condition; a trigger that already has a Condition$ keeps it
     // manual (the gate holds one condition).
     bool hasNamed = copy.has(QStringLiteral("Condition"));
@@ -533,7 +533,7 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
         if (spec.staticCleanup) {
             switch (spec.event) {
                 case TriggerSpec::Event::Phase:
-                    spec.staticRuns = spec.phase >= 0; // Untap 0 and Cleanup 11 included (M1-3)
+                    spec.staticRuns = spec.phase >= 0; // Untap 0 and Cleanup 11 included
                     break;
                 case TriggerSpec::Event::TurnBegin:
                 case TriggerSpec::Event::SpellCast:

@@ -1,5 +1,5 @@
 /** @file train_t8_550_fortify_and_aura_swap_test.cpp
- *  @brief t8-550: Fortify keyword (CR 702.67): the Equip shape aimed at a land you control
+ *  @brief Fortify keyword (CR 702.67): the Equip shape aimed at a land you control
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

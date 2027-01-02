@@ -1,7 +1,7 @@
 syntax = "proto2";
 import "session_commands.proto";
 
-// How far the server automates each card of a list, outside any game (cockatrice-commander#656): the deck screen
+// How far the server automates each card of a list, outside any game: the deck screen
 // asks for a whole deck at once. Stateless and read-only, like Command_QueryCardSupport, and answered with
 // Response_CardSupportBatch to the requester only. Needs a logged-in session.
 message Command_QueryCardSupportBatch {

@@ -1,4 +1,4 @@
-// t8-805: a trigger an Animate or Effect grants may read the memory its own chain filled (Kellan, Predators' Hour).
+// A trigger an Animate or Effect grants may read the memory its own chain filled (Kellan, Predators' Hour).
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

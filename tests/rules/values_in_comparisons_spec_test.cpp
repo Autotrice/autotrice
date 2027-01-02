@@ -1,4 +1,4 @@
-// D4: named SVars in stat comparisons (`cmcLEFoo`) and `Player.lifeEQX` as the highest life total.
+// Named SVars in stat comparisons (`cmcLEFoo`) and `Player.lifeEQX` as the highest life total.
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

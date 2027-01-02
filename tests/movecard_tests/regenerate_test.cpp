@@ -1,5 +1,5 @@
 /** @file regenerate_test.cpp
- *  @brief Tests for Regenerate (MASS-S5): the shield as an end-of-turn buff, Destroy and lethal damage spending it,
+ *  @brief Tests for Regenerate: the shield as an end-of-turn buff, Destroy and lethal damage spending it,
  *         NoRegen ignoring it, the support check and undo. Made-up cards.
  *  @ingroup Tests
  */

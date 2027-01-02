@@ -1,4 +1,4 @@
-// T5B-TRIG-CENTRAL-LIMITS: the per-trigger limits and markers every mode shares, read once in
+// The per-trigger limits and markers every mode shares, read once in
 // TriggerSpec::parseZonesAndResolve: ResolvingCheck$ (judge a gate expression again as the trigger resolves),
 // Mandatory$ True, ForReveal$ True, Stackable$ and ActivationLimit$ with its reminder text. Scripts are made-up
 // cards.
@@ -117,7 +117,7 @@ TEST(TrigCentralLimits, ActivationLimitReadsAReminderTextAfterTheNumber)
 TEST(TrigCentralLimits, EveryModeApiDropsTheCentralLimits)
 {
     // A parser shared by several Mode$ values may file unknown parameters under one of their names
-    // (SpellCastOrCopy is parsed as SpellCast): the central limits must still be read (#4656 follow-up).
+    // (SpellCastOrCopy is parsed as SpellCast): the central limits must still be read.
     const QStringList keys = {"ActivationLimit", "GameActivationLimit", "ResolvedLimit",
                               "Mandatory",       "ForReveal",           "Stackable"};
     for (const TriggerMode &mode : TriggerModeRegistry::instance().modes()) {

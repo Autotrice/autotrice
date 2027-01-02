@@ -1,5 +1,5 @@
 /** @file auto_tap_test.cpp
- *  @brief End-to-end server tests for Slice 2 of the Autotrice Auto-Tap system:
+ *  @brief End-to-end server tests for the Autotrice Auto-Tap system:
  *         ManaTapper::autoTapSources, CostPayer::pay, Server_Player::cmdPayCost,
  *         Command_PayCost.excluded_source_ids, Response_PayCost.auto_tap, and Command_UndoMana.
  *  @ingroup Tests

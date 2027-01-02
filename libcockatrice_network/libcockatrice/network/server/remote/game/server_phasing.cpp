@@ -37,7 +37,7 @@ void send(GameEventStorage &ges, const Server_Card *card, bool phasedOut)
     ges.enqueueGameEvent(event, zone->getPlayer()->getPlayerId());
 }
 
-/// Phasing changes which permanents' statics are live, so the scope's static index is rebuilt (#4654).
+/// Phasing changes which permanents' statics are live, so the scope's static index is rebuilt.
 void invalidateStaticIndex(const Server_Card *card)
 {
     const Server_CardZone *zone = card->getZone();
@@ -57,7 +57,7 @@ void clearArrows(GameEventStorage &ges, Server_Card *card)
         for (Server_Arrow *a : player->getArrows()) {
             if (a->getStartCard() == card || qobject_cast<Server_Card *>(a->getTargetItem()) == card) {
                 ids.append(a->getId());
-                // FIZZLE-SINGLE-TARGET: a target that was legal and phased out is vanished for stack spells.
+                // A target that was legal and phased out is vanished for stack spells.
                 if (a->getTargetItem() == card && a->getStartCard() != card && a->getStartCard() &&
                     a->countsWhenTargetLeaves() && a->getStartCard()->getZone() &&
                     a->getStartCard()->getZone()->getName() == ZoneNames::STACK) {

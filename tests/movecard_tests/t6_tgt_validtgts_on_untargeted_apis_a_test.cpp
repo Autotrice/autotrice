@@ -1,5 +1,5 @@
 /** @file t6_tgt_validtgts_on_untargeted_apis_a_test.cpp
- *  @brief TGT-VALIDTGTS-ON-UNTARGETED second pass: a `Defined$` that names exactly the link's own target restates its
+ *  @brief ValidTgts$ on untargeted APIs: a `Defined$` that names exactly the link's own target restates its
  *         `ValidTgts$` for Goad and Regenerate, and the shapes that stay manual.
  *         Scripts are made-up cards.
  *  @ingroup Tests
@@ -146,8 +146,8 @@ TEST_F(ValidTgtsOnUntargetedApisSecondPassTest, SupportChecks)
         checkAbilityLink(ScriptAbility::parse("SP$ Regenerate | ValidTgts$ Creature | Defined$ Enchanted")).isEmpty());
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ Regenerate | ValidTgts$ Player | Defined$ Targeted")).isEmpty());
-    // #2380: EachDamage's Defined$ Targeted beside ValidTgts$ restates its own target (each_damage_handler damages
-    // ctx.targets, #2454); any other Defined$ there names a second recipient set and stays manual.
+    // EachDamage's Defined$ Targeted beside ValidTgts$ restates its own target (each_damage_handler damages
+    // ctx.targets); any other Defined$ there names a second recipient set and stays manual.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ EachDamage | DefinedDamagers$ ParentTarget | "
                                                     "ValidTgts$ Creature | Defined$ Targeted | NumDmg$ 2")),
               QStringList{});

@@ -12,7 +12,7 @@
 namespace rules
 {
 
-/// Why one link can't be automated (#4656). `toString()` is the text the coverage dump, the gap log and the client
+/// Why one link can't be automated. `toString()` is the text the coverage dump, the gap log and the client
 /// read, written `kind:api.key detail` with the empty parts left out.
 struct RefusalReason
 {

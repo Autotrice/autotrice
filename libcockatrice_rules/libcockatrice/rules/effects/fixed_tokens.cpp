@@ -96,7 +96,7 @@ void registerFixedTokensChecks(EffectRegistry &registry)
     for (const FixedTokenMaker &maker : kMakers) {
         EffectCheck check;
         check.check = listCheck(checkFixedTokens);
-        // #2283: the forms fixed_tokens_handler reads; any other names no single token maker it can find.
+        // The forms fixed_tokens_handler reads; any other names no single token maker it can find.
         check.readsDefined = [](const ScriptAbility &, const QString &form) {
             return namesPlayersWithMost(form) || form == QLatin1String("You") || form == QLatin1String("Targeted") ||
                    form == QLatin1String("ParentTarget") || form == QLatin1String("TargetedController");

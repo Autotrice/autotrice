@@ -1,5 +1,5 @@
 /** @file mana_activation_gates_test.cpp
- *  @brief MANA-ACTIVATION-GATES: mana lines keep the limits the mana path enforces; the rest stay manual.
+ *  @brief Mana lines keep the limits the mana path enforces; the rest stay manual.
  *  @ingroup Tests
  */
 #include <gtest/gtest.h>

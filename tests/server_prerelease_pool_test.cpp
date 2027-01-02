@@ -1,5 +1,5 @@
 /** @file server_prerelease_pool_test.cpp
- *  @brief Prerelease event pools: submit once, fetch, host-only clear, refusals (cockatrice-commander#719).
+ *  @brief Prerelease event pools: submit once, fetch, host-only clear, refusals.
  *  @ingroup Tests
  */
 
@@ -194,7 +194,7 @@ TEST_F(PrereleasePoolTest, ARestoredEventKeepsItsTradingWindow)
     EXPECT_FALSE(server.getPrereleasePools().tradingWindowOpen(kEvent));
 }
 
-// #4682: a card's text fields are bounded.
+// A card's text fields are bounded.
 TEST_F(PrereleasePoolTest, AnOversizedCardTextIsRefused)
 {
     EXPECT_EQ(submit(alice, {poolCard(std::string(256, 'x'))}).status(), Response_PrereleasePool::INVALID);

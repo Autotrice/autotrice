@@ -1,4 +1,4 @@
-// T8-285 (part 2, part 3 of 5): card-valued references read through the one Defined$ reader.
+// Card-valued references read through the one Defined$ reader.
 // `ParentTarget` names the targets of the targeted link just before the reading link, however many
 // it took: an Animate after a PutCounter taking X targets animates every one of them, and a Clone
 // that copies a parent target while its own target becomes the copy. Scripts are the real cards'
@@ -89,7 +89,7 @@ TEST(T8_285CardValuedReferencesPart2P3, AnimateParentTargetNeedsATargetedParent)
 }
 
 // A parent that may target a player can leave no permanent to animate, whether it takes one target or several and
-// whether or not it may take a creature instead (#2697).
+// whether or not it may take a creature instead.
 TEST(T8_285CardValuedReferencesPart2P3, AnimateParentTargetNeedsAParentThatTargetsPermanents)
 {
     const QString animate =

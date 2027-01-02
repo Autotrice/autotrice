@@ -1,5 +1,5 @@
 /** @file unless_pays_test.cpp
- *  @brief UnlessCost$ prompts to the paying player (PROMPT-S6).
+ *  @brief UnlessCost$ prompts to the paying player.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -98,32 +98,32 @@ const char *kScripts[][2] = {
     // A Phyrexian shard may be paid with life, which the pool plan leaves as a choice.
     {"phyx", "Name:Test Phyx\nManaCost:1\nTypes:Sorcery\n"
              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ W/P | UnlessPayer$ You\n"},
-    // #2351: a hybrid shard is paid with the first of its colours that is floating.
+    // A hybrid shard is paid with the first of its colours that is floating.
     {"hyb", "Name:Test Hyb\nManaCost:1\nTypes:Sorcery\n"
             "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ W/U | UnlessPayer$ You\n"},
-    // #2351: the fixed W is paid before the hybrid chooses, so W/U takes the U.
+    // The fixed W is paid before the hybrid chooses, so W/U takes the U.
     {"hybw", "Name:Test Hybw\nManaCost:1\nTypes:Sorcery\n"
              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ W/U W | UnlessPayer$ You\n"},
-    // #2351: with more mana floating than the cost needs, the fixed W still keeps its W.
+    // With more mana floating than the cost needs, the fixed W still keeps its W.
     {"hybw1", "Name:Test Hybwone\nManaCost:1\nTypes:Sorcery\n"
               "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ W/U W 1 | UnlessPayer$ You\n"},
-    // #2351: one hybrid's pick must not strand the other (W/U takes U so W/B can take W).
+    // One hybrid's pick must not strand the other (W/U takes U so W/B can take W).
     {"hyb2", "Name:Test Hybtwo\nManaCost:1\nTypes:Sorcery\n"
              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ W/U W/B 1 | UnlessPayer$ You\n"},
-    // #2351: mana and a part; the ask gate judges the mana by the plan, not total vs mana value.
+    // Mana and a part; the ask gate judges the mana by the plan, not total vs mana value.
     {"mixed", "Name:Test Mixed\nManaCost:1\nTypes:Sorcery\n"
               "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 W PayLife<2> | UnlessPayer$ You\n"},
-    // #4467: mana and a part; a short pool may still be paid by tapping untapped lands.
+    // Mana and a part; a short pool may still be paid by tapping untapped lands.
     {"mixedone", "Name:Test Mixedone\nManaCost:1\nTypes:Sorcery\n"
                  "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 PayLife<2> | UnlessPayer$ You\n"},
     // Eldrazi Spawn shape: a mana ability that does not tap, so a tapped permanent can still be sacrificed for mana.
     {"spawn", "Name:Test Spawn\nManaCost:0\nTypes:Creature Eldrazi Spawn\nPT:0/1\n"
               "A:AB$ Mana | Cost$ Sac<1/CARDNAME> | Produced$ C | SpellDescription$ Add {C}.\n"},
-    // #2351: an unless cost followed by a question that isn't an unless cost.
+    // An unless cost followed by a question that isn't an unless cost.
     {"thencolor", "Name:Test Thencolor\nManaCost:1\nTypes:Sorcery\n"
                   "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 | UnlessPayer$ You | SubAbility$ DBColor\n"
                   "SVar:DBColor:DB$ ChooseColor\n"},
-    // #2351: two unless costs for the same payer, on the spell's link and on its sub-link.
+    // Two unless costs for the same payer, on the spell's link and on its sub-link.
     {"twice", "Name:Test Twice\nManaCost:1\nTypes:Sorcery\n"
               "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 | UnlessPayer$ You | SubAbility$ DBMore\n"
               "SVar:DBMore:DB$ GainLife | LifeAmount$ 5 | UnlessCost$ 1 | UnlessPayer$ You\n"},
@@ -139,7 +139,7 @@ const char *kScripts[][2] = {
               "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | SubAbility$ DBCopy\n"
               "SVar:DBCopy:DB$ CopySpellAbility | Defined$ Parent | Controller$ TargetedOrController | UnlessPayer$ "
               "TargetedOrController | UnlessCost$ R R | UnlessSwitched$ True | MayChooseTarget$ True\n"},
-    // T5b: the parent link takes the target; the sub-link's payer is that target's controller.
+    // The parent link takes the target; the sub-link's payer is that target's controller.
     {"parent", "Name:Test Parent\nManaCost:1 G\nTypes:Sorcery\n"
                "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBDrain\n"
                "SVar:DBDrain:DB$ GainLife | Defined$ You | LifeAmount$ 2 | UnlessCost$ 1 | UnlessPayer$ "
@@ -154,12 +154,12 @@ const char *kScripts[][2] = {
                      "Targeted\n"},
     {"snub", "Name:Test Snub\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3 | UnlessPayer$ Targeted\n"},
-    // L1c: the targeted spell's controller sacrifices from their own permanents instead of paying mana.
+    // The targeted spell's controller sacrifices from their own permanents instead of paying mana.
     {"snubsac",
      "Name:Test Snubsac\nManaCost:1 U\nTypes:Instant\n"
      "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ Sac<1/Creature;Land/creature or land> "
      "| UnlessPayer$ Targeted\n"},
-    // L1d: the targeted spell's controller takes damage from the source instead of paying mana; X is counted.
+    // The targeted spell's controller takes damage from the source instead of paying mana; X is counted.
     {"snubdmg",
      "Name:Test Snubdmg\nManaCost:1 U\nTypes:Instant\n"
      "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ DamageYou<4> | UnlessPayer$ Targeted\n"},
@@ -178,7 +178,7 @@ const char *kScripts[][2] = {
              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ Y | UnlessPayer$ You\nSVar:Y:Count$ChosenNumber\n"},
     {"energy", "Name:Test Energy\nManaCost:1\nTypes:Sorcery\n"
                "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ PayEnergy<X> | UnlessPayer$ You\n"},
-    // S3a2: UnlessResolveSubs$ gates the SubAbility$ chain on the payer's answer.
+    // UnlessResolveSubs$ gates the SubAbility$ chain on the payer's answer.
     {"subsa", "Name:Test Subsa\nManaCost:1\nTypes:Sorcery\n"
               "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 W | UnlessPayer$ You | UnlessResolveSubs$ WhenNotPaid | "
               "SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | LifeAmount$ 5\n"},
@@ -191,7 +191,7 @@ const char *kScripts[][2] = {
     {"subsd", "Name:Test Subsd\nManaCost:1 U\nTypes:Instant\n"
               "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3 | UnlessPayer$ Targeted | "
               "UnlessResolveSubs$ WhenPaid | SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | LifeAmount$ 4\n"},
-    // V3b: the remaining UnlessCost$ parts pay through ordinary effect links.
+    // The remaining UnlessCost$ parts pay through ordinary effect links.
     {"revunless", "Name:Test Revunless\nManaCost:3 W\nTypes:Enchantment\n"
                   "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                   "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Reveal<1/Bear> | UnlessPayer$ You\n"},
@@ -210,7 +210,7 @@ const char *kScripts[][2] = {
                  "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ AddCounter<1/OIL/Bear/a bear you control> | "
                  "UnlessPayer$ You | UnlessSwitched$ True\n"},
-    // #2783: a tap cost an opponent pays, shaped like Charismatic Conqueror and Reservoir Kraken, and one of two
+    // A tap cost an opponent pays, shaped like Charismatic Conqueror and Reservoir Kraken, and one of two
     // permanents that decides which part happens (Rent Is Due).
     {"tapentering", "Name:Test Tapentering\nManaCost:1 W\nTypes:Enchantment\n"
                     "T:Mode$ ChangesZone | TriggerZones$ Battlefield | Origin$ Any | Destination$ Battlefield | "
@@ -233,7 +233,7 @@ const char *kScripts[][2] = {
                      "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Blight<1> | UnlessPayer$ "
                      "TriggeredCardController\n"},
-    // #2092: a trigger cost that sacrifices or returns the trigger's own source (Card.TriggeredSource).
+    // A trigger cost that sacrifices or returns the trigger's own source (Card.TriggeredSource).
     {"sacker", "Name:Test Sacker\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ TrigUnless\n"
                "SVar:TrigUnless:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Sac<1/Card.TriggeredSource> | "
@@ -243,7 +243,7 @@ const char *kScripts[][2] = {
                  "SVar:TrigUnless:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Return<1/Card.TriggeredSource> | "
                  "UnlessPayer$ You\n"},
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
-    // t8-321: a cost priced from the card an earlier link remembered (Flash's "pay its mana cost reduced by {2}").
+    // A cost priced from the card an earlier link remembered (Flash's "pay its mana cost reduced by {2}").
     {"flasher", "Name:Test Flasher\nManaCost:U\nTypes:Sorcery\n"
                 "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature.YouOwn | "
                 "RememberChanged$ True | SubAbility$ DBPay\n"
@@ -256,7 +256,7 @@ const char *kScripts[][2] = {
                    "SVar:DBPay:DB$ GainLife | LifeAmount$ 2 | UnlessCost$ DefinedCost_Remembered_Minus2 | "
                    "UnlessPayer$ You | SubAbility$ DBCleanup\n"
                    "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    // t8-321 (Flash): a creature put onto the battlefield from hand, sacrificed unless its cost less {2} is paid.
+    // Flash: a creature put onto the battlefield from hand, sacrificed unless its cost less {2} is paid.
     {"flashhand", "Name:Test Flashhand\nManaCost:R\nTypes:Instant\n"
                   "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | "
                   "ChangeNum$ 1 | RememberChanged$ True | SubAbility$ DBSac\n"
@@ -296,17 +296,15 @@ std::string makeDeck()
           "Test Flashhand"}) {
         deck.addCard(name, "main");
     }
-    // #2351
     for (const char *name : {"Test Hyb", "Test Hybw", "Test Twice", "Test Twice", "Test Phyx", "Test Hybwone",
                              "Test Hybtwo", "Test Mixed", "Test Thencolor", "Test Thencolor"}) {
         deck.addCard(name, "main");
     }
-    deck.addCard("Test Mixedone", "main"); // #4467
-    deck.addCard("Test Spawn", "main");    // #4467
+    deck.addCard("Test Mixedone", "main");
+    deck.addCard("Test Spawn", "main");
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
     }
-    // #2783
     for (const char *name : {"Test Tapentering", "Test Taptide", "Test Taprent", "Test Blightunless", "Test Chain",
                              "Test Snublife", "Test Snubland"}) {
         deck.addCard(name, "main");
@@ -324,7 +322,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (const char *rel : {"a/abandon_attachments.txt", "c/crypt_lurker.txt"}) { // UNLESS-COSTS real cards
+        for (const char *rel : {"a/abandon_attachments.txt", "c/crypt_lurker.txt"}) { // unless-cost real cards
             QFile file(cardsFolder() + QStringLiteral("/") + QString::fromLatin1(rel));
             if (!cardsFolder().isEmpty() && file.open(QIODevice::ReadOnly)) {
                 server.library.addScript(rel, QString::fromUtf8(file.readAll()));
@@ -595,7 +593,7 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     EXPECT_EQ(spec.payer, UnlessSpec::Payer::Targeted) << "a counterspell's payer is the countered spell's controller";
     EXPECT_EQ(parse("DB$ Counter | UnlessCost$ 2 | UnlessPayer$ You").payer, UnlessSpec::Payer::You);
     EXPECT_EQ(parse("DB$ Tap | UnlessCost$ 1 | UnlessPayer$ TargetedController").payer, UnlessSpec::Payer::Targeted);
-    // UNLESS-COSTS: one literal life, damage, discard or sacrifice part is paid through its own effect link.
+    // One literal life, damage, discard or sacrifice part is paid through its own effect link.
     spec = parse("DB$ GainLife | UnlessCost$ PayLife<2>");
     EXPECT_TRUE(spec.isSupported());
     EXPECT_FALSE(spec.manaOnly());
@@ -610,20 +608,20 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ 2").manaOnly());
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ PayEnergy<X>").unsupported,
               QStringList{QStringLiteral("unless:cost:PayEnergy<X>")});
-    // G9b: PayEnergy<N> and the source's own Sac<1/CARDNAME> are parts now; only the source's controller sacrifices it.
+    // PayEnergy<N> and the source's own Sac<1/CARDNAME> are parts now; only the source's controller sacrifices it.
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ PayEnergy<2>").hasPart);
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ You").isSupported());
-    // t8-320: the trigger's own player controls the permanent the trigger is on, and the server pays the sacrifice
+    // The trigger's own player controls the permanent the trigger is on, and the server pays the sacrifice
     // only while the source is on the payer's battlefield.
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ TriggeredPlayer").isSupported());
     EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ Player.Opponent").isSupported());
     EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ PayLife<X> | UnlessPayer$ You").isSupported());
-    // t5b-cost-unless: one part plus mana is one whole cost too: the mana from the pool and the life through its link.
+    // One part plus mana is one whole cost too: the mana from the pool and the life through its link.
     spec = parse("DB$ GainLife | UnlessCost$ 1 PayLife<2> | UnlessPayer$ You");
     EXPECT_TRUE(spec.isSupported());
     EXPECT_TRUE(spec.hasMana);
     EXPECT_EQ(spec.partText(), QStringLiteral("2 life"));
-    // L1c: own-pick sacrifices are paid by a targeted payer or by every player in turn; `;` alternatives need each
+    // Own-pick sacrifices are paid by a targeted payer or by every player in turn; `;` alternatives need each
     // kind.
     spec = parse("DB$ LoseLife | ValidTgts$ Opponent | UnlessCost$ Sac<1/Permanent.nonLand/nonland permanent> | "
                  "UnlessPayer$ Targeted");
@@ -641,7 +639,7 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     EXPECT_TRUE(parse("DB$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ Discard<1/Card>").isSupported())
         << "the countered spell's controller discards their own card";
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ X").unsupported, QStringList{QStringLiteral("unless:cost:X")});
-    // UNLESS-VARIABLE-MANA: with the face's SVars an X the evaluator reads is a variable amount.
+    // With the face's SVars an X the evaluator reads is a variable amount.
     const QMap<QString, QString> svars{{"X", "Count$xPaid"}, {"Y", "Count$NoSuchCount"}};
     const auto withSvars = [&svars](const char *text) {
         return UnlessSpec::parse(rules::ScriptAbility::parse(text), &svars);
@@ -663,7 +661,7 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Player").isSupported());
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ PayLife<3> | UnlessPayer$ Player").isSupported())
         << "the one who pays loses their own life";
-    // L1a: the opponents are a Defined payer now (asked in turn order); a form the player resolver doesn't read isn't.
+    // The opponents are a Defined payer now (asked in turn order); a form the player resolver doesn't read isn't.
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Player.Opponent").payer, UnlessSpec::Payer::Defined);
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Nobody").unsupported,
               QStringList{QStringLiteral("unless:payer:Nobody")});
@@ -790,7 +788,7 @@ TEST_F(UnlessPaysTest, VariableCounterUnlessWithAShortPoolAsksAgain)
     EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1) << "not paid: countered";
 }
 
-// #4238: an "unless pays {X}" variable cost with an empty pool and an untapped land asks, and the payer can tap it
+// An "unless pays {X}" variable cost with an empty pool and an untapped land asks, and the payer can tap it
 // and pay (not declined from the empty pool).
 TEST_F(UnlessPaysTest, VariableUnlessWithEmptyPoolAndUntappedLandIsAskedAndCanPay)
 {
@@ -866,7 +864,7 @@ TEST_F(UnlessPaysTest, VariableUnlessForTheCasterAsksTheCasterForX)
 
 TEST_F(UnlessPaysTest, CostPricedFromTheRememberedCardIsPlannedAfterTheLinkThatRemembersIt)
 {
-    // t8-321 (Flash): the remembered creature costs {3}{G}, so the caster owes {1}{G}; declining lets the effect
+    // Flash: the remembered creature costs {3}{G}, so the caster owes {1}{G}; declining lets the effect
     // happen.
     startGame();
     Server_Card *bear = place(players[0], "Test Bigbear", ZoneNames::GRAVE);
@@ -886,7 +884,7 @@ TEST_F(UnlessPaysTest, CostPricedFromTheRememberedCardIsPlannedAfterTheLinkThatR
 
 TEST_F(UnlessPaysTest, CostPricedFromAHandCardPutOntoTheBattlefieldSacrificesItWhenDeclined)
 {
-    // t8-321 (Flash): the creature put onto the battlefield from hand is the remembered card the sacrifice reads,
+    // Flash: the creature put onto the battlefield from hand is the remembered card the sacrifice reads,
     // so declining the {1}{G} sacrifices it instead of refusing as "not on the battlefield".
     startGame();
     Server_Card *bear = place(players[0], "Test Bigbear", ZoneNames::HAND);
@@ -1074,7 +1072,7 @@ TEST_F(UnlessPaysTest, PayingWithAnEmptyPoolAsksAgain)
     EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
 }
 
-// #2351: "pay" with an empty pool, then mana tapped, then "decline" on the re-ask: the payer is not charged, and the
+// "pay" with an empty pool, then mana tapped, then "decline" on the re-ask: the payer is not charged, and the
 // effect happens. The first "pay" is not re-judged against the mana tapped after it.
 TEST_F(UnlessPaysTest, ShortThenTappedThenDeclinedIsNotCharged)
 {
@@ -1096,7 +1094,7 @@ TEST_F(UnlessPaysTest, ShortThenTappedThenDeclinedIsNotCharged)
     EXPECT_EQ(lifeOf(players[0]), life + 3) << "declined: the effect happens";
 }
 
-// #2351: short, then mana tapped, then "pay" on the re-ask: the cost is taken once, not once per answer.
+// Short, then mana tapped, then "pay" on the re-ask: the cost is taken once, not once per answer.
 TEST_F(UnlessPaysTest, ShortThenTappedThenPaidIsChargedOnce)
 {
     startGame();
@@ -1119,7 +1117,7 @@ TEST_F(UnlessPaysTest, ShortThenTappedThenPaidIsChargedOnce)
     EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
 }
 
-// #2351: two unless costs for the same payer, on a link and its sub-link. The re-ask answer on the first is not
+// Two unless costs for the same payer, on a link and its sub-link. The re-ask answer on the first is not
 // left over for the second: the second is still asked, and not paid on its own.
 TEST_F(UnlessPaysTest, TwoUnlessCostsKeepTheirAnswersApart)
 {
@@ -1203,7 +1201,7 @@ TEST_F(UnlessPaysTest, PayingATwobridWithOneColourPays)
     EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
 }
 
-// #2351: a Phyrexian shard with its colour floating is paid with that colour, not quietly turned into a decline.
+// A Phyrexian shard with its colour floating is paid with that colour, not quietly turned into a decline.
 TEST_F(UnlessPaysTest, PayingAPhyrexianWithItsColourSpendsIt)
 {
     startGame();
@@ -1219,7 +1217,7 @@ TEST_F(UnlessPaysTest, PayingAPhyrexianWithItsColourSpendsIt)
     EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen, and no life was taken";
 }
 
-// #2351: the server never pays the life for a Phyrexian shard. A "pay" without the colour floating is asked again,
+// The server never pays the life for a Phyrexian shard. A "pay" without the colour floating is asked again,
 // saying so, rather than quietly read as a decline; declining then lets the effect happen.
 TEST_F(UnlessPaysTest, PayingAPhyrexianWithoutItsColourAsksAgain)
 {
@@ -1253,7 +1251,7 @@ TEST_F(UnlessPaysTest, PayingAPhyrexianWithoutItsColourAsksAgain)
     EXPECT_EQ(lifeOf(players[0]), life + 2) << "paid: the second one does not happen";
 }
 
-// #2351: a hybrid shard with both colours floating takes one of them.
+// A hybrid shard with both colours floating takes one of them.
 TEST_F(UnlessPaysTest, PayingAHybridWithBothColoursSpendsOne)
 {
     startGame();
@@ -1274,7 +1272,7 @@ TEST_F(UnlessPaysTest, PayingAHybridWithBothColoursSpendsOne)
     EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
 }
 
-// #2351: a hybrid shard doesn't take the mana a fixed shard of the same cost needs.
+// A hybrid shard doesn't take the mana a fixed shard of the same cost needs.
 TEST_F(UnlessPaysTest, PayingAHybridLeavesTheFixedShardItsColour)
 {
     startGame();
@@ -1295,7 +1293,7 @@ TEST_F(UnlessPaysTest, PayingAHybridLeavesTheFixedShardItsColour)
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
-// #2351: a hybrid shard with only its second colour floating is paid with that one.
+// A hybrid shard with only its second colour floating is paid with that one.
 TEST_F(UnlessPaysTest, PayingAHybridWithItsSecondColourSpendsIt)
 {
     startGame();
@@ -1312,7 +1310,7 @@ TEST_F(UnlessPaysTest, PayingAHybridWithItsSecondColourSpendsIt)
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
-// #2351: with surplus mana the fixed W keeps its W, the hybrid takes the U, and the generic something else.
+// With surplus mana the fixed W keeps its W, the hybrid takes the U, and the generic something else.
 TEST_F(UnlessPaysTest, PayingAHybridWithSurplusLeavesTheFixedShardItsColour)
 {
     startGame();
@@ -1337,7 +1335,7 @@ TEST_F(UnlessPaysTest, PayingAHybridWithSurplusLeavesTheFixedShardItsColour)
     EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
 }
 
-// #2351: two hybrid shards: the first must not take the only mana the second can use.
+// Two hybrid shards: the first must not take the only mana the second can use.
 TEST_F(UnlessPaysTest, PayingTwoHybridsDoesNotStrandEither)
 {
     startGame();
@@ -1361,7 +1359,7 @@ TEST_F(UnlessPaysTest, PayingTwoHybridsDoesNotStrandEither)
     EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
 }
 
-// #2351: `1 W PayLife<2>` with W, U and G floating is payable, so the payer is asked rather than declined for them.
+// `1 W PayLife<2>` with W, U and G floating is payable, so the payer is asked rather than declined for them.
 TEST_F(UnlessPaysTest, MixedCostWithEnoughManaIsAsked)
 {
     startGame();
@@ -1382,7 +1380,7 @@ TEST_F(UnlessPaysTest, MixedCostWithEnoughManaIsAsked)
     EXPECT_EQ(lifeOf(players[0]), life + 2) << "declined: the effect happens";
 }
 
-// #4467: mana and a part with an empty pool and an untapped land: the payer is asked, can tap the land and pay.
+// Mana and a part with an empty pool and an untapped land: the payer is asked, can tap the land and pay.
 TEST_F(UnlessPaysTest, MixedManaAndPartWithEmptyPoolAndUntappedLandIsAsked)
 {
     startGame();
@@ -1409,7 +1407,7 @@ TEST_F(UnlessPaysTest, MixedManaAndPartWithEmptyPoolAndUntappedLandIsAsked)
     EXPECT_EQ(lifeOf(players[0]), life - 2) << "paid the mana and the 2 life; no effect";
 }
 
-// #4467: mana and a part with an empty pool and nothing that could produce mana: declined without asking.
+// Mana and a part with an empty pool and nothing that could produce mana: declined without asking.
 TEST_F(UnlessPaysTest, MixedManaAndPartWithNoPossibleSourceIsDeclinedWithoutAsking)
 {
     startGame();
@@ -1422,7 +1420,7 @@ TEST_F(UnlessPaysTest, MixedManaAndPartWithNoPossibleSourceIsDeclinedWithoutAski
     EXPECT_EQ(lifeOf(players[0]), life + 2) << "declined: the effect happens";
 }
 
-// #4467: a tapped Eldrazi Spawn can still be sacrificed for mana, so the payer is asked rather than declined.
+// A tapped Eldrazi Spawn can still be sacrificed for mana, so the payer is asked rather than declined.
 TEST_F(UnlessPaysTest, MixedManaAndPartWithATappedSacrificeSourceIsAsked)
 {
     startGame();
@@ -1437,7 +1435,7 @@ TEST_F(UnlessPaysTest, MixedManaAndPartWithATappedSacrificeSourceIsAsked)
     EXPECT_EQ(pending->spec.kind, PromptSpec::UnlessPay);
 }
 
-// #4467: asking whenever the hand is not empty keeps the question from revealing which card they hold.
+// Asking whenever the hand is not empty keeps the question from revealing which card they hold.
 TEST_F(UnlessPaysTest, MixedManaAndPartWithACardInHandIsAsked)
 {
     startGame();
@@ -1450,7 +1448,7 @@ TEST_F(UnlessPaysTest, MixedManaAndPartWithACardInHandIsAsked)
     EXPECT_EQ(pending->spec.kind, PromptSpec::UnlessPay);
 }
 
-// #2351: an unless cost re-asked, then a question that isn't an unless cost. The re-ask answer is not left over for
+// An unless cost re-asked, then a question that isn't an unless cost. The re-ask answer is not left over for
 // that question, so it is asked and the resolve isn't refused.
 TEST_F(UnlessPaysTest, ReaskAnswerIsNotLeftForALaterQuestion)
 {
@@ -1906,7 +1904,7 @@ TEST_F(UnlessPaysTest, CounterUnlessPayingSpendsTheManaAndKeepsTheSpell)
     EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 4) << "one undo unit: the mana comes back";
 }
 
-// #3621: a "pay" without the mana used to count as paid when the payer is the target's controller, so the spell was
+// A "pay" without the mana used to count as paid when the payer is the target's controller, so the spell was
 // saved for free. It is asked again, and only mana that was taken saves the spell.
 TEST_F(UnlessPaysTest, CounterUnlessPayingWithAnEmptyPoolAsksAgainAndThenTakesTheMana)
 {
@@ -1935,7 +1933,7 @@ TEST_F(UnlessPaysTest, CounterUnlessPayingWithAnEmptyPoolAsksAgainAndThenTakesTh
     EXPECT_EQ(countIn(players[0], ZoneNames::STACK, "Test Leak"), 1);
 }
 
-// #3621: mana and life are one cost: short of the mana, the life is not lost either.
+// Mana and life are one cost: short of the mana, the life is not lost either.
 TEST_F(UnlessPaysTest, CounterUnlessManaAndLifeTakesNeitherWhileTheManaIsMissing)
 {
     startGame();
@@ -1967,7 +1965,7 @@ TEST_F(UnlessPaysTest, CounterUnlessManaAndLifeTakesNeitherWhileTheManaIsMissing
     EXPECT_EQ(lifeOf(players[1]), life);
 }
 
-// #3621: the mana is read before the sacrifice, so the land that made the mana can still be the one sacrificed.
+// The mana is read before the sacrifice, so the land that made the mana can still be the one sacrificed.
 TEST_F(UnlessPaysTest, CounterUnlessTheLandTappedForTheManaCanAlsoBeSacrificed)
 {
     startGame();
@@ -2057,7 +2055,7 @@ TEST_F(UnlessPaysTest, CounterUnlessWithoutAutomationAsksNothing)
 
 } // namespace
 
-// UNLESS-COSTS: non-mana unless costs.
+// Non-mana unless costs.
 
 TEST_F(UnlessPaysTest, PayingLifeLosesItInsteadOfTheEffectAndUndoReturnsIt)
 {
@@ -2209,7 +2207,7 @@ TEST_F(CryptLurkerTest, DecliningSacrificesNothingAndDrawsNothing)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
 }
 
-// S3a2: UnlessResolveSubs$ keeps or drops the SubAbility$ chain by the payer's answer.
+// UnlessResolveSubs$ keeps or drops the SubAbility$ chain by the payer's answer.
 TEST_F(UnlessPaysTest, ResolveSubsWhenNotPaidRunsTheSubsWhenDeclined)
 {
     startGame();
@@ -2310,7 +2308,7 @@ TEST_F(UnlessPaysTest, ResolveSubsWhenPaidOnCounterRunsTheSubsOnlyWhenPaid)
     EXPECT_EQ(lifeOf(players[0]), life + 4) << "paid: WhenPaid subs run";
 }
 
-// V3b: the remaining cost parts and payer spellings are read.
+// The remaining cost parts and payer spellings are read.
 TEST(UnlessSpecTest, V3bReadsTheRemainingCostPartsAndPayers)
 {
     using rules::UnlessSpec;
@@ -2323,7 +2321,7 @@ TEST(UnlessSpecTest, V3bReadsTheRemainingCostPartsAndPayers)
     EXPECT_EQ(spec.paymentLink().param(QStringLiteral("CardChoices")), QStringLiteral("Creature.YouCtrl"));
     EXPECT_EQ(spec.paymentLink().param(QStringLiteral("ChoiceExactly")), QStringLiteral("True"));
     EXPECT_EQ(spec.partText(), QStringLiteral("tap 2 Creature"));
-    // #2768: another payer is read too, and the payment link names them. The server can't run that link yet (#2783).
+    // Another payer is read too, and the payment link names them. The server can't run that link yet.
     spec = parse("DB$ GainLife | UnlessCost$ tapXType<1/Creature> | UnlessPayer$ Opponent");
     EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(',').toStdString();
     EXPECT_EQ(spec.paymentLink().param(QStringLiteral("Defined")), QStringLiteral("Opponent"));
@@ -2451,7 +2449,7 @@ TEST_F(UnlessPaysTest, TapXTypeUnlessTapsThePickAndUndoUntaps)
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
-// #2783: the opponent whose creature entered may tap it, and only that creature is offered (Charismatic Conqueror).
+// The opponent whose creature entered may tap it, and only that creature is offered (Charismatic Conqueror).
 TEST_F(UnlessPaysTest, AnOpponentPaysATapCostWithThePermanentThatEntered)
 {
     startGame();
@@ -2494,7 +2492,7 @@ TEST_F(UnlessPaysTest, AnOpponentPaysATapCostWithThePermanentThatEntered)
     EXPECT_EQ(lifeOf(players[0]), life + 3);
 }
 
-// #2783: once the permanent has left it can't be tapped, so nobody is asked and the effect happens.
+// Once the permanent has left it can't be tapped, so nobody is asked and the effect happens.
 TEST_F(UnlessPaysTest, ATapCostOfAPermanentThatLeftIsNotAsked)
 {
     startGame();
@@ -2520,7 +2518,7 @@ TEST_F(UnlessPaysTest, ATapCostOfAPermanentThatLeftIsNotAsked)
     EXPECT_EQ(lifeOf(players[0]), life + 3);
 }
 
-// #2783: a trigger's player is named by id in the payment, the only form Blight reads besides You and Opponent.
+// A trigger's player is named by id in the payment, the only form Blight reads besides You and Opponent.
 TEST_F(UnlessPaysTest, TheTriggersPlayerPaysABlightCost)
 {
     startGame();
@@ -2540,7 +2538,7 @@ TEST_F(UnlessPaysTest, TheTriggersPlayerPaysABlightCost)
     EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
 }
 
-// #2783: any opponent may tap a creature of theirs; the first who does pays for all (Reservoir Kraken).
+// Any opponent may tap a creature of theirs; the first who does pays for all (Reservoir Kraken).
 TEST_F(UnlessPaysTest, AnyOpponentMayPayATapCostWithTheirOwnCreature)
 {
     startGame();
@@ -2583,7 +2581,7 @@ TEST_F(UnlessPaysTest, AnyOpponentMayPayATapCostWithTheirOwnCreature)
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
-// #2783: paying a tap cost of two runs the effect after it, and the not-paid part stays away (Rent Is Due).
+// Paying a tap cost of two runs the effect after it, and the not-paid part stays away (Rent Is Due).
 TEST_F(UnlessPaysTest, ATapCostOfTwoIsPaidBeforeTheEffect)
 {
     startGame();
@@ -2650,7 +2648,7 @@ TEST_F(UnlessPaysTest, AddCounterOnAnotherPermanentCountsItAndUndoRemovesIt)
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
-// ---- #2092: trigger costs that sacrifice or return the trigger's own source -----------------------------------
+// ---- Trigger costs that sacrifice or return the trigger's own source -----------------------------------
 
 namespace
 {

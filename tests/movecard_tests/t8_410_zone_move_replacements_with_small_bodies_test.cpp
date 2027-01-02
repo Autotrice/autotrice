@@ -1,5 +1,5 @@
 /** @file t8_410_zone_move_replacements_with_small_bodies_test.cpp
- *  @brief TRAIN-T8-410-ZONE-MOVE-REPLACEMENTS-WITH-SMALL-BODIES: Focused slice tests
+ *  @brief Focused tests
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

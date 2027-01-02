@@ -275,7 +275,7 @@ bool mayTakeSeveralTargets(const ScriptAbility &ability);
 QStringList playerOnlyTargetReasons(const ScriptAbility &ability);
 
 /**
- * `TgtZone$` of a targeted link, read once for every API that takes it (L6c): the zones the target is chosen in, as
+ * `TgtZone$` of a targeted link, read once for every API that takes it: the zones the target is chosen in, as
  * Forge spells them (`Battlefield`, `Graveyard`, `Exile`, `Stack`). Any other word is listed in `unsupported`. Without
  * `ValidTgts$` the parameter names no target and is inert (`written` is false).
  */
@@ -294,7 +294,7 @@ struct TargetZones
 };
 
 /**
- * The zones @p api's `TgtZone$` may name (PER-API routing list): the zones its resolve can pick a target in, as Forge
+ * The zones @p api's `TgtZone$` may name (per-API routing list): the zones its resolve can pick a target in, as Forge
  * spells them. One list read by the support check below and by the server's target pick, so a link is only offered as
  * automated when its target can really be chosen there. Empty when the API doesn't route `TgtZone$`: its family keeps
  * its own check (ChangeZone, Play, Copy...), or it stays manual.

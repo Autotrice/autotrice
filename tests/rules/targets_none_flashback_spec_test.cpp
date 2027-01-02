@@ -1,4 +1,4 @@
-// A1: targets:none in flashback_grant.cpp: a Pump that gives Flashback with no ValidTgts$ reads its card from
+// targets:none in flashback_grant.cpp: a Pump that gives Flashback with no ValidTgts$ reads its card from
 // `Defined$` (Self, Targeted, Remembered, TriggeredCard). Scripts are made-up cards.
 
 #include <gtest/gtest.h>

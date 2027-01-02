@@ -1,5 +1,5 @@
 /** @file t6_repl_dmg_body_b_test.cpp
- *  @brief t6-repl-dmg-body-b: a DamageDone run chain's ChangeZone link reads `DefinedPlayer$ ReplacedTarget` and a
+ *  @brief A DamageDone run chain's ChangeZone link reads `DefinedPlayer$ ReplacedTarget` and a
  *         count bound to `ReplaceCount$DamageAmount`, with undo. Further body shapes of the same chain stay manual.
  *         Uses made-up scripts only.
  *  @ingroup Tests
@@ -67,7 +67,7 @@ const char *kScripts[][2] = {
              "DefinedPlayer$ ReplacedTarget | Origin$ Graveyard | Destination$ Exile\n"
              "SVar:X:ReplaceCount$DamageAmount\n"},
     {"flare", "Name:Test Flare\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | Defined$ Opponent | NumDmg$ 2\n"},
-    // t8-963: Nefarious Lich's damage half: exile that many from the graveyard, else lose the game.
+    // Nefarious Lich's damage half: exile that many from the graveyard, else lose the game.
     {"lich", "Name:Test Lich\nManaCost:3 B B\nTypes:Enchantment\n"
              "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ ExileCards\n"
              "SVar:ExileCards:DB$ ChangeZone | Hidden$ True | Mandatory$ True | ChangeType$ Card | ChangeNum$ X | "
@@ -285,7 +285,7 @@ TEST(DamageBodyChainSpec, NefariousLichGatedExileAndLossIsApplied)
 
 TEST(DamageBodyChainSpec, ACounterBodyOnACreatureIsRead)
 {
-    // Ironscale Hydra: read since #2823 as damage that becomes one counter, not as a body chain.
+    // Ironscale Hydra: read as damage that becomes one counter, not as a body chain.
     const QString line = QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | "
                                         "ValidSource$ Creature | IsCombat$ True | ReplaceWith$ Counters | "
                                         "PreventionEffect$ True | AlwaysReplace$ True | ExecuteMode$ PerSource");

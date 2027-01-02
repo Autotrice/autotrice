@@ -1,5 +1,5 @@
 /** @file t6_repl_etb_tapped_counters_test.cpp
- *  @brief T6-REPL-ETB-TAPPED-COUNTERS: enters-tapped bodies with an Origin/ValidCause filter and the Behold unless
+ *  @brief Enters-tapped bodies with an Origin/ValidCause filter and the Behold unless
  *         cost. Scripts are made-up cards in Forge syntax.
  *         (RNG_Abstract *rng is provided by movecard_rng.cpp)
  *  @ingroup Tests

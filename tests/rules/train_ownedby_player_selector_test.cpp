@@ -1,4 +1,4 @@
-// OWNED-BY: `OwnedBy <player spec>` and its `!` form read a card's owner against the players a selector's
+// `OwnedBy <player spec>` and its `!` form read a card's owner against the players a selector's
 // context names (PlayerSpec). Facts are made up; no card names from any set.
 
 #include <gtest/gtest.h>
@@ -128,7 +128,7 @@ TEST(OwnedBySelector, OnlyTheFormsTheFactsCarryAreSupported)
                              "Card.OwnedBy RememberedController", "Card.OwnedBy", "Card.OwnedBy BogusPlayer"}) {
         EXPECT_FALSE(ValidSelector::parse(QString::fromLatin1(form)).isSupported()) << form;
     }
-    // The source's remembered players are read from the facts now (automated by #1990).
+    // The source's remembered players are read from the facts now.
     EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Card.OwnedBy Remembered")).isSupported());
 }
 
@@ -139,7 +139,7 @@ TEST(OwnedBySelector, PlayerSpecNamesTheOwnerForms)
           "TriggeredDefendingPlayer", "TriggeredPlayer", "Targeted", "ParentTarget"}) {
         EXPECT_TRUE(PlayerSpec::parse(QString::fromLatin1(form)).namesOwner()) << form;
     }
-    // #2511: Player.Active names the owner too (OwnedBy Player.Active is the active player's card).
+    // Player.Active names the owner too (OwnedBy Player.Active is the active player's card).
     EXPECT_TRUE(PlayerSpec::parse(QStringLiteral("Player.Active")).namesOwner());
     for (const char *form : {"TriggeredCardOwner", "Remembered", "TargetedOwner", "Player.Bogus"}) {
         EXPECT_FALSE(PlayerSpec::parse(QString::fromLatin1(form)).namesOwner()) << form;

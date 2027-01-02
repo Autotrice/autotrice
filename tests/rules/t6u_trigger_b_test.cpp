@@ -1,4 +1,4 @@
-// T6U-TRIGGER-B: trigger parameters and trigger selectors no earlier slice owned.
+// Trigger parameters and trigger selectors.
 // Scripts are made-up cards written in Forge's script syntax.
 
 #include <gtest/gtest.h>

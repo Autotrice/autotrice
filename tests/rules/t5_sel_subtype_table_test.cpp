@@ -1,4 +1,4 @@
-// T5A-SEL-SUBTYPE-TABLE: one shared subtype table for every Forge type filter. The long tail names
+// One shared subtype table for every Forge type filter. The long tail names
 // subtypes the closed list missed (`Permanent.Servo`, `Creature.nonOoze`, `Creature.Time Lord`), and a
 // `non`/`!` form is only a test of the same word. A changeling is every creature type and none of the
 // non-creature ones, so the table has to say which is which.

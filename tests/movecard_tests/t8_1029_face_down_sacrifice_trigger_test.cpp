@@ -1,5 +1,5 @@
 /** @file t8_1029_face_down_sacrifice_trigger_test.cpp
- *  @brief t8-1029: sacrificing a face-down permanent still fires "whenever a player sacrifices a permanent" (Mayhem
+ *  @brief Sacrificing a face-down permanent still fires "whenever a player sacrifices a permanent" (Mayhem
  *         Devil), without naming the card. Scripts are made-up cards.
  *  @ingroup Tests
  */

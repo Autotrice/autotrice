@@ -27,7 +27,7 @@ namespace effectsupport
 namespace
 {
 
-/// TOKEN-UNREAD: whether a `Event$ CreateToken` line the server can't read may apply to tokens made under another
+/// Whether a `Event$ CreateToken` line the server can't read may apply to tokens made under another
 /// player. False only when it certainly doesn't: `ValidPlayer$ You` held for someone else, or a `ValidToken$` that
 /// parses and answers No for every token of @p tokens. Anything unreadable counts as applying.
 bool unreadTokenLineMayApply(const rules::ScriptAbility &r, bool holderIsOwner, const QList<rules::CardFacts> &tokens)
@@ -272,7 +272,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                 .arg(unread->getName());
         }
     }
-    // t8-438a (Crafty Cutpurse): a controller line moves the whole creation event to another player. It is applied
+    // Crafty Cutpurse: a controller line moves the whole creation event to another player. It is applied
     // first, and every other line is then read as that player's tokens (the new controller is known).
     const Server_Player *requestedOwner = owner;
     {
@@ -418,7 +418,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         }
     }
 
-    // t8-438b: whether @p holder's "first time each turn" gate holds: the tokens its controller created this turn.
+    // Whether @p holder's "first time each turn" gate holds: the tokens its controller created this turn.
     QString gateFailure;
     auto firstTokensThisTurn = [&](Server_Player *p, const Server_Card *holder, const rules::CardFace &face) {
         Server_Game *game = p->getGame();
@@ -612,12 +612,11 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         auto shownName = [](const Server_Card *card) { return effecthandlers::nameOf(card); };
         QList<Server_Card *> pickable;
         if (lines[i].spec.tokenAmount().copyPicked) {
-            // t8-438c: the permanents the selector allows; none means nothing to copy (the line doesn't apply).
+            // The permanents the selector allows; none means nothing to copy (the line doesn't apply).
             for (Server_Player *p : players) {
-                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-                for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-                    if (card->isOfferedTrigger() || card->getPhasedOut()) {
-                        continue; // a phased-out permanent is treated as though it doesn't exist (CR 702.26b)
+                for (Server_Card *card : serverrules::permanentsOf(p)) {
+                    if (card->isOfferedTrigger()) {
+                        continue;
                     }
                     const rules::Match m = lines[i].spec.tokenAmount().copyPick.matches(
                         serverrules::factsOf(library, card, p == owner, card == lines[i].holder));

@@ -164,13 +164,13 @@ TEST(CloneSpec, TargetedAndOtherCloneTargets)
     EXPECT_TRUE(replaced.isSupported());
     const CopySpec valid =
         parseLine("DB$ Clone | Defined$ Self | CloneTarget$ Valid Creature.YouCtrl+NotDefinedTargeted");
-    EXPECT_EQ(valid.unsupported, QStringList{}); // read since CLONE-TARGET; the server checks the shape
+    EXPECT_EQ(valid.unsupported, QStringList{}); // read; the server checks the shape
     const CopySpec nextTurn =
         parseLine("DB$ Clone | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1 | "
                   "Duration$ UntilYourNextTurn | NewName$ Test Mimic | AddTypes$ Legendary & Creature");
     EXPECT_EQ(nextTurn.unsupported, QStringList{});
     EXPECT_EQ(nextTurn.duration, CopySpec::Duration::UntilYourNextTurn);
-    // #2637: a temporary copy may keep the activated ability that made it; a spell has no such ability to keep
+    // A temporary copy may keep the activated ability that made it; a spell has no such ability to keep
     const CopySpec nextTurnGain =
         parseLine("AB$ Clone | Cost$ 1 | ValidTgts$ Creature | Duration$ UntilYourNextTurn | GainThisAbility$ True");
     EXPECT_EQ(nextTurnGain.unsupported, QStringList{});
@@ -180,7 +180,7 @@ TEST(CloneSpec, TargetedAndOtherCloneTargets)
         parseLine("SP$ Clone | ValidTgts$ Creature | Duration$ UntilYourNextTurn | GainThisAbility$ True");
     EXPECT_EQ(spellGain.unsupported, (QStringList{"param:Clone.GainThisAbility"}));
     const CopySpec whileSource = parseLine("DB$ Clone | Choices$ Creature | Duration$ UntilHostLeavesPlay");
-    EXPECT_EQ(whileSource.unsupported, QStringList{}); // read since #3682: tied to the source
+    EXPECT_EQ(whileSource.unsupported, QStringList{}); // read: tied to the source
     EXPECT_EQ(whileSource.duration, CopySpec::Duration::UntilHostLeavesPlay);
     const CopySpec longer = parseLine("DB$ Clone | Choices$ Creature | Duration$ UntilTargetedUntaps");
     EXPECT_EQ(longer.unsupported, (QStringList{"duration:UntilTargetedUntaps"}));
@@ -188,7 +188,7 @@ TEST(CloneSpec, TargetedAndOtherCloneTargets)
                                     "GainThisAbility$ True | NonLegendary$ True");
     EXPECT_EQ(zone.unsupported, (QStringList{"param:Clone.GainThisAbility"}));
     EXPECT_EQ(zone.choiceZone, QString("Graveyard"));
-    // #4784: the source's own pick from a card in exile is read (and run by the Clone handler); the other zones and
+    // The source's own pick from a card in exile is read (and run by the Clone handler); the other zones and
     // any exile form with a target or a Defined$ becomer are not.
     const CopySpec exile = parseLine("DB$ Clone | Choices$ Creature.ExiledWithSource | ChoiceZone$ Exile");
     EXPECT_EQ(exile.unsupported, QStringList{});
@@ -236,7 +236,7 @@ TEST(CloneSpec, TriggeredGainThisAbilityReadsAddSVarsThatNameThemselves)
     // An activated line with AddSVars$ stays manual.
     EXPECT_FALSE(parseLine("AB$ Clone | Cost$ T | ValidTgts$ Creature | GainThisAbility$ True | AddSVars$ X", svars)
                      .isSupported());
-    // Q5a: a temporary clone that keeps the triggered line is read: the revert drops the grant with the copy.
+    // A temporary clone that keeps the triggered line is read: the revert drops the grant with the copy.
     const QMap<QString, QString> temp{
         {"T", "DB$ Clone | ValidTgts$ Creature | GainThisAbility$ True | Duration$ UntilEndOfTurn | AddSVars$ T"}};
     EXPECT_TRUE(parseLine(temp.value("T"), temp).isSupported());
@@ -286,7 +286,7 @@ TEST(CloneSpec, TheEntersAsACopyFormWithAConditionStaysManual)
 
 TEST(CloneSpec, GainThisAbilityOnAnSvarLineWithoutAddSVars)
 {
-    // Q5a: a line held by an SVar is run by a trigger (`Execute$`) or an ability (`SubAbility$`) of the host, even
+    // A line held by an SVar is run by a trigger (`Execute$`) or an ability (`SubAbility$`) of the host, even
     // when it says `AB$`: the copy keeps what runs it, never an activated ability of its own.
     const QMap<QString, QString> svars{
         {"MimicCopy", "AB$ Clone | Cost$ 1 | Defined$ TriggeredCardLKICopy | GainThisAbility$ True"},
@@ -367,7 +367,7 @@ TEST(CopySpec, BareAddSVarsPathsAreUnchanged)
 
 TEST(CloneSpec, DefinedCardWithoutTargetOrChoices)
 {
-    // Q5a: Clone of a card the ability names (Self, trigger card, remembered, imprinted, chosen).
+    // Clone of a card the ability names (Self, trigger card, remembered, imprinted, chosen).
     for (const char *defined :
          {"Self", "TriggeredCard", "TriggeredCardLKICopy", "Remembered", "RememberedLKI", "Imprinted", "ChosenCard"}) {
         const CopySpec s = parseLine(QStringLiteral("DB$ Clone | Defined$ %1 | Duration$ UntilEndOfTurn").arg(defined));
@@ -377,15 +377,14 @@ TEST(CloneSpec, DefinedCardWithoutTargetOrChoices)
     const CopySpec withSelf = parseLine("DB$ Clone | Defined$ Imprinted | CloneTarget$ Self | Optional$ True");
     EXPECT_TRUE(withSelf.isSupported()) << withSelf.unsupported.join(",").toStdString();
     EXPECT_TRUE(withSelf.optional);
-    // Forms outside the slice stay manual (Exiled / ExiledWith are subject forms read by the shared reader since
-    // T5A-COPY-SUBJECT).
+    // Other forms stay manual (Exiled / ExiledWith are subject forms read by the shared reader).
     EXPECT_TRUE(parseLine("DB$ Clone | Defined$ Exiled").isSupported());
     EXPECT_TRUE(parseLine("DB$ Clone | Defined$ ExiledWith").isSupported());
     EXPECT_FALSE(parseLine("DB$ Clone | Defined$ TriggeredCards").isSupported());
     // A targeted or chosen Clone is not the defined form.
     EXPECT_FALSE(parseLine("DB$ Clone | ValidTgts$ Creature").clonesDefinedCard());
     EXPECT_FALSE(parseLine("DB$ Clone | Choices$ Creature").clonesDefinedCard());
-    // The same Defined$ on CopyPermanent is a subject too (T6-COPY-SUBJECT).
+    // The same Defined$ on CopyPermanent is a subject too.
     EXPECT_TRUE(parseLine("DB$ CopyPermanent | Defined$ Imprinted").isSupported());
 }
 
@@ -424,7 +423,7 @@ TEST(CopySpellAbilitySpec, TriggeredAndTargeted)
     EXPECT_FALSE(abilities.mayChooseTarget);
     EXPECT_TRUE(abilities.isSupported()) << abilities.unsupported.join(",").toStdString();
 
-    // COPY-SPELL: an ability's source may be an emblem; the server never has one on a stack, so it is not a blocker.
+    // An ability's source may be an emblem; the server never has one on a stack, so it is not a blocker.
     const CopySpec emblem = parseLine("AB$ CopySpellAbility | Cost$ 2 T | TargetType$ Triggered.YouCtrl | "
                                       "ValidTgts$ Card,Emblem | MayChooseTarget$ True");
     EXPECT_TRUE(emblem.isSupported()) << emblem.unsupported.join(",").toStdString();
@@ -522,7 +521,7 @@ TEST(CopySpecCorpus, CountsRealFiles)
     EXPECT_GT(filesWith[0] + filesWith[1] + filesWith[2], 0);
 }
 
-// KW-ETBREPLACEMENT: checkKeywords recognises `K:ETBReplacement:Copy` lines and judges them as the server does.
+// checkKeywords recognises `K:ETBReplacement:Copy` lines and judges them as the server does.
 TEST(EtbReplacementCopyKeyword, LinesAreRecognisedAndJudgedByEtbCopySpec)
 {
     CardFace face;
@@ -536,7 +535,7 @@ TEST(EtbReplacementCopyKeyword, LinesAreRecognisedAndJudgedByEtbCopySpec)
     EXPECT_TRUE(s.keywordLines[0].parsed) << s.keywordLines[0].reasons.join(",").toStdString();
     EXPECT_EQ(s.keywordLines[0].family, QStringLiteral("ETBReplacement"));
 
-    // ETB-CLONE-MODS: the copy exceptions AddTypes$, AddKeywords$, SetPower$/SetToughness$ are read.
+    // The copy exceptions AddTypes$, AddKeywords$, SetPower$/SetToughness$ are read.
     face.svars.insert("DBCopy", "DB$ Clone | Choices$ Creature.Other | AddTypes$ Artifact | AddKeywords$ Haste | "
                                 "SetPower$ 7 | SetToughness$ 7");
     s = checkSupport(face);
@@ -600,7 +599,7 @@ TEST(EtbReplacementCopyKeyword, RealCards)
     }
 }
 
-// Q5b: CopyPermanent RememberTokens$ with a later link that puts counters on the tokens.
+// CopyPermanent RememberTokens$ with a later link that puts counters on the tokens.
 TEST(CopyPermanentRememberTokens, CountersOnTheTokensAreReadAndFlagged)
 {
     const QMap<QString, QString> svars = {
@@ -625,7 +624,7 @@ TEST(CopyPermanentRememberTokens, NothingReadingThemIsNotFlagged)
     EXPECT_TRUE(s.isSupported());
 }
 
-// Read since #3035: Life of the Party goads the tokens, Jaxis, the Troublemaker gives them a trigger.
+// Read: Life of the Party goads the tokens, Jaxis, the Troublemaker gives them a trigger.
 TEST(CopyPermanentRememberTokens, GoadAndAnimateOnTheTokensAreReadAndFlagged)
 {
     for (const char *reader : {"DB$ Goad | Defined$ Remembered | Duration$ Permanent | SubAbility$ DBCleanup",

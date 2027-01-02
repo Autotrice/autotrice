@@ -1,4 +1,4 @@
-// T8-706 (rem-producers part 1): ChangeZone Unimprint$.
+// ChangeZone Unimprint$.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

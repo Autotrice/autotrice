@@ -1,5 +1,5 @@
 /** @file t8_660_zone_move_and_copy_selection_options_test.cpp
- *  @brief t8-660: a Clone whose `CloneTarget$` names the framed iteration card (Remembered / Imprinted) of a RepeatEach
+ *  @brief A Clone whose `CloneTarget$` names the framed iteration card (Remembered / Imprinted) of a RepeatEach
  *         pass, beside a `Defined$` card to copy.
  *  @ingroup Tests
  */

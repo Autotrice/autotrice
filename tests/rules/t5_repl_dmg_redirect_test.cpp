@@ -1,5 +1,5 @@
 /** @file t5_repl_dmg_redirect_test.cpp
- *  @brief t5b-repl-dmg-redirect: an Effect's once-only DamageDone redirect line
+ *  @brief An Effect's once-only DamageDone redirect line
  *         (`DB$ ReplaceEffect | VarName$ Affected | VarValue$ Remembered | VarType$ Card`) is planned by the
  *         server's damage body path, and a redirect the Effect can't find a destination for stays manual.
  *         Uses made-up scripts in the shapes the Forge cards use.
@@ -114,7 +114,7 @@ TEST(DamageRedirectSpec, ChosenSourceRedirectKeepsTheSourceAsImprint)
         << imprinting.reasons.join(",").toStdString();
 }
 
-// A permanent's own redirect to an attached card (Pariah: `DamageTarget$ Enchanted`): t6-repl-dmg-redirect planned it.
+// A permanent's own redirect to an attached card (Pariah: `DamageTarget$ Enchanted`): it is planned.
 TEST(DamageRedirectSpec, PermanentEnchantedDestinationIsPlanned)
 {
     const QMap<QString, QString> svars{

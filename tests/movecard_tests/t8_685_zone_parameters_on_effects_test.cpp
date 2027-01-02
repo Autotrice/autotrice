@@ -1,5 +1,5 @@
 /** @file t8_685_zone_parameters_on_effects_test.cpp
- *  @brief t8-685: zone parameters on effects. Mana abilities activated from the hand or graveyard
+ *  @brief Zone parameters on effects. Mana abilities activated from the hand or graveyard
  *         (`ActivationZone$` with a cost that exiles the card itself).
  *  @ingroup Tests
  */
@@ -358,7 +358,7 @@ TEST_F(HandManaTest, GraveyardAbilityPaysItsManaCostExilesTheCardAndUndoes)
     EXPECT_TRUE(inZone(ZoneNames::GRAVE, QStringLiteral("Test Lantern")));
 }
 
-/// The real scripts this slice clears (skipped without FORGE_CARDSFOLDER).
+/// The real scripts that clear (skipped without FORGE_CARDSFOLDER).
 TEST(ZoneParametersRealCards, HandAndGraveyardManaAbilitiesParse)
 {
     const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");

@@ -1,5 +1,5 @@
 /** @file card_offer_state_test.cpp
- *  @brief #4657: what an ability token stands for lives in a CardOfferState allocated only for offer tokens, and a
+ *  @brief What an ability token stands for lives in a CardOfferState allocated only for offer tokens, and a
  *  snapshot and its delta carry it. Made-up cards.
  */
 
@@ -13,6 +13,7 @@
 #include "game/server_game.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
+#include "game/server_trigger_event.h"
 #include "game/undo_entries.h"
 #include "game_state_dump.h"
 #include "movecard_test_fixture.h"

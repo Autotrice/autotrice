@@ -425,7 +425,7 @@ TEST_F(ImmediateTriggerPlayTest, ReflexiveTriggerFullChainAndUndo)
     ASSERT_NE(reflexOffer, nullptr);
     EXPECT_EQ(reflexOffer->getOfferedEventCmc(), 3);
 
-    // Undo of the reflexive trigger restores the arrow reflexOffer -> cheapBolt (UNDO-FIDELITY).
+    // Undo of the reflexive trigger restores the arrow reflexOffer -> cheapBolt.
     bool arrowRestored = false;
     for (Server_Arrow *a : p0->getArrows()) {
         if (a->getStartCard() == reflexOffer && a->getTargetItem() == cheapBolt) {

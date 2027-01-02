@@ -1,4 +1,4 @@
-// t8-301 part 2: Mode$ AbilityCast ValidSA$ Activated.Ninjutsu. The kind is read by the shared activation-kind parser;
+// Mode$ AbilityCast ValidSA$ Activated.Ninjutsu. The kind is read by the shared activation-kind parser;
 // the server stamps it on the activation of a keyword-expanded ninjutsu ability. Outlast, Embalm and Eternalize have
 // no engine ability to stamp them, so those triggers stay refused.
 

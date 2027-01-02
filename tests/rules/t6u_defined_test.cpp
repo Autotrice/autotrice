@@ -1,4 +1,4 @@
-// T6U-DEFINED: the generic Defined$ forms that had no Plan 5 group. Forge's generic event-object
+// The generic Defined$ forms. Forge's generic event-object
 // spellings (TriggeredObject, TriggeredLastStateBattlefield) read the same trigger record as
 // TriggeredCard, and DefendingPlayer is the short spelling of TriggeredDefendingPlayer the server's
 // chooser already normalizes. Forms that need state the server does not keep stay refused with the
@@ -78,7 +78,7 @@ TEST(PlayerSpecT6u, DefendingPlayerIsTheTriggeredDefender)
 
 TEST(PlayerSpecT6u, NotedPlayersAreReadByName)
 {
-    // Noted-for-* players are Forge's Bookkeeping notes, which the server keeps by name (#3261).
+    // Noted-for-* players are Forge's Bookkeeping notes, which the server keeps by name.
     for (const char *name : {"ExileDraw", "Discard", "Stargate"}) {
         const PlayerSpec spec = PlayerSpec::parse(QStringLiteral("Player.NotedFor") + QString::fromLatin1(name));
         EXPECT_EQ(spec.kind, PlayerSpec::Kind::NotedFor) << name;

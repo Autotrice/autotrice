@@ -1,5 +1,5 @@
 /** @file changezone_chooser_player_test.cpp
- *  @brief t8-908: ChangeZone `Chooser$ TargetedController | Optional$ True` to exile: the targeted card's controller
+ *  @brief ChangeZone `Chooser$ TargetedController | Optional$ True` to exile: the targeted card's controller
  * decides Uses made-up scripts only.
  *  @ingroup Tests
  */

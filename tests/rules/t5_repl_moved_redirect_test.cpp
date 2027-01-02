@@ -1,4 +1,4 @@
-// T5B-REPL-MOVED-REDIRECT: `Event$ Moved` lines whose ReplaceWith$ body is a single
+// `Event$ Moved` lines whose ReplaceWith$ body is a single
 // `DB$ ChangeZone | Defined$ ReplacedCard` redirect, plus the `Layer$ CantHappen` move restriction.
 // Made-up cards only (Forge's syntax, no real card scripts).
 
@@ -128,7 +128,7 @@ TEST(T5ReplMovedRedirect, CantHappenWithoutPreventStaysManual)
 
 TEST(T5ReplMovedRedirect, ExiledWithCountersIsRead)
 {
-    // The counters a card is exiled with are carried through a Moved redirect (T8-003).
+    // The counters a card is exiled with are carried through a Moved redirect.
     const ReplacementSpec s = parseLine(
         "Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | ValidLKI$ "
         "Creature.!token+OppCtrl | ReplaceWith$ DBExile",

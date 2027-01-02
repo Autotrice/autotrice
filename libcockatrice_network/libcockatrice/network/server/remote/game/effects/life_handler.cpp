@@ -62,7 +62,7 @@ QString planLifeArm(PlanArmContext &arm,
         }
     }
     if (!targeted && api == QLatin1String("GainLife") && defined == QLatin1String("RememberedController")) {
-        // S4c2: each player who owns a card the earlier Draw remembered gains the life, once. The drawn
+        // Each player who owns a card the earlier Draw remembered gains the life, once. The drawn
         // cards are still in their owner's library while the chain is planned, so the zone names the owner.
         if (!remembered.produced) {
             const QString why = QStringLiteral("this gains life by what was remembered, which the server "
@@ -196,7 +196,7 @@ void executeLifeStep(Server_Game *game,
 {
     for (Server_Player *p : step.players) {
         const int before = p->getLifeTotal();
-        // S5c: a damage step is damage, so `IsDamage$ True` life-loss replacements (Worship) apply.
+        // A damage step is damage, so `IsDamage$ True` life-loss replacements (Worship) apply.
         // ValidCause$: a LoseLife step (not damage) names the controller of the spell or ability.
         {
             // A gain names its cause too: Rain of Gore replaces what a spell or ability causes.
@@ -630,7 +630,7 @@ private:
                 return why;
             }
         }
-        // REMEMBER-LIFE: the numbers the following links read as `Count$RememberedNumber`. The exchange is planned
+        // The numbers the following links read as `Count$RememberedNumber`. The exchange is planned
         // from the totals it reads now, so both are known before it runs; a locked half leaves the resolve by hand.
         if (ctx.remembered) {
             if (linkSpec.rememberDifference().trimmed() == QLatin1String("True")) {
@@ -716,7 +716,7 @@ private:
             return refuse(why);
         }
         if (stat == player->getLifeTotal()) {
-            return {}; // #4493: an exchange of equal numbers is done and changes nothing
+            return {}; // An exchange of equal numbers is done and changes nothing
         }
         const QString sourceName = ctx.sourceLabel();
         out.effects.append(std::make_shared<ExchangeLifeVariantEffect>(ctx.game, player, source, ctx.library, power,
@@ -745,7 +745,7 @@ QString effecthandlers::singleTargetPlayers(const rules::ScriptAbility &link,
     } else if (ctx.definedPlayers) {
         QString defined = linkSpec.defined(QStringLiteral("You")).trimmed();
         if (defined == QLatin1String("ParentTarget") && rules::playerDefinedApis().contains(link.api)) {
-            defined = QStringLiteral("Targeted"); // H10a: the lone targeting parent is the chain's target
+            defined = QStringLiteral("Targeted"); // The lone targeting parent is the chain's target
         }
         affected = ctx.definedPlayers(defined);
     }

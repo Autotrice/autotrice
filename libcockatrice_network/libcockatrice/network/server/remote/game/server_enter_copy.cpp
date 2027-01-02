@@ -62,7 +62,7 @@ void refuse(Server_Game *game,
             const QString &what = QStringLiteral("enters as a copy"))
 {
     gaplog::noteResolveGap(game, QStringLiteral("pick:enter-choice-manual"), card->getName(), {}, {},
-                           QStringLiteral("%1: %2").arg(what, reason), QStringLiteral("enter-copy")); // GAP-LOG-2
+                           QStringLiteral("%1: %2").arg(what, reason), QStringLiteral("enter-copy"));
     game->enqueueRefusal(gaplog::resolveRefusedNotice(card->getId(), effecthandlers::nameOf(card), ZoneNames::TABLE,
                                                       QStringLiteral("%1 by hand: %2").arg(what, reason), true),
                          controller->getPlayerId(), card, ges);
@@ -193,7 +193,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         game->openDeferredEnterPrompt(ges);
         return Response::RespOk;
     }
-    // t8-742: the number named as the permanent enters (PickMode: the option; PickAmounts: the one amount).
+    // The number named as the permanent enters (PickMode: the option; PickAmounts: the one amount).
     if (spec.numberChoice) {
         bool numeric = false;
         const int value = keys.first().toInt(&numeric);
@@ -226,9 +226,9 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         game->openDeferredEnterPrompt(ges);
         return Response::RespOk;
     }
-    // T5B: the chosen form of a GenericChoice of self-Clone branches: apply its exceptions to the card itself.
+    // The chosen form of a GenericChoice of self-Clone branches: apply its exceptions to the card itself.
     if (!spec.branchSvars.isEmpty()) {
-        // KW-TRIBUTE: the controller named which opponent decides; that opponent now gets the pay-or-not question.
+        // The controller named which opponent decides; that opponent now gets the pay-or-not question.
         if (spec.opponentChooses() && pending.spec.kind == PromptSpec::PickPlayer) {
             int chosenId = -1;
             for (Server_Player *p : serverrules::liveOpponents(game, controller)) {
@@ -263,10 +263,10 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         }
         rules::CopySpec branchSpec;
         const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(keys.value(0)));
-        // KW-RIOT: a branch that gives the card a counter or haste as it enters instead of changing its form.
+        // A branch that gives the card a counter or haste as it enters instead of changing its form.
         const bool grantsCounter = branch.api == QLatin1String("PutCounter");
         const bool grantsHaste = branch.api == QLatin1String("Animate");
-        const bool grantsNothing = branch.api == QLatin1String("Pump"); // KW-UNLEASH: "no counter"
+        const bool grantsNothing = branch.api == QLatin1String("Pump"); // "no counter"
         if (!spec.branchSvars.contains(keys.first()) || (!grantsCounter && !grantsHaste && !grantsNothing &&
                                                          !rules::CopySpec::parse(branch, face->svars, branchSpec))) {
             return Response::RespContextError;
@@ -284,7 +284,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
             record.spellName = QStringLiteral("Enters with a choice");
             record.casterPlayerId = controller->getPlayerId();
             if (grantsCounter && keys.first() == rules::keywordSVar(u"TributeCounter")) {
-                // KW-TRIBUTE: the opponent paid, which "if tribute wasn't paid" reads.
+                // The opponent paid, which "if tribute wasn't paid" reads.
                 card->setTributePaid(true);
                 ResolveUndoStep step;
                 step.kind = ResolveUndoStep::TributePaid;
@@ -293,7 +293,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
                 record.steps.append(step);
             }
             if (grantsNothing && keys.first() == rules::keywordSVar(u"TributeNone")) {
-                // KW-TRIBUTE: the opponent declined, which "if tribute wasn't paid" reads.
+                // The opponent declined, which "if tribute wasn't paid" reads.
                 card->setTributeDeclined(true);
                 ResolveUndoStep step;
                 step.kind = ResolveUndoStep::TributePaid;
@@ -312,7 +312,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
                 const QString type =
                     Server_Card::normalizeCounterType(rules::EnterCopyLinkSpec(branch).counterType().trimmed());
                 int amount = rules::EnterCopyLinkSpec(branch).counterNum().trimmed().toInt();
-                // COUNTER-REPLACE: addCounters applies the counters already on the battlefield (Hardened Scales).
+                // addCounters applies the counters already on the battlefield (Hardened Scales).
                 if (amount > 0) {
                     const int counterId = card->counterIdForType(type);
                     const int before = card->getCounter(counterId);
@@ -373,7 +373,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
     const QStringList creatureTypes = library->creatureTypes();
     const QStringList landTypes = library->landTypes();
     const rules::ChooseSpec choose = rules::ChooseSpec::parse(spec.link, &creatureTypes, nullptr, &landTypes);
-    // N3: a typed name was checked against the library and the filter when the answer was taken; check it again.
+    // A typed name was checked against the library and the filter when the answer was taken; check it again.
     const bool nameOk =
         !choose.open || keys.isEmpty() ||
         rules::resolveTypedCardName(*library, keys.first(), choose.validCards).status == rules::NamedCardResult::Ok;
@@ -404,7 +404,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
     return Response::RespOk;
 }
 
-/// T8-511: the first readable "as this is turned face up" question on @p face, or None.
+/// The first readable "as this is turned face up" question on @p face, or None.
 rules::ReplacementSpec::TurnFaceUpPrompt turnUpPromptOf(const rules::CardFace &face)
 {
     for (const rules::ScriptAbility &line : face.replacements) {
@@ -464,7 +464,7 @@ void appendCardOptions(PromptSpec &spec, const QList<Server_Card *> &candidates)
     }
 }
 
-/// T8-511: the question a permanent's turn-up replacement asks, or nullopt when there is nothing to ask (or no
+/// The question a permanent's turn-up replacement asks, or nullopt when there is nothing to ask (or no
 /// candidate for it; a copy that the server can't make is then refused with a notice).
 std::optional<PendingResolve> turnUpQuestionFor(Server_Game *game,
                                                 const rules::CardScriptLibrary &library,
@@ -566,7 +566,7 @@ discardCandidates(const rules::CardScriptLibrary &library, const QString &select
     return candidates;
 }
 
-/// T6: the face's sacrifice-or-graveyard enter question (Lotus Vale family); @p several is set when it has more than
+/// The face's sacrifice-or-graveyard enter question (Lotus Vale family); @p several is set when it has more than
 /// one, and @p unreadable gets the reasons of one the server can't read.
 rules::ReplacementSpec::EnterPrompt payBeforeOf(const rules::CardFace &face, QStringList &unreadable, bool &several)
 {
@@ -590,7 +590,7 @@ rules::ReplacementSpec::EnterPrompt payBeforeOf(const rules::CardFace &face, QSt
     return found;
 }
 
-/// T6: sacrifices @p chosen for @p controller into @p record; returns how many really left.
+/// Sacrifices @p chosen for @p controller into @p record; returns how many really left.
 int sacrificeChosen(Server_Game *game,
                     const rules::CardScriptLibrary &library,
                     Server_Player *controller,
@@ -611,7 +611,7 @@ int sacrificeChosen(Server_Game *game,
     return moved;
 }
 
-/// T6: applies the answer to a sacrifice-or-graveyard question: the card stays only if exactly @p amount permanents
+/// Applies the answer to a sacrifice-or-graveyard question: the card stays only if exactly @p amount permanents
 /// were sacrificed, else it goes to its owner's graveyard ("if you don't, put it into its owner's graveyard"). A
 /// partial answer sacrifices nothing: the line keeps the card only when all of it was paid, never half. Returns
 /// whether the card stayed.
@@ -819,7 +819,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
             if (move.moved) {
                 ++devoured;
                 devouredFacts.append(devouredCards[i].second);
-                // T5b keyword actions: each card that really was sacrificed to the Devour question.
+                // Keyword actions: each card that really was sacrificed to the Devour question.
                 Server_Card *cardMoved = devouredCards[i].first.data();
                 TriggerEvent event;
                 event.kind = rules::TriggerSpec::Event::Devoured;
@@ -863,7 +863,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
     return Response::RespOk;
 }
 
-/// T6: applies the answer to a sacrifice-or-graveyard question (Lotus Vale family): the chosen permanents are
+/// Applies the answer to a sacrifice-or-graveyard question (Lotus Vale family): the chosen permanents are
 /// sacrificed, and the card stays only if enough of them left; otherwise it goes to its owner's graveyard.
 Response::ResponseCode answerEnterPayBefore(Server_Game *game,
                                             const rules::CardScriptLibrary *library,
@@ -1200,7 +1200,7 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
         refused = true;
         return std::nullopt;
     }
-    // T5B: the CountExpr a CheckSVar$ line names gates the question (Protean Raider: only if you attacked).
+    // The CountExpr a CheckSVar$ line names gates the question (Protean Raider: only if you attacked).
     if (!spec.checkSvar.isEmpty()) {
         const std::optional<int> value = evaluateEtbCopyGate(game, library, controller, card, *face, spec);
         if (!value) {
@@ -1432,11 +1432,11 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         appendCardOptions(pending.spec, *candidates);
         return pending;
     }
-    // T5B: a GenericChoice of self-Clone forms (Primal Clay, Aquamorph Entity): the chooser picks one form.
+    // A GenericChoice of self-Clone forms (Primal Clay, Aquamorph Entity): the chooser picks one form.
     if (!spec.branchSvars.isEmpty()) {
         PendingResolve pending = questionFor(controller, card);
         if (spec.opponentChooses()) {
-            // KW-TRIBUTE: the opponent answers. With several opponents the controller first picks which one decides.
+            // The opponent answers. With several opponents the controller first picks which one decides.
             const QList<Server_Player *> opponents = serverrules::liveOpponents(game, controller);
             if (opponents.isEmpty()) {
                 refuse(game, controller, card, QStringLiteral("there is no opponent to choose"), ges, what);
@@ -1878,7 +1878,7 @@ std::optional<PendingResolve> evaluateEtbBackupPrompt(Server_Game *game,
     return pending;
 }
 
-/// KW-SNEAK: a permanent cast for its Sneak cost enters tapped and attacking the defender of the attacker
+/// A permanent cast for its Sneak cost enters tapped and attacking the defender of the attacker
 /// returned to pay for it (rule 508.4). The payment recorded the payer and defender under the spell's id in the same
 /// map ninjutsu uses; the entry is dropped once the permanent has entered. Card ids are only unique per player, so
 /// the payer is part of the key and the lookup stays on the payer's battlefield.
@@ -2200,7 +2200,7 @@ void EnterPromptQueue::closed(Server_Game *game, const PendingResolve &pending, 
         return;
     }
     if (pending.enterPayBefore) {
-        // T6: an unanswered sacrifice question takes the "if you don't" branch: the card goes to the graveyard, and
+        // An unanswered sacrifice question takes the "if you don't" branch: the card goes to the graveyard, and
         // since it never entered, its held Entered event is not offered.
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
             if (!finishPayBefore(game, *library, controller, card, {}, 1, ges)) {
@@ -2453,9 +2453,9 @@ void EnterPromptQueue::finishEntry(Server_Game *game, Entry &entry, GameEventSto
     if (entry.cardAnswerRecord > 0) {
         const bool joined = game->addToResolve(entry.cardAnswerRecord, offers, steps);
         // The answer's tap, counters and offers now ride on that record: the command answering the prompt makes no
-        // Snapshot entry of them too, or undo would take them back twice (#2458). Only when something was joined, so
+        // Snapshot entry of them too, or undo would take them back twice. Only when something was joined, so
         // a command that merely cancelled the prompt (the card left the battlefield) keeps its own entry. So does one
-        // whose record is gone (#3695).
+        // whose record is gone.
         if (joined && (!steps.isEmpty() || !offers.isEmpty())) {
             undoentries::noteJoinedRecord(game);
         }
@@ -2496,7 +2496,7 @@ void EnterPromptQueue::advance(Server_Game *game, GameEventStorage &ges)
             open = nullptr;
         }
         if (open && stackCardGone(game, *open)) {
-            // Moved off the stack by hand (#4596). Left open, it would keep the card's own enter question waiting.
+            // Moved off the stack by hand. Left open, it would keep the card's own enter question waiting.
             game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the spell is no longer on the stack"), ges);
             open = game->getPendingResolve();
         }
@@ -2534,7 +2534,7 @@ void EnterPromptQueue::advance(Server_Game *game, GameEventStorage &ges)
             break;
         }
         if (entries.isEmpty()) {
-            advanceTurnUps(game, ges); // T8-511: a turn-up question waits for the enter ones
+            advanceTurnUps(game, ges); // A turn-up question waits for the enter ones
             break;
         }
         ask(game, entries[nextToAsk(game)], ges);
@@ -2666,7 +2666,7 @@ void EnterPromptQueue::finishTurnUp(Server_Game *game, TurnUpEntry &entry, GameE
     game->offerTriggers(ges);
 }
 
-/// AURA-HOST (CR 303.4f): applies the answer to an Aura entering without being cast: it is attached to the chosen
+/// CR 303.4f: applies the answer to an Aura entering without being cast: it is attached to the chosen
 /// permanent or player. A board that moved on closes the question as stale.
 Response::ResponseCode answerEnterAttachHost(Server_Game *game,
                                              Server_Player *controller,
@@ -2720,7 +2720,7 @@ Response::ResponseCode answerEnterAttachHost(Server_Game *game,
     return Response::RespOk;
 }
 
-/// T8-511: applies the answer to a turn-up choice prompt (a morph form, an attach, a copy); an empty answer
+/// Applies the answer to a turn-up choice prompt (a morph form, an attach, a copy); an empty answer
 /// declines an optional one. The TurnFaceUp event is offered when the prompt closes.
 Response::ResponseCode
 answerTurnUpChoice(Server_Game *game, const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)

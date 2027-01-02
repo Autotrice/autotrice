@@ -1,4 +1,4 @@
-// T8-220 (part 2 of 7): `condition:after-<api>` refusals for a gate that sits behind an earlier link.
+// `condition:after-<api>` refusals for a gate that sits behind an earlier link.
 //
 // The gate is measured when the link is planned, before the earlier links have run. It stands when the earlier links
 // can't write what it reads, or when the resolver can re-read it at step time. The fixtures below are the in-scope
@@ -190,7 +190,7 @@ TEST(T8_220ConditionGates, PheliaCountsTheImprintedCard)
         << reasonsFor(card("Phelia, Exuberant Shepherd")).join(' ').toStdString();
 }
 
-// The gate follows an optional move of the same chosen card; it is read once that move has run (#3841).
+// The gate follows an optional move of the same chosen card; it is read once that move has run.
 TEST(T8_220ConditionGates, PlanarGenesisReadsTheChosenCardAfterItsOptionalMove)
 {
     EXPECT_FALSE(afterReason(reasonsFor(card("Planar Genesis"))))

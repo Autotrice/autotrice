@@ -35,7 +35,7 @@ CardFacts card(const QStringList &types)
 }
 } // namespace
 
-// COST-COND: `Condition$ Night` is the game's day/night state, which a running game knows. A board that did not
+// `Condition$ Night` is the game's day/night state, which a running game knows. A board that did not
 // fill it answers Unknown (the cost is not priced), never "it is day".
 TEST(CostModifierNight, NightConditionIsReadAndMeasured)
 {
@@ -55,7 +55,7 @@ TEST(CostModifierNight, NightConditionIsReadAndMeasured)
     EXPECT_EQ(m.condition.evaluate(m.condition.measure(board, {})), Match::No);
 }
 
-// COST-COND: a typed `IsPresent$` in hand is matched against the cards of the caster's own hand. A hand only
+// A typed `IsPresent$` in hand is matched against the cards of the caster's own hand. A hand only
 // known by its size can't answer it: that stays Unknown instead of counting every card as a match.
 TEST(CostModifierHandZone, TypedSelectorInHandIsMatchedAgainstTheHandCards)
 {
@@ -78,7 +78,7 @@ TEST(CostModifierHandZone, TypedSelectorInHandIsMatchedAgainstTheHandCards)
     EXPECT_EQ(m.condition.evaluate(m.condition.measure(board, {})), Match::Yes); // no land in hand
 }
 
-// #2999: the You-scope of a typed hand selector is read per comma alternative and per `.`/`+` qualifier token, never
+// The You-scope of a typed hand selector is read per comma alternative and per `.`/`+` qualifier token, never
 // as a substring: `Creature.YouOwn,Artifact` also counts an opponent's Artifact, `Creature.Other+YouOwn` is yours.
 TEST(CostModifierHandZone, YouScopeIsReadPerAlternativeAndQualifier)
 {
@@ -105,7 +105,7 @@ TEST(CostModifierHandZone, PlainCardSelectorIsCountedBySize)
     EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::Yes);
 }
 
-// COST-S1: `Type$ Foretell` is the foretell special action's cost, priced by the foretell payment and never by
+// `Type$ Foretell` is the foretell special action's cost, priced by the foretell payment and never by
 // ordinary spell pricing. `FirstForetell$ True` limits it to the first card foretold each turn, which the server
 // counts from the exile.
 TEST(CostModifierForetell, TypeForetellIsASpecialActionNotASpell)
@@ -119,7 +119,7 @@ TEST(CostModifierForetell, TypeForetellIsASpecialActionNotASpell)
     EXPECT_EQ(mod("Mode$ ReduceCost | Type$ Spell | Amount$ 1").applies, CostModifier::Applies::Spell);
 }
 
-// COST-COND: `ValidTarget$ Player.EnchantedBy` is a player word (the player the source Aura is attached to), not
+// `ValidTarget$ Player.EnchantedBy` is a player word (the player the source Aura is attached to), not
 // a card selector; the server matches it against the arrows' player targets.
 TEST(CostModifierValidTarget, PlayerEnchantedByIsReadAsAPlayerTarget)
 {

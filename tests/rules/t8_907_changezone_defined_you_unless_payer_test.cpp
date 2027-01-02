@@ -1,4 +1,4 @@
-// t8-907: a ChangeZone of a Defined card with `DefinedPlayer$ You` and a targeted opponent that only pays the
+// A ChangeZone of a Defined card with `DefinedPlayer$ You` and a targeted opponent that only pays the
 // UnlessCost (Athreos, God of Passage; Pia's Revolution). Scripts are made-up cards with the same shapes.
 
 #include <gtest/gtest.h>

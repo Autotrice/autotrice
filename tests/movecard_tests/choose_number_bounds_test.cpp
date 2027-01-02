@@ -1,5 +1,5 @@
 /** @file choose_number_bounds_test.cpp
- *  @brief J3: ChooseNumber bounds (32 cards): J3: ChooseNumber bounds (32 cards)
+ *  @brief ChooseNumber bounds (32 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

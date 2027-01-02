@@ -1,5 +1,5 @@
 /** @file t8_904_damage_redirect_to_controller_forms_test.cpp
- *  @brief t8-904: a damage redirect to the controller of the damage's source with no victim filter (Reverberation),
+ *  @brief A damage redirect to the controller of the damage's source with no victim filter (Reverberation),
  *         and one to the controller of the damaged card (Treacherous Link). Made-up scripts only.
  *  @ingroup Tests
  */

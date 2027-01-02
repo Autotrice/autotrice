@@ -1,5 +1,5 @@
 /** @file t8_606_dice_coin_and_vote_results_test.cpp
- *  @brief T8-606: dice, coin and vote results: a card vote that remembers every voted card with its count
+ *  @brief Dice, coin and vote results: a card vote that remembers every voted card with its count
  *         (RememberVotedObjects$), one roll per player (RememberHighestPlayer$) and one flip per player
  *         (RememberResult$). Scripts are made up from the real cards.
  *  @ingroup Tests
@@ -238,7 +238,7 @@ TEST(T8_606Rules, VotedObjectsAreOnlyReadWithACardVoteThatStoresCounts)
                     .contains(QStringLiteral("param:Vote.RememberVotedObjects")));
     EXPECT_TRUE(reasons(QStringLiteral("Vote | Defined$ Player | Choices$ A,B | RememberVotedObjects$ True"))
                     .contains(QStringLiteral("param:Vote.RememberVotedObjects")));
-    // StoreVoteNum with a card vote and nothing remembered stays manual (t8-174).
+    // StoreVoteNum with a card vote and nothing remembered stays manual.
     EXPECT_FALSE(reasons(QStringLiteral("Vote | Defined$ Player | VoteCard$ Creature | StoreVoteNum$ True")).isEmpty());
 }
 

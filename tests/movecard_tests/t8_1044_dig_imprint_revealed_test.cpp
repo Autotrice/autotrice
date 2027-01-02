@@ -1,5 +1,5 @@
 /** @file t8_1044_dig_imprint_revealed_test.cpp
- *  @brief t8-1044: Dig ImprintRevealed$ keeps the exiled cards imprinted for later links (Soulfire Eruption). Runs the
+ *  @brief Dig ImprintRevealed$ keeps the exiled cards imprinted for later links (Soulfire Eruption). Runs the
  *         real script when FORGE_CARDSFOLDER is set.
  *  @ingroup Tests
  */

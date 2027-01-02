@@ -13,7 +13,7 @@
 namespace rules
 {
 
-/// BEGINPHASE-SKIP: a permanent's `R:Event$ BeginPhase | ActiveZones$ Battlefield | [ValidPlayer$ You |] Phase$ Draw |
+/// A permanent's `R:Event$ BeginPhase | ActiveZones$ Battlefield | [ValidPlayer$ You |] Phase$ Draw |
 /// Skip$ True` line ("Skip your draw step", "Players skip their upkeep steps", "Skip your upkeep step if you have no
 /// cards in hand"). The server skips that step when it would begin: for the line's controller (`You`), for an opponent
 /// (`Opponent`), or for every player (no ValidPlayer$ or `Player`). A `Hellbent$ True` line applies only while the
@@ -114,7 +114,7 @@ struct BeginPhaseSkip
     }
 };
 
-/// BEGINPHASE-OPTIONAL: a permanent's `R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Draw
+/// A permanent's `R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Draw
 /// | Optional$ True | ReplaceWith$ <SVar>` line (Fasting: "You may skip your draw step. If you do, you gain 2 life").
 /// The server offers it to the controller as the step begins (a trigger the card script grows from the line, see
 /// card_script.cpp): accepting skips the rest of the step and runs the ReplaceWith$ body, declining leaves the step.

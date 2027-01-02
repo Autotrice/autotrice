@@ -1,5 +1,5 @@
 // Can't-prevent and can't-be-countered statics (damageCantBePrevented), replacement blockers and event gates, split out
-// of effect_support.cpp (#4657).
+// of effect_support.cpp.
 
 #include "effect_support_replacement_gates.h"
 
@@ -54,7 +54,7 @@ namespace effectsupport
 {
 namespace
 {
-/// S5a: whether the `CheckSVar$` / `SVarCompare$` gate of a CantPreventDamage static holds now, measured from
+/// Whether the `CheckSVar$` / `SVarCompare$` gate of a CantPreventDamage static holds now, measured from
 /// @p holder's side of the table (the spell itself for an `EffectZone$ Stack` line). An undecidable gate does not
 /// apply the static: prevention stays on.
 bool cantPreventConditionHolds(Server_Game *game,
@@ -83,7 +83,7 @@ bool cantPreventConditionHolds(Server_Game *game,
     return spec.condition.evaluate(spec.condition.measure(board, face->svars)) == rules::Match::Yes;
 }
 
-/// CANT-PREVENT: whether a CantPreventDamage static on the battlefield or in a resolved Effect passes @p covers, which
+/// Whether a CantPreventDamage static on the battlefield or in a resolved Effect passes @p covers, which
 /// gets the static, the permanent carrying it (null for an Effect's), its controller and the Effect (null for a
 /// permanent's or a spell's own line).
 template <typename Covers>
@@ -115,7 +115,7 @@ bool anyCantPrevent(Server_Game *game, const rules::CardScriptLibrary &library, 
             return true;
         }
     }
-    // S5a: a spell's own line on the stack (`ValidSource$ Spell.Self | EffectZone$ Stack`): its damage can't be
+    // A spell's own line on the stack (`ValidSource$ Spell.Self | EffectZone$ Stack`): its damage can't be
     // prevented while it resolves.
     for (Server_Player *player : serverrules::livePlayers(game)) {
         const Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
@@ -139,7 +139,7 @@ bool anyCantPrevent(Server_Game *game, const rules::CardScriptLibrary &library, 
     return false;
 }
 
-/// CANT-PREVENT: the Effect of the spell @p card on the stack that stops prevention before the spell deals its own
+/// The Effect of the spell @p card on the stack that stops prevention before the spell deals its own
 /// damage, whatever its condition; null when there is none.
 const rules::ScriptAbility *ownPreventionStopper(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
@@ -151,7 +151,7 @@ const rules::ScriptAbility *ownPreventionStopper(const rules::CardScriptLibrary 
     return face ? rules::preventionStopper(*face) : nullptr;
 }
 
-/// CANT-PREVENT: whether the Charm spell @p card on the stack has a mode (the chosen ones, once picked) whose Effect
+/// Whether the Charm spell @p card on the stack has a mode (the chosen ones, once picked) whose Effect
 /// stops all prevention before the damage of a mode that follows it.
 bool charmModeStopsOnStack(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
@@ -189,7 +189,7 @@ bool preventsIntoCounters(const rules::ReplacementSpec &spec, const rules::Scrip
             rules::EffectSupportReplacementGatesLinkSpec(line).prevent().trimmed() == QLatin1String("True"));
 }
 
-/// UNPREVENTABLE-EFFECTS: a "prevent that damage and put that many counters" line (`AlwaysReplace$ True`) puts them
+/// A "prevent that damage and put that many counters" line (`AlwaysReplace$ True`) puts them
 /// even when the damage can't be prevented (CR 615.12: the additional effects still happen); the "for each 1 damage
 /// prevented this way" form lacks it, and 0 damage was prevented then.
 bool countersEvenIfUnpreventable(const rules::ScriptAbility &line)
@@ -386,7 +386,7 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
     if (!players.isEmpty() && players.first()->getGame()) {
         evalScope.emplace(players.first()->getGame(), library);
     }
-    // UNPREVENTABLE-EFFECTS: a "prevent that damage and put that many counters" line puts them on damage that can't be
+    // A "prevent that damage and put that many counters" line puts them on damage that can't be
     // prevented, but the spell path's lethal-damage pass reads the displayed toughness without those counters, so a
     // creature that should live would die: that form stays manual here while some noncombat damage can't be
     // prevented. Which damage is meant isn't known here, so any such static counts. (The "for each 1 damage prevented"
@@ -435,7 +435,7 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                               const QString &holderZone) {
         return filtersRuleOut(library, spec, p, holder, holderZone, affected, moves, subject);
     };
-    // C1-1: with a scope active, no replacement line anywhere in these events means neither scan below can block.
+    // With a scope active, no replacement line anywhere in these events means neither scan below can block.
     // The check on `affected` above reads a card that may be off the battlefield, so it stays in front; the finality
     // check at the end stays behind.
     bool noReplacementForEvents = false;
@@ -471,7 +471,7 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                         rules::Match::No) {
                     return permanent;
                 }
-                // T5B: a `Layer$ CantHappen` move restriction (cards can't enter from a graveyard, lands can't
+                // A `Layer$ CantHappen` move restriction (cards can't enter from a graveyard, lands can't
                 // enter, ...) refuses the automated move unless its selector certainly rejects the card.
                 if (spec.kind == rules::ReplacementSpec::MovePreventionLine && affected && (spec.events & events) &&
                     spec.matchesMove(origin, destination) && !ruledOut(spec, p, permanent, battlefield)) {
@@ -479,14 +479,14 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                 }
                 const bool blocks =
                     spec.kind == rules::ReplacementSpec::Unsupported ||
-                    // REPL-STUN: only the untap step enforces it; an automated removal of a stun counter refuses.
+                    // Only the untap step enforces it; an automated removal of a stun counter refuses.
                     spec.kind == rules::ReplacementSpec::StunRemovalPrevention ||
                     (!appliesPrevention && spec.kind == rules::ReplacementSpec::DamagePrevention) ||
                     (!appliesDamageAmount && (spec.kind == rules::ReplacementSpec::DamageAmountLine ||
                                               spec.kind == rules::ReplacementSpec::DamageRedirectLine ||
                                               (spec.kind == rules::ReplacementSpec::DamageCounterRemovalLine &&
                                                !subject.appliesCounterRemoval))) ||
-                    // C3b: only combat damage runs the body (damageBody); every other damage path refuses.
+                    // Only combat damage runs the body (damageBody); every other damage path refuses.
                     spec.kind == rules::ReplacementSpec::DamageBodyLine ||
                     (redirectsBlock &&
                      (spec.kind == rules::ReplacementSpec::GraveyardRedirect ||
@@ -522,14 +522,14 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                     spec.matchesMove(origin, destination) && !ruledOut(spec, source.controller, source.card, {})) {
                     return source.card;
                 }
-                // FX-PREVENT: only DamagePrevention (when supported and appliesPrevention), GraveyardRedirect (for
+                // Only DamagePrevention (when supported and appliesPrevention), GraveyardRedirect (for
                 // moveVerdict), RememberedEntersWithCounters, EffectEnterCopyLine (applied by the pre-move enter
                 // planning), CounterAmountLine (applied by forEachCounterLine) and Inert lines can avoid blocking from
                 // an Effect; every other kind (amounts, tokens, draws, counters, ETB tap/untap, unsupported) is never
                 // applied from an Effect and must refuse rather than being silently ignored.
-                // RX3: a once-only line that sends the damage to a player is applied by damageRedirect, which the
+                // A once-only line that sends the damage to a player is applied by damageRedirect, which the
                 // callers that apply amount lines also run.
-                // #2292: a DamageDone amount line an Effect holds (ActiveZones$ Command) is applied by
+                // A DamageDone amount line an Effect holds (ActiveZones$ Command) is applied by
                 // replacedDamageAmount, which the callers that set appliesDamageAmount run; a "put counters instead"
                 // line is skipped there, so it still blocks.
                 // A life-gain prevention over the Effect's remembered players is applied by replacedLifeGain.
@@ -767,7 +767,7 @@ QString stunRemovalRefusal(Server_Game *game,
                            const QString &gapSource)
 {
     const rules::EffectSupportReplacementGatesLinkSpec linkSpec{link};
-    // REPL-STUN: a link whose counter kind is certainly not stun can't remove one.
+    // A link whose counter kind is certainly not stun can't remove one.
     const QString type = linkSpec.counterType().trimmed();
     const bool anyKind = type.isEmpty() || type.contains(QLatin1Char(',')) || type.startsWith(QLatin1String("Any")) ||
                          type.startsWith(QLatin1String("All")) || type.startsWith(QLatin1String("EACH")) ||

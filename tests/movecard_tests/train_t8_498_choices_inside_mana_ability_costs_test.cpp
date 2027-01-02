@@ -1,5 +1,5 @@
 /** @file train_t8_498_choices_inside_mana_ability_costs_test.cpp
- *  @brief t8-498 choices inside mana ability costs: a mana ability's cost picks a permanent, and what the ability
+ *  @brief Choices inside mana ability costs: a mana ability's cost picks a permanent, and what the ability
  *         produces is read from the picked card (`Valid$ Defined.Sacrificed` / `Defined.Untapped`). The pick is asked
  *         with the colours of every candidate first, then the answer narrows them; undo puts everything back.
  *         Scripts are made-up cards in Forge syntax.

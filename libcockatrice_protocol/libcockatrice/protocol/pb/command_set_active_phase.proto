@@ -5,6 +5,6 @@ message Command_SetActivePhase {
         optional Command_SetActivePhase ext = 1023;
     }
     optional uint32 phase = 1;
-    // ATTACK-REQ: skip the warning when this step change passes a required attack (goad / must attack).
+    // Skip the warning when this step change passes a required attack (goad / must attack).
     optional bool force = 2;
 }

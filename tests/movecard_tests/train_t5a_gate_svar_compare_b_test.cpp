@@ -1,5 +1,5 @@
 /** @file train_t5a_gate_svar_compare_b_test.cpp
- *  @brief T5a gate SVar compare B: a spell's CheckSVar$ / SVarCompare$ is measured when the spell is cast.
+ *  @brief Gate SVar compare B: a spell's CheckSVar$ / SVarCompare$ is measured when the spell is cast.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -54,13 +54,13 @@ const char *kScripts[][2] = {
     {"present", "Name:Test Present\nManaCost:no cost\nTypes:Instant\n"
                 "A:SP$ GainLife | LifeAmount$ 2 | IsPresent$ Artifact.YouCtrl\n"},
     {"relic", "Name:Test Relic\nManaCost:1\nTypes:Artifact\n"},
-    // #1974: ConditionPresent$ is judged at resolve, never at cast: only IsPresent$ refuses the cast.
+    // ConditionPresent$ is judged at resolve, never at cast: only IsPresent$ refuses the cast.
     {"mixed", "Name:Test Mixed\nManaCost:no cost\nTypes:Instant\n"
               "A:SP$ GainLife | LifeAmount$ 2 | IsPresent$ Artifact.YouCtrl | ConditionPresent$ Creature.YouCtrl\n"},
     // A cast restriction the server can't read refuses rather than letting the cast through.
     {"odd", "Name:Test Odd\nManaCost:no cost\nTypes:Instant\n"
             "A:SP$ GainLife | LifeAmount$ 2 | IsPresent$ Card.NoSuchProperty\n"},
-    // #1919: Condition$ is judged when the spell resolves ("if there are four card types ..."), never at cast.
+    // Condition$ is judged when the spell resolves ("if there are four card types ..."), never at cast.
     {"delirium", "Name:Test Delirium\nManaCost:no cost\nTypes:Instant\n"
                  "A:SP$ GainLife | LifeAmount$ 2 | Condition$ Delirium | CheckSVar$ X | SVarCompare$ GE1\n"
                  "SVar:X:Count$Valid Creature.YouCtrl\n"},
@@ -166,7 +166,7 @@ TEST_F(CastSVarGateTest, AnUnmeasurableGateIsLeftToThePlayers)
 
 TEST_F(CastSVarGateTest, AGateTheBoardCannotJudgeNowRefusesWithAReason)
 {
-    // #1919: a measurable gate that is Unknown on this board refuses rather than guess; the players cast it by hand.
+    // A measurable gate that is Unknown on this board refuses rather than guess; the players cast it by hand.
     startGame();
     Server_Player *p = players[0];
     game->turn().setActivePlayer(p->getPlayerId());
@@ -201,7 +201,7 @@ TEST_F(CastSVarGateTest, PresenceGatesTheCastButConditionWaitsForResolution)
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), delirium).isEmpty());
 }
 
-// #1974: the resolver's ConditionPresent$ is not a cast restriction: an IsPresent$ that holds lets the cast
+// The resolver's ConditionPresent$ is not a cast restriction: an IsPresent$ that holds lets the cast
 // through even when the resolve-time condition does not hold yet.
 TEST_F(CastSVarGateTest, AResolveConditionDoesNotRefuseTheCast)
 {

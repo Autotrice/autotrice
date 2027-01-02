@@ -11,7 +11,7 @@ class Server_Card;
 class Server_Player;
 
 /**
- * CANT-ACTION: the `CantDraw`, `CantSacrifice`, `CantPutCounter`, `IgnoreLegendRule` and `DrawFromBottom` statics
+ * The `CantDraw`, `CantSacrifice`, `CantPutCounter`, `IgnoreLegendRule` and `DrawFromBottom` statics
  * (rules::CantDrawStatic and kin) read from the live board on every call. Nothing is stored, so there is nothing to
  * clear on a zone change, undo or reconnect, and a restriction ends when its source leaves. Every answer is permissive
  * with automation off, and a static whose selector or condition can't be answered restricts nothing.

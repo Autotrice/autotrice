@@ -1,5 +1,5 @@
 /** @file dig_multiple_rules_test.cpp
- *  @brief Support checks for DigMultiple and a computed DigUntil Amount$ (W22-13), over the real script forms.
+ *  @brief Support checks for DigMultiple and a computed DigUntil Amount$, over the real script forms.
  */
 
 #include <QMap>
@@ -34,7 +34,7 @@ TEST(DigMultipleRules, FormsTheServerCannotRunStayManualWithAReason)
 {
     // Optional$ is the pick's minimum 0 now, not a refusal.
     EXPECT_EQ(check("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | Optional$ True"), QStringList{});
-    // ChangeLater$ is read only when the picks are remembered for a later link (#3754).
+    // ChangeLater$ is read only when the picks are remembered for a later link.
     EXPECT_EQ(check("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | ChangeLater$ True | "
                     "RememberChanged$ True"),
               QStringList{});

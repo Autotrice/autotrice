@@ -17,6 +17,8 @@ Output is a markdown report (--out). Dry run by default; with --file it files is
 (state in --state-file). The dedupe key is "<reason code>|<card>" in a hidden HTML comment in the issue body, so a
 group is never filed twice. Player names never go into an issue or the report.
 
+The wiki Plan is not in this repository: pass --plan PATH or set TRIAGE_PLAN.
+
 --pull <ws-url> (for example ws://host:4747/servatrice or wss://...) reads pending gap reports straight from the
 server using pre-auth Command_ListSubmissions (no login needed) and feeds the same triage. Pass --after <cursor>
 or --cursor-file <path> to fetch only new gap reports incrementally. It never acks anything; acking needs a
@@ -42,7 +44,7 @@ import sys
 import time
 from urllib.parse import urlsplit
 
-DEFAULT_PLAN = "C:/Users/Dan/projects/cockatrice-commander.wiki/Plan.md"
+PLAN_ENV = "TRIAGE_PLAN"
 DEFAULT_AUDIT = "deck-audit.md"
 LABELS = ["gap-report", "needs-triage"]
 # Labels a new gap issue is filed with: the search labels plus its default priority (docs/labels.md).
@@ -66,7 +68,7 @@ def run_gh(args):
     return p.stdout
 
 
-# Only these codes' `detail` is always card script text. Others hold refusal wording, which can name a player (#4092).
+# Only these codes' `detail` is always card script text. Others hold refusal wording, which can name a player.
 SCRIPT_TEXT_CODES = ("valid:", "amount:")
 DETAIL_LINE_RE = re.compile(r"^- `[^`]*` \(\d+\)\r?$", re.M)
 MAX_DETAILS = 5
@@ -612,7 +614,8 @@ def main(argv=None, gh=None):
                     "(ws://host:port/servatrice) instead of --gaps")
     ap.add_argument("--after", help="with --pull, only fetch gap reports strictly after this <created>:<id> cursor")
     ap.add_argument("--cursor-file", help="with --pull, JSON file remembering the last seen gap cursor per server")
-    ap.add_argument("--plan", default=DEFAULT_PLAN)
+    ap.add_argument("--plan", default=os.environ.get(PLAN_ENV),
+                    help="wiki Plan.md to check reason codes against (default: $%s); required" % PLAN_ENV)
     ap.add_argument("--audit", default=DEFAULT_AUDIT)
     ap.add_argument("--repo", default="Autotrice/autotrice")
     ap.add_argument("--out", default="triage.md")
@@ -620,6 +623,8 @@ def main(argv=None, gh=None):
     ap.add_argument("--min-games", type=int, default=3)
     ap.add_argument("--file", action="store_true", help="file issues and comment (default: dry run, report only)")
     a = ap.parse_args(argv)
+    if not a.plan or not os.path.isfile(a.plan):
+        ap.error("no plan file: pass --plan PATH or set %s to the wiki's Plan.md" % PLAN_ENV)
     if a.pull:
         cursor_state = load_state(a.cursor_file) if a.cursor_file else {}
         after = a.after if a.after is not None else cursor_state.get(a.pull, "")

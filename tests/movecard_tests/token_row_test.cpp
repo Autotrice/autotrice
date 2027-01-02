@@ -1,5 +1,5 @@
 /** @file token_row_test.cpp
- *  @brief TOKEN-PLACEMENT: permanents the rules engine puts onto the battlefield sit in the row a player would
+ *  @brief Permanents the rules engine puts onto the battlefield sit in the row a player would
  *         use (creatures 0, noncreature nonland 1, lands 2): tokens, copies, library/hand moves and resolving spells.
  *  @ingroup Tests
  */

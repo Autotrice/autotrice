@@ -22,7 +22,7 @@ namespace
 QStringList checkAmass(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     QSet<QString> allowed = {"Type", "Num"};
-    // ACTING-PLAYER: `Defined$` names the player who amasses (Azog, Moria's Ruin: the destroyed creature's
+    // `Defined$` names the player who amasses (Azog, Moria's Ruin: the destroyed creature's
     // controller). Only a form naming one player is read, and never beside this link's own `ValidTgts$`; the
     // server plans the amass for that player.
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();

@@ -1,5 +1,5 @@
 /** @file train_t8_590_moves_under_a_new_controller_attacking_or_test.cpp
- *  @brief t8-590: a chosen exiled card enters under the chooser's control; a permanent exiles itself with a counter.
+ *  @brief A chosen exiled card enters under the chooser's control; a permanent exiles itself with a counter.
  * Uses made-up scripts only.
  *  @ingroup Tests
  */

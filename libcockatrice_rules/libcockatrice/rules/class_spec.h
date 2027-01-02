@@ -12,7 +12,7 @@ namespace rules
 {
 
 /**
- * KW-CLASS (CR 716): a Class enchantment's `K:Class:<level>:<cost>:AddTrigger$ X | AddStaticAbility$ Y` lines. The card
+ * CR 716: a Class enchantment's `K:Class:<level>:<cost>:AddTrigger$ X | AddStaticAbility$ Y` lines. The card
  * enters at level 1; paying a level's cost as a sorcery-speed activated ability gains the next level, and that
  * level's abilities then apply.
  *

@@ -1,5 +1,5 @@
 /** @file t8_801_damage_and_lifegain_replacement_bodies_test.cpp
- *  @brief t8-801: a chosen-source prevention whose body deals the prevented damage to the source's controller
+ *  @brief A chosen-source prevention whose body deals the prevented damage to the source's controller
  *         (Deflecting Palm) is read as a reflecting shield. Made-up scripts only.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file t8_491_combat_words_inside_card_loops_test.cpp
- *  @brief t8-491: combat words inside RepeatCards loops, resolved.
+ *  @brief Combat words inside RepeatCards loops, resolved.
  *  - Holga, Relentless Rager: a loop over every creature attacking a player, pumping it by the number of
  *    creatures that player controls (`DefenderCtrlForRemembered` reads the pass attacker's defender).
  *  - Mirror Match: a loop over the creatures attacking the caster, each pass copying one and making the token

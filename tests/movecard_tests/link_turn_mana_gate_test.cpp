@@ -229,9 +229,9 @@ TEST_F(LinkTurnManaGateTest, TheGatedShapesAreSupportedAndUnreadableOnesStayRefu
     }
     EXPECT_TRUE(reasonsOf(server.library, "Test Odd Turn").contains("param:Draw.ConditionPlayerTurn"));
     EXPECT_TRUE(reasonsOf(server.library, "Test Bad Mana").contains("param:Draw.ConditionManaSpent"));
-    // H8: an Untap of Self no longer reads the keys itself (only the untap of the remembered cards does), so the
+    // An Untap of Self does not read the keys itself (only the untap of the remembered cards does), so the
     // generic gate takes its turn condition. A second condition the gate reads stands beside the turn: automated by
-    // #1921 (ConditionPhases is measured by linkgate::check). One it can't read stays manual.
+    // linkgate::check (which measures ConditionPhases). One it can't read stays manual.
     EXPECT_TRUE(reasonsOf(server.library, "Test Turn Phases").isEmpty())
         << reasonsOf(server.library, "Test Turn Phases").join(' ').toStdString();
     EXPECT_TRUE(reasonsOf(server.library, "Test Turn Bad Phase").contains("param:Draw.ConditionPhases"))

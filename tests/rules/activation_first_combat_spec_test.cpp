@@ -1,4 +1,4 @@
-// P3d2: ActivationFirstCombat tells a second combat from the first (38 cards)
+// ActivationFirstCombat tells a second combat from the first (38 cards)
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

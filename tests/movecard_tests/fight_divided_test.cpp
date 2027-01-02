@@ -1,5 +1,5 @@
 /** @file fight_divided_test.cpp
- *  @brief FIGHT-DIVIDED: a fight whose first fighter is the earlier link's target (Defined$ ParentTarget, up to one
+ *  @brief A fight whose first fighter is the earlier link's target (Defined$ ParentTarget, up to one
  *         target of its own), and PutCounter's DividedAsYouChoose$ through the same DIVIDE prompt as divided damage.
  *         Made-up cards.
  *  @ingroup Tests

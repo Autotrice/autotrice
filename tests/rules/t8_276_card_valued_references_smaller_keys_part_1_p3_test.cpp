@@ -1,4 +1,4 @@
-// T8-276 (part 1, p3): card-valued Defined$ references of PutCounter, GainControl and Investigate.
+// Card-valued Defined$ references of PutCounter, GainControl and Investigate.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

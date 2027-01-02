@@ -1,5 +1,5 @@
 /** @file train_t5b_repl_dmg_amount_hosts_test.cpp
- *  @brief DAMAGE-AMOUNT host/filter widening (t5b-repl-dmg-amount-hosts): Command-zone holders, supported
+ *  @brief Damage-amount hosts and filters: Command-zone holders, supported
  *         condition gates (Delirium, IsPresent), Count-based `Plus.<SVar>` amounts, literal amounts, half rounded
  *         down, and Effect-hosted amount lines. Made-up cards and SVars.
  *  @ingroup Tests

@@ -1,5 +1,5 @@
 /** @file repl_moved_2_test.cpp
- *  @brief REPLACE-MOVED-2: global "enter tapped" lines and the other Moved/Untap/DamageDone/CreateToken replacement
+ *  @brief Global "enter tapped" lines and the other Moved/Untap/DamageDone/CreateToken replacement
  * shapes. Made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -89,7 +89,7 @@ const char *kScripts[][2] = {
                 "SVar:PayBeforeETB:DB$ Sacrifice | SacValid$ Forest | Defined$ You | RememberSacrificed$ True | "
                 "SubAbility$ MoveToGraveyard\n"
                 "SVar:MoveToGraveyard:DB$ ChangeZone | Defined$ Self | Origin$ Stack | Destination$ Graveyard\n"},
-    // S5c: standing BeginPhase skips.
+    // Standing BeginPhase skips.
     {"slow", "Name:Test Slow\nManaCost:2\nTypes:Enchantment\n"
              "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Upkeep | Skip$ True | "
              "Description$ Skip your upkeep step.\n"},
@@ -109,7 +109,7 @@ const char *kScripts[][2] = {
                 "SVar:DBPutP1P1:DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | "
                 "CounterNum$ 2 | SubAbility$ DBExile\n"
                 "SVar:DBExile:DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Exile\n"},
-    // Wheel of Sun and Moon's line (#2304).
+    // Wheel of Sun and Moon's line.
     {"wheel", "Name:Test Wheel\nManaCost:G W\nTypes:Enchantment\n"
               "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card.!token+OwnedBy "
               "Player.EnchantedBy | ReplaceWith$ Reveal\n"
@@ -320,7 +320,7 @@ TEST_F(ReplaceMoved2Test, StunCountersDoNothingWithAutomationOff)
     EXPECT_EQ(golem->getCounter(stun), 2);
 }
 
-// S5c: a standing BeginPhase skip is applied for any step, by the line's controller or for every player.
+// A standing BeginPhase skip is applied for any step, by the line's controller or for every player.
 TEST_F(ReplaceMoved2Test, AStandingUpkeepSkipSkipsTheStep)
 {
     startGame();
@@ -363,7 +363,7 @@ TEST_F(ReplaceMoved2Test, AnUntapStepSkipLeavesPermanentsTapped)
     EXPECT_TRUE(bear->getTapped());
 }
 
-// T5B: `Creature.DamagedBy` is read from this turn's damage record when the card would die.
+// `Creature.DamagedBy` is read from this turn's damage record when the card would die.
 TEST_F(ReplaceMoved2Test, ADyingCreatureDamagedByTheHolderIsExiled)
 {
     startGame();
@@ -400,7 +400,7 @@ TEST_F(ReplaceMoved2Test, ADyingCreatureDamagedByAnotherSourceIsNotExiled)
     EXPECT_TRUE(verdict.zone.isEmpty());
 }
 
-// #2304: `OwnedBy Player.EnchantedBy` reads the player the line's holder enchants: that player's cards go to the
+// `OwnedBy Player.EnchantedBy` reads the player the line's holder enchants: that player's cards go to the
 // bottom of their library, and nobody else's move is replaced (or left to the player).
 TEST_F(ReplaceMoved2Test, TheEnchantedPlayersDyingCardsGoToTheLibraryBottom)
 {
@@ -426,7 +426,7 @@ TEST_F(ReplaceMoved2Test, TheEnchantedPlayersDyingCardsGoToTheLibraryBottom)
     EXPECT_TRUE(untouched.zone.isEmpty());
 }
 
-// The two forms below are backlog (8 cards each by body, under the ten that earns a slice): they must stay refused.
+// The two forms below are rare: they must stay refused.
 TEST_F(ReplaceMoved2Test, PayBeforeEtbStaysManual)
 {
     const auto lookup = server.library.find(QStringLiteral("Test Outpost"));

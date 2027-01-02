@@ -10,7 +10,7 @@
 // `Defined$` names who gets the mana (You when absent): any player form checkLinkParams() supports (`Opponent`,
 // `Player`, `EnchantedController`, ...). The trigger-scoped forms (`Triggered*`) are refused here: the Mana check
 // carries no trigger scope. checkAbilityLink lifts `TriggeredPlayer` alone, only where the trigger scope has
-// hasTriggeredPlayer. `Produced$ Chosen` (MANA-CHOSEN): one colour, the one the source permanent has chosen by the time
+// hasTriggeredPlayer. `Produced$ Chosen`: one colour, the one the source permanent has chosen by the time
 // the link runs (a ChooseColor link before it in the chain stores it); read as the mana is added, so a colour chosen
 // earlier in the same chain counts. Nothing chosen adds nothing, with a notice. Other forms and conditions stay manual.
 
@@ -40,7 +40,7 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
         reasons.append(QStringLiteral("param:Mana.AddsKeywords"));
     }
     if (ability.has(QStringLiteral("AddsKeywords"))) {
-        // MANA-ADDKEYWORDS: the keyword rider travels with the mana (ProvenanceLot) and is granted to matching spells
+        // The keyword rider travels with the mana (ProvenanceLot) and is granted to matching spells
         // paid with it (mana_handler.cpp records it for stack-resolved Mana links, matching mana_ability.cpp).
         const QString until = ability.param(QStringLiteral("AddsKeywordsUntil")).trimmed();
         if (!until.isEmpty() && until != QLatin1String("UntilEOT")) {
@@ -76,7 +76,7 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
             reasons.append(QStringLiteral("param:Mana.%1").arg(QString::fromLatin1(key)));
         }
     }
-    // W23-3 Mana.ValidTgts: "target player adds ...": the one target player gets the mana. Only a player target
+    // Mana.ValidTgts: "target player adds ...": the one target player gets the mana. Only a player target
     // (no card terms). Defined$ may only be `You` beside it: the target then only feeds the amount
     // (TargetedPlayer$CardsInHand) and the caster gets the mana; any other Defined$ names a second receiver.
     if (ability.has(QStringLiteral("ValidTgts"))) {
@@ -98,7 +98,7 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
     const QStringList tokens =
         ability.param(QStringLiteral("Produced")).trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts);
     // `Produced$ Any`: the player picks one colour and all of the mana is that colour.
-    // `Produced$ Combo Any` / `Combo B G`: the player splits the amount among those colours (W10-STAPLES-MANA-AMOUNT).
+    // `Produced$ Combo Any` / `Combo B G`: the player splits the amount among those colours.
     const bool combo = tokens.size() >= 2 && tokens.first() == QLatin1String("Combo");
     bool fixed = !tokens.isEmpty();
     if (combo) {
@@ -130,7 +130,7 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
     return reasons;
 }
 
-/// t8-1060 `ManaReflected | Produced$ Combo | ReflectProperty$ Is | ColorOrType$ Color | Valid$ Defined.Imprinted`: the
+/// `ManaReflected | Produced$ Combo | ReflectProperty$ Is | ColorOrType$ Color | Valid$ Defined.Imprinted`: the
 /// mana is in any combination of the colours of the imprinted cards (CR 106.1b). Other reflected forms stay manual.
 QStringList checkManaReflected(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {

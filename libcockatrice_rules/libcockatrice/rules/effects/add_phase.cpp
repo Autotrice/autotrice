@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
-// AddPhase (API-ADD-PHASE): the support side. The resolve side is game/effects/add_phase_handler.cpp in the
+// AddPhase: the support side. The resolve side is game/effects/add_phase_handler.cpp in the
 // network library.
 //
 // Supported: `ExtraPhase$` (Upkeep, Draw, Main1/Main, Combat, BeginCombat, EndCombat, Main2, End/Cleanup — the extra
@@ -22,36 +22,99 @@
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../script_support.h"
-
-#include <libcockatrice/rules/link_specs/add_phase_link_spec.h>
+#include "add_phase_spec.h"
+#include "effect_spec_cache.h"
 
 namespace rules
 {
 
+AddPhaseSpec AddPhaseSpec::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+{
+    AddPhaseSpec spec;
+    spec.hasConditionPlayerTurn = ability.has(QStringLiteral("ConditionPlayerTurn"));
+    spec.conditionPlayerTurn = ability.param(QStringLiteral("ConditionPlayerTurn")).trimmed();
+    spec.validConditionPlayerTurn = !spec.hasConditionPlayerTurn || spec.conditionPlayerTurn == QLatin1String("True") ||
+                                    spec.conditionPlayerTurn == QLatin1String("False");
+
+    spec.hasConditionPhases = ability.has(QStringLiteral("ConditionPhases"));
+    spec.conditionPhasesRaw = ability.param(QStringLiteral("ConditionPhases"));
+    if (spec.hasConditionPhases) {
+        spec.conditionPhasesValid = addphase::parseConditionPhases(spec.conditionPhasesRaw, &spec.conditionPhases);
+    }
+
+    spec.hasBeforeFirstPostCombatMainEnd = ability.has(QStringLiteral("BeforeFirstPostCombatMainEnd"));
+    spec.beforeFirstPostCombatMainEnd = ability.param(QStringLiteral("BeforeFirstPostCombatMainEnd")).trimmed();
+
+    spec.hasExtraPhase = ability.has(QStringLiteral("ExtraPhase"));
+    spec.extraPhaseRaw = ability.param(QStringLiteral("ExtraPhase"));
+    if (addphase::phaseNumber(spec.extraPhaseRaw, &spec.extraPhase)) {
+        spec.extraPhaseExit = addphase::extraPhaseExit(spec.extraPhaseRaw, spec.extraPhase);
+    }
+
+    spec.hasAfterPhase = ability.has(QStringLiteral("AfterPhase"));
+    spec.afterPhaseRaw = ability.param(QStringLiteral("AfterPhase"));
+    if (spec.hasAfterPhase) {
+        addphase::phaseNumber(spec.afterPhaseRaw, &spec.afterPhase);
+    }
+
+    spec.hasFollowedBy = ability.has(QStringLiteral("FollowedBy"));
+    spec.followedByRaw = ability.param(QStringLiteral("FollowedBy"));
+    if (spec.hasFollowedBy) {
+        addphase::phaseNumber(spec.followedByRaw, &spec.followedBy);
+    }
+
+    spec.hasNumPhases = ability.has(QStringLiteral("NumPhases"));
+    spec.numPhasesRaw = ability.param(QStringLiteral("NumPhases")).trimmed();
+    if (spec.hasNumPhases) {
+        bool integer = false;
+        spec.numPhasesRaw.toInt(&integer);
+        if (!integer) {
+            const CountExpr expr = svars ? CountExpr::parseAmount(spec.numPhasesRaw, *svars) : CountExpr();
+            spec.numPhasesValid = svars && expr.isSupported() && !expr.usesTarget();
+        }
+    }
+
+    spec.hasExtraPhaseDelayedTrigger = ability.has(QStringLiteral("ExtraPhaseDelayedTrigger"));
+    spec.extraPhaseDelayedTrigger = ability.param(QStringLiteral("ExtraPhaseDelayedTrigger")).trimmed();
+    spec.hasExtraPhaseDelayedTriggerExecute = ability.has(QStringLiteral("ExtraPhaseDelayedTriggerExecute"));
+    spec.extraPhaseDelayedTriggerExecute = ability.param(QStringLiteral("ExtraPhaseDelayedTriggerExecute")).trimmed();
+
+    spec.hasValidTgts = ability.has(QStringLiteral("ValidTgts"));
+    spec.subAbility = ability.param(QStringLiteral("SubAbility")).trimmed();
+    spec.validPlayer = ability.param(QStringLiteral("ValidPlayer")).trimmed();
+    return spec;
+}
+
+std::shared_ptr<const AddPhaseSpec> AddPhaseSpec::cached(const ScriptAbility &ability,
+                                                         const QMap<QString, QString> *svars)
+{
+    return detail::cachedLinkSpecWithSVars<AddPhaseSpec>(
+        ability, svars, false, [](const ScriptAbility &item, const QMap<QString, QString> *map, bool) {
+            return AddPhaseSpec::parse(item, map);
+        });
+}
+
 namespace
 {
 
-QStringList checkDelayedTrigger(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+QStringList checkDelayedTrigger(const AddPhaseSpec &spec, const QMap<QString, QString> *svars)
 {
-    const QString triggerKey = QStringLiteral("ExtraPhaseDelayedTrigger");
-    const QString executeKey = QStringLiteral("ExtraPhaseDelayedTriggerExecute");
-    if (!ability.has(triggerKey) && !ability.has(executeKey)) {
+    if (!spec.hasExtraPhaseDelayedTrigger && !spec.hasExtraPhaseDelayedTriggerExecute) {
         return {};
     }
-    const QString triggerName = ability.param(triggerKey).trimmed();
-    QString next = ability.param(executeKey).trimmed();
+    const QString &triggerName = spec.extraPhaseDelayedTrigger;
+    QString next = spec.extraPhaseDelayedTriggerExecute;
     if (!svars || !svars->contains(triggerName) || !svars->contains(next)) {
         return {QStringLiteral("trigger:AddPhase.ExtraPhaseDelayedTrigger.svar")};
     }
     QStringList reasons;
-    int start = -1;
-    addphase::phaseNumber(ability.param(QStringLiteral("ExtraPhase")), &start);
     const ScriptAbility trigger = ScriptAbility::parse(svars->value(triggerName));
+    const std::shared_ptr<const AddPhaseSpec> triggerSpec = AddPhaseSpec::cached(trigger);
     static const QSet<QString> triggerKeys = {"Static", "Phase", "ValidPlayer", "TriggerDescription"};
-    const QString validPlayer = trigger.param(QStringLiteral("ValidPlayer")).trimmed();
+    const QString &validPlayer = triggerSpec->validPlayer;
     bool shape = trigger.kind == QLatin1String("Mode") && trigger.api == QLatin1String("Phase") &&
-                 trigger.param(QStringLiteral("Phase")).trimmed() == QLatin1String("BeginCombat") && start == 4 &&
-                 (validPlayer.isEmpty() || validPlayer == QLatin1String("You"));
+                 trigger.param(QStringLiteral("Phase")).trimmed() == QLatin1String("BeginCombat") &&
+                 spec.extraPhase == 4 && (validPlayer.isEmpty() || validPlayer == QLatin1String("You"));
     for (const auto &pair : trigger.params) {
         shape = shape && triggerKeys.contains(pair.first);
     }
@@ -66,24 +129,25 @@ QStringList checkDelayedTrigger(const ScriptAbility &ability, const QMap<QString
     }
     static const QSet<QString> immediateApis = {"Effect", "TapAll", "UntapAll"};
     for (int depth = 0; !next.isEmpty(); ++depth) {
-        const ScriptAbility link = ScriptAbility::parse(svars->value(next));
-        bool immediate = depth < 8 && immediateApis.contains(link.api) && !rules::AddPhaseLinkSpec(link).hasValidTgts();
-        for (const auto &pair : link.params) {
+        const ScriptAbility step = ScriptAbility::parse(svars->value(next));
+        const std::shared_ptr<const AddPhaseSpec> stepSpec = AddPhaseSpec::cached(step);
+        bool immediate = depth < 8 && immediateApis.contains(step.api) && !stepSpec->hasValidTgts;
+        for (const auto &pair : step.params) {
             immediate = immediate && !pair.first.startsWith(QLatin1String("Condition")) &&
                         (pair.first != QLatin1String("Defined") || pair.second.trimmed() == QLatin1String("You"));
         }
         if (!immediate) {
-            reasons.append(QStringLiteral("trigger:AddPhase.ExtraPhaseDelayedTriggerExecute.%1").arg(link.api));
+            reasons.append(QStringLiteral("trigger:AddPhase.ExtraPhaseDelayedTriggerExecute.%1").arg(step.api));
             break;
         }
-        ScriptAbility body = link;
+        ScriptAbility body = step;
         for (int i = body.params.size() - 1; i >= 0; --i) {
             if (body.params[i].first == QLatin1String("SubAbility")) {
                 body.params.removeAt(i);
             }
         }
         reasons.append(checkAbilityLink(body, false, svars));
-        next = rules::AddPhaseLinkSpec(link).subAbility().trimmed();
+        next = stepSpec->subAbility;
     }
     return reasons;
 }
@@ -100,47 +164,32 @@ QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const
                                           "ExtraPhaseDelayedTrigger",
                                           "ExtraPhaseDelayedTriggerExecute"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
-    if (!ability.has(QStringLiteral("ExtraPhase")) ||
-        !addphase::phaseNumber(ability.param(QStringLiteral("ExtraPhase")))) {
+    const std::shared_ptr<const AddPhaseSpec> spec = AddPhaseSpec::cached(ability, svars);
+    if (!spec->hasExtraPhase || spec->extraPhase < 0) {
         reasons.append(QStringLiteral("phase:AddPhase.ExtraPhase"));
     }
-    if (ability.has(QStringLiteral("AfterPhase")) &&
-        !addphase::phaseNumber(ability.param(QStringLiteral("AfterPhase")))) {
+    if (spec->hasAfterPhase && spec->afterPhase < 0) {
         reasons.append(QStringLiteral("phase:AddPhase.AfterPhase"));
     }
-    if (ability.has(QStringLiteral("FollowedBy")) &&
-        !addphase::phaseNumber(ability.param(QStringLiteral("FollowedBy")))) {
+    if (spec->hasFollowedBy && spec->followedBy < 0) {
         reasons.append(QStringLiteral("phase:AddPhase.FollowedBy"));
     }
-    if (ability.has(QStringLiteral("NumPhases"))) {
-        const QString text = ability.param(QStringLiteral("NumPhases")).trimmed();
-        bool integer = false;
-        text.toInt(&integer);
-        if (!integer && !(svars && CountExpr::parseAmount(text, *svars).isSupported() &&
-                          !CountExpr::parseAmount(text, *svars).usesTarget())) {
-            reasons.append(QStringLiteral("expr:AddPhase.NumPhases"));
-        }
+    if (spec->hasNumPhases && !spec->numPhasesValid) {
+        reasons.append(QStringLiteral("expr:AddPhase.NumPhases"));
     }
-    if (ability.has(QStringLiteral("ConditionPlayerTurn"))) {
-        const QString value = ability.param(QStringLiteral("ConditionPlayerTurn")).trimmed();
-        if (value != QLatin1String("True") && value != QLatin1String("False")) {
-            reasons.append(QStringLiteral("value:AddPhase.ConditionPlayerTurn"));
-        }
+    if (!spec->validConditionPlayerTurn) {
+        reasons.append(QStringLiteral("value:AddPhase.ConditionPlayerTurn"));
     }
-    if (ability.has(QStringLiteral("ConditionPhases")) &&
-        !addphase::parseConditionPhases(ability.param(QStringLiteral("ConditionPhases")), nullptr)) {
+    if (spec->hasConditionPhases && !spec->conditionPhasesValid) {
         reasons.append(QStringLiteral("param:AddPhase.ConditionPhases"));
     }
     // BeforeFirstPostCombatMainEnd$ True (World at War): the insertion only happens while no postcombat main phase has
     // ended this turn, and only makes sense after the second main phase (`AfterPhase$ Main2`).
-    if (ability.has(QStringLiteral("BeforeFirstPostCombatMainEnd"))) {
-        int after = -1;
-        if (ability.param(QStringLiteral("BeforeFirstPostCombatMainEnd")).trimmed() != QLatin1String("True") ||
-            !addphase::phaseNumber(ability.param(QStringLiteral("AfterPhase")), &after) || after != 9) {
-            reasons.append(QStringLiteral("param:AddPhase.BeforeFirstPostCombatMainEnd"));
-        }
+    if (spec->hasBeforeFirstPostCombatMainEnd &&
+        (spec->beforeFirstPostCombatMainEnd != QLatin1String("True") || spec->afterPhase != 9)) {
+        reasons.append(QStringLiteral("param:AddPhase.BeforeFirstPostCombatMainEnd"));
     }
-    reasons.append(checkDelayedTrigger(ability, svars));
+    reasons.append(checkDelayedTrigger(*spec, svars));
     return reasons;
 }
 

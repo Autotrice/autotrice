@@ -1,4 +1,4 @@
-// Manifest for other players and RememberManifested: Manifest for other players and RememberManifested
+// Manifest for other players and RememberManifested
 // Scripts are made-up cards.
 
 #include "test_helpers.h"
@@ -80,20 +80,20 @@ TEST(ManifestPlayersSpecTest, OtherDefinedFormsAndShuffleStayManual)
     EXPECT_FALSE(supported("Manifest | Defined$ Self"));
     EXPECT_FALSE(supported("Manifest | RememberManifested$ True | SubAbility$ DBMan",
                            "SVar:DBMan:DB$ Manifest | Defined$ Remembered.Creature\n"));
-    // #2236 made Shuffle$ True on a remembered pile a no-op (supported); shuffling the library after taking its top
-    // card still needs the shuffle-undo slice, and Choices$ is a card pick.
+    // Shuffle$ True on a remembered pile is a no-op (supported); shuffling the library after taking its top
+    // card still needs shuffle undo, and Choices$ is a card pick.
     EXPECT_TRUE(supported("Manifest | RememberManifested$ True | SubAbility$ DBMan",
                           "SVar:DBMan:DB$ Manifest | Defined$ Remembered | Shuffle$ True\n"));
     EXPECT_FALSE(supported("Manifest | Shuffle$ True"));
     EXPECT_FALSE(supported("Manifest | Choices$ Card.Creature"));
-    // The caster manifests the one top card of that player's library (#2984); any other amount stays manual.
+    // The caster manifests the one top card of that player's library; any other amount stays manual.
     EXPECT_TRUE(supported("Manifest | Defined$ ValidLibrary Card.TopLibrary+ControlledBy TriggeredTarget"));
     EXPECT_FALSE(supported("Manifest | Amount$ 2 | Defined$ ValidLibrary Card.TopLibrary+ControlledBy TriggeredTarget"));
 }
 
 TEST(ManifestPlayersSpecTest, IncubateReadsOnePlayerAndDreadCannotManifestRemembered)
 {
-    // #2924: Defined$ names the player who incubates; a word for several players stays manual.
+    // Defined$ names the player who incubates; a word for several players stays manual.
     EXPECT_TRUE(supported("Destroy | ValidTgts$ Creature | SubAbility$ DBInc",
                           "SVar:DBInc:DB$ Incubate | Amount$ 2 | Defined$ TargetedController\n"));
     EXPECT_FALSE(supported("Incubate | Amount$ 2 | Defined$ Player"));

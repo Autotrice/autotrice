@@ -1,4 +1,4 @@
-// W16-TOKEN-AMOUNT-EXPR: player-property counts used by `TokenAmount$` (and any other computed amount).
+// Player-property counts used by `TokenAmount$` (and any other computed amount).
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/token_effect.h>

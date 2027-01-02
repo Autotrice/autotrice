@@ -1,5 +1,5 @@
 /** @file t8_242_amount_and_count_reader_smaller_keys_part_p2_test.cpp
- *  @brief T8-242 (part 2): the amount and count reader reads two more names --
+ *  @brief The amount and count reader reads two more names --
  *         `Count$wasCastFromYourHand.A.B` (See the Truth's Dig `ChangeNum$`) and the
  *         `PlayerCountRememberedController$` set (Tempt with Mayhem's `Amount$`).
  *  @ingroup Tests

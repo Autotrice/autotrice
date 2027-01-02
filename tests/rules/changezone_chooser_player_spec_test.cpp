@@ -1,4 +1,4 @@
-// B2: ChangeZone Chooser and DefinedPlayer: `Chooser$ You` / `DefinedPlayer$ You` on a targeted card move.
+// ChangeZone Chooser and DefinedPlayer: `Chooser$ You` / `DefinedPlayer$ You` on a targeted card move.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -54,7 +54,7 @@ TEST(ChangezoneChooserPlayerSpecTest, ChooserYouKeepsTheRestOfTheLineChecked)
 
 TEST(ChangezoneChooserPlayerSpecTest, FormsThatAlreadyWorkStayAutomated)
 {
-    // Skipped by this slice (already supported): an untargeted pick by the named single player.
+    // Already supported: an untargeted pick by the named single player.
     EXPECT_TRUE(reasons("Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | Hidden$ True | "
                         "Mandatory$ True | DefinedPlayer$ You | Chooser$ You")
                     .isEmpty());
@@ -91,7 +91,7 @@ TEST(ChangezoneChooserPlayerSpecTest, OtherChooserSearchPutsThePickOntoTheOwners
 
 TEST(ChangezoneChooserPlayerSpecTest, TheCasterTakesTheCardTheyFindInAnotherLibrary)
 {
-    // #2956: the card enters under the caster's control.
+    // The card enters under the caster's control.
     EXPECT_TRUE(
         reasons(
             search("Battlefield", "DefinedPlayer$ Opponent | Chooser$ You | GainControl$ True").toLatin1().constData())

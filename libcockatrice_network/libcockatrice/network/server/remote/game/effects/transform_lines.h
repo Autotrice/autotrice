@@ -15,10 +15,10 @@ struct CardFace;
 namespace effecthandlers
 {
 
-/// #4783: whether @p face says something happens "as this transforms into" it (`R:Event$ Transform`, CR 614.1c).
+/// Whether @p face says something happens "as this transforms into" it (`R:Event$ Transform`, CR 614.1c).
 bool hasTransformLines(const rules::CardFace &face);
 
-/// #4783: the one planner of what happens as @p card turns to @p toFace: every way a permanent transforms goes through
+/// The one planner of what happens as @p card turns to @p toFace: every way a permanent transforms goes through
 /// it. A SetState resolve plans it with the turn, so both are one undo unit. Every other transform (day and night, a
 /// player turning the card over by hand) reaches it through Server_Game::noteTransformed and the EnterPromptQueue.
 ///

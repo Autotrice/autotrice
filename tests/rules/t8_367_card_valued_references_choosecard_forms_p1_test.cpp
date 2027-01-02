@@ -1,4 +1,4 @@
-// T8-367 (part 1): card-valued references on ChooseCard. The pool a link chooses from, who chooses it and how many
+// Card-valued references on ChooseCard. The pool a link chooses from, who chooses it and how many
 // cards are read from the same forms the other card effects use: DefinedCards$ through DefinedSpec (a graveyard pool of
 // the targeted cards, the cards exiled with the source), Defined$ through PlayerSpec (a parent link's targeted player),
 // ControlledByPlayer$ Left/Right for the chooser's neighbour, and Amount$ expressions the server evaluates at resolve.
@@ -140,7 +140,7 @@ TEST(T8_367ChooseCardFormsP1, OtherDefinedCardsPoolsStillStayManual)
 {
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | DefinedCards$ RememberedLKI | Mandatory$ True")
                     .contains(QStringLiteral("choosecard:definedcards.RememberedLKI")));
-    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | DefinedCards$ TriggeredSources").isEmpty()); // t8-702: now pooled
+    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | DefinedCards$ TriggeredSources").isEmpty()); // Now pooled
     // ExiledWith is read in exile, not from the battlefield or a graveyard
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | DefinedCards$ ExiledWith | ChoiceZone$ Graveyard")
                     .contains(QStringLiteral("choosecard:definedcards-shape")));

@@ -1,5 +1,5 @@
 /** @file token_order_test.cpp
- *  @brief F2-1: token replacement lines that apply to one creation are tried in every order and the best result is
+ *  @brief Token replacement lines that apply to one creation are tried in every order and the best result is
  *         used (a Food adder with a doubler, a "that many" adder with a doubler, two adders); when no order is best,
  *         the cap is passed or a script is missing the effect stays manual. The doubler's script is read from
  *         FORGE_CARDSFOLDER (skipped when unset).

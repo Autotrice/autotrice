@@ -1,4 +1,4 @@
-// #4676: the per-face caches (parsed specs, support, memory use) must follow any edit of the face, not only a change in
+// The per-face caches (parsed specs, support, memory use) must follow any edit of the face, not only a change in
 // how many lines it has. A text-changing or copy effect can rewrite one line in place and keep every count. Scripts
 // are made-up cards.
 
@@ -84,7 +84,7 @@ TEST(FaceCacheContentsTest, ParsedSpecsFollowAnSVarOnlyRewrite)
     EXPECT_EQ(after->source.svars.value(QStringLiteral("X")), QStringLiteral("Number$2"));
 }
 
-// #4892: a static that grants an ability names an SVar, so the kept grant follows the SVar.
+// A static that grants an ability names an SVar, so the kept grant follows the SVar.
 TEST(FaceCacheContentsTest, AbilityGrantFollowsAnSVarOnlyRewrite)
 {
     CardFace face = faceOf(QStringLiteral("S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ Granted\n"
@@ -251,6 +251,66 @@ TEST(SameFaceContentTest, EveryFieldCounts)
     CardFace cached = base;
     cached.specCache.parsed = parsedSpecs(base);
     EXPECT_TRUE(sameFaceContent(base, cached)) << "the caches are not contents";
+
+    const CardFace copied = copyFaceContent(cached);
+    EXPECT_TRUE(sameFaceContent(base, copied));
+    EXPECT_FALSE(copied.specCache.parsed) << "copyFaceContent must leave specCache empty";
+}
+
+// #4654: the sparse ParsedSpecs caches rebuild when a static line is rewritten in place (same statics count).
+TEST(SameFaceContentTest, SparseStaticCachesRebuildOnInPlaceEdit)
+{
+    CardFace face =
+        faceOf(QStringLiteral("S:Mode$ Continuous | Affected$ Creature | AffectedDefined$ Self | SetName$ Alpha\n"
+                              "S:Mode$ Continuous | Affected$ Creature | RemoveKeyword$ Flying\n"
+                              "S:Mode$ Continuous | Affected$ Creature | Goad$ True\n"
+                              "S:Mode$ Continuous | Affected$ Creature | AddColor$ Red\n"
+                              "S:Mode$ CantAttack | ValidCard$ Creature.YouCtrl\n"
+                              "S:Mode$ CantDraw | ValidPlayer$ Opponent\n"
+                              "S:Mode$ CantCrew | ValidCard$ Creature.YouCtrl\n"
+                              "S:Mode$ CantTransform | ValidCard$ Creature.YouCtrl\n"));
+    EXPECT_EQ(cachedNameStatic(face, face.statics[0]).name, QStringLiteral("Alpha"));
+    EXPECT_EQ(cachedKeywordRemoval(face, face.statics[1]).keywords, QStringList{QStringLiteral("Flying")});
+    EXPECT_TRUE(cachedGoadStatic(face, face.statics[2]).supported());
+    EXPECT_EQ(cachedAddColorStatic(face, face.statics[3]).colors, QStringList{QStringLiteral("Red")});
+    EXPECT_EQ(cachedCombatRestriction(face, face.statics[4]).kind, CombatRestriction::CantAttack);
+    EXPECT_EQ(cachedCombatRestriction(face, face.statics[4], false).kind, CombatRestriction::CantAttack);
+    EXPECT_EQ(cachedCantDrawStatic(face, face.statics[5]).who, ValidSelector::PlayerWord::Opponent);
+    EXPECT_TRUE(cachedCantCrewStatic(face, face.statics[6]).present);
+    EXPECT_TRUE(cachedCantTransformStatic(face, face.statics[7]).present);
+
+    face.statics[0] = ScriptAbility::parse(
+        QStringLiteral("Mode$ Continuous | Affected$ Creature | AffectedDefined$ Self | SetName$ Beta"));
+    face.statics[1] =
+        ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveKeyword$ Trample"));
+    face.statics[3] = ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Creature | AddColor$ Blue"));
+    face.statics[5] = ScriptAbility::parse(QStringLiteral("Mode$ CantDraw | ValidPlayer$ You"));
+
+    EXPECT_EQ(cachedNameStatic(face, face.statics[0]).name, QStringLiteral("Beta"));
+    EXPECT_EQ(cachedKeywordRemoval(face, face.statics[1]).keywords, QStringList{QStringLiteral("Trample")});
+    EXPECT_EQ(cachedAddColorStatic(face, face.statics[3]).colors, QStringList{QStringLiteral("Blue")});
+    EXPECT_EQ(cachedCantDrawStatic(face, face.statics[5]).who, ValidSelector::PlayerWord::You);
+}
+
+// #4647: cachedHasNonManaTapAbility and cachedAbilityCost rebuild when face.abilities is edited in place.
+TEST(SameFaceContentTest, AbilityCostCacheRebuildsOnInPlaceEdit)
+{
+    CardFace face = faceOf(QStringLiteral("A:AB$ Mana | Cost$ T PayEnergy<2> | Produced$ G\n"
+                                          "A:AB$ Draw | Cost$ 1 | NumCards$ 1\n"));
+    EXPECT_FALSE(cachedHasNonManaTapAbility(face));
+    const Cost manaCost = cachedAbilityCost(face, face.abilities[0]);
+    EXPECT_TRUE(manaCost.tap);
+    ASSERT_EQ(manaCost.parts.size(), 1);
+    EXPECT_EQ(manaCost.parts[0].kind, QStringLiteral("PayEnergy"));
+    EXPECT_EQ(manaCost.parts[0].amount, 2);
+    EXPECT_FALSE(cachedAbilityCost(face, face.abilities[1]).tap);
+
+    face.abilities[1] = ScriptAbility::parse(QStringLiteral("AB$ Draw | Cost$ T | NumCards$ 1"));
+    EXPECT_TRUE(cachedHasNonManaTapAbility(face));
+    EXPECT_TRUE(cachedAbilityCost(face, face.abilities[1]).tap);
+
+    face.abilities[0] = ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Produced$ G"));
+    EXPECT_TRUE(cachedAbilityCost(face, face.abilities[0]).parts.isEmpty());
 }
 
 // The server keeps faces it derives (a prototype, a granted ability added, a text box stripped or exchanged) in caches

@@ -36,13 +36,13 @@ struct SpellFacts
     /// The per-colour spent mana was recorded (only the paid event has it), so @c coloredManaSpent is an answer.
     bool manaTypesKnown = false;
     int coloredManaSpent = 0; ///< mana of the five colours spent on it (`NoColoredMana$`)
-    /// M1-4: whether the permission of the watcher being judged is one the spell was cast through
+    /// Whether the permission of the watcher being judged is one the spell was cast through
     /// (`Card.CastSa Spell.MayPlaySource`, `ValidSA$ Spell.MayPlaySource`). Set per watcher by the server.
     bool sourceKnown = false;
     bool throughSource = false;
-    /// CS8: where the mana spent came from (`ManaFromTreasure`, `ManaFromCreature_3`); only the paid event has it.
+    /// Where the mana spent came from (`ManaFromTreasure`, `ManaFromCreature_3`); only the paid event has it.
     rules::SpentProvenance spentFrom;
-    /// CS8: the watcher's own permanent (id, zoneChanges), for `ManaFromCard.StrictlySelf`. Set per watcher.
+    /// The watcher's own permanent (id, zoneChanges), for `ManaFromCard.StrictlySelf`. Set per watcher.
     bool hostKnown = false;
     int hostId = -1;
     int hostZoneChanges = 0;

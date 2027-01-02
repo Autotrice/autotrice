@@ -1,4 +1,4 @@
-// WASCAST-SELECTORS: `wasCast`, `wasCastByYou`, `wasCastFromYourGraveyard[ByYou]` answer from the recorded cast zone
+// `wasCast`, `wasCastByYou`, `wasCastFromYourGraveyard[ByYou]` answer from the recorded cast zone
 // and stay Unknown for a card the server never saw cast.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -28,7 +28,7 @@ TEST(ValidSelectorWasCast, Supported)
     }
 }
 
-// CS4: the cast origin readers added on top of the WASCAST-SELECTORS ones.
+// The further cast origin readers beside the wasCast selectors.
 TEST(ValidSelectorWasCast, CastOriginReadersAreSupported)
 {
     for (const char *text :

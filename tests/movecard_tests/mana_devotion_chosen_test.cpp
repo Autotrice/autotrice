@@ -1,5 +1,5 @@
 /** @file mana_devotion_chosen_test.cpp
- *  @brief MANA-AMOUNT-DEVOTION: `DB$ Mana | Produced$ Chosen | Amount$ X` with `X:Count$Devotion.Chosen` adds as much
+ *  @brief `DB$ Mana | Produced$ Chosen | Amount$ X` with `X:Count$Devotion.Chosen` adds as much
  *         mana as the controller's devotion to the colour the source chose earlier in the same chain. Made-up cards.
  *  @ingroup Tests
  */

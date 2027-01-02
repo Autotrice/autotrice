@@ -1,5 +1,5 @@
 /** @file t8_491_combat_words_inside_card_loops_test.cpp
- *  @brief t8-491: combat words inside a RepeatCards loop.
+ *  @brief Combat words inside a RepeatCards loop.
  *  - `RepeatCards$ Creature.attacking Player` / `Creature.attackingYouOrYourPW` parse (the pool is matched on the
  *    battlefield, where the resolver fills the combat facts and refuses an Unknown answer).
  *  - a pump amount counted per iteration (`NumAtt$ +X`, `X:Count$Valid Creature.DefenderCtrlForRemembered`) is left

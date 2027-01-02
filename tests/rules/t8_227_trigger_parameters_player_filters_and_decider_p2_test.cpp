@@ -1,4 +1,4 @@
-// t8-227 part 2: trigger-level parameters that name a player or decide a may: OptionalDecider$, CheckDefinedPlayer$
+// Trigger-level parameters that name a player or decide a may: OptionalDecider$, CheckDefinedPlayer$
 // and ValidPlayer$. Each line is the shape a real card raises; a form the server does not run yet is pinned to its
 // exact reason so the gap cannot change silently.
 

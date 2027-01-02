@@ -1,5 +1,5 @@
 /** @file t8_075_card_valued_references_damagesource_test.cpp
- *  @brief t8-075: DamageSource$ reads its card through the shared DefinedSpec forms (Remembered, ChosenCard,
+ *  @brief DamageSource$ reads its card through the shared DefinedSpec forms (Remembered, ChosenCard,
  *         Imprinted, TriggeredSource), each judged against the producer or trigger it needs. Made-up scripts only.
  *  @ingroup Tests
  */

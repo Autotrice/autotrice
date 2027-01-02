@@ -1,4 +1,4 @@
-// #4405: the ImmediateTrigger link of a replacement body is read by one shared check, with the Moved, enter and
+// The ImmediateTrigger link of a replacement body is read by one shared check, with the Moved, enter and
 // DamageDone contexts passing only what they seed and can carry. This table pins each key by every context. Made-up
 // scripts only.
 

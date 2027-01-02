@@ -1,4 +1,4 @@
-// T8-339 (part 1 of 3): Draw replacement bodies. The optional draw skip (Obstinate Familiar: "If you would draw a
+// Draw replacement bodies. The optional draw skip (Obstinate Familiar: "If you would draw a
 // card, you may skip that draw instead") is read as a DrawAmountLine that carries both `prevent` and `optional`, so
 // the draw gate can ask its controller. Scripts are made-up cards unless a real card's line is quoted.
 

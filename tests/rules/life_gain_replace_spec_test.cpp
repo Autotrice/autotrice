@@ -1,5 +1,5 @@
 /** @file life_gain_replace_spec_test.cpp
- *  @brief LIFE-GAIN-REPLACE: `Event$ GainLife` lines that add N to or double the life gained parse as
+ *  @brief `Event$ GainLife` lines that add N to or double the life gained parse as
  *         LifeGainAmountLine; every near shape stays Unsupported.
  *  @ingroup Tests
  */

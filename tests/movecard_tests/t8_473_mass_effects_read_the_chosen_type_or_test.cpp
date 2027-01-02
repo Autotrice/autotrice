@@ -1,5 +1,5 @@
 /** @file t8_473_mass_effects_read_the_chosen_type_or_test.cpp
- *  @brief CHOOSE-TYPE-SPELLS for the mass effects: DamageAll reads the chosen colour, TapOrUntapAll and a mass
+ *  @brief Chosen types in the mass effects: DamageAll reads the chosen colour, TapOrUntapAll and a mass
  *         GainControl read the chosen type, and a choice that must outlive the spell stays manual.
  *  @ingroup Tests
  */

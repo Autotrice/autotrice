@@ -1,4 +1,4 @@
-// T5b-REPL-COUNT-EVENTS: amount-modifier replacement lines the parsers now read (CreateToken with
+// Amount-modifier replacement lines the parsers read (CreateToken with
 // ValidPlayer$ Opponent, GainLife prevent and life-total gate, LifeReduced IsPresent gate, RollDice advantage).
 // Scripts are made-up cards except where a real line is quoted.
 
@@ -186,7 +186,7 @@ TEST(T5ReplCountEvents, RollDiceAdvantage)
 
 TEST(T5ReplCountEvents, OtherReadsStayManualForNow)
 {
-    // Effect-hosted amount lines are applied by another slice (effect_static.cpp is owned).
+    // Effect-hosted amount lines are applied elsewhere (effect_static.cpp).
     EXPECT_EQ(parseLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidCause$ Triggered.Modular | "
                         "ValidCard$ Creature.YouCtrl+inZoneBattlefield | ValidCounterType$ P1P1 | "
                         "ReplaceWith$ AddOneMoreCounter",
@@ -195,7 +195,7 @@ TEST(T5ReplCountEvents, OtherReadsStayManualForNow)
                          {"X", "ReplaceCount$CounterNum/Plus.1"}})
                   .kind,
               ReplacementSpec::Unsupported);
-    // #2144 reads "instead lose that much life" (Plague Drone, Tainted Remedy) as a life-gain line with loseInstead.
+    // "Instead lose that much life" (Plague Drone, Tainted Remedy) is read as a life-gain line with loseInstead.
     EXPECT_NE(parseLine("Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ RLoseLife",
                         {{"RLoseLife", "DB$ LoseLife | LifeAmount$ X | Defined$ ReplacedPlayer"},
                          {"X", "ReplaceCount$LifeGained"}})

@@ -1,5 +1,5 @@
 /** @file t8_447_for_each_loop_leftovers_test.cpp
- *  @brief t8-447: for-each loop leftovers. `ClearRemembered$ True` on a RepeatEach over cards clears the remembered
+ *  @brief For-each loop leftovers. `ClearRemembered$ True` on a RepeatEach over cards clears the remembered
  *         set once before the passes, so the chain's own Remember writes accumulate across them (the Starlight
  *         Spectacular parade). Made-up scripts: the card script is the same shape as the blocked card.
  *  @ingroup Tests

@@ -1,5 +1,5 @@
 /** @file t8_1002_mana_spent_trigger_commander_test.cpp
- *  @brief Spent-mana triggers that read the caster's commander (Path of Ancestry, Study Hall; t8-1002).
+ *  @brief Spent-mana triggers that read the caster's commander (Path of Ancestry, Study Hall).
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -120,7 +120,7 @@ const char *kScripts[][2] = {
     {"gold", "Name:Test Gold\nManaCost:R G\nTypes:Creature Elemental\nPT:2/2\n"},
     {"devoid", "Name:Test Devoid\nManaCost:3 U\nColors:colorless\nTypes:Creature Eldrazi\nPT:3/3\n"},
     {"growth", "Name:Test Growth\nManaCost:G\nTypes:Instant\n"},
-    // MANA-SPENT-TRIGGER: mana tagged with `TriggersWhenSpent$`; the made-up spells are paid by Command_PayCost.
+    // Mana tagged with `TriggersWhenSpent$`; the made-up spells are paid by Command_PayCost.
     {"spentdraw", "Name:Test Spent Draw\nManaCost:2 G\nTypes:Legendary Creature Elf Druid\nPT:1/2\n"
                   "A:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ TrigSpent\n"
                   "SVar:TrigSpent:Mode$ SpellCast | ValidCard$ Card.cmcGE6 | ValidActivatingPlayer$ You | "
@@ -134,7 +134,7 @@ const char *kScripts[][2] = {
                   "A:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ TrigSpent\n"
                   "SVar:TrigSpent:Mode$ SpellCast | ValidCard$ Creature.Dragon | ValidActivatingPlayer$ You | "
                   "Execute$ TrigScry\nSVar:TrigScry:DB$ Scry | ScryNum$ 2\n"},
-    // MANA-SPENT-COMMANDER (t8-1002): the commander-reading shapes of Path of Ancestry and Study Hall.
+    // The commander-reading shapes of Path of Ancestry and Study Hall.
     {"cmdr", "Name:Test Elf Commander\nManaCost:1 G\nTypes:Legendary Creature Elf Warrior\nPT:2/2\n"},
     {"cmdr2", "Name:Test Elf Partner\nManaCost:1 G\nTypes:Legendary Creature Elf Cleric\nPT:2/2\n"},
     {"elfscout", "Name:Test Elf Scout\nManaCost:1 G\nTypes:Creature Elf Scout\nPT:1/1\n"},
@@ -228,7 +228,7 @@ std::string makeDeck()
                              "Test Dragon"}) {
         deck.addCard(name, "main");
     }
-    deck.addCard("Decimator of the Provinces", "main"); // SPELLCAST-SELF: a real "when you cast this spell" card
+    deck.addCard("Decimator of the Provinces", "main"); // A real "when you cast this spell" card
     for (int i = 0; i < 3; ++i) {
         deck.addCard("Test Rock", "main");
         deck.addCard("Test Bear", "main");
@@ -264,7 +264,7 @@ protected:
             }
             haveDefiler = true;
         }
-        QFile tyrant(folder + "/b/barrage_tyrant.txt"); // KW-DEVOID: a real K:Devoid card with no Colors: line
+        QFile tyrant(folder + "/b/barrage_tyrant.txt"); // A real K:Devoid card with no Colors: line
         if (!folder.isEmpty() && tyrant.open(QIODevice::ReadOnly)) {
             server.library.addScript("tyrant", QString::fromUtf8(tyrant.readAll()));
             haveTyrant = true;

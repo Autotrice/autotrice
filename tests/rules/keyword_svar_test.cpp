@@ -1,4 +1,4 @@
-// #4656: SVars synthesized from a keyword are prefixed `__kw_`, so they never clobber a card script's own SVar.
+// SVars synthesized from a keyword are prefixed `__kw_`, so they never clobber a card script's own SVar.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

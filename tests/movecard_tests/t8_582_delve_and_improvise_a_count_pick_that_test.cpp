@@ -1,5 +1,5 @@
 /** @file t8_582_delve_and_improvise_a_count_pick_that_test.cpp
- *  @brief KW-DELVE / KW-IMPROVISE: a count pick that pays generic mana only (CR 702.65, 702.127).
+ *  @brief A count pick that pays generic mana only (CR 702.65, 702.127).
  *         Made-up scripts only.
  *  @ingroup Tests
  */

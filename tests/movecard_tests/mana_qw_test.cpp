@@ -1,5 +1,5 @@
 /** @file mana_qw_test.cpp
- *  @brief MANA-QW: TapsForMana triggers whose effect is `ManaReflected | ReflectProperty$ Produced` (Kinnan, Dictate of
+ *  @brief TapsForMana triggers whose effect is `ManaReflected | ReflectProperty$ Produced` (Kinnan, Dictate of
  *         Karametra) and `ManaReflected | ReflectProperty$ Is` abilities (Mox Amber, Plaza of Heroes), with the real
  *         Forge scripts; undo restores.
  *  @ingroup Tests
@@ -736,7 +736,7 @@ TEST_F(ManaBonusPickTest, FixedDualRockChoiceRockBonusPrefixAndMultipleBonusesWi
 }
 } // namespace
 
-/// cockatrice-commander#1212: Mirari's Wake adds one more of what my land produced, only for my own lands.
+/// Mirari's Wake adds one more of what my land produced, only for my own lands.
 TEST_F(ManaTest, MirarisWakeDoublesOnlyMyLandsAndUndoRestores)
 {
     startGame();

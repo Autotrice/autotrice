@@ -7,11 +7,27 @@
 
 #include "../check_context.h"
 #include "../effect_registry.h"
+#include "effect_spec_cache.h"
+#include "ripple_spec.h"
 
 #include <QSet>
 
 namespace rules
 {
+
+RippleSpec RippleSpec::parse(const ScriptAbility &ability)
+{
+    RippleSpec spec;
+    bool ok = false;
+    spec.amount = ability.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
+    spec.validAmount = ok && spec.amount >= 1;
+    return spec;
+}
+
+std::shared_ptr<const RippleSpec> RippleSpec::cached(const ScriptAbility &link)
+{
+    return detail::cachedLinkSpec<RippleSpec>(link, &RippleSpec::parse);
+}
 
 namespace
 {
@@ -20,9 +36,8 @@ QStringList checkRipple(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed{QStringLiteral("Amount")};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    bool ok = false;
-    const int amount = ability.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
-    if (!ok || amount < 1) {
+    const std::shared_ptr<const RippleSpec> spec = RippleSpec::cached(ability);
+    if (!spec->validAmount) {
         reasons.append(QStringLiteral("Ripple.Amount"));
     }
     return reasons;

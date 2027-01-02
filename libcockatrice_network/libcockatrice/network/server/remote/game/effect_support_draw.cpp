@@ -1,4 +1,4 @@
-// Draw replacements and revealed-draw notices, split out of effect_support.cpp (#4657).
+// Draw replacements and revealed-draw notices, split out of effect_support.cpp.
 
 #include "effect_support_draw.h"
 
@@ -107,8 +107,8 @@ struct DrawLine
     int rankClass = 0;
     QString kind;
     const Server_Card *holder = nullptr;
-    bool prevent = false;  ///< t5b: `Prevent$ True`: the draw is skipped
-    bool optional = false; ///< t8-339: `Prevent$ True | Optional$ True`: the controller is asked first
+    bool prevent = false;                      ///< `Prevent$ True`: the draw is skipped
+    bool optional = false;                     ///< `Prevent$ True | Optional$ True`: the controller is asked first
     const Server_Player *controller = nullptr; ///< who answers an optional line
     /// `FirstExtraCardDrawnThisTurn$ True`: 0 not such a line (or it does not apply), 1 applies to the first card of
     /// the draw, 2 would apply but the plan cannot tell which card of a multi-card draw is the extra one.
@@ -209,7 +209,7 @@ bool drawLineMayApply(const Server_Game *game,
     const QString validPlayer = rules::EffectSupportDrawLinkSpec(line).validPlayer().trimmed();
     const bool holderIsDrawer = holder == drawer;
     if (validPlayer == QLatin1String("Player.IsRemembered") || validPlayer == QLatin1String("RememberedPlayer")) {
-        // t8-341: the line replaces the draws of the player the holder remembered (Plagiarize). A printed line has no
+        // The line replaces the draws of the player the holder remembered (Plagiarize). A printed line has no
         // remembered set, so it never applies; an Effect's line is checked against what it remembered.
         return rememberedPlayers.contains(drawer->getPlayerId());
     }
@@ -445,23 +445,23 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         const Server_Player *controller = nullptr;
         rules::ScriptAbility line;
         int lineIndex = -1;
-        bool bodyOk = false;   ///< C1-4: a permanent's own supported `ReplaceWith$ <DB$>` body (never an Effect's)
-        bool optional = false; ///< C1-7: the line says `Optional$ True`
-        std::optional<rules::ReplacementSpec::DrawBody> drawBody; ///< C1-9: the body is itself a draw
-        std::optional<rules::ReplacementSpec::RunChain> chain;    ///< C1-9: the body line's own conditions
-        bool wholeCount = false; ///< C1-9: `Event$ DrawCards`: the body replaces the whole instruction
-        /// T6: the line's board gate (Archmage Ascension): 1 holds, 0 does not, -1 cannot be measured here.
+        bool bodyOk = false;   ///< A permanent's own supported `ReplaceWith$ <DB$>` body (never an Effect's)
+        bool optional = false; ///< The line says `Optional$ True`
+        std::optional<rules::ReplacementSpec::DrawBody> drawBody; ///< The body is itself a draw
+        std::optional<rules::ReplacementSpec::RunChain> chain;    ///< The body line's own conditions
+        bool wholeCount = false; ///< `Event$ DrawCards`: the body replaces the whole instruction
+        /// The line's board gate (Archmage Ascension): 1 holds, 0 does not, -1 cannot be measured here.
         int conditionHolds = 1;
-        /// D3: the EffectStatic that holds the line (-1: a permanent's own line); it is retired after the body.
+        /// The EffectStatic that holds the line (-1: a permanent's own line); it is retired after the body.
         int effectId = -1;
-        QList<const Server_Card *> remembered; ///< D3: what that Effect remembers (the body may read it)
-        QList<int> rememberedPlayers;          ///< t8-341: the players it remembered (ValidPlayer$ Player.IsRemembered)
+        QList<const Server_Card *> remembered; ///< What that Effect remembers (the body may read it)
+        QList<int> rememberedPlayers;          ///< The players it remembered (ValidPlayer$ Player.IsRemembered)
         const rules::CardFace *face = nullptr; ///< the face the line was read from
-        bool lineHeld = false; ///< t8-341: the line is granted by a static, not one of @ref face replacements
+        bool lineHeld = false;                 ///< The line is granted by a static, not one of @ref face replacements
     };
     QList<DrawLine> lines;
     QList<Candidate> unsupported;
-    // C1-1: with a scope active, no DrawEvent line anywhere means neither scan below finds a candidate.
+    // With a scope active, no DrawEvent line anywhere means neither scan below finds a candidate.
     bool noDrawReplacement = false;
     if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
         serverrules::ensureReplacementIndex(*cache);
@@ -469,7 +469,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     }
     const QList<Server_Player *> players =
         noDrawReplacement ? QList<Server_Player *>() : serverrules::livePlayers(game);
-    // t5b: a prevent line that only applies once the library is empty, while it is not empty yet: if this draw runs
+    // A prevent line that only applies once the library is empty, while it is not empty yet: if this draw runs
     // past the library, the plan is left to the player rather than guessed.
     const Server_Card *deferredPrevent = nullptr;
     for (Server_Player *holder : players) {
@@ -491,7 +491,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                 }
                 if (spec.kind == rules::ReplacementSpec::DrawAmountLine) {
                     const auto &da = spec.drawAmount();
-                    // t5b: a prevent line may apply to a draw by another player (`ValidPlayer$ Player`), which the
+                    // A prevent line may apply to a draw by another player (`ValidPlayer$ Player`), which the
                     // line filter judges; the amount lines only ever replace the drawer's own draw.
                     bool applies = holder == drawer;
                     if (da.prevent) {
@@ -547,7 +547,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                 } else {
                     int conditionHolds = 1;
                     if (spec.runChain() && spec.runChain()->condition.conditional) {
-                        // T6: the line's board gate ("as long as CARDNAME has six or more quest counters") is measured
+                        // The line's board gate ("as long as CARDNAME has six or more quest counters") is measured
                         // against the holder's board before the line applies. An unmeasurable gate refuses the draw.
                         const QList<Server_Player *> live = serverrules::livePlayers(game);
                         const std::shared_ptr<const rules::BoardView> board = serverrules::buildBoardSharedForGame(
@@ -566,7 +566,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                         cand.wholeCount = r.api == QLatin1String("DrawCards");
                         if (spec.runChain()->body.api == QLatin1String("Draw")) {
                             cand.drawBody = rules::ReplacementSpec::parseDrawBody(*face, spec.runChain()->body);
-                            // t5b: a Draw link with more to it (a SubAbility, another Defined) runs link by link.
+                            // A Draw link with more to it (a SubAbility, another Defined) runs link by link.
                             cand.bodyOk = cand.drawBody.has_value() || bodyOk;
                         }
                     }
@@ -598,7 +598,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                 cand.bodyOk = bodies == DrawBodies::Allow && (g_drawBodiesTrusted || spec.bodySupported(*source.face));
                 cand.optional = cand.bodyOk && spec.runChain()->optional;
                 if (spec.runChain()->condition.conditional) {
-                    // T6: an Effect line's board gate is not measured here; refuse rather than ignore it.
+                    // An Effect line's board gate is not measured here; refuse rather than ignore it.
                     cand.conditionHolds = -1;
                 }
             }
@@ -607,11 +607,11 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     }
 
     QList<Candidate> deferredEmptyLibrary;
-    QList<Candidate> bodyLines; // C1-4: body lines that apply to every draw
+    QList<Candidate> bodyLines; // Body lines that apply to every draw
     for (const Candidate &c : unsupported) {
         if (c.chain && c.chain->condition.conditional) {
             if (c.conditionHolds == 0) {
-                continue; // T6: the line's board gate does not hold, so it does not apply to this draw
+                continue; // The line's board gate does not hold, so it does not apply to this draw
             }
             if (c.conditionHolds < 0) {
                 out.refusedBy = c.card;
@@ -624,11 +624,11 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         if (drawLineMayApply(game, c.line, c.controller, drawer, count, !lines.isEmpty(), ctx, initialHandSize,
                              initialLibrarySize, c.rememberedPlayers, deferred)) {
             if (c.bodyOk) {
-                // C1-9: `Number$ GE2` is a minimum on the whole instruction's original count.
+                // `Number$ GE2` is a minimum on the whole instruction's original count.
                 if (c.chain && c.chain->number == QLatin1String("GE2") && count < 2) {
                     continue;
                 }
-                // C1-9: "one or fewer cards in hand" is read for the line's controller as the draw happens.
+                // "one or fewer cards in hand" is read for the line's controller as the draw happens.
                 if (c.chain && c.chain->handMax >= 0) {
                     const Server_CardZone *holderHand = c.controller->getZones().value(ZoneNames::HAND);
                     const bool holderIsDrawer = c.controller == drawer;
@@ -658,13 +658,13 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         }
     }
 
-    // C1-4: a second body line, or a body beside a DrawAmountLine, leaves the order to the drawing player.
+    // A second body line, or a body beside a DrawAmountLine, leaves the order to the drawing player.
     const auto refuseBody = [&](const Candidate &c) {
         out.refusedBy = c.card;
         out.gapApi = c.line.api;
         out.refusalReason = QStringLiteral("%1 may change this draw; draw by hand").arg(c.card->getName());
     };
-    // D3: one body outcome. An Effect-held line carries its Effect (retired after the body) and what it remembers.
+    // One body outcome. An Effect-held line carries its Effect (retired after the body) and what it remembers.
     const auto bodyOutcome = [](const Candidate &c, int replaced) {
         DrawOutcome outcome;
         outcome.body = c.card;
@@ -688,7 +688,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     }
     if (!bodyLines.isEmpty()) {
         const Candidate &c = bodyLines.first();
-        // C1-9: the first card a player draws in their own draw step is not replaced. When earlier draws may already
+        // The first card a player draws in their own draw step is not replaced. When earlier draws may already
         // have been the first one, which card that is cannot be told: refuse (the same history DrawAmountLine reads).
         bool skipFirst = false;
         if (c.chain && c.chain->notFirstInDrawStep && game->turn().getActivePlayer() == drawer->getPlayerId() &&
@@ -705,7 +705,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         if (!c.drawBody) {
             // `Event$ DrawCards` replaces the whole instruction: one body run that stands for all @c count cards.
             const int step = c.wholeCount ? std::max(1, count) : 1;
-            // D3: a once-only Effect body applies to the next draw only. It is used up by the first card, so the rest
+            // A once-only Effect body applies to the next draw only. It is used up by the first card, so the rest
             // of a multi-card draw is drawn normally (CR 121.6: each card is a separate draw).
             const bool onceOnly = c.chain && c.chain->retiresEffect;
             // CR 121.2: each draw from an empty library is replaced on its own, so a body that changes the board
@@ -732,7 +732,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
             out.draws = drawnNormally;
             return out;
         }
-        // C1-9: a body that draws is planned again for each new drawer with this line used up (CR 614.5), so the
+        // A body that draws is planned again for each new drawer with this line used up (CR 614.5), so the
         // permanents that replace each other's draws finish; a draw that another body changes stays manual.
         constexpr int kMaxBodyDepth = 4;
         if (ctx.bodyDepth >= kMaxBodyDepth) {
@@ -829,7 +829,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                                     .arg(lines.first().holder->getName());
             return out;
         }
-        // t5b: a `Prevent$ True` line skips the draw. Alone, it simply draws nothing; beside another replacement
+        // A `Prevent$ True` line skips the draw. Alone, it simply draws nothing; beside another replacement
         // the order would be the player's to choose, so that stays manual.
         const bool anyPrevent =
             std::any_of(lines.cbegin(), lines.cend(), [](const DrawLine &line) { return line.prevent; });
@@ -844,7 +844,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
             }
             const DrawLine &preventor = lines.first();
             if (preventor.optional) {
-                // t8-339: "you may skip that draw" (Obstinate Familiar): one question per card, asked by the
+                // "you may skip that draw" (Obstinate Familiar): one question per card, asked by the
                 // resolver; "no" draws the card normally.
                 for (int i = 0; i < count; ++i) {
                     DrawOutcome outcome;
@@ -913,7 +913,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
 
     // 3. Empty-library draw replacements (Laboratory Maniac) apply if the library runs out before the last draw.
     if (deferredPrevent && totalDraws > initialLibrarySize) {
-        // #2054, CR 616.1: beside another empty-library line or an amount line, the order is the drawing player's
+        // CR 616.1: beside another empty-library line or an amount line, the order is the drawing player's
         // choice (and an amount line's life loss would be lost here), so that stays manual.
         if (!deferredEmptyLibrary.isEmpty() || !lines.isEmpty()) {
             out.refusedBy = deferredPrevent;
@@ -923,13 +923,13 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                                     .arg(deferredPrevent->getName());
             return out;
         }
-        // t5b: the skip applies once the library runs out, so the draw takes what is left and the rest is skipped.
+        // The skip applies once the library runs out, so the draw takes what is left and the rest is skipped.
         out.draws = initialLibrarySize;
         return out;
     }
     if (!deferredEmptyLibrary.isEmpty() && totalDraws > initialLibrarySize) {
         const Candidate &c = deferredEmptyLibrary.first();
-        // C1-4: one body line draws what the library holds, then runs once. Life lost may belong to a replaced draw.
+        // One body line draws what the library holds, then runs once. Life lost may belong to a replaced draw.
         // CR 121.2: every draw past the end of the library is replaced on its own. Only a body that ends the game
         // (WinsGame) is right to run once; any other body re-plans per draw against a changed board, so with more
         // than one replaced draw it stays manual.

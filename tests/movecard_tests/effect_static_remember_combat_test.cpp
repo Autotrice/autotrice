@@ -1,8 +1,8 @@
 /** @file effect_static_remember_combat_test.cpp
- *  @brief An Effect that remembers an offered trigger's event player (`RememberObjects$ TriggeredPlayer`, FX-S4-PLAYER)
- *         and a combat static that reads it back as `ControlledBy Remembered`; F3-10: an effect's `SpellCast` and
+ *  @brief An Effect that remembers an offered trigger's event player (`RememberObjects$ TriggeredPlayer`)
+ *         and a combat static that reads it back as `ControlledBy Remembered`; an effect's `SpellCast` and
  *         `LandPlayed` triggers that name `ValidCard$ ...IsRemembered`; `DamageDone` triggers on a remembered source
- *         or target; `Phase` triggers on a remembered player; F3-8: delayed triggers that remember the card that set
+ *         or target; `Phase` triggers on a remembered player; delayed triggers that remember the card that set
  *         the outer trigger off (`TriggeredCardLKICopy`) or the source's imprinted cards (`ImprintedLKI`).
  *         Made-up cards.
  *  @ingroup Tests
@@ -69,7 +69,7 @@ const char *kScripts[][2] = {
                 "SVar:STCantAttack:Mode$ CantAttack | ValidCard$ Creature.ControlledBy Remembered\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"test land", "Name:Test Land\nTypes:Land\n"},
-    // F3-10: the effect's source; its trigger lines are read by the effect entries the tests add by hand.
+    // The effect's source; its trigger lines are read by the effect entries the tests add by hand.
     {"test source", "Name:Test Source\nManaCost:1\nTypes:Artifact\n"
                     "SVar:Cast:Mode$ SpellCast | ValidCard$ Card.IsRemembered | ValidActivatingPlayer$ You | Execute$ "
                     "Heal\n"
@@ -80,13 +80,13 @@ const char *kScripts[][2] = {
                     "SVar:Hurt:Mode$ DamageDone | ValidSource$ Creature | ValidTarget$ Creature.IsRemembered | "
                     "CombatDamage$ True | Execute$ Heal\n"
                     "SVar:Untap:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.IsRemembered | Execute$ Heal\n"},
-    // F3-10: an effect that remembers the targeted player and watches that player's upkeep.
+    // An effect that remembers the targeted player and watches that player's upkeep.
     {"test hex",
      "Name:Test Hex\nManaCost:1 U\nTypes:Sorcery\n"
      "A:SP$ Effect | ValidTgts$ Player | RememberObjects$ Targeted | Triggers$ Untap | Duration$ Permanent\n"
      "SVar:Untap:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.IsRemembered | Execute$ Heal\n"
      "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
-    // F3-8: a delayed trigger that remembers the card its own enters trigger was about, then bounces it.
+    // A delayed trigger that remembers the card its own enters trigger was about, then bounces it.
     {"echo", "Name:Test Echo\nManaCost:1 U\nTypes:Creature Spirit\nPT:1/1\n"
              "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ DelTrig | "
              "TriggerDescription$ When this enters, return it to its owner's hand at the beginning of the next end "
@@ -95,7 +95,7 @@ const char *kScripts[][2] = {
              "TriggeredCardLKICopy | Execute$ Bounce\n"
              "SVar:Bounce:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Battlefield | Destination$ "
              "Hand\n"},
-    // F3-8: the same form from a dies trigger: the remembered card is now in the graveyard.
+    // The same form from a dies trigger: the remembered card is now in the graveyard.
     {"phoenix", "Name:Test Phoenix\nManaCost:1 R\nTypes:Creature Phoenix\nPT:1/1\n"
                 "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ "
                 "DelTrig | TriggerDescription$ When this dies, return it to its owner's hand at the beginning of the "
@@ -104,7 +104,7 @@ const char *kScripts[][2] = {
                 "TriggeredCardLKICopy | Execute$ Return\n"
                 "SVar:Return:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | Destination$ "
                 "Hand\n"},
-    // F3-8: imprint the exiled card on the source, then return it at end of turn from a delayed trigger.
+    // Imprint the exiled card on the source, then return it at end of turn from a delayed trigger.
     {"snare", "Name:Test Snare\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
               "TrigExile | TriggerDescription$ When this enters, exile another target creature until end of turn.\n"
@@ -404,7 +404,7 @@ TEST_F(EffectStaticRememberPlayerTest, SupportCheckForAPhaseTriggerOnARemembered
                     .contains("trigger:remembered"));
     EXPECT_TRUE(reasons("DB$ Effect | Triggers$ T | RememberObjects$ Self").contains("trigger:remembered"));
     EXPECT_TRUE(reasons("DB$ Effect | Triggers$ T").contains("trigger:remembered"));
-    // `Any` may be a card or a player since M2-1; with a card-leaves follow-up it can't mean a player.
+    // `Any` may be a card or a player; with a card-leaves follow-up it can't mean a player.
     EXPECT_TRUE(
         reasons("DB$ Effect | Triggers$ T | ValidTgts$ Any | RememberObjects$ Targeted | ExileOnMoved$ Battlefield")
             .contains("valid:Player"));
@@ -607,7 +607,7 @@ TEST_F(EffectStaticRememberPlayerTest, DamageDoneIgnoresAnUnrememberedTarget)
     EXPECT_EQ(offers(players[0]).size(), 0) << "the blocker is not the remembered card";
 }
 
-// ---- F3-8: delayed triggers that remember the event's card or the source's imprints ----
+// ---- Delayed triggers that remember the event's card or the source's imprints ----
 
 TEST(EffectStaticRememberDelayedForms, DelayedTriggerAcceptsTheTriggeringCardAndImprintedLKI)
 {

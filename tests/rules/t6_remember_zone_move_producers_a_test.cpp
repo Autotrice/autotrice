@@ -1,5 +1,5 @@
-// t6-remember-zone-move-producers-a: the second pass over link-memory producers on ChangeZone(All) and Play.
-// The first pass (t5a) read the plain shapes; these build on it: a spell that remembers itself as it leaves the
+// The second pass over link-memory producers on ChangeZone(All) and Play.
+// The plain shapes are read elsewhere; these build on it: a spell that remembers itself as it leaves the
 // stack, `RememberSearcher$` on a search, a caster-chosen search that imprints, an exile pick that imprints, a
 // spell off the stack that imprints, and a hand pick of a targeted player's card that forgets the older memories.
 // Scripts are made-up cards.
@@ -177,7 +177,7 @@ TEST(T6RememberZoneMoveProducersA, ForgetOtherRememberedOnATargetedPlayersHandPi
 
 TEST(T6RememberZoneMoveProducersA, PlayCopyRememberPlayedIsReadUnlessThePoolIsRemembered)
 {
-    // Kaervek, the Punisher (#2791): the resolver pauses before the link that reads the copy, so the copy exists.
+    // Kaervek, the Punisher: the resolver pauses before the link that reads the copy, so the copy exists.
     EXPECT_TRUE(noReason("Name:Test Kaervek\nManaCost:2 B\nTypes:Legendary Creature Human\nPT:3/3\n"
                          "T:Mode$ CommitCrime | ValidPlayer$ You | Execute$ TrigExile\n"
                          "SVar:TrigExile:DB$ ChangeZone | ValidTgts$ Card.Black+YouOwn | Origin$ Graveyard | "
@@ -211,7 +211,7 @@ TEST(T6RememberZoneMoveProducersA, PlayFromAnotherResolvesMemoryStaysManual)
 
 TEST(T6RememberZoneMoveProducersA, ChangeZoneAllRememberedFilterMustBeReadable)
 {
-    // Collision of Realms (#2803): only the nontoken creatures stay remembered.
+    // Collision of Realms: only the nontoken creatures stay remembered.
     EXPECT_TRUE(noReason("Name:Test Collision\nManaCost:5 R\nTypes:Sorcery\n"
                          "A:SP$ ChangeZoneAll | ChangeType$ Creature | RememberChanged$ Card.!token | "
                          "Origin$ Battlefield | Destination$ Library | Shuffle$ True\n",
@@ -225,7 +225,7 @@ TEST(T6RememberZoneMoveProducersA, ChangeZoneAllRememberedFilterMustBeReadable)
 
 TEST(T6RememberZoneMoveProducersA, ImprintLastIsReadOnlyBesideAnImprint)
 {
-    // Duplicant (#2762): ImprintLast$ keeps only the last card of the move imprinted.
+    // Duplicant: ImprintLast$ keeps only the last card of the move imprinted.
     EXPECT_TRUE(noReason("Name:Test Duplicant\nManaCost:6\nTypes:Artifact Creature Shapeshifter\nPT:2/4\n"
                          "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
                          "Execute$ TrigExile\n"

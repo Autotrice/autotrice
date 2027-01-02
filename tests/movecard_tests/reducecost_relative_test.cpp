@@ -130,7 +130,7 @@ TEST(ReduceCostRelativeParse, ReadableUnlessTheCountIsPaidWhileCasting)
     const QMap<QString, QString> svars = {{"X", "Count$ValidGraveyard Creature.YouOwn"}, {"Y", "SVar$X/Times.2"}};
     const auto self = parse("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ Y | Relative$ True", svars);
     EXPECT_TRUE(self.isSupported()) << self.reasons.join(",").toStdString();
-    // Another card's static reads a board count from the caster's side of the table (automated by #1806)...
+    // Another card's static reads a board count from the caster's side of the table...
     const auto other =
         parse("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ Y | Relative$ True", svars);
     EXPECT_TRUE(other.isSupported()) << other.reasons.join(",").toStdString();

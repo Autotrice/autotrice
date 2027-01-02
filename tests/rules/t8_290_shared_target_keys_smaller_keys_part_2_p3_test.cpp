@@ -1,4 +1,4 @@
-// t8-290 part 3 (Shared target keys: smaller keys): a Defined$ that names the effect's own card may sit beside a
+// A Defined$ that names the effect's own card may sit beside a
 // ValidTgts$ that only names a player (a count, an unless-cost payer, a chooser), and Pump's source joins its targets
 // through ThisDefinedAndTgts$ Self. Scripts are made-up cards.
 

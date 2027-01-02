@@ -1,5 +1,5 @@
 /** @file t5_attribute_flags_test.cpp
- *  @brief t5b-attribute-flags: `AlterAttribute` sets and clears the per-card attributes Solved, Plotted, Saddled and
+ *  @brief `AlterAttribute` sets and clears the per-card attributes Solved, Plotted, Saddled and
  *         Harnessed. Commander designation is run in a Commander game only; this game isn't one, so it is refused
  *         here. The support check accepts exactly the forms the resolve side can do. Made-up cards.
  *  @ingroup Tests

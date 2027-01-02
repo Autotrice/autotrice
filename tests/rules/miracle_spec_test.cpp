@@ -1,4 +1,4 @@
-// KW-MIRACLE: `K:Miracle:<cost>` and a Continuous static granting `Miracle:<cost>` to cards in hand.
+// `K:Miracle:<cost>` and a Continuous static granting `Miracle:<cost>` to cards in hand.
 // Scripts are made-up cards; the static is shaped like a real Forge `S:` line.
 
 #include <gtest/gtest.h>
@@ -78,7 +78,7 @@ TEST(MiracleSpecTest, HandGrantOfMiracleIsSupported)
 
 TEST(MiracleSpecTest, OtherHandGrantsStayManual)
 {
-    // Foretell in hand is read since #2791 (zone_keyword_grant_test).
+    // Foretell in hand is read (zone_keyword_grant_test).
     for (const char *keyword : {"Madness:ManaCost"}) {
         const QString line =
             QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ ") +

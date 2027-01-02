@@ -1,4 +1,4 @@
-// t8-216 (part 2): zone words on ChangeZoneAll. A mass move may name several origin zones without
+// Zone words on ChangeZoneAll. A mass move may name several origin zones without
 // UseAllOriginZones; the server runs one move per origin, so the check accepts the shapes it can run.
 
 #include <gtest/gtest.h>

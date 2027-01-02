@@ -1,4 +1,4 @@
-// T6-REPL-COUNT-EVENTS: the amount-modifier leftovers a second pass of t5b-repl-count-events reads
+// The amount-modifier leftovers
 // (rules/replacement_spec.cpp). Scripts are made-up cards except where a real line is quoted.
 
 #include <gtest/gtest.h>

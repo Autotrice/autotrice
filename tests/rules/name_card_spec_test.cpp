@@ -1,4 +1,4 @@
-// E6: NameCard from a fixed list: the support check, the shapes that stay manual, and the reader refusal.
+// NameCard from a fixed list: the support check, the shapes that stay manual, and the reader refusal.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -100,13 +100,13 @@ TEST(NameCardSpecTest, ATypedNameIsLookedUpAndKeepsTheCardsOwnName)
 
 TEST(NameCardSpecTest, RandomAndListShapesStayRefused)
 {
-    // N3: no list and no filter is a free name of any card, typed like a filtered one.
+    // No list and no filter is a free name of any card, typed like a filtered one.
     EXPECT_TRUE(supportedAb("NameCard | Cost$ T | Defined$ You"));
-    EXPECT_TRUE(supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card | AtRandom$ True")); // Q3c
+    EXPECT_TRUE(supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card | AtRandom$ True")); //
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card | ExcludeChosen$ True"));
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ChooseFromList$ A,B | ValidCards$ Card.nonLand"));
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ Opponent | ValidCards$ Card.nonLand"));
-    EXPECT_TRUE(supportedAb("NameCard | Cost$ T | Defined$ You | AtRandom$ True | ChooseFromList$ A,B")); // Q3c
+    EXPECT_TRUE(supportedAb("NameCard | Cost$ T | Defined$ You | AtRandom$ True | ChooseFromList$ A,B")); //
     EXPECT_TRUE(supportedAb("NameCard | Cost$ T | Defined$ You | ChooseFromList$ A,B | ExcludeChosen$ True"));
     EXPECT_FALSE(
         supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card | ChooseFromDefinedCards$ Remembered"));
@@ -115,7 +115,7 @@ TEST(NameCardSpecTest, RandomAndListShapesStayRefused)
 
 TEST(NameCardSpecTest, AChainThatReadsTheNameAsAValueStaysRefused)
 {
-    // `Card.NamedCard` selectors are read since E7; the name as a value (`ChosenName`) is not.
+    // `Card.NamedCard` selectors are read; the name as a value (`ChosenName`) is not.
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBR",
                              "SVar:DBR:DB$ Pump | ValidTgts$ Card | NumAtt$ +1 | KW$ ChosenName"));
 }
@@ -231,12 +231,12 @@ TEST(NameCardSpecTest, ASpellLinkTheServerCannotHandTheNameToIsRefused)
 
 TEST(NameCardSpecTest, SpellShapesOutsideTheSliceStayRefused)
 {
-    EXPECT_TRUE(spellSupported("NameCard | Defined$ You | ValidCards$ Card | AtRandom$ True")); // Q3c
+    EXPECT_TRUE(spellSupported("NameCard | Defined$ You | ValidCards$ Card | AtRandom$ True")); //
     EXPECT_FALSE(spellSupported("NameCard | Defined$ Opponent | ValidCards$ Card.nonLand"));
     EXPECT_FALSE(spellSupported("NameCard | Defined$ You | ValidCards$ Card.cmcEQ3"));
 }
 
-// N3: "As ~ enters, choose a card name" (K:ETBReplacement:Other:<SVar> of a NameCard link).
+// "As ~ enters, choose a card name" (K:ETBReplacement:Other:<SVar> of a NameCard link).
 namespace
 {
 EtbChooseSpec etbSpec(const char *link, const char *extra = "")
@@ -285,7 +285,7 @@ TEST(NameCardSpecTest, AnEntersNameTheServerCannotAskStaysRefusedWithAReason)
     EXPECT_FALSE(EtbChooseSpec::parse(variant).isReadable());
 }
 
-// Q3c: NameCard at random, mana value filters, and the conjure that reads the name. Made-up cards.
+// NameCard at random, mana value filters, and the conjure that reads the name. Made-up cards.
 namespace
 {
 ChooseSpec specWith(const char *link, const QMap<QString, QString> &svars)

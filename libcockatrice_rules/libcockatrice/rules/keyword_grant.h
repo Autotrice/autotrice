@@ -16,7 +16,7 @@ namespace rules
 {
 
 /**
- * SHARED-KEYWORDS: `SharedKeywordsZone$ <zones> | SharedRestrictions$ <selector>` on a Continuous grant or a Pump /
+ * `SharedKeywordsZone$ <zones> | SharedRestrictions$ <selector>` on a Continuous grant or a Pump /
  * PumpAll: a keyword is given only while some card in those zones matching the restriction has it. The library is
  * hidden and stays unsupported. Shared by KeywordGrant::parse and the Pump / PumpAll reader.
  */
@@ -50,17 +50,17 @@ struct KeywordGrant
     QStringList keywords; ///< each keyword as written, e.g. "First Strike"
     /// The `CheckSVar$` / `IsPresent$` gate; not conditional for a plain grant. Evaluate it with measure().
     StaticCondition condition;
-    /// TOP-CARD-GATE: `TopCardOfLibraryIs$ <selector>`: the grant applies only while the top card of the controller's
+    /// `TopCardOfLibraryIs$ <selector>`: the grant applies only while the top card of the controller's
     /// library matches (Vampire Nocturnus). The server matches it against the live library on every call.
     bool hasTopCard = false;
     ValidSelector topCard;
-    /// SHARED-KEYWORDS: `SharedKeywordsZone$ <zones> | SharedRestrictions$ <selector>`: each AddKeyword$ is granted
+    /// `SharedKeywordsZone$ <zones> | SharedRestrictions$ <selector>`: each AddKeyword$ is granted
     /// only while some card in those zones matching the restriction has it (Cairn Wanderer, Soulflayer).
     bool shared = false;
     QStringList sharedZones;          ///< the zones named by SharedKeywordsZone$
     ValidSelector sharedRestrictions; ///< SharedRestrictions$: which cards in those zones share their keywords
     QStringList unsupported;          ///< stable reasons (`keyword:...`, `valid:...`, `param:...`, `affected:...`)
-    /// GRANTED-KW-MANUAL: support-only reasons (`granted-kw-manual:<family>`) for keywords that are granted and shown
+    /// Support-only reasons (`granted-kw-manual:<family>`) for keywords that are granted and shown
     /// on the permanent, but whose trigger, permission or cost the server does not run from the granted copy. They do
     /// not block the grant: the other keywords of the line (and any combat keyword it grants) still apply.
     QStringList manualReasons;
@@ -88,7 +88,7 @@ struct KeywordGrant
  * permanents lose the named plain keywords while the static applies (Archetype of Aggression / Courage). The server
  * reads it in combatKeywordsOf.
  *
- * CANT-HAVE-KEYWORD: `CantHaveKeyword$ A & B` is the stronger half of the same line ("lose trample and can't have or
+ * `CantHaveKeyword$ A & B` is the stronger half of the same line ("lose trample and can't have or
  * gain trample"): the affected permanents lose the keyword and no grant can give it back while the line applies. The
  * keywords are kept apart (`cantHave`) because the keyword walk applies them after every grant, so a later AddKeyword$
  * loses to them whatever its timestamp. Gates, selectors that test keywords (the walk would loop), parameterised
@@ -109,14 +109,14 @@ struct KeywordRemoval
     static KeywordRemoval parse(const ScriptAbility &ability);
 };
 
-/// CONT-REMOVE-KEYWORD: whether a `RemoveKeywords$` / Debuff entry @p lost takes @p keyword away. An exact name does;
+/// Whether a `RemoveKeywords$` / Debuff entry @p lost takes @p keyword away. An exact name does;
 /// a bare `Protection` or `Ward` also takes every parameterised form (`Protection from black`, `Ward:2`), because
 /// Forge writes the family name when the whole family goes. `AllSuffixKeywords:<suffix>` takes every keyword ending
 /// with the suffix (`AllSuffixKeywords:walk` takes `Forestwalk` and `Landwalk:Forest`).
 bool keywordRemovalMatches(const QString &lost, const QString &keyword);
 
 /**
- * ZONE-KEYWORDS: what one `S:Mode$ Continuous | AffectedZone$ Hand|Stack|Graveyard | AddKeyword$ ...` line grants.
+ * What one `S:Mode$ Continuous | AffectedZone$ Hand|Stack|Graveyard | AddKeyword$ ...` line grants.
  * Every zone reader is strict: a keyword is supported only when the server actually reads the granted copy in that
  * zone; anything else is refused with `zone-keyword:<family>` (a `param:<key>` / `valid:` reason for a bad shape) so
  * the support badge tells the player to apply it by hand instead of silently doing nothing.
@@ -128,18 +128,18 @@ bool keywordRemovalMatches(const QString &lost, const QString &keyword);
  * Stack: `Convoke`, `Improvise` and `Delve` are read by the cast payment; `Affinity:<Valid>` and `Undaunted` by the
  * cast cost (each grantor counts, CR 702.41b); `Lifelink` and `Deathtouch` by the damage planner (which leaves a
  * damaging spell to the players); a plain `Cascade` or `Storm` is offered as the spell's cast trigger; the damage
- * prevention sentences (#3058) by the damage planner; `Blitz` is left to the player with a notice at cast.
+ * prevention sentences by the damage planner; `Blitz` is left to the player with a notice at cast.
  *
  * Graveyard: `Flashback` (bare or plain mana, PlayPermissionStatic), `Unearth:<cost>`,
  * `Escape:<cost|CardManaCost> ExileFromGrave<N/valid/..>`, `Harmonize`, bare `Jump-start`, `Retrace` and
  * `Beam me up` are read through grantedGraveyardKeywordsOf while the grantor is on the battlefield. A hidden keyword
- * adds text to the card facts only (GRAVE-HIDDEN-KW).
+ * adds text to the card facts only.
  *
- * STACK-GATE: a stack or graveyard grant may carry the `CheckSVar$` / `SVarCompare$` / `Condition$` gate
+ * A stack or graveyard grant may carry the `CheckSVar$` / `SVarCompare$` / `Condition$` gate
  * StaticCondition reads; the server measures it on every call (ContinuousWalk::gate), and a gate that fails grants
  * nothing.
  *
- * STACK-CASCADE / STACK-STORM: a plain `Cascade` or `Storm` grant gives the spell the cast trigger (CR 702.85 /
+ * A plain `Cascade` or `Storm` grant gives the spell the cast trigger (CR 702.85 /
  * 702.40a) in the grantor's name: when the spell is cast, the grantor's face offers the trigger (CardScript::parse
  * adds the SVars). Each grantor is one trigger.
  */
@@ -150,11 +150,11 @@ struct ZoneKeywordGrant
     bool graveyard = false; ///< AffectedZone$ Graveyard (cards in a graveyard): the hand reader skips these
     ValidSelector affected; ///< the cards in hand it names (`YouOwn`: their owner is the source's controller)
     QStringList keywords;   ///< each keyword as written, e.g. "Cycling:2 W"
-    /// GRAVE-HIDDEN-KW: the hidden keywords a graveyard grant adds as text (`AddHiddenKeyword$ CARDNAME count as
+    /// the hidden keywords a graveyard grant adds as text (`AddHiddenKeyword$ CARDNAME count as
     /// Flame Burst.`). No keyword reader names them: the card-facts keyword list carries them so a selector's
     /// `hasKeyword<text>` can match, and nothing else runs them.
     QStringList hiddenKeywords;
-    /// STACK-GATE: the `CheckSVar$` / `Condition$` / `IsPresent$` gate of a stack or graveyard grant; not conditional
+    /// The `CheckSVar$` / `Condition$` / `IsPresent$` gate of a stack or graveyard grant; not conditional
     /// for a plain one.
     StaticCondition condition;
     QStringList unsupported; ///< stable reasons (`zone-keyword:...`, `param:...`, `valid:...`, `affected:...`)
@@ -167,11 +167,11 @@ struct ZoneKeywordGrant
     static ZoneKeywordGrant parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 
-/// STACK-CASCADE: the SVars CardScript::parse adds to a face that grants Cascade to spells on the stack.
+/// The SVars CardScript::parse adds to a face that grants Cascade to spells on the stack.
 inline constexpr const char *kStackCascadeTrigger = "__kw_StackCascadeTrig";
 inline constexpr const char *kStackCascadeRun = "__kw_StackCascadeRun";
 
-/// STACK-STORM: the SVars CardScript::parse adds to a face that grants Storm to spells on the stack
+/// The SVars CardScript::parse adds to a face that grants Storm to spells on the stack
 /// (`AffectedZone$ Stack | AddKeyword$ Storm`). The server offers this trigger for the spell when it is cast.
 inline constexpr const char *kStackStormTrigger = "__kw_StackStormTrig";
 inline constexpr const char *kStackStormRun = "__kw_StackStormRun";
@@ -189,7 +189,7 @@ bool effectZoneNames(const ScriptAbility &ability, const QString &zoneWord);
 bool effectZonesWalked(const ScriptAbility &ability);
 
 /**
- * GRANT-PARAM-KEYWORDS: the parameterised keywords a permanent's `AddKeyword$` may grant, because the server reads the
+ * The parameterised keywords a permanent's `AddKeyword$` may grant, because the server reads the
  * granted keyword exactly as the printed one (combatKeywordsOf): `Protection from <colour|everything|each color>`,
  * `Protection:<ValidCard>[:<text>]` (no trailing exception: a fourth section stays manual),
  * `Protection:Card.ChosenColor` (the grantor's chosen colour, resolved by grantedKeywordsOf),
@@ -239,7 +239,7 @@ bool isChosenTypeLandwalk(const QString &keyword);
 /// `Landwalk:YourBasic`: resolved to `Landwalk:<basic>` for each basic land type the grantor's controller controls.
 bool isYourBasicLandwalk(const QString &keyword);
 
-/// KEYWORD-DEFINED: whether @p keyword is `Protection from EachCMCAmongDefined` on a line whose `KeywordDefined$`
+/// Whether @p keyword is `Protection from EachCMCAmongDefined` on a line whose `KeywordDefined$`
 /// selector is readable (Rebbec): the server grants protection from each mana value among the permanents it names.
 bool isDefinedManaValueProtection(const ScriptAbility &ability, const QString &keyword);
 

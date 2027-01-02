@@ -1,5 +1,5 @@
 /** @file t8_041_replacement_bodies_smaller_keys_part_1_of_test.cpp
- *  @brief T8-041 (part 1 of 3): REPLACEMENT-BODIES-SMALLER-KEYS. A replacement line is read by shape, not by SVar name:
+ *  @brief A replacement line is read by shape, not by SVar name:
  *         a counter-amount body is accepted whatever the line's description, and a BeginTurn line that skips an
  *         extra turn is a mechanism of its own instead of an unreadable body. Made-up cards only (Forge's syntax).
  *  @ingroup Tests

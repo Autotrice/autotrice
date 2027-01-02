@@ -41,7 +41,7 @@ TEST(ValidSelectorAttacked, Negated)
     EXPECT_EQ(s.matches(creature(false, false)), Match::Unknown);
 }
 
-// Q1c: source-relative combat and zone qualifiers.
+// Source-relative combat and zone qualifiers.
 TEST(ValidSelectorCombatZone, CombatRefsNeedTheCaller)
 {
     for (const char *form : {"Creature.blockingRemembered", "Creature.blockedRemembered",

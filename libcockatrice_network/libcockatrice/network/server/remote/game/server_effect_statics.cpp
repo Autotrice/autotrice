@@ -450,7 +450,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
             sources.append(source);
         }
     }
-    // R6a: replacement lines Continuous statics grant to other permanents (`AddReplacementEffect$`). The receiver is
+    // Replacement lines Continuous statics grant to other permanents (`AddReplacementEffect$`). The receiver is
     // the card the line is read for; the grantor's face holds its SVars. Only applied kinds are kept (the rules
     // report the rest as manual).
     const bool mayGrant = [&]() {
@@ -671,7 +671,7 @@ entryFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card, co
                     return &face;
                 }
             }
-            // KW-FUSE: an effect a fused spell made names the whole card ("A // B"), the face that holds both halves.
+            // An effect a fused spell made names the whole card ("A // B"), the face that holds both halves.
             if (lookup.script->isSplit() && entry.faceName == lookup.script->cockatriceName()) {
                 if (const auto fused = fusedScriptOf(lookup.script)) {
                     return &fused->faces[0];
@@ -743,7 +743,7 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
             QString activeFace = card ? card->getActiveFace() : entry.sourceActiveFace;
             const QString sourceName = card ? card->getName() : entry.sourceName;
             if (activeFace.isEmpty() && !face->name.isEmpty()) {
-                // KW-FUSE: the fused face carries the whole card's name ("A // B"), equal to the source's own, yet
+                // The fused face carries the whole card's name ("A // B"), equal to the source's own, yet
                 // it is still a face the offer must name once the card has left the stack and lost its active face.
                 bool fusedFace = false;
                 if (face->name == sourceName) {
@@ -897,8 +897,8 @@ QList<EffectStaticLine> effectStaticLines(Server_Game *game, const rules::CardSc
         if (buff.goadedBy >= 0) {
             Server_Player *owner =
                 qobject_cast<Server_Player *>(game->getPlayers().value(buff.targetPlayerId, nullptr));
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            const Server_Card *goaded = table ? table->getCard(buff.targetCardId) : nullptr;
+            const Server_Card *goaded =
+                owner ? serverrules::tableCard(game, owner->getPlayerId(), buff.targetCardId) : nullptr;
             if (goaded) {
                 EffectStaticLine line =
                     effectLine(EffectStaticInfo::GOAD,

@@ -12,9 +12,42 @@
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
+#include "effect_spec_cache.h"
+#include "multiply_counter_spec.h"
 
 namespace rules
 {
+
+MultiplyCounterSpec MultiplyCounterSpec::parse(const ScriptAbility &ability)
+{
+    MultiplyCounterSpec spec;
+    spec.hasMultiplier = ability.has(QStringLiteral("Multiplier"));
+    if (spec.hasMultiplier) {
+        bool ok = false;
+        spec.multiplier = ability.param(QStringLiteral("Multiplier")).trimmed().toInt(&ok);
+        spec.validMultiplier = ok && spec.multiplier >= 1;
+    }
+    spec.hasCounterType = ability.has(QStringLiteral("CounterType"));
+    if (spec.hasCounterType) {
+        spec.counterType = ability.param(QStringLiteral("CounterType")).trimmed();
+        spec.validCounterType = !spec.counterType.isEmpty() && !spec.counterType.contains(QLatin1Char(',')) &&
+                                spec.counterType != QLatin1String("Any") && spec.counterType != QLatin1String("All") &&
+                                spec.counterType != QLatin1String("ExistingCounter");
+    }
+    spec.hasDefined = ability.has(QStringLiteral("Defined"));
+    spec.defined =
+        DefinedSpec::parse(spec.hasDefined ? ability.param(QStringLiteral("Defined")) : QStringLiteral("Self"));
+    spec.hasValidTgts = ability.has(QStringLiteral("ValidTgts"));
+    if (spec.hasValidTgts) {
+        spec.validTgts = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    }
+    return spec;
+}
+
+std::shared_ptr<const MultiplyCounterSpec> MultiplyCounterSpec::cached(const ScriptAbility &link)
+{
+    return detail::cachedLinkSpec<MultiplyCounterSpec>(link, &MultiplyCounterSpec::parse);
+}
 
 namespace
 {
@@ -24,22 +57,14 @@ QStringList checkMultiplyCounter(const ScriptAbility &ability, bool playerChosen
     static const QSet<QString> allowed = {"CounterType", "Multiplier", "Defined",
                                           "ValidTgts",   "TargetMin",  "TargetMax"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    if (ability.has(QStringLiteral("Multiplier"))) {
-        bool ok = false;
-        const int n = ability.param(QStringLiteral("Multiplier")).trimmed().toInt(&ok);
-        if (!ok || n < 1) {
-            reasons.append(QStringLiteral("expr:MultiplyCounter.Multiplier"));
-        }
+    const std::shared_ptr<const MultiplyCounterSpec> spec = MultiplyCounterSpec::cached(ability);
+    if (spec->hasMultiplier && !spec->validMultiplier) {
+        reasons.append(QStringLiteral("expr:MultiplyCounter.Multiplier"));
     }
-    if (ability.has(QStringLiteral("CounterType"))) {
-        const QString kind = ability.param(QStringLiteral("CounterType")).trimmed();
-        if (kind.isEmpty() || kind.contains(QLatin1Char(',')) || kind == QLatin1String("Any") ||
-            kind == QLatin1String("All") || kind == QLatin1String("ExistingCounter")) {
-            reasons.append(QStringLiteral("counter:MultiplyCounter.type"));
-        }
+    if (spec->hasCounterType && !spec->validCounterType) {
+        reasons.append(QStringLiteral("counter:MultiplyCounter.type"));
     }
-    if (ability.has(QStringLiteral("ValidTgts")) &&
-        TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+    if (spec->hasValidTgts && spec->validTgts.players != TargetSpec::None) {
         reasons.append(QStringLiteral("valid:Player"));
     }
     return reasons;
@@ -52,7 +77,7 @@ void registerMultiplyCounterChecks(EffectRegistry &registry)
     EffectCheck check;
     check.check = listCheck(checkMultiplyCounter);
     check.changesBoard = true;
-    // #2283: the handler reads card-valued Defined$ forms only (definedresolver::resolveCards); counters on a
+    // The handler reads card-valued Defined$ forms only (definedresolver::resolveCards); counters on a
     // Defined$ player stay manual.
     check.readsDefined = [](const ScriptAbility &, const QString &form) {
         return DefinedSpec::parse(form).isSupported();

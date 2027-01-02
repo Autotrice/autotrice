@@ -1,5 +1,5 @@
 /** @file radiation_villainous_test.cpp
- *  @brief W23-8: api:Radiation puts radiation counters on players (caster by default, `Opponent` and
+ *  @brief api:Radiation puts radiation counters on players (caster by default, `Opponent` and
  *  `Player.Opponent` forms). Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -53,7 +53,7 @@ const char *kScripts[][2] = {
     {"fallout2", "Name:Test Fallout Two\nManaCost:2 B\nTypes:Sorcery\n"
                  "A:SP$ Radiation | Defined$ Opponent | Num$ 2\n"},
     {"selfrad", "Name:Test Selfrad\nManaCost:B\nTypes:Sorcery\nA:SP$ Radiation | Num$ 3\n"},
-    // #3594: cards that count rad counters: yours, and everyone's.
+    // Cards that count rad counters: yours, and everyone's.
     {"radlife", "Name:Test Radlife\nManaCost:G\nTypes:Sorcery\nA:SP$ GainLife | LifeAmount$ X\n"
                 "SVar:X:Count$YourCountersRAD\n"},
     {"radcensus", "Name:Test Radcensus\nManaCost:G\nTypes:Sorcery\nA:SP$ GainLife | LifeAmount$ X\n"
@@ -198,7 +198,7 @@ static int life(const Server_Player *p)
     return p->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
 }
 
-// #3594: the server names the counter "Radiation" and scripts count `RAD`: both are the same counter.
+// The server names the counter "Radiation" and scripts count `RAD`: both are the same counter.
 TEST_F(RadiationVillainousTest, CardsCountTheRadCountersPlayersGotAndUndo)
 {
     startGame();

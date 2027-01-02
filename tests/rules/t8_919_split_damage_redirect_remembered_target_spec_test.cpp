@@ -1,5 +1,5 @@
 /** @file t8_919_split_damage_redirect_remembered_target_spec_test.cpp
- *  @brief t8-919: an Effect aimed at "any target" (creature or player) whose DamageDone line moves the next damage to
+ *  @brief An Effect aimed at "any target" (creature or player) whose DamageDone line moves the next damage to
  *         its host creature on to the remembered target (Zhalfirin Crusader's shape) is read.
  *  @ingroup Tests
  */

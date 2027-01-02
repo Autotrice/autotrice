@@ -1,4 +1,4 @@
-// T6 gate SVar compare A: a registered family's ConditionCheckSVar$ gate is judged with the context the resolver
+// Gate SVar compare A: a registered family's ConditionCheckSVar$ gate is judged with the context the resolver
 // reads it in (the link's own target included), an activated ChangeZone is gated by the resolve like any other link,
 // and the legacy SVar forms the count reader can't work out stay manual. Scripts are made-up cards.
 
@@ -111,7 +111,7 @@ TEST(T6GateSvarCompareA, BranchReadsAReadableCount)
 TEST(T6GateSvarCompareA, BranchLegacyCountFormsStayManual)
 {
     // The dotless legacy SVar forms (a count head with no dot, a list head followed by `Valid`) are not read by
-    // CountExpr yet: they need the count-expression / selector seams, not the gate. Listed in the PR's Still manual.
+    // CountExpr yet: they need the count-expression / selector seams, not the gate.
     for (const char *body :
          {"Count$ChosenSize", "Count$Intensity",
           "PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn",
@@ -124,7 +124,7 @@ TEST(T6GateSvarCompareA, BranchLegacyCountFormsStayManual)
                               QStringLiteral("param:Branch.BranchConditionSVar")))
             << body;
     }
-    // Whether the spell was foretold is read since #3253.
+    // Whether the spell was foretold is read.
     CardFace foretold;
     foretold.svars.insert(QStringLiteral("X"), QStringLiteral("Count$Foretold.1.0"));
     foretold.svars.insert(QStringLiteral("Side"), QStringLiteral("DB$ Draw | NumCards$ 1"));
@@ -157,7 +157,7 @@ TEST(T6GateSvarCompareA, RuntimeStoredSVarGates)
 
 TEST(T6GateSvarCompareA, ModuloCompareIsReadWhenTheRemainderIsPossible)
 {
-    // Chaos Moon: `ConditionSVarCompare$ M21` holds for an odd count (#3551).
+    // Chaos Moon: `ConditionSVarCompare$ M21` holds for an odd count.
     const QMap<QString, QString> svars = {{QStringLiteral("X"), QStringLiteral("Count$Valid Permanent")}};
     const QString line = QStringLiteral("DB$ Effect | Duration$ Permanent | ConditionCheckSVar$ X | "
                                         "ConditionSVarCompare$ %1");

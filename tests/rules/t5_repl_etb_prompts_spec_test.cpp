@@ -1,4 +1,4 @@
-// T5B enter-prompt replacements: an `R:Event$ Moved | Destination$ Battlefield` line whose `ReplaceWith$` body asks
+// Enter-prompt replacements: an `R:Event$ Moved | Destination$ Battlefield` line whose `ReplaceWith$` body asks
 // something as the permanent enters (devour-like sacrifice, enters-as-a-copy). Scripts are made-up cards.
 
 #include <gtest/gtest.h>

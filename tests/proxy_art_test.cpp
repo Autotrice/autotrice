@@ -55,7 +55,7 @@ TEST(ProxyArt, TheSamePictureGetsTheSameId)
     EXPECT_NE(prepare(png).pictureId, prepare(encode(card(Qt::yellow), "PNG")).pictureId);
 }
 
-// #4894: an upload belongs to one account and one card, so no other upload shares its id.
+// An upload belongs to one account and one card, so no other upload shares its id.
 TEST(ProxyArt, AnUploadsIdIsItsOwn)
 {
     const QByteArray red = prepare(encode(card(Qt::red), "PNG")).jpeg;
@@ -131,6 +131,32 @@ TEST(ProxyArt, OnlyItsOwnIdsAreValid)
     EXPECT_FALSE(isValidId(QStringLiteral("proxy-0123")));
     EXPECT_FALSE(isValidId(QStringLiteral("../../etc/passwd")));
     EXPECT_FALSE(isValidId(QStringLiteral("proxy-0123456789abcdef0123456789abcdef/../x")));
+}
+
+TEST(ProxyArt, AnIdFitsTheDeckBannerColumnAndComesBackWhole)
+{
+    for (const QString &id : {QStringLiteral("proxy-0123456789abcdef0123456789abcdef"),
+                              QStringLiteral("proxy-ffffffffffffffffffffffffffffffff"),
+                              QStringLiteral("proxy-00000000000000000000000000000000"),
+                              uploadId(QByteArrayLiteral("picture"), 7, QStringLiteral("Forest"))}) {
+        const QString shortId = toShortId(id);
+        EXPECT_FALSE(shortId.isEmpty());
+        EXPECT_LE(shortId.size(), 32);
+        EXPECT_EQ(fromShortId(shortId), id);
+    }
+}
+
+TEST(ProxyArt, OtherBannerIdsHaveNoShortForm)
+{
+    for (const QString &id :
+         {QString(), QStringLiteral("0a1b2c3d4e5f60718293a4b5c6d7e8f9"),
+          QStringLiteral("0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9"), QStringLiteral("my-pack-forest-1"),
+          QStringLiteral("proxy-0123456789abcdef0123456789"), QStringLiteral("proxy:"),
+          QStringLiteral("proxy:ASNFZ4mrze8BI0VniavN"), QStringLiteral("proxy:!!!!!!!!!!!!!!!!!!!!!!"),
+          QStringLiteral("proxy:______________________")}) {
+        EXPECT_TRUE(toShortId(id).isEmpty()) << id.toStdString();
+        EXPECT_TRUE(fromShortId(id).isEmpty()) << id.toStdString();
+    }
 }
 
 TEST(ProxyArt, CardNames)

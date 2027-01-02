@@ -1,4 +1,4 @@
-// t8-085: the acting-player reader for Chooser values. Player-valued keys go through PlayerSpec, so a form that
+// The acting-player reader for Chooser values. Player-valued keys go through PlayerSpec, so a form that
 // names one player is read once instead of per effect. `Opponent` is one player at the table: the only opponent, or
 // the one the caster picks (the server asks, as ChangeZone's library search already does). These scripts are made-up
 // cards in Forge's syntax, copied from the shape the example cards use; no card names are branched on.

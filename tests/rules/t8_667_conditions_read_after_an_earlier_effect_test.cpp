@@ -1,4 +1,4 @@
-// t8-667: conditions read after an earlier effect. Scripts are copies of the card shapes.
+// Conditions read after an earlier effect. Scripts are copies of the card shapes.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

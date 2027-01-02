@@ -1,5 +1,5 @@
 /** @file t5_flow_condition_after_test.cpp
- *  @brief T5b: a link condition after an earlier board change is read when its step runs, from the planned
+ *  @brief A link condition after an earlier board change is read when its step runs, from the planned
  *         remembered cards. Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -256,7 +256,7 @@ TEST_F(FlowConditionAfterTest, AGateThatAsksStaysManual)
 
 TEST_F(FlowConditionAfterTest, AGateOnTheRememberedSelectorReadsWhatTheDestroyRemembered)
 {
-    // #2554: the destroy before the gate plans the remembered set, so `IsRemembered` is read when the draw runs.
+    // The destroy before the gate plans the remembered set, so `IsRemembered` is read when the draw runs.
     EXPECT_EQ(reasonsOf("Test Namer"), QStringList{});
     startGame();
     Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);

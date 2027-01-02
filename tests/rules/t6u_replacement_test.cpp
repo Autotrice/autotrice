@@ -1,4 +1,4 @@
-// T6U-REPLACEMENT: replacement events and bodies that no Plan 5 group owned. Scripts are made-up cards.
+// Replacement events and bodies. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -37,7 +37,7 @@ TEST(T6uReplacement, EffectHeldManaProduceChoiceStaysManual)
     // Hall of Gemstone: ReplaceColor$ Chosen - the server does not ask which colour.
     const EffectStaticSpec spec = effect("DB$ Effect | ReplacementEffects$ RepChosen");
     EXPECT_FALSE(spec.supported());
-    // #2393 labels a refused body by its API (ReplaceMana) rather than its SVar name.
+    // A refused body is labelled by its API (ReplaceMana) rather than its SVar name.
     EXPECT_TRUE(spec.reasons.contains("replacement:ProduceMana.ReplaceMana")) << spec.reasons.join(", ").toStdString();
 }
 

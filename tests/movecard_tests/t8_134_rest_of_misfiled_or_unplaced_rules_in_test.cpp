@@ -1,5 +1,5 @@
 /** @file t8_134_rest_of_misfiled_or_unplaced_rules_in_test.cpp
- *  @brief t8-134: a granted keyword may be a whole rules sentence, and `Card.without<sentence>` reads it, commas
+ *  @brief A granted keyword may be a whole rules sentence, and `Card.without<sentence>` reads it, commas
  *         and all (Musician, whose `Triggers$` runs the sentence). Server scripts are
  *         made-up cards in Forge syntax; the real card is checked when FORGE_CARDSFOLDER is set.
  *  @ingroup Tests
@@ -423,7 +423,7 @@ TEST(CumulativeUpkeepParse, ExpandsToAnUpkeepTriggerWithAgeCounterThenSacrificeU
     EXPECT_TRUE(support.keywordLines[0].parsed);
     EXPECT_TRUE(support.keywordLines[1].parsed);
     EXPECT_FALSE(support.keywordLines[2].parsed);
-    // Both triggers are supported: S3a1 owes a life cost once for each age counter (PayLife<N> x counters).
+    // Both triggers are supported: an unless cost owes a life cost once for each age counter (PayLife<N> x counters).
     QList<rules::AbilitySupport> triggerSupport;
     for (const rules::AbilitySupport &ability : support.abilities) {
         if (ability.source.startsWith(QStringLiteral("T:"))) {
@@ -549,8 +549,8 @@ TEST(T8134Support, PiperAndTheRealMusicianParseFully)
     EXPECT_EQ(cardReasons(QString::fromUtf8(file.readAll())), QStringList{});
 }
 
-// The slice's other two cards (`valid:Artifact & Land`, `valid:Artifact & Creature.nonArtifact`) use a per-part
-// `SacEachValid$`, which t8-472 runs; this only checks their real scripts.
+// The other two cards (`valid:Artifact & Land`, `valid:Artifact & Creature.nonArtifact`) use a per-part
+// `SacEachValid$`, which the server runs; this only checks their real scripts.
 TEST(T8134Support, TheSacrificeEachCardsParseFully)
 {
     const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");

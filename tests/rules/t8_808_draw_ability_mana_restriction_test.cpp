@@ -1,4 +1,4 @@
-// t8-808: `Draw` with `ManaRestriction$ ChosenColor` (Throne of Eldraine: "Spend only mana of the chosen color to
+// `Draw` with `ManaRestriction$ ChosenColor` (Throne of Eldraine: "Spend only mana of the chosen color to
 // activate this ability"). Read on an activated ability only; any other value or kind stays manual.
 
 #include <gtest/gtest.h>

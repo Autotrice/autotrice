@@ -361,8 +361,8 @@
   ]
  },
  {
-  "name": "issue-4829-deadly-cover-up-stays-manual",
-  "origin": "#4829: the pick after \"if evidence was collected\" can't be read yet (Defined$ Collected); it is left to the player with a gap record, not skipped",
+  "name": "issue-4829-deadly-cover-up-picks",
+  "origin": "#4829/#4358: the pick after \"if evidence was collected\" exiles a card from an opponent's graveyard",
   "players": 3,
   "cards": [
    {
@@ -389,21 +389,26 @@
   "steps": [
    {
     "do": "resolve",
-    "card": "Deadly Cover-Up",
+    "card": "Deadly Cover-Up"
+   },
+   {
+    "do": "answer_prompt",
+    "pick": [
+     "Paid"
+    ]
+   },
+   {
+    "do": "answer_prompt",
+    "pick": [
+     "Grizzly Bears"
+    ],
     "expect": {
      "zones": {
-      "B.graveyard": [
+      "B.exile": [
        "Grizzly Bears"
-      ]
-     },
-     "gaps": [
-      {
-       "code": "defined:Collected"
-      },
-      {
-       "code": "expr:ChangeZone.ChangeNum"
-      }
-     ]
+      ],
+      "B.graveyard": []
+     }
     }
    }
   ]

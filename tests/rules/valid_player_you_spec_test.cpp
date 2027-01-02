@@ -1,4 +1,4 @@
-// E1: `Affected$ You` is a player word, not a card selector: a player-keyword static (Hexproof / Shroud /
+// `Affected$ You` is a player word, not a card selector: a player-keyword static (Hexproof / Shroud /
 // Protection:<quality>) no longer reports `valid:You`, so it stops vetoing the abilities of its own card.
 // Scripts are made-up cards.
 
@@ -49,8 +49,8 @@ TEST(ValidPlayerYouSpecTest, PlayerKeywordStaticDoesNotVetoItsCardsAbility)
 
 TEST(ValidPlayerYouSpecTest, StaticsThatAreNotPurelyAPlayerKeywordStayManual)
 {
-    // A mixed line also grants the keyword to permanents (KeywordGrant judges those; M2-3 reads the `You` part
-    // as the player's keyword), but a keyword a player can't hold keeps the `You` refusal.
+    // A mixed line also grants the keyword to permanents (KeywordGrant judges those; another reader reads the `You`
+    // part as the player's keyword), but a keyword a player can't hold keeps the `You` refusal.
     EXPECT_TRUE(reasonsOf("S:Mode$ Continuous | Affected$ You,Creature.YouCtrl | AddKeyword$ Hexproof | Description$ x")
                     .isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ Continuous | Affected$ You,Creature.YouCtrl | AddKeyword$ Flying | Description$ x")
@@ -107,7 +107,7 @@ TEST(ValidPlayerYouSpecTest, ControlledByTargetedControllerChosenPlayerParentTar
 
 TEST(ValidPlayerYouSpecTest, RemoveCounterOnATargetedPlayerIsSupported)
 {
-    // E1: a player counter kind (or All) is taken off the targeted player, like PutCounter puts it on.
+    // A player counter kind (or All) is taken off the targeted player, like PutCounter puts it on.
     for (const char *line : {"A:SP$ RemoveCounter | ValidTgts$ Player | CounterType$ poison | CounterNum$ 1",
                              "A:SP$ RemoveCounter | ValidTgts$ Opponent | CounterType$ Energy | CounterNum$ 2",
                              "A:SP$ RemoveCounter | ValidTgts$ Player | CounterType$ All",
@@ -135,7 +135,7 @@ TEST(ValidPlayerYouSpecTest, RemoveCounterOnACardOrMixedTargetStaysManual)
 
 TEST(ValidPlayerYouSpecTest, SpawnerControlledByFormsParse)
 {
-    // A5 landed these: the reflexive trigger carries its spawner's event players. A delayed trigger still can't (Next).
+    // The reflexive trigger carries its spawner's event players. A delayed trigger still can't (Next).
     for (const char *line : {"A:SP$ Destroy | ValidTgts$ Creature.ControlledBy Spawner>TriggeredTarget",
                              "A:SP$ Destroy | ValidTgts$ Creature.ControlledBy Spawner>TriggeredPlayer",
                              "A:SP$ Destroy | ValidTgts$ Creature.ControlledBy Spawner>TriggeredDefendingPlayer"}) {
@@ -148,7 +148,7 @@ TEST(ValidPlayerYouSpecTest, SpawnerControlledByFormsParse)
 TEST(ValidPlayerYouSpecTest, PumpAndOtherHandlersOnAPlayerTargetStayManual)
 {
     // A player target for Pump needs player keyword state for every keyword; Destroy and Counter have no player
-    // subject. They are queued as the next slice.
+    // subject. They are not covered yet.
     for (const char *line : {"A:SP$ Pump | ValidTgts$ Player | KW$ Hexproof", "A:SP$ Destroy | ValidTgts$ Player",
                              "A:SP$ Counter | ValidTgts$ Player | TargetType$ Spell"}) {
         const FaceSupport s = supportOf(line);

@@ -1,4 +1,4 @@
-// t8-630: zone-move selection options. AnyNumber$ True on a graveyard pick ("put any number of land cards from among
+// Zone-move selection options. AnyNumber$ True on a graveyard pick ("put any number of land cards from among
 // the milled cards onto the battlefield"), and the TopThirdOfLibrary search. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

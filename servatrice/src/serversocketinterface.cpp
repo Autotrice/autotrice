@@ -220,7 +220,7 @@ inline Q_LOGGING_CATEGORY(WebsocketServerSocketInterfaceLog, "websocket_server_s
 static const int protocolVersion = 14;
 
 // Maximum size of a single TCP protocol message. Matches the websocket limit.
-// 3 MB: a 2 MB proxy art upload plus its framing (DanFLewis/webatrice#277).
+// 3 MB: a 2 MB proxy art upload plus its framing.
 static const int MAX_TCP_MESSAGE_SIZE = 3000000;
 
 AbstractServerSocketInterface::AbstractServerSocketInterface(Servatrice *_server,
@@ -263,7 +263,7 @@ bool AbstractServerSocketInterface::initSession()
         identEvent.set_art_packs_url(artPacks.toStdString());
     }
     identEvent.set_supports_server_icon(true);
-    // #2325: admin-only test players; clients show the UI to admins only, and the server checks again on every command.
+    // Admin-only test players; clients show the UI to admins only, and the server checks again on every command.
     identEvent.set_supports_test_players(servatrice->getAllowTestPlayers());
     const Servatrice::ServerIconSnapshot icon = servatrice->getServerIcon();
     if (!icon.hash.isEmpty()) {
@@ -785,7 +785,8 @@ bool AbstractServerSocketInterface::deckListHelper(int folderId,
         newFile->set_creation_time(file.uploadTime);
         newFile->set_is_public(ownPublic);
         newFile->set_banner_card_name(file.bannerCardName.toStdString());
-        newFile->set_banner_card_provider(file.bannerCardProvider.toStdString());
+        const QString uploadId = proxyart::fromShortId(file.bannerCardProvider);
+        newFile->set_banner_card_provider((uploadId.isEmpty() ? file.bannerCardProvider : uploadId).toStdString());
         newFile->set_color_identity(file.colorIdentity.toStdString());
         for (const QString &tag : file.tags) {
             newFile->add_tags(tag.toStdString());
@@ -1496,7 +1497,7 @@ Response::ResponseCode AbstractServerSocketInterface::cmdUploadProxyArt(const Co
     bool known = databaseInterface->hasProxyArt(ownerId, id);
     re->set_id(id.toStdString());
     if (!known && databaseInterface->hasProxyArt(ownerId, prepared.pictureId)) {
-        // #4894: an upload from when the id was the picture's alone keeps its id, for the card it was made for.
+        // An upload from when the id was the picture's alone keeps its id, for the card it was made for.
         for (const auto &entry : databaseInterface->listProxyArt(ownerId)) {
             if (entry.id == prepared.pictureId && proxyart::sameCardName(entry.cardName, cardName)) {
                 re->set_id(entry.id.toStdString());
@@ -1574,7 +1575,7 @@ Response::ResponseCode AbstractServerSocketInterface::cmdDeleteProxyArt(const Co
     if (!databaseInterface->deleteProxyArt(userInfo->id(), id)) {
         return Response::RespNameNotFound;
     }
-    // An upload from before #4894 can share its file with another player's; the file goes with its last owner.
+    // An upload stored by picture id alone can share its file with another player's; the file goes with its last owner.
     if (!databaseInterface->isProxyArtInUse(id)) {
         proxyart::Store(servatrice->getProxyArtPath()).remove(id);
     }
@@ -1751,8 +1752,9 @@ QString sanitizeColorIdentity(const QString &colorIdentity)
  * @brief The banner card's provider id as it fits the 32-character banner_card_provider column.
  *
  * A Scryfall card id is a 36-character UUID; cut to 32 it named no card, so the deck list fell back to the card's
- * name and lost the chosen printing. A UUID is stored as its 32 hex digits without dashes (clients put them back);
- * any other id is kept as written, bounded to the column.
+ * name and lost the chosen printing. A UUID is stored as its 32 hex digits without dashes (clients put them back), an
+ * uploaded image's id in its short form (the deck list sends the full id); any other id is kept as written, bounded to
+ * the column.
  */
 QString compactBannerProvider(const QString &providerId)
 {
@@ -1763,7 +1765,8 @@ QString compactBannerProvider(const QString &providerId)
             return uuid.toString(QUuid::Id128);
         }
     }
-    return trimmed.left(32);
+    const QString shortUploadId = proxyart::toShortId(trimmed);
+    return shortUploadId.isEmpty() ? trimmed.left(32) : shortUploadId;
 }
 } // namespace
 

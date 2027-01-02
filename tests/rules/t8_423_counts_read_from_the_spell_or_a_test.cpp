@@ -1,4 +1,4 @@
-// t8-423: counts that read the attacked players plus you, and the initiative designation.
+// Counts that read the attacked players plus you, and the initiative designation.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/count_expr.h>

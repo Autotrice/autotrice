@@ -1,5 +1,5 @@
 /** @file train_t8_484_damage_removes_counters_then_something_happens_test.cpp
- *  @brief t8-484: the links after a "prevent that damage and remove that many counters" line run once the counters
+ *  @brief The links after a "prevent that damage and remove that many counters" line run once the counters
  *         are off, reading the removed count (a remembered number) or the damage amount. Made-up cards.
  *  @ingroup Tests
  */

@@ -1,4 +1,4 @@
-// t8-062: the small player-choice pieces (Draw Reveal, Repeat/RepeatEach optional steps, random
+// The small player-choice pieces (Draw Reveal, Repeat/RepeatEach optional steps, random
 // targets, any-number picks, secret numbers and choices, random copies). Scripts are made-up cards in
 // Forge's syntax; no card names are branched on.
 
@@ -32,7 +32,7 @@ QString linkReasons(const char *ability, const QMap<QString, QString> *svars = n
 
 } // namespace
 
-// DRAW-REVEAL: the drawn cards are shown to everyone. Forge writes both True and All for the same reveal.
+// The drawn cards are shown to everyone. Forge writes both True and All for the same reveal.
 
 TEST(T8PlayerChoicesPieces2, DrawRevealIsReadWithTrueOrAll)
 {
@@ -54,7 +54,7 @@ TEST(T8PlayerChoicesPieces2, ADrawThatRemembersAndRevealsIsRead)
               QString());
 }
 
-// The pieces this slice cannot run yet stay manual with their own reason, so a later slice sees them.
+// The pieces that cannot run yet stay manual with their own reason.
 
 TEST(T8PlayerChoicesPieces2, DrawRememberedWithADefinedDiscardIsRead)
 {
@@ -66,7 +66,7 @@ TEST(T8PlayerChoicesPieces2, DrawRememberedWithADefinedDiscardIsRead)
 
 TEST(T8PlayerChoicesPieces2, RepeatOptionalIsRead)
 {
-    // T8-514: the resolver asks between passes (the question is planned, not a refusal).
+    // The resolver asks between passes (the question is planned, not a refusal).
     EXPECT_EQ(faceReasons("A:SP$ Repeat | MaxRepeat$ 2 | RepeatSubAbility$ DBX | RepeatOptional$ True\n"
                           "SVar:DBX:DB$ Draw | NumCards$ 1\n"),
               QString());
@@ -74,7 +74,7 @@ TEST(T8PlayerChoicesPieces2, RepeatOptionalIsRead)
 
 TEST(T8PlayerChoicesPieces2, RepeatEachOptionalPerPlayerIsRead)
 {
-    // T8-456: the per-player "may" question is asked of each pass player by the resolver.
+    // The per-player "may" question is asked of each pass player by the resolver.
     EXPECT_EQ(faceReasons("A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBX | "
                           "RepeatOptionalForEachPlayer$ True\n"
                           "SVar:DBX:DB$ Draw | NumCards$ 1\n"),

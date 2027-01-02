@@ -1,5 +1,5 @@
 /** @file move_counter_forms_test.cpp
- *  @brief MoveCounter forms (W23-4): all counters of one kind or every kind, the earlier link's target as the giver,
+ *  @brief MoveCounter forms: all counters of one kind or every kind, the earlier link's target as the giver,
  *         the triggering permanent as the receiver, and TargetsWithSameController$ on the two-target form. Counter
  *         replacements apply on the receiver; one undo reverses a whole move. Scripts are made-up cards.
  *  @ingroup Tests

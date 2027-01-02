@@ -1,5 +1,5 @@
 /** @file t8_985_agent_mayplay_grant_test.cpp
- *  @brief t8-985: Opposition Agent end to end. An opponent's search is answered by the Agent's controller, the found
+ *  @brief Opposition Agent end to end. An opponent's search is answered by the Agent's controller, the found
  *         card is exiled instead, and the Agent's controller (not its owner) may play it with mana of any color for as
  *         long as it stays exiled.
  *  @ingroup Tests

@@ -1,5 +1,5 @@
 /** @file host_identity_test.cpp
- *  @brief AU3: `Defined$ ExiledWith` reads the cards an earlier object of the host exiled only while the host is
+ *  @brief `Defined$ ExiledWith` reads the cards an earlier object of the host exiled only while the host is
  *         still that object (rule 400.7), across a blink, a control change and a leaves trigger.
  *  @ingroup Tests
  */
@@ -361,7 +361,7 @@ TEST_F(HostIdentityTest, AHostThatLeftStillReadsWhatItsLastObjectExiled)
     EXPECT_EQ(count(1, ZoneNames::TABLE), 1);
 }
 
-// #4691: the exile belongs to the object whose ability it is (CR 400.7, 607.2a), not to what the card is by then.
+// The exile belongs to the object whose ability it is (CR 400.7, 607.2a), not to what the card is by then.
 TEST_F(HostIdentityTest, AnOldObjectsExileIsNotTheReturnedHosts)
 {
     startGame();

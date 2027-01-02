@@ -1,6 +1,6 @@
 /**
  * @file trigger_rolled_die_test.cpp
- * @brief Mode$ RolledDie triggers (TRIGGER-ROLLED-DIE).
+ * @brief Mode$ RolledDie triggers.
  *        Made-up cards in Forge syntax plus real-card scenarios (FORGE_CARDSFOLDER; skipped when unset).
  * @ingroup Tests
  */

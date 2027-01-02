@@ -1,5 +1,5 @@
 /** @file train_t8_636_announced_amounts_and_damage_ranges_test.cpp
- *  @brief t8-636: `Unattach<Equipment.Attached+cmcEQX/..>` announces X (Captain America), and the support check
+ *  @brief `Unattach<Equipment.Attached+cmcEQX/..>` announces X (Captain America), and the support check
  *         reads the announced amounts of Nahiri's Sacrifice. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

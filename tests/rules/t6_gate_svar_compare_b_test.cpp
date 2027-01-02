@@ -1,4 +1,4 @@
-// T6 gate SVar compare B: the shared gate reads the board count real spell and activation gates use
+// Gate SVar compare B: the shared gate reads the board count real spell and activation gates use
 // (PlayerCountPropertyYou$HasPropertyBeenAttackedThisCombat) for every API whose CheckSVar$ used to stay manual, and
 // the combat count answers exactly only while this is the turn's first combat. Scripts are made-up cards.
 
@@ -145,7 +145,7 @@ TEST(T6GateSvarCompareB, TheCombatCountIsExactOnlyInTheFirstCombat)
 
 TEST(T6GateSvarCompareB, CountsWithNoHistoryStillStayManual)
 {
-    // Izzet Generatorium: the energy paid or lost this turn is counted since #2814.
+    // Izzet Generatorium: the energy paid or lost this turn is counted.
     const QMap<QString, QString> energy = {
         {QStringLiteral("X"), QStringLiteral("Count$CountersRemovedThisTurn ENERGY You")}};
     EXPECT_FALSE(hasReason(linkReasons(QStringLiteral("AB$ Draw | Cost$ T | CheckSVar$ X | SVarCompare$ GE4"), energy),

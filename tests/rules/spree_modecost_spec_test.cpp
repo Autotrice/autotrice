@@ -1,4 +1,4 @@
-// W22-15: Spree ModeCost$ parsing, validation, cost planning, and support checks.
+// Spree ModeCost$ parsing, validation, cost planning, and support checks.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

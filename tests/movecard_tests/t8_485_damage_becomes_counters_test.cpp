@@ -1,5 +1,5 @@
 /** @file t8_485_damage_becomes_counters_test.cpp
- *  @brief t8-485 DAMAGE-COUNTERS: "prevent that damage and put that many counters instead" for the victim forms the
+ *  @brief Damage becomes counters: "prevent that damage and put that many counters instead" for the victim forms the
  *         cards use (self, another creature you control, a creature an opponent controls, the equipped creature), a
  *         held Effect's line, a fixed counter count, the monarch gate, damage that can't be prevented, and the
  *         refusal when two lines change one damage event.
@@ -539,7 +539,7 @@ TEST_F(DamageBecomesCountersTest, ACardsOwnLineTakesTheDoubledDamage)
     EXPECT_EQ(counters(beast, "+1/+1"), 2);
 }
 
-// #2837: Phytohydra with Furnace of Rath.
+// Phytohydra with Furnace of Rath.
 TEST_F(DamageBecomesCountersTest, PhytohydraWithADoublerGetsCountersAndNoDamage)
 {
     startGame();
@@ -553,7 +553,7 @@ TEST_F(DamageBecomesCountersTest, PhytohydraWithADoublerGetsCountersAndNoDamage)
     EXPECT_EQ(counters(hydra, "+1/+1"), 0);
 }
 
-// #2837: either Vigor prevents the damage, and the other then has nothing left to replace.
+// Either Vigor prevents the damage, and the other then has nothing left to replace.
 TEST_F(DamageBecomesCountersTest, TwoVigorsPutTheCountersOnce)
 {
     startGame();

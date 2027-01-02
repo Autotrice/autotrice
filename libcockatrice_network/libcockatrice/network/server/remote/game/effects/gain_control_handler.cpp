@@ -11,7 +11,7 @@
 // A card that has left that battlefield (or moved again by hand, which gives it a new id) simply no longer
 // matches, so its entry is dropped when the hook runs. Undo moves the card back and is refused once it has left.
 //
-// GAINCONTROL-DURATION: `LoseControl$ LeavesPlay / LoseControl / Untap` ("for as long as you control CARDNAME") puts a
+// `LoseControl$ LeavesPlay / LoseControl / Untap` ("for as long as you control CARDNAME") puts a
 // return entry that is not tied to the turn. It records the source (the permanent whose ability resolved) by object
 // (its pointer, never dereferenced unless a live battlefield lists it, plus the zone-change count and name that tell
 // it is the same object, CR 400.7) and the player who controlled it. effecthandlers::endGainedControlWhileSource runs
@@ -22,13 +22,13 @@
 // GainControlVariant reads and resolves identically (rules::ControlSpec tells the two apis apart only to keep the
 // one the script was written with); cards use it for a NewController$ other than You.
 //
-// GAINCONTROL-MASS-DURATION: a mass take (`AllValid$`) with the same `LeavesPlay / LoseControl / Untap` LoseControl$
+// A mass take (`AllValid$`) with the same `LeavesPlay / LoseControl / Untap` LoseControl$
 // gets the same while-source duration on every effect it makes.
 //
-// GAINCONTROL-DIRECTION: `AllValid$ | ChangeController$ NextPlayerInChosenDirection` (after a ChooseDirection link)
+// `AllValid$ | ChangeController$ NextPlayerInChosenDirection` (after a ChooseDirection link)
 // hands every matching permanent to the previous player in that direction, for good (planAll).
 //
-// GAINCONTROL-OWNER: `AllValid$ | ChangeController$ CardOwner` gives every matching permanent back to its owner.
+// `AllValid$ | ChangeController$ CardOwner` gives every matching permanent back to its owner.
 //
 // Generic over every card: it reads the script's GainControl link and never a card name. Anything the spec does not
 // model (other player-target shapes, other durations, exchanges, control statics) stays manual.
@@ -105,7 +105,7 @@ Server_Player *newControllerOf(const QString &who, const EffectPlanContext &ctx,
     } else if (who == QLatin1String("ChosenPlayer") || who == QLatin1String("Player.Chosen")) {
         chosen = ctx.chosenPlayer;
     } else if (who == QLatin1String("TriggeredPlayer") || who == QLatin1String("TriggeredTarget")) {
-        // GAINCONTROL-TRIGGERED: the player the offered trigger's record names (the event player, or the player the
+        // The player the offered trigger's record names (the event player, or the player the
         // damage went to). Nobody named (no offer, or a permanent was hit) is a refusal.
         QList<Server_Player *> named;
         definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
@@ -284,7 +284,7 @@ public:
         undoSteps.append(step);
     }
 
-    /// GAINCONTROL-DURATION: the effect lasts while @p source stays on the battlefield (and, as asked, under its
+    /// The effect lasts while @p source stays on the battlefield (and, as asked, under its
     /// controller and tapped).
     struct WhileSource
     {
@@ -302,7 +302,7 @@ public:
     {
         reattachedChildren.append(static_cast<qulonglong>(childSerial));
     }
-    /// GAINCONTROL-NEXTTURN: due back at the end of @p playerId's next turn rather than this turn.
+    /// Due back at the end of @p playerId's next turn rather than this turn.
     void setEndsAtTurnOf(int playerId)
     {
         endsAtPlayerTurn = playerId;
@@ -369,7 +369,7 @@ void handOverArrows(const QVariantList &ids,
     }
 }
 
-/// CONTROL-SPELL (T8-494): moves a spell from one player's stack to another's, in the same global slot and keeping
+/// Moves a spell from one player's stack to another's, in the same global slot and keeping
 /// its cast state (the move between stack zones keeps it). A spell's targets are its controller's arrows, so the old
 /// controller's arrows go to the new one; an arrow the new controller had already drawn from it was only a pointer and
 /// goes the other way, so it doesn't become a target. `Mode$ Exchange` also swaps the source permanent's
@@ -396,9 +396,9 @@ public:
         }
         int exchangeEffectId = -1;
         if (exchangeWith) {
-            // Both halves or neither: the permanent must still be on the taker's battlefield.
+            // Both halves or neither: the permanent must still exist on the taker's battlefield.
             Server_CardZone *table = to->getZones().value(ZoneNames::TABLE);
-            if (!table || table->getCard(exchangeWith->getId()) != exchangeWith) {
+            if (!table || !serverrules::exists(exchangeWith) || table->getCard(exchangeWith->getId()) != exchangeWith) {
                 return;
             }
             ControlEffect ce;
@@ -477,7 +477,7 @@ public:
         return true;
     }
 
-    /// EXCHANGE-CONTROL: two permanents swap controllers (CR 701.12). Each half is an ordinary GainControl move, so
+    /// Two permanents swap controllers (CR 701.12). Each half is an ordinary GainControl move, so
     /// the swap shares its move, undo and event path. Both halves are checked here, before anything moves: if either
     /// permanent has left the battlefield, or the two are not controlled by different players (or lack the shared
     /// card type / different controllers the script demands), nothing happens (CR 701.12b).
@@ -604,8 +604,8 @@ public:
         return {};
     }
 
-    /// GAINCONTROL-DIRECTION: every matching permanent goes to the player whose next player (in the chosen direction)
-    /// controls it. GAINCONTROL-OWNER: it goes to its owner. All of them are picked from the board as it is now, so
+    /// Every matching permanent goes to the player whose next player (in the chosen direction)
+    /// controls it. It goes to its owner. All of them are picked from the board as it is now, so
     /// the changes happen as one. For a direction the seats go left (the unreversed turn order), and a
     /// player who has left the game is skipped.
     QString planAll(const rules::ControlSpec &spec, const EffectPlanContext &ctx, EffectPlan &out) const
@@ -613,9 +613,9 @@ public:
         if (!ctx.library || !ctx.caster) {
             return QStringLiteral("this change of control is done by hand");
         }
-        // W21-8 GAINCONTROL-MASS: `GainControl | AllValid$` (not the Variant): one player takes every match.
+        // `GainControl | AllValid$` (not the Variant): one player takes every match.
         const bool massTake = spec.api == rules::ControlSpec::Api::GainControl;
-        // M2-2: `ValidTgts$ Player|Opponent | AllValid$ ...TargetedPlayerCtrl`: the selector reads the targeted player.
+        // `ValidTgts$ Player|Opponent | AllValid$ ...TargetedPlayerCtrl`: the selector reads the targeted player.
         Server_Player *targetedPlayer = nullptr;
         if (massTake && spec.targetsPlayer) {
             targetedPlayer = ctx.targeted && ctx.targets.size() <= 1 ? ctx.targetPlayer : nullptr;
@@ -629,7 +629,7 @@ public:
         } else if (massTake && (ctx.targets.size() > 0 || ctx.caster->getConceded())) {
             return QStringLiteral("this change of control is done by hand");
         }
-        // #2306: when `NewController$` names the player this effect targeted (`TargetedPlayer`, and the same form
+        // When `NewController$` names the player this effect targeted (`TargetedPlayer`, and the same form
         // written `Targeted` or `ParentTarget`), every match goes to that player, not to the caster. Any other
         // single-player NewController$ (ChosenPlayer, SourceController, a Triggered* player ...) is read like the
         // single-card take reads it; one that names nobody here refuses instead of handing the cards to the caster.
@@ -644,7 +644,7 @@ public:
                 return why;
             }
         }
-        // GAINCONTROL-MASS-DURATION: `LoseControl$ LeavesPlay / LoseControl / Untap` on a mass take lasts while its
+        // `LoseControl$ LeavesPlay / LoseControl / Untap` on a mass take lasts while its
         // source stays on the battlefield, so the single-card path's checks are repeated here: the source must be an
         // offered ability or trigger still on the battlefield, under the caster when `LoseControl` asks, and tapped
         // when `Untap` asks (CR 611.2b: a condition already unmet makes the effect do nothing).
@@ -733,7 +733,7 @@ public:
                     facts.targetPlayerKnown = true;
                     facts.controlledByTarget = holder == targetedPlayer;
                 }
-                // OWNED-BY: the permanent's owner (its annotation, else the battlefield holder) and the players this
+                // The permanent's owner (its annotation, else the battlefield holder) and the players this
                 // resolve names; an id it does not have stays -1, so the property answers Unknown, never No.
                 if (Server_Player *owner = effectsupport::cardOwner(ctx.game, card, holder)) {
                     facts.ownerKnown = true;
@@ -752,7 +752,7 @@ public:
                 }
                 // `Artifact.ControlledBy TriggeredTarget`: whose battlefield the card is on, read off the offer.
                 effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, holder->getPlayerId());
-                // COMBAT-REFS: the mass scan judges every battlefield permanent, so its combat relations are filled
+                // The mass scan judges every battlefield permanent, so its combat relations are filled
                 // like the other group scans do (Card.blockingSource for The Wretched's end-of-combat take).
                 serverrules::fillCombatRelations(facts, card, source, nullptr, ctx.game->getCombat(), ctx.caster,
                                                  ctx.remembered ? &ctx.remembered->cards : nullptr);
@@ -835,7 +835,7 @@ public:
                                                          : QStringList{QString::fromLatin1(ZoneNames::TABLE)};
     }
 
-    /// CONTROL-SPELL (T8-494): take control of a spell on the stack. The spell is named by the link's target
+    /// Take control of a spell on the stack. The spell is named by the link's target
     /// (`ValidTgts$ ... | TargetType$ Spell`) or by `Defined$` (what an earlier link targeted, the spell a SpellCast
     /// trigger is about, what the resolve remembered), and `NewController$` says who takes it (the caster by
     /// default). `Mode$ Exchange` swaps it with the source permanent instead.
@@ -974,7 +974,7 @@ public:
             return QStringLiteral("this change of control is done by hand");
         }
         QString why;
-        // PLAYER-TARGET-GAIN: the targeted player is the new controller; the card is the Defined$ one.
+        // The targeted player is the new controller; the card is the Defined$ one.
         if (spec.controllerIsTarget && ctx.targets.isEmpty() && spec.targetMin == 0) {
             return {}; // "up to one" with none chosen
         }
@@ -1015,7 +1015,7 @@ public:
         }
         QList<EffectTarget> subjects;
         if (spec.validTgts.isEmpty() || spec.controllerIsTarget) {
-            // TARGETS-NONE-2: Defined$ Self / Targeted / Enchanted / Equipped / Remembered.
+            // Defined$ Self / Targeted / Enchanted / Equipped / Remembered.
             if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
                                                                      ZoneNames::TABLE, subjects);
                 !reason.isEmpty()) {

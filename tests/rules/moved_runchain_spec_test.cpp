@@ -1,5 +1,5 @@
-// C2a: Event$ Moved RunChain: `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <DB$ ChangeZone>` lines parse
-// into ReplacementSpec::enterRedirect when no move body reads them (#1972 reads exile/shuffle bodies as MoveBodyLine).
+// Event$ Moved RunChain: `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <DB$ ChangeZone>` lines parse
+// into ReplacementSpec::enterRedirect when no move body reads them (exile/shuffle bodies are read as MoveBodyLine).
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -25,7 +25,7 @@ const QString kLine = QStringLiteral(
     "ReplaceWith$ Body");
 } // namespace
 
-// automated by #1972: an entering line whose body sends the card to exile or the library is read as a move body
+// automated: an entering line whose body sends the card to exile or the library is read as a move body
 // (moveVerdict applies it), so the kind is MoveBodyLine and the enterRedirect fallback is not tried.
 TEST(MovedRunchainSpecTest, EnterExileIsReadAsAMoveBody)
 {

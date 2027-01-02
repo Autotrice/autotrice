@@ -1,4 +1,4 @@
-// t8-519: Four one-card loop and choice pieces.
+// Four one-card loop and choice pieces.
 // Damping Engine: a `Continuous,CantPlayLand,CantBeCast` combined static, whose player word is
 // `Player.withMostPermanentInPlay`. Scripts are made-up cards.
 

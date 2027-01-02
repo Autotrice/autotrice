@@ -1,5 +1,5 @@
 /** @file damage_to_counters_test.cpp
- *  @brief DAMAGE-COUNTERS: `Event$ DamageDone | ValidTarget$ Card.Self | ReplaceWith$ <PutCounter>` lines.
+ *  @brief `Event$ DamageDone | ValidTarget$ Card.Self | ReplaceWith$ <PutCounter>` lines.
  *  @ingroup Tests
  */
 
@@ -35,7 +35,7 @@ TEST(DamageToCounters, PlusAndMinusCounters)
 
 TEST(DamageToCounters, AFixedCountAndASourceFilterAreRead)
 {
-    // Since #2823 (Ironscale Hydra puts one counter, only for damage from a creature).
+    // Ironscale Hydra puts one counter, only for damage from a creature.
     const ReplacementSpec one = parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1");
     ASSERT_EQ(one.kind, ReplacementSpec::DamageAmountLine);
     EXPECT_EQ(one.damageAmount().mode, ReplacementSpec::DamageAmount::ToCounters);
@@ -51,7 +51,7 @@ TEST(DamageToCounters, AFixedCountAndASourceFilterAreRead)
 
 TEST(DamageToCounters, AnotherKindOfCounterIsReadAsAPlainBody)
 {
-    // Not the counter line above, but damage to a card runs its body as a chain since #2810.
+    // Not the counter line above, but damage to a card runs its body as a chain.
     const ReplacementSpec spec = parse("DB$ PutCounter | Defined$ Self | CounterType$ DEPLETION | CounterNum$ X");
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
     EXPECT_EQ(spec.damageBody().api, ReplacementSpec::DamageBody::Chain);
@@ -72,7 +72,7 @@ TEST(DamageToCounters, CountersOnTheHolderForOtherDamageAreABody)
 
 TEST(DamageToCounters, ARemovalFromTheVictimIsABody)
 {
-    // Read since #3069 (Underdark Beholder).
+    // Underdark Beholder.
     EXPECT_EQ(parse("DB$ RemoveCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X").kind,
               ReplacementSpec::DamageBodyLine);
 }
@@ -102,7 +102,7 @@ ReplacementSpec parseRemoval(const QString &target,
 }
 } // namespace
 
-// F2-7: "prevent that damage and remove a / that many +1/+1 counter(s)".
+// "prevent that damage and remove a / that many +1/+1 counter(s)".
 TEST(DamageToCounters, RemovalInsteadOfDamage)
 {
     const ReplacementSpec one =

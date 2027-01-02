@@ -13,7 +13,7 @@ namespace rules
 {
 
 /**
- * CANT-ACTION: the non-combat `Mode$ Cant*` statics that stop an action instead of a target, a cast or an activation:
+ * The non-combat `Mode$ Cant*` statics that stop an action instead of a target, a cast or an activation:
  *   `Mode$ CantDraw | ValidPlayer$ You|Player|Opponent | DrawLimit$ N | EffectZone$ <zone>`
  *   `Mode$ CantSacrifice | ValidCard$ <sel> | ValidCause$ Spell,Activated|... | ForCost$ True|False`
  *   `Mode$ CantPutCounter | ValidCard$ <sel> | CounterType$ <forge names> | ValidPlayer$ <who>`
@@ -230,6 +230,17 @@ struct IgnoreLegendRuleStatic
         return present && reasons.isEmpty();
     }
     static IgnoreLegendRuleStatic parse(const ScriptAbility &ability);
+};
+
+/// A card-gated `Mode$ ...<modeName>... | ValidCard$ <sel>` static (e.g. `CantCrew`, `CantTransform`) that may appear
+/// alone or inside a comma-separated mode list.
+struct CantModeCardStatic
+{
+    bool present = false;
+    ValidSelector card;
+    StaticCondition condition;
+
+    static CantModeCardStatic parse(const ScriptAbility &ability, QLatin1String modeName);
 };
 
 /// Forge counter name -> the name the server stores counters under (lower case): `P1P1`/`M1M1` and their long forms

@@ -20,7 +20,7 @@ rules::RepeatEachPlan planFor(const QString &body, const QString &x)
 
 } // namespace
 
-// #3232: the resolver works the amount out before an earlier Poison link has given its counters.
+// The resolver works the amount out before an earlier Poison link has given its counters.
 TEST(T8639RepeatLoopBodies, PumpAllFromThePassPlayersCountersIsRefused)
 {
     const auto plan = planFor("DB$ PumpAll | ValidCards$ Creature.RememberedPlayerCtrl | NumAtt$ -X | NumDef$ -X",

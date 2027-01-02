@@ -59,15 +59,15 @@ const char *kReturn = "Name:Test Return\nManaCost:2 B\nTypes:Sorcery\n"
 const char *kReturnUntapped = "Name:Test Untapped Return\nManaCost:2 B\nTypes:Sorcery\n"
                               "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | "
                               "Attacking$ True\n";
-// Olivia, Crimson Bride: remembering the returned card rides along with the attack (Q6b).
+// Olivia, Crimson Bride: remembering the returned card rides along with the attack.
 const char *kReturnRemember = "Name:Test Remember Return\nManaCost:2 B\nTypes:Sorcery\n"
                               "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | "
                               "Tapped$ True | Attacking$ True | RememberChanged$ True\n";
-// T8-136: GainControl$ returns the card under the caster's control; the caster is the attacking player.
+// GainControl$ returns the card under the caster's control; the caster is the attacking player.
 const char *kReturnGain = "Name:Test Gain Return\nManaCost:2 B\nTypes:Sorcery\n"
                           "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | "
                           "Tapped$ True | Attacking$ True | GainControl$ True\n";
-// T8-136: a damage trigger returns a creature card attacking the player the damage went to.
+// A damage trigger returns a creature card attacking the player the damage went to.
 const char *kRetaliator = "Name:Test Retaliator\nManaCost:1 R\nTypes:Enchantment\n"
                           "T:Mode$ DamageDone | ValidSource$ Card | ValidTarget$ Player | Execute$ TrigReturn | "
                           "TriggerZones$ Battlefield\n"
@@ -389,7 +389,7 @@ TEST_F(ChangeZoneAttackingReturnTest, RememberingTheReturnedCardRidesAlongWithTh
     EXPECT_TRUE(victim->getAttacking());
 }
 
-// T8-136: the card comes from the defending player's graveyard and enters under the caster's control, so the caster
+// The card comes from the defending player's graveyard and enters under the caster's control, so the caster
 // (not the card's owner) is the attacking player.
 TEST_F(ChangeZoneAttackingReturnTest, GainControlReturnAttacksForTheTaker)
 {
@@ -406,7 +406,7 @@ TEST_F(ChangeZoneAttackingReturnTest, GainControlReturnAttacksForTheTaker)
     EXPECT_EQ(attack->defenderPlayerId, players[1]->getPlayerId());
 }
 
-// T8-136: `Attacking$ TriggeredTarget` attacks the player the trigger's target was, read from the offered event.
+// `Attacking$ TriggeredTarget` attacks the player the trigger's target was, read from the offered event.
 TEST_F(ChangeZoneAttackingReturnTest, TriggeredTargetAttacksTheDamagedPlayer)
 {
     startGame(2);
@@ -443,21 +443,21 @@ TEST(ChangeZoneAttackingReturnSupport, OnlyThePlainReturnIsSupported)
     const QString self = QStringLiteral("Origin$ Graveyard | Defined$ Self | ");
     for (const QString &shape : {targeted, self}) {
         EXPECT_FALSE(manual(shape + "Attacking$ True"));
-        // Q6b: remembering the card and counters put on as it enters ride along.
+        // Remembering the card and counters put on as it enters ride along.
         EXPECT_FALSE(manual(shape + "Attacking$ True | RememberChanged$ True")) << shape.toStdString();
         EXPECT_FALSE(manual(shape + "Attacking$ True | WithCountersType$ FINALITY")) << shape.toStdString();
-        // T8-136: GainControl$ rides along (the taker is the attacking player).
+        // GainControl$ rides along (the taker is the attacking player).
         EXPECT_FALSE(manual(shape + "Attacking$ True | GainControl$ True")) << shape.toStdString();
         EXPECT_TRUE(manual(shape + "Attacking$ TriggeredDefender")) << shape.toStdString();
         EXPECT_TRUE(manual(shape + "Attacking$ True | FaceDown$ True")) << shape.toStdString();
     }
-    // T8-136: a combat-damage trigger names the player it attacks, for a targeted move.
+    // A combat-damage trigger names the player it attacks, for a targeted move.
     EXPECT_FALSE(manual(targeted + "Attacking$ TriggeredTarget"));
     EXPECT_TRUE(manual(self + "Attacking$ TriggeredTarget"));
     // ... and only a graveyard return: the resolver joins the combat from there.
     EXPECT_TRUE(manual("Origin$ Exile | ValidTgts$ Creature.YouCtrl | Attacking$ TriggeredTarget"));
     EXPECT_FALSE(manual("Origin$ Graveyard | Attacking$ True")) << "the implicit self return (Interceptor)";
-    // Q6b: the card itself returning from exile attacks (Senu, Keen-Eyed Protector).
+    // The card itself returning from exile attacks (Senu, Keen-Eyed Protector).
     EXPECT_FALSE(manual("Origin$ Exile | Defined$ Self | Attacking$ True"));
     EXPECT_TRUE(manual("Origin$ Graveyard | Defined$ TriggeredNewCardLKICopy | Attacking$ True"));
 }

@@ -1,5 +1,5 @@
 /** @file reducecost_first_spell_test.cpp
- *  @brief CS5: first spell each turn (13 cards): CS5: first spell each turn (13 cards)
+ *  @brief First spell each turn (13 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -61,11 +61,11 @@ const char *kScripts[][2] = {
     {"tax",
      "Name:Test Tax\nManaCost:1\nTypes:Enchantment\n"
      "S:Mode$ RaiseCost | ValidCard$ Card | Activator$ Opponent | Type$ Spell | OnlyFirstSpell$ True | Amount$ 1\n"},
-    // Melek's shape (#2533): the first spell is named by ValidSpell$, with no ValidCard$.
+    // Melek's shape: the first spell is named by ValidSpell$, with no ValidCard$.
     {"lens", "Name:Test Lens\nManaCost:1\nTypes:Enchantment\n"
              "S:Mode$ ReduceCost | Activator$ You | Type$ Spell | OnlyFirstSpell$ True | ValidSpell$ Spell.Artifact | "
              "Amount$ 1\n"},
-    // Head of the Class's shape (#2533): the filter reads what the spell targets.
+    // Head of the Class's shape: the filter reads what the spell targets.
     {"class", "Name:Test Class\nManaCost:1\nTypes:Enchantment\n"
               "S:Mode$ ReduceCost | Activator$ You | Type$ Spell | ValidSpell$ Spell.IsTargeting Valid Creature | "
               "Amount$ 1\n"},

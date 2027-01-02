@@ -300,7 +300,7 @@ TEST_F(PreventDamageParamsTest, ZeroTotalResolvesAndChangesNothing)
     Server_Card *ward = put(players[0], "Test Zero Ward", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], ward, players[1]), Response::RespOk);
     GameEventStorage ges;
-    EXPECT_EQ(resolve(players[0], ward, ges), Response::RespOk); // #4493
+    EXPECT_EQ(resolve(players[0], ward, ges), Response::RespOk);
     EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 0);
 }
 

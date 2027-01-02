@@ -1,5 +1,5 @@
 /** @file proliferate_replacement_test.cpp
- *  @brief COUNTERS-GATE: Proliferate respects counter replacement effects. Scripts are made-up cards.
+ *  @brief Proliferate respects counter replacement effects. Scripts are made-up cards.
  *  @ingroup Tests
  */
 

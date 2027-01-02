@@ -1,4 +1,4 @@
-// t5a-remember-zone-move-producers-a: link-memory producers on ChangeZone(All) and Play.
+// Link-memory producers on ChangeZone(All) and Play.
 // RememberLKI / Imprint / ForgetOtherRemembered / ForgetChanged / RememberChanged are read on the zone-move shapes
 // the server already keeps the moved cards for, and Play counts its earlier producers. Scripts are made-up cards.
 

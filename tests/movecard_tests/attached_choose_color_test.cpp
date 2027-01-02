@@ -1,5 +1,5 @@
 /** @file attached_choose_color_test.cpp
- *  @brief t8-411: `Event$ Attached` ChooseColor (Sanctuary Blade shape) is made as the attach happens, whatever
+ *  @brief `Event$ Attached` ChooseColor (Sanctuary Blade shape) is made as the attach happens, whatever
  *         attaches the Equipment, and not when the attach does nothing (CR 701.3b). Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -86,7 +86,7 @@ const char *kScripts[][2] = {
      "SVar:TrigToken:DB$ Token | TokenScript$ tok_soldier | RememberTokens$ True | SubAbility$ DBAttach\n"
      "SVar:DBAttach:DB$ Attach | Defined$ Remembered | SubAbility$ DBCleanup\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    // t8-965: a name then a creature type chosen as it becomes attached (Psychic Paper shape).
+    // A name then a creature type chosen as it becomes attached (Psychic Paper shape).
     {"paper",
      "Name:Test Psychic Paper\nManaCost:1\nTypes:Artifact Equipment\n"
      "R:Event$ Attached | ValidCard$ Card.Self | ValidTarget$ Creature | ReplaceWith$ ChooseName | ActiveZones$ "
@@ -358,7 +358,7 @@ TEST_F(AttachedChooseColorTest, ATokenTailAttachOfTheEquipmentIsLeftToThePlayer)
     EXPECT_EQ(forge->getChosenColor(), QString());
 }
 
-// t8-965: Psychic Paper shape. Equip asks a creature card name, then a creature type; both are stored.
+// Psychic Paper shape. Equip asks a creature card name, then a creature type; both are stored.
 class AttachedNameTypeTest : public AttachedChooseColorTest
 {
 protected:

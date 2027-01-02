@@ -1,4 +1,4 @@
-// T8-409: Destroy and counter replacements. A `Card.Self` Destroy line with `Regeneration$ True` and a plain
+// Destroy and counter replacements. A `Card.Self` Destroy line with `Regeneration$ True` and a plain
 // `DB$ Regeneration | Defined$ ReplacedCard` body is the card's own "if it would be destroyed, regenerate it"
 // replacement (read as SelfRegeneration). An Effect-held AddCounter amount line parses as a CounterAmountLine.
 // The counter grant still reads spell subjects only: shielding abilities needs the counter path to judge them.

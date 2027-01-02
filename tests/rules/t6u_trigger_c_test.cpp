@@ -1,4 +1,4 @@
-// T6U-TRIGGER-C: trigger parameters and trigger selectors no earlier slice owned.
+// Trigger parameters and trigger selectors.
 // Scripts are made-up cards written in Forge's script syntax.
 
 #include <gtest/gtest.h>
@@ -122,7 +122,7 @@ TEST(T6uTriggerC, DamageSourceSpellBaseMatchesOnlyAStackObject)
     ctx.facts.types = {QStringLiteral("Instant")};
     ctx.facts.youControl = true;
     EXPECT_TRUE(eventMatches("DamageDone", TriggerSpec::Event::DamageDone, spec, ctx));
-    // #2170: away from the stack Forge's `Spell` base is an instant or sorcery card, so the same card seen in a
+    // Away from the stack Forge's `Spell` base is an instant or sorcery card, so the same card seen in a
     // graveyard still matches.
     ctx.facts.onStackZone = false;
     EXPECT_TRUE(eventMatches("DamageDone", TriggerSpec::Event::DamageDone, spec, ctx));

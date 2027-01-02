@@ -1,4 +1,4 @@
-// F2-8: Draw replacements for every server-made draw and Dredge refusal.
+// Draw replacements for every server-made draw and Dredge refusal.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
