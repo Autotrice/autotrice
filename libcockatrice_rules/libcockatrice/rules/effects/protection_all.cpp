@@ -12,9 +12,52 @@
 #include "../effect_registry.h"
 #include "../rules_primitives.h"
 #include "../target_spec.h"
+#include "effect_spec_cache.h"
+#include "protection_all_spec.h"
 
 namespace rules
 {
+
+ProtectionAllSpec ProtectionAllSpec::parse(const ScriptAbility &ability)
+{
+    static const QSet<QString> playerSet = {"You", "Player", "Opponent"};
+    const QStringList &colors = wubrgLowerNames();
+    ProtectionAllSpec spec;
+    spec.hasValidCards = ability.has(QStringLiteral("ValidCards"));
+    spec.validCards = ability.param(QStringLiteral("ValidCards"));
+    spec.hasValidPlayers = ability.has(QStringLiteral("ValidPlayers"));
+    spec.validPlayers = ability.param(QStringLiteral("ValidPlayers")).trimmed();
+    spec.validPlayersSupported = playerSet.contains(spec.validPlayers);
+    spec.hasValidTgts = ability.has(QStringLiteral("ValidTgts"));
+    if (spec.hasValidTgts) {
+        spec.validTgts = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    }
+    spec.gainsRaw = ability.param(QStringLiteral("Gains")).trimmed();
+    spec.choices = ability.param(QStringLiteral("Choices")).trimmed();
+    spec.choicesAnyColor = spec.choices == QLatin1String("AnyColor");
+    if (spec.gainsRaw == QLatin1String("Everything")) {
+        spec.gainsKind = GainsKind::Everything;
+    } else if (spec.gainsRaw == QLatin1String("Choice")) {
+        spec.gainsKind = GainsKind::Choice;
+    } else if (spec.gainsRaw == QLatin1String("ChosenColor")) {
+        spec.gainsKind = GainsKind::ChosenColor;
+    } else if (spec.gainsRaw == QLatin1String("TargetedCardColor")) {
+        spec.gainsKind = GainsKind::TargetedCardColor;
+    } else {
+        bool ok = !spec.gainsRaw.isEmpty();
+        spec.fixedColors = splitTrimmed(spec.gainsRaw, QLatin1Char(','), Qt::KeepEmptyParts);
+        for (const QString &part : spec.fixedColors) {
+            ok = ok && colors.contains(part);
+        }
+        spec.gainsKind = ok ? GainsKind::Fixed : GainsKind::Invalid;
+    }
+    return spec;
+}
+
+std::shared_ptr<const ProtectionAllSpec> ProtectionAllSpec::cached(const ScriptAbility &ability)
+{
+    return detail::cachedLinkSpec<ProtectionAllSpec>(ability, ProtectionAllSpec::parse);
+}
 
 namespace
 {
@@ -22,41 +65,30 @@ namespace
 QStringList checkProtectionAll(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidCards", "ValidPlayers", "ValidTgts", "Gains", "Choices"};
-    const QStringList &colors = wubrgLowerNames();
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    static const QSet<QString> playerSet = {"You", "Player", "Opponent"};
-    const QString gains = ability.param(QStringLiteral("Gains")).trimmed();
+    const std::shared_ptr<const ProtectionAllSpec> spec = ProtectionAllSpec::cached(ability);
     // Everything: protection from everything, for players only (the permanent keyword is not modelled).
-    const bool everything = gains == QLatin1String("Everything");
-    const bool colorsOfTarget = gains == QLatin1String("TargetedCardColor");
-    if (ability.has(QStringLiteral("ValidTgts")) &&
-        (!colorsOfTarget ||
-         TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None)) {
+    const bool everything = spec->gainsKind == ProtectionAllSpec::GainsKind::Everything;
+    const bool colorsOfTarget = spec->gainsKind == ProtectionAllSpec::GainsKind::TargetedCardColor;
+    if (spec->hasValidTgts && (!colorsOfTarget || spec->validTgts.players != TargetSpec::None)) {
         reasons.append(QStringLiteral("targets:ProtectionAll"));
     }
-    if (ability.has(QStringLiteral("ValidPlayers")) &&
-        !playerSet.contains(ability.param(QStringLiteral("ValidPlayers")).trimmed())) {
+    if (spec->hasValidPlayers && !spec->validPlayersSupported) {
         reasons.append(QStringLiteral("param:ProtectionAll.ValidPlayers"));
     }
-    if (!ability.has(QStringLiteral("ValidCards")) && !ability.has(QStringLiteral("ValidPlayers"))) {
+    if (!spec->hasValidCards && !spec->hasValidPlayers) {
         reasons.append(QStringLiteral("valid:ProtectionAll.nothing-valid"));
     }
     if (everything) {
-        if (!ability.has(QStringLiteral("ValidPlayers")) || ability.has(QStringLiteral("ValidCards"))) {
+        if (!spec->hasValidPlayers || spec->hasValidCards) {
             reasons.append(QStringLiteral("param:ProtectionAll.Gains"));
         }
-    } else if (gains == QLatin1String("Choice")) {
-        if (ability.param(QStringLiteral("Choices")).trimmed() != QLatin1String("AnyColor")) {
+    } else if (spec->gainsKind == ProtectionAllSpec::GainsKind::Choice) {
+        if (!spec->choicesAnyColor) {
             reasons.append(QStringLiteral("param:ProtectionAll.Choices"));
         }
-    } else if (gains != QLatin1String("ChosenColor") && !colorsOfTarget) {
-        bool ok = !gains.isEmpty();
-        for (const QString &part : gains.split(QLatin1Char(','))) {
-            ok = ok && colors.contains(part.trimmed());
-        }
-        if (!ok) {
-            reasons.append(QStringLiteral("param:ProtectionAll.Gains"));
-        }
+    } else if (spec->gainsKind == ProtectionAllSpec::GainsKind::Invalid) {
+        reasons.append(QStringLiteral("param:ProtectionAll.Gains"));
     }
     return reasons;
 }

@@ -17,7 +17,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/link_specs/change_text_link_spec.h>
+#include <libcockatrice/rules/effects/change_text_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -129,10 +129,10 @@ public:
         if (ctx.leaving(target)) {
             return refuse(QStringLiteral("%1 is leaving the battlefield; change its text by hand").arg(nameOf(target)));
         }
-        const bool isColor = rules::ChangeTextLinkSpec(link).hasChangeColorWord();
-        const QString typeWordsText = rules::ChangeTextLinkSpec(link).changeTypeWord().trimmed();
+        const std::shared_ptr<const rules::ChangeTextSpec> textSpec = rules::ChangeTextSpec::cached(link);
+        const bool isColor = textSpec->hasChangeColorWord;
         // The creature types come from the card scripts; the colour and basic land type words are fixed.
-        const bool isCreatureType = !isColor && typeWordsText.contains(QLatin1String("ChooseCreatureType"));
+        const bool isCreatureType = textSpec->isCreatureType;
         const QStringList words = isColor          ? kColors
                                   : isCreatureType ? (ctx.library ? ctx.library->creatureTypes() : QStringList())
                                                    : kLandTypes;
@@ -141,8 +141,7 @@ public:
                                               : QStringLiteral("basic land type");
         // Each word of the script is a chosen one (`Choose`, `ChooseBasicLandType`, `ChooseCreatureType`) or a fixed
         // one the script names ("Vampire").
-        const QStringList scriptWords = (isColor ? rules::ChangeTextLinkSpec(link).changeColorWord() : typeWordsText)
-                                            .split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        const QStringList scriptWords = textSpec->scriptWords();
         const auto chosenWord = [](const QString &word) {
             return word == QLatin1String("Choose") || word == QLatin1String("ChooseCreatureType") ||
                    word == QLatin1String("ChooseBasicLandType");
@@ -170,8 +169,7 @@ public:
         if (chosenWord(to)) {
             QStringList others = words;
             others.removeAll(from);
-            for (const QString &forbidden : rules::splitTrimmed(rules::ChangeTextLinkSpec(link).forbiddenNewTypes(),
-                                                                QLatin1Char(','), Qt::KeepEmptyParts)) {
+            for (const QString &forbidden : textSpec->forbiddenNewTypes) {
                 others.removeAll(forbidden);
             }
             QStringList keys;

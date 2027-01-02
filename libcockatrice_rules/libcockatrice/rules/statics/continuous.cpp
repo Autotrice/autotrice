@@ -141,6 +141,7 @@ struct ContinuousKeys
     bool removeAllAbilities = false;
     bool blockCount = false;
     bool gains = false;
+    bool abilityGrant = false;
     bool typeGrant = false;
 
     static ContinuousKeys of(const ScriptAbility &ability)
@@ -160,6 +161,8 @@ struct ContinuousKeys
         keys.removeAllAbilities = has("RemoveAllAbilities");
         keys.blockCount = has("CanBlockAmount") || has("CanBlockAny");
         keys.gains = has("GainsAbilitiesOf") || has("GainsAbilitiesOfDefined") || has("GainsTriggerAbsOf");
+        keys.abilityGrant = has("AddAbility") || has("AddTrigger") || has("AddStaticAbility") ||
+                            has("AddReplacementEffect") || has("AddReplacementEffects") || has("AddSVar");
         keys.typeGrant = TypeGrant::isOn(ability);
         return keys;
     }
@@ -202,10 +205,12 @@ void checkContinuous(const CardFace &face,
         }
         return;
     }
-    // LibrarySearchStatic reads the whole line; the server applies it to library searches.
-    if (const LibrarySearchStatic search = LibrarySearchStatic::parse(ability); search.present) {
-        reasons.append(search.reasons);
-        return;
+    // SEARCH-RESTRICT: LibrarySearchStatic reads the whole line; the server applies it to library searches.
+    if (keys.addKeyword) {
+        if (const LibrarySearchStatic search = LibrarySearchStatic::parse(ability); search.present) {
+            reasons.append(search.reasons);
+            return;
+        }
     }
     // Additive P/T, and a card's own characteristic-defining P/T: anything else in a continuous effect
     // (keywords, types, setting base P/T for other cards, conditions) is a different layer or needs
@@ -348,8 +353,9 @@ void checkContinuous(const CardFace &face,
     // AddAbility$ / AddTrigger$ / AddStaticAbility$ / AddSVar$ are parsed. The server runs the
     // grants below (mana, triggers, activated abilities, AI hints, and statics for keywords and P/T);
     // every other grant keeps reporting its legacy reason.
-    const AbilityGrant abilityGrant = AbilityGrant::parse(ability, face);
-    // A grant of AI-hint SVars only changes nothing; a mixed grant runs when each reader runs its part.
+    const AbilityGrant abilityGrant =
+        gated<AbilityGrant>(keys.abilityGrant, [&] { return AbilityGrant::parse(ability, face); });
+    // CONT-GRANTS-2: a grant of AI-hint SVars only changes nothing; a mixed grant runs when each reader runs its part.
     const bool abilityGrantRuns =
         abilityGrant.hintOnly ||
         (abilityGrant.supported() &&
@@ -364,8 +370,12 @@ void checkContinuous(const CardFace &face,
     // `AffectedDefined$ Enchanted | GainControl$ You` is run by the server.
     const bool controlRuns =
         ability.has(QStringLiteral("GainControl")) && controlStaticRuns(ControlSpec::parse(ability));
-    TypeGrant typeGrant = gated<TypeGrant>(keys.typeGrant, [&] { return TypeGrant::parse(ability, face.svars); });
-    // One line may change several layers at once ("is a colorless land with '{T}: Add {C}' and loses all
+    const TypeGrant crossZoneGrant =
+        gated<TypeGrant>(keys.typeGrant, [&] { return TypeGrant::parse(ability, face.svars, true); });
+    // A type change whose AffectedZone$ names other zones is applied there by the server's cross-zone reader.
+    const bool crossZoneType = crossZoneGrant.supported();
+    TypeGrant typeGrant = crossZoneGrant.zones.names(QStringLiteral("Battlefield")) ? crossZoneGrant : TypeGrant{};
+    // CONT-BECOMES: one line may change several layers at once ("is a colorless land with '{T}: Add {C}' and loses all
     // other card types and abilities"). A granted ability the server runs is AbilityGrant's key, not a reason to
     // refuse the type grant: each reader applies its own layer in order.
     if (abilityGrantRuns) {
@@ -373,9 +383,7 @@ void checkContinuous(const CardFace &face,
             settle(typeGrant.unsupported, RefusalReason::param(QStringLiteral("Continuous"), QLatin1String(key)));
         }
     }
-    // A type change whose AffectedZone$ names other zones is applied there by the server's cross-zone reader.
-    const bool crossZoneType = TypeGrant::isOn(ability) && TypeGrant::parse(ability, face.svars, true).supported();
-    // AddColor$ is read on its own terms even when the line also changes P/T, types or
+    // CONT-MIXED-LAYERS: AddColor$ is read on its own terms even when the line also changes P/T, types or
     // keywords: each layer applies independently ("gets -1/-1 and is a black Zombie"). A characteristic-defining
     // or land-play line is not a colour change of this kind.
     const bool addColorRead = hasAddColor && !color.present && !ability.has(QStringLiteral("CharacteristicDefining")) &&
@@ -453,8 +461,7 @@ void checkContinuous(const CardFace &face,
     if (ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True") &&
         ability.has(QStringLiteral("ExcludeZone")) && ability.has(QStringLiteral("AddType")) &&
         ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("Card.Self") &&
-        !AffectedZones::parse(ability).names(QStringLiteral("Battlefield")) &&
-        TypeGrant::parse(ability, face.svars, true).supported()) {
+        !AffectedZones::parse(ability).names(QStringLiteral("Battlefield")) && crossZoneType) {
         static const QSet<QString> excludedKeys = {
             "CharacteristicDefining", "ExcludeZone", "Affected", "AddType", "SetPower", "SetToughness", "Description"};
         excludedCda = true;

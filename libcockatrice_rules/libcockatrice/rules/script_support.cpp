@@ -33,6 +33,7 @@
 #include "keyword_diagnosis.h"
 #include "keyword_grant.h"
 #include "keyword_registry.h"
+#include "keyword_registry_handlers.h"
 #include "link_condition.h"
 #include "link_facts.h"
 #include "mana_ability.h"
@@ -110,6 +111,30 @@ const QSet<QString> &commonParams()
                                          "ConditionCompare", "ConditionSVarCompare", "OrOtherConditionSVarCompare",
                                          "ActivationZone"};
     return params;
+}
+
+/// Whether every entry of an `ActivationZone$` / `AdditionalActivationZone$` comma list is a zone the activation
+/// command knows (activationZoneAllows).
+bool activationZonesReadable(const QString &value)
+{
+    static const QStringList zones = {QStringLiteral("Battlefield"), QStringLiteral("Hand"),
+                                      QStringLiteral("Graveyard"),   QStringLiteral("Exile"),
+                                      QStringLiteral("Command"),     QStringLiteral("Stack")};
+    const QStringList parts = value.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    bool known = !parts.isEmpty();
+    for (const QString &part : parts) {
+        known = known && zones.contains(part.trimmed(), Qt::CaseInsensitive);
+    }
+    return known;
+}
+
+/// `XColor$` is enforced only where the announced X of a cast spell or an activated ability is paid; an X paid while
+/// something resolves (ImmediateTrigger) is not held to it.
+bool xColorEnforced(const ScriptAbility &ability)
+{
+    return (ability.kind == QLatin1String("SP") || ability.kind == QLatin1String("AB")) &&
+           ability.api != QLatin1String("ImmediateTrigger") &&
+           !xColorLetters(ability.param(QStringLiteral("XColor"))).isEmpty();
 }
 
 /// Parameters whose value must be a plain integer until expressions (X, Count$...) exist.
@@ -2464,8 +2489,9 @@ void checkParams(const ScriptAbility &ability,
                 continue;
             }
         }
-        if (key == QLatin1String("ActivationZone") && ability.kind == QLatin1String("AB")) {
-            // Where the ability may be activated is read by the activation command (server_abilities),
+        if (key == QLatin1String("ActivationZone") && ability.kind == QLatin1String("AB") &&
+            activationZonesReadable(value)) {
+            // ACTIVATION-ZONE: where the ability may be activated is read by the activation command (server_abilities),
             // not by the effect.
             continue;
         }
@@ -2473,15 +2499,7 @@ void checkParams(const ScriptAbility &ability,
             ability.api == QLatin1String("ChangeZone")) {
             // A second zone the ability may also be activated from (a comma list of zone names the
             // activation command knows); the activation command reads it beside ActivationZone$.
-            static const QStringList zones = {QStringLiteral("Battlefield"), QStringLiteral("Hand"),
-                                              QStringLiteral("Graveyard"),   QStringLiteral("Exile"),
-                                              QStringLiteral("Command"),     QStringLiteral("Stack")};
-            const QStringList parts = ability.param(key).split(QLatin1Char(','), Qt::SkipEmptyParts);
-            bool known = !parts.isEmpty();
-            for (const QString &part : parts) {
-                known = known && zones.contains(part.trimmed(), Qt::CaseInsensitive);
-            }
-            if (known) {
+            if (activationZonesReadable(ability.param(key))) {
                 continue;
             }
         }
@@ -3450,6 +3468,8 @@ void checkParams(const ScriptAbility &ability,
                 value.contains(QLatin1Char('&'))) {
                 sets = value.split(QLatin1Char('&'), Qt::SkipEmptyParts);
             }
+            // Only DestroyAll's resolve gives its facts the effect's targets (`blockedByValidThisTurn ParentTarget`).
+            const bool targetRefs = ability.api == QLatin1String("DestroyAll") && key == QLatin1String("ValidCards");
             for (const QString &raw : sets) {
                 const QString set = raw.trimmed();
                 if (set.isEmpty()) {
@@ -3457,7 +3477,7 @@ void checkParams(const ScriptAbility &ability,
                 }
                 const QStringList badParts =
                     nameFilter ? QStringList()
-                    : bindsX   ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs)
+                    : bindsX   ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs, false, targetRefs)
                                : ValidSelector::parse(set, {.allowCombatRefs = combatRefs}).unsupported;
                 for (const QString &part : badParts) {
                     reasons.append(QStringLiteral("valid:") + part);
@@ -4047,8 +4067,8 @@ void settleCostAnnounce(const ScriptAbility &ability,
     const auto drop = [&](const QString &key) {
         settleIf(reasons, [&](const QString &reason) { return namesKey(reason, key); });
     };
-    if (ability.has(QStringLiteral("XColor"))) {
-        drop(QStringLiteral("XColor")); // only how the X is paid; the effect reads the number
+    if (xColorEnforced(ability)) {
+        drop(QStringLiteral("XColor")); // only how the X is paid (the pay step holds it); the effect reads the number
     }
     if (ability.param(QStringLiteral("LockInText")).trimmed() == QLatin1String("True")) {
         drop(QStringLiteral("LockInText")); // the line's text is printed elsewhere
@@ -7585,7 +7605,8 @@ void checkTrigger(const CardFace &face,
     for (const QString &key :
          {QStringLiteral("ActivationLimit"), QStringLiteral("SorcerySpeed"), QStringLiteral("Exhaust"),
           QStringLiteral("Boast"), QStringLiteral("GameActivationLimit"), QStringLiteral("ActivationPhases"),
-          QStringLiteral("ActivationFirstCombat")}) {
+          QStringLiteral("ActivationFirstCombat"), QStringLiteral("PowerUp"), QStringLiteral("AlternateCost"),
+          QStringLiteral("Forecast")}) {
         const QString reason = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') + key;
         const bool counted = (key == QLatin1String("ActivationLimit") && spec.activationLimit > 0) ||
                              (key == QLatin1String("GameActivationLimit") && spec.gameActivationLimit > 0);
@@ -7873,7 +7894,7 @@ bool isActivationRestrictionKey(const QString &key)
 {
     static const QSet<QString> keys = {
         "PlayerTurn", "OpponentTurn", "ActivationZone", "Activator", "ActivationLimit", "SorcerySpeed",
-        "GameActivationLimit", "Activation",
+        "GameActivationLimit", "Activation", "Exhaust", "PowerUp", "Boast", "AlternateCost", "Forecast",
         // Not `Activate$`: on AlterAttribute it is the effect itself (set or clear the attribute), judged by
         // checkAlterAttribute against what alter_attribute_handler runs.
         "ActivationPhases", "ActivationFirstCombat", "ActivationAfterBlockers"};
@@ -7924,7 +7945,7 @@ bool activationKeyValueReadable(const ScriptAbility &ability, const QString &key
         return value == QLatin1String("1");
     }
     if (key == QLatin1String("ActivationZone")) {
-        return !value.isEmpty();
+        return activationZonesReadable(value);
     }
     if (key == QLatin1String("Activator")) {
         return value == QLatin1String("Player") || value == QLatin1String("Player.Opponent") ||
@@ -7935,11 +7956,25 @@ bool activationKeyValueReadable(const ScriptAbility &ability, const QString &key
     return false;
 }
 
-/// Drops reasons naming an activation key of a link that is never activated or cast.
-/// A sub-ability is neither, so Forge ignores the key there; a spell is cast, so it keeps only the keys that
-/// shape an activation a cast does not have, while readable ActivationPhases$ go (they are judged at the
-/// cast step) and PlayerTurn$ / OpponentTurn$ go too (cast timing, never an effect). An activated ability is
-/// judged by checkSupport against the activation gate.
+/// Whether the key's value on a chained sub-ability is one Forge would read on an activated ability. A sub-ability
+/// is neither activated nor cast, so a readable value there means nothing; anything else stays a reason.
+bool chainKeyValueReadable(const ScriptAbility &ability, const QString &key)
+{
+    const QString value = ability.param(key).trimmed();
+    if (key == QLatin1String("ActivationFirstCombat") || key == QLatin1String("ActivationAfterBlockers")) {
+        return value.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    }
+    if (key == QLatin1String("ActivationPhases")) {
+        return !detail::activationPhaseNumbers(value).isEmpty();
+    }
+    return activationKeyValueReadable(ability, key);
+}
+
+/// ACTIVATION-RESTRICTION: drops reasons naming an activation key that nothing has to enforce. A sub-ability is
+/// neither activated nor cast, so Forge ignores a readable key there. A spell is cast: readable ActivationPhases$ /
+/// ActivationAfterBlockers$ and PlayerTurn$ / OpponentTurn$ True are enforced at the cast step (castTimingRefusal),
+/// and every other key shapes an activation a cast does not have, so it stays. An activated ability is judged by
+/// checkSupport against the activation gate.
 void dropUnreadActivationReasons(const ScriptAbility &ability, QStringList &reasons)
 {
     if (ability.kind == QLatin1String("AB")) {
@@ -7952,32 +7987,20 @@ void dropUnreadActivationReasons(const ScriptAbility &ability, QStringList &reas
         if (key.isEmpty() || !isActivationRestrictionKey(key)) {
             return false;
         }
-        // PlayerTurn$ / OpponentTurn$ on a spell only say when it may be cast; the cast step does not read
-        // them, and they never change what the effect does. The other
-        // keys stay manual on a spell: they shape an activation a cast does not have.
-        if (spell && (key == QLatin1String("Activation") || key == QLatin1String("GameActivationLimit") ||
-                      key == QLatin1String("ActivationZone") || key == QLatin1String("Activator") ||
-                      key == QLatin1String("ActivationLimit") || key == QLatin1String("SorcerySpeed"))) {
-            return false;
+        if (!spell) {
+            // GameActivationLimit$ stays manual on every link that is not activated.
+            return key != QLatin1String("GameActivationLimit") && chainKeyValueReadable(ability, key);
         }
-        if (spell && (key == QLatin1String("ActivationPhases") || key == QLatin1String("ActivationFirstCombat"))) {
-            if (!timing.phases.isEmpty() && (key == QLatin1String("ActivationPhases") ||
-                                             (key == QLatin1String("ActivationFirstCombat") && timing.firstCombat))) {
-                return true; // castTimingRefusal judges it
-            }
-            return false;
+        if (key == QLatin1String("PlayerTurn") || key == QLatin1String("OpponentTurn")) {
+            return activationKeyValueReadable(ability, key);
         }
-        if (spell && key == QLatin1String("ActivationAfterBlockers")) {
-            // "Only during combat after blockers are declared": the cast-time phase check reads it (phaseRefusal).
-            if (timing.afterBlockers) {
-                return true;
-            }
-            return false; // another value is kept manual
+        if (key == QLatin1String("ActivationPhases")) {
+            return !timing.phases.isEmpty();
         }
-        if (key == QLatin1String("GameActivationLimit")) {
-            return false; // existing behavior for non-activated links
+        if (key == QLatin1String("ActivationFirstCombat")) {
+            return !timing.phases.isEmpty() && timing.firstCombat;
         }
-        return true;
+        return key == QLatin1String("ActivationAfterBlockers") && timing.afterBlockers;
     });
 }
 
@@ -8013,7 +8036,17 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         reasons.append(QStringLiteral("unparsed"));
         return reasons;
     }
-    // Only a search's or a look's own filter gets the cards of a `With Valid <selector>` reference.
+    // A value the server would not enforce is a reason whatever the API's own parameter list says: a zone the
+    // activation command does not know, an X colour the pay step can't hold, a second cost it never offers.
+    const auto refuseKey = [&reasons, &withUnless](const char *key, bool enforced) {
+        if (withUnless.has(QLatin1String(key)) && !enforced) {
+            reasons.append(QStringLiteral("param:%1.%2").arg(withUnless.api, QLatin1String(key)));
+        }
+    };
+    refuseKey("ActivationZone", activationZonesReadable(withUnless.param(QStringLiteral("ActivationZone"))));
+    refuseKey("XColor", xColorEnforced(withUnless));
+    refuseKey("AlternateCost", false);
+    // SHARES-VALID-REF: only a search's or a look's own filter gets the cards of a `With Valid <selector>` reference.
     // In a target, a condition or a cost nothing fills them in.
     for (const char *key : {"ValidTgts", "ConditionPresent", "ConditionPresent2", "Cost"}) {
         if (withUnless.param(QLatin1String(key)).contains(QLatin1String("With Valid"))) {
@@ -8338,9 +8371,7 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         }
     }
     const EffectCheck *entry = EffectRegistry::instance().entry(ability.api);
-    // A family may cover only part of its API; the entry's linkParams judge the rest.
-    const EffectCheck *registered =
-        entry && entry->check && (!entry->coversLink || entry->coversLink(ability)) ? entry : nullptr;
+    const EffectCheck *registered = entry && entry->check ? entry : nullptr;
     if (registered) {
         QStringList registeredReasons;
         CheckResult result;
@@ -8443,16 +8474,10 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     if (!entry || !entry->linkParams) {
         reasons.append(QStringLiteral("api:") + ability.api);
     } else {
-        checkParams(ability, *entry->linkParams, reasons, playerChosen, svars, triggerScope, hasTarget,
-                    loneParentTarget);
-        checkTargets(ability, reasons);
-        // `ValidTgts$ Player.!TriggeredActivator` (The Lord of Pain) drops the player
-        // who activated the trigger, which only a trigger event that names the activator supplies.
-        if (ability.has(QStringLiteral("ValidTgts")) &&
-            TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).notTriggeredActivator &&
-            !triggerScope.hasTriggeredActivator) {
-            reasons.append(QStringLiteral("valid:ValidTgts.Player.!TriggeredActivator"));
-        }
+        CheckResult generic;
+        checkGenericLink({ability, svars, &triggerScope, playerChosen, hasTarget, loneParentTarget}, *entry->linkParams,
+                         generic);
+        reasons.append(generic.legacyStrings());
         reasons.append(triggeredReasons);
     }
     settleCostAnnounce(ability, reasons, svars, triggerScope, hasTarget);
@@ -8755,6 +8780,25 @@ QStringList checkLinkParams(const ScriptAbility &ability,
     QStringList reasons;
     checkParams(ability, allowed, reasons, playerChosen, svars);
     return attributedZoneReasons(reasons);
+}
+
+void checkGenericLink(const CheckContext &context, const QSet<QString> &allowed, CheckResult &out)
+{
+    QStringList reasons;
+    const TriggerScope triggerScope = context.trigger();
+    checkParams(context.ability, allowed, reasons, context.playerChosen, context.svars, triggerScope, context.hasTarget,
+                context.loneParentTarget);
+    checkTargets(context.ability, reasons);
+    // `ValidTgts$ Player.!TriggeredActivator` (The Lord of Pain) drops the player who activated the trigger, which
+    // only a trigger event that names the activator supplies.
+    if (context.ability.has(QStringLiteral("ValidTgts")) &&
+        TargetSpec::parse(context.ability.param(QStringLiteral("ValidTgts"))).notTriggeredActivator &&
+        !triggerScope.hasTriggeredActivator) {
+        reasons.append(QStringLiteral("valid:ValidTgts.Player.!TriggeredActivator"));
+    }
+    for (const QString &reason : reasons) {
+        out.raise(reason);
+    }
 }
 
 bool isPlayerProtectionPump(const ScriptAbility &ability)
@@ -9260,6 +9304,15 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability,
             r.activator = ActivationRestriction::Activator::Controller;
         }
     }
+    // AlternateCost$ offers a second cost the server never asks about, so the players pay this ability by hand.
+    if (ability.has(QStringLiteral("AlternateCost"))) {
+        r.reasons.append(QStringLiteral("param:%1.AlternateCost").arg(ability.api));
+    }
+    // Forecast$ True is enforced through the timing keys CardScript::parse writes on an activated ability.
+    if (ability.has(QStringLiteral("Forecast")) &&
+        !(ability.kind == QLatin1String("AB") && isTrue(QStringLiteral("Forecast")))) {
+        r.reasons.append(QStringLiteral("param:%1.Forecast").arg(ability.api));
+    }
     r.firstCombat = isTrue(QStringLiteral("ActivationFirstCombat"));
     r.afterBlockers = isTrue(QStringLiteral("ActivationAfterBlockers"));
     printedOnly(QStringLiteral("ActivationFirstCombat"), r.firstCombat && !r.phases.isEmpty());
@@ -9336,7 +9389,7 @@ bool countersRemainStatic(const ScriptAbility &ability, QStringList *reasons)
     return why.isEmpty();
 }
 
-bool isIgnoredParam(const QString &key)
+bool isCosmeticOrAiParam(const QString &key)
 {
     static const QSet<QString> ignored = {
         "TgtPrompt", "SacMessage", "PrecostDesc", "CostDesc", "IsCurse", "DeckHints",
@@ -9357,21 +9410,23 @@ bool isIgnoredParam(const QString &key)
         // Marks a loyalty ability; the loyalty cost and the once-per-turn
         // limit are enforced where the ability is activated and paid
         "Planeswalker", "Ultimate",
-        // Timing restrictions, enforced where the ability is
-        // activated (server_abilities.cpp); values judged by ActivationRestriction
-        "ActivationLimit", "SorcerySpeed", "Exhaust", "PowerUp", "Activation", "Boast", "GameActivationLimit",
-        "ActivationPhases", "ActivationFirstCombat",
-        // How a spell is cast or an ability activated, not what its
-        // effect does. NonBasicSpell marks the alternate (cleave) line of a spell,
-        // AlternateCost a second way to pay an activated cost (the printed cost is
-        // still paid), and Forecast the hand/upkeep ability (CardScript::parse writes
-        // its timing as the activation keys the server enforces).
-        "NonBasicSpell", "AlternateCost", "Forecast",
-        // A dungeon room's name and the rooms it leads to,
+        // ABILITY-HEADER: marks the alternate (cleave) line of a spell.
+        "NonBasicSpell",
+        // RING-VENTURE: a dungeon room's name and the rooms it leads to,
         // read by the Venture handler from the dungeon token script
         "RoomName", "NextRoom"};
     return key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description")) ||
            key.endsWith(QLatin1String("Desc")) || ignored.contains(key);
+}
+
+bool isIgnoredParam(const QString &key)
+{
+    // The activation keys are no part of what an effect does, so the effect readers skip them; they are not free to
+    // drop. ActivationRestriction::parse, the cast step and checkSupport judge each one.
+    return isCosmeticOrAiParam(key) ||
+           (isActivationRestrictionKey(key) && key != QLatin1String("ActivationZone") &&
+            key != QLatin1String("Activator") && key != QLatin1String("PlayerTurn") &&
+            key != QLatin1String("OpponentTurn") && key != QLatin1String("ActivationAfterBlockers"));
 }
 
 bool staticZoneOk(const ScriptAbility &ability,
@@ -9604,7 +9659,7 @@ static bool castForCostKeyword(const CardFace &face, const QString &family, QStr
     return true;
 }
 
-static bool diagnoseEnchant(KeywordLine &k)
+bool detail::diagnoseEnchant(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -9619,7 +9674,7 @@ static bool diagnoseEnchant(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseEquipShape(KeywordLine &k)
+bool detail::diagnoseEquipShape(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -9631,7 +9686,7 @@ static bool diagnoseEquipShape(KeywordLine &k)
         // equip itself is paid by hand for the non-mana parts. `X` is read when the line says what it is.
         const bool xAlternative = equip.extras.contains(QLatin1String("XAlternative$")) &&
                                   equip.extras.contains(QLatin1String("Number$ConvertedManaCost"));
-        if (!keywordCostReadable(equip.cost, face.svars, xAlternative)) {
+        if (!keywordCostReadable(equip.cost, face.svars, xAlternative) || (equip.alternate && !equip.costPayable())) {
             entry.reasons.append(QStringLiteral("keyword:Equip.cost"));
         }
         if (!equip.selector.isSupported()) {
@@ -9647,7 +9702,7 @@ static bool diagnoseEquipShape(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseEquip(KeywordLine &k)
+bool detail::diagnoseEquip(KeywordLine &k)
 {
     KeywordSupport &entry = k.entry;
     if (entry.family == QLatin1String("Equip")) {
@@ -9658,7 +9713,7 @@ static bool diagnoseEquip(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseMorph(KeywordLine &k)
+bool detail::diagnoseMorph(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -9679,7 +9734,7 @@ static bool diagnoseMorph(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseAltCast(KeywordLine &k)
+bool detail::diagnoseAltCast(KeywordLine &k)
 {
     KeywordSupport &entry = k.entry;
     const auto prefixed = [&k](const QStringList &reasons) { k.prefixed(reasons); };
@@ -9692,7 +9747,7 @@ static bool diagnoseAltCast(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseETBReplacement(KeywordLine &k)
+bool detail::diagnoseETBReplacement(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -9708,7 +9763,7 @@ static bool diagnoseETBReplacement(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseEtbOtherCounter(KeywordLine &k)
+bool detail::diagnoseEtbOtherCounter(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -9722,7 +9777,7 @@ static bool diagnoseEtbOtherCounter(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseEtbPrepared(KeywordLine &k)
+bool detail::diagnoseEtbPrepared(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -9736,7 +9791,7 @@ static bool diagnoseEtbPrepared(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseEtbChoose(KeywordLine &k)
+bool detail::diagnoseEtbChoose(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -9750,7 +9805,7 @@ static bool diagnoseEtbChoose(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseEvoke(KeywordLine &k)
+bool detail::diagnoseEvoke(KeywordLine &k)
 {
     KeywordSupport &entry = k.entry;
     if (entry.family == QLatin1String("Evoke")) {
@@ -9762,7 +9817,7 @@ static bool diagnoseEvoke(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseOverload(KeywordLine &k)
+bool detail::diagnoseOverload(KeywordLine &k)
 {
     const CardFace &face = k.face;
     KeywordSupport &entry = k.entry;
@@ -9791,7 +9846,7 @@ static bool diagnoseOverload(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseAwaken(KeywordLine &k)
+bool detail::diagnoseAwaken(KeywordLine &k)
 {
     const CardFace &face = k.face;
     KeywordSupport &entry = k.entry;
@@ -9808,7 +9863,7 @@ static bool diagnoseAwaken(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseExploit(KeywordLine &k)
+bool detail::diagnoseExploit(KeywordLine &k)
 {
     KeywordSupport &entry = k.entry;
     if (entry.family == QLatin1String("Exploit")) {
@@ -9819,7 +9874,7 @@ static bool diagnoseExploit(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseFabricate(KeywordLine &k)
+bool detail::diagnoseFabricate(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -9839,7 +9894,7 @@ static bool diagnoseFabricate(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseChampion(KeywordLine &k)
+bool detail::diagnoseChampion(KeywordLine &k)
 {
     const CardFace &face = k.face;
     KeywordSupport &entry = k.entry;
@@ -9856,7 +9911,7 @@ static bool diagnoseChampion(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseCumulativeUpkeep(KeywordLine &k)
+bool detail::diagnoseCumulativeUpkeep(KeywordLine &k)
 {
     KeywordSupport &entry = k.entry;
     if (entry.family == QLatin1String("Cumulative upkeep")) {
@@ -9868,7 +9923,7 @@ static bool diagnoseCumulativeUpkeep(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseEcho(KeywordLine &k)
+bool detail::diagnoseEcho(KeywordLine &k)
 {
     const CardFace &face = k.face;
     KeywordSupport &entry = k.entry;
@@ -9886,7 +9941,7 @@ static bool diagnoseEcho(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseVanishing(KeywordLine &k)
+bool detail::diagnoseVanishing(KeywordLine &k)
 {
     const CardFace &face = k.face;
     KeywordSupport &entry = k.entry;
@@ -9906,7 +9961,7 @@ static bool diagnoseVanishing(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseAffinity(KeywordLine &k)
+bool detail::diagnoseAffinity(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -9919,7 +9974,7 @@ static bool diagnoseAffinity(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseUndaunted(KeywordLine &k)
+bool detail::diagnoseUndaunted(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -9934,7 +9989,7 @@ static bool diagnoseUndaunted(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseConvoke(KeywordLine &k)
+bool detail::diagnoseConvoke(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -9949,7 +10004,7 @@ static bool diagnoseConvoke(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseSuspend(KeywordLine &k)
+bool detail::diagnoseSuspend(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -9976,7 +10031,7 @@ static bool diagnoseSuspend(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseReconfigure(KeywordLine &k)
+bool detail::diagnoseReconfigure(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -9994,7 +10049,7 @@ static bool diagnoseReconfigure(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseNinjutsu(KeywordLine &k)
+bool detail::diagnoseNinjutsu(KeywordLine &k)
 {
     KeywordSupport &entry = k.entry;
     if (entry.family == QLatin1String("Ninjutsu")) {
@@ -10006,7 +10061,7 @@ static bool diagnoseNinjutsu(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseReplicate(KeywordLine &k)
+bool detail::diagnoseReplicate(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10023,7 +10078,7 @@ static bool diagnoseReplicate(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseRepeatedCost(KeywordLine &k)
+bool detail::diagnoseRepeatedCost(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10038,7 +10093,7 @@ static bool diagnoseRepeatedCost(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseAnnouncedCost(KeywordLine &k)
+bool detail::diagnoseAnnouncedCost(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10053,7 +10108,7 @@ static bool diagnoseAnnouncedCost(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseStorm(KeywordLine &k)
+bool detail::diagnoseStorm(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10066,7 +10121,7 @@ static bool diagnoseStorm(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseDemonstrate(KeywordLine &k)
+bool detail::diagnoseDemonstrate(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10080,7 +10135,7 @@ static bool diagnoseDemonstrate(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseDevoid(KeywordLine &k)
+bool detail::diagnoseDevoid(KeywordLine &k)
 {
     KeywordSupport &entry = k.entry;
     if (entry.family == QLatin1String("Devoid")) {
@@ -10090,7 +10145,7 @@ static bool diagnoseDevoid(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseMobilize(KeywordLine &k)
+bool detail::diagnoseMobilize(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -10111,7 +10166,7 @@ static bool diagnoseMobilize(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseStickerSheet(KeywordLine &k)
+bool detail::diagnoseStickerSheet(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -10129,7 +10184,7 @@ static bool diagnoseStickerSheet(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseRollAdjust(KeywordLine &k)
+bool detail::diagnoseRollAdjust(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10142,7 +10197,7 @@ static bool diagnoseRollAdjust(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseFirebending(KeywordLine &k)
+bool detail::diagnoseFirebending(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -10160,7 +10215,7 @@ static bool diagnoseFirebending(KeywordLine &k)
     return false;
 }
 
-static bool diagnosePartnerWith(KeywordLine &k)
+bool detail::diagnosePartnerWith(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10181,7 +10236,7 @@ static bool diagnosePartnerWith(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseCombatSentence(KeywordLine &k)
+bool detail::diagnoseCombatSentence(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10202,7 +10257,7 @@ static bool diagnoseCombatSentence(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseDamageAssignmentSentence(KeywordLine &k)
+bool detail::diagnoseDamageAssignmentSentence(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10218,7 +10273,7 @@ static bool diagnoseDamageAssignmentSentence(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseProwess(KeywordLine &k)
+bool detail::diagnoseProwess(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10231,7 +10286,7 @@ static bool diagnoseProwess(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseExalted(KeywordLine &k)
+bool detail::diagnoseExalted(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10247,7 +10302,7 @@ static bool diagnoseExalted(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseEnlist(KeywordLine &k)
+bool detail::diagnoseEnlist(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10264,7 +10319,7 @@ static bool diagnoseEnlist(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseBushido(KeywordLine &k)
+bool detail::diagnoseBushido(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10284,7 +10339,7 @@ static bool diagnoseBushido(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseRampage(KeywordLine &k)
+bool detail::diagnoseRampage(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10303,7 +10358,7 @@ static bool diagnoseRampage(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseFlanking(KeywordLine &k)
+bool detail::diagnoseFlanking(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10319,7 +10374,7 @@ static bool diagnoseFlanking(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseProvoke(KeywordLine &k)
+bool detail::diagnoseProvoke(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10336,7 +10391,7 @@ static bool diagnoseProvoke(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseStartYourEngines(KeywordLine &k)
+bool detail::diagnoseStartYourEngines(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10349,7 +10404,7 @@ static bool diagnoseStartYourEngines(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseCrew(KeywordLine &k)
+bool detail::diagnoseCrew(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -10368,7 +10423,7 @@ static bool diagnoseCrew(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseSaddle(KeywordLine &k)
+bool detail::diagnoseSaddle(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -10386,7 +10441,7 @@ static bool diagnoseSaddle(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseOutlast(KeywordLine &k)
+bool detail::diagnoseOutlast(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -10404,7 +10459,7 @@ static bool diagnoseOutlast(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseWard(KeywordLine &k)
+bool detail::diagnoseWard(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -10422,7 +10477,7 @@ static bool diagnoseWard(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseStation(KeywordLine &k)
+bool detail::diagnoseStation(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10437,7 +10492,7 @@ static bool diagnoseStation(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseCraft(KeywordLine &k)
+bool detail::diagnoseCraft(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10455,7 +10510,7 @@ static bool diagnoseCraft(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseSoulbond(KeywordLine &k)
+bool detail::diagnoseSoulbond(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10468,7 +10523,7 @@ static bool diagnoseSoulbond(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseRipple(KeywordLine &k)
+bool detail::diagnoseRipple(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10486,7 +10541,7 @@ static bool diagnoseRipple(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseCascade(KeywordLine &k)
+bool detail::diagnoseCascade(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10499,7 +10554,7 @@ static bool diagnoseCascade(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseRebound(KeywordLine &k)
+bool detail::diagnoseRebound(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10515,7 +10570,7 @@ static bool diagnoseRebound(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseParadigm(KeywordLine &k)
+bool detail::diagnoseParadigm(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10532,7 +10587,7 @@ static bool diagnoseParadigm(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseEpic(KeywordLine &k)
+bool detail::diagnoseEpic(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -10551,7 +10606,7 @@ static bool diagnoseEpic(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseCipher(KeywordLine &k)
+bool detail::diagnoseCipher(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -10570,7 +10625,7 @@ static bool diagnoseCipher(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseDevour(KeywordLine &k)
+bool detail::diagnoseDevour(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10584,7 +10639,7 @@ static bool diagnoseDevour(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseAmplify(KeywordLine &k)
+bool detail::diagnoseAmplify(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -10605,7 +10660,7 @@ static bool diagnoseAmplify(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseBackup(KeywordLine &k)
+bool detail::diagnoseBackup(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -10628,7 +10683,7 @@ static bool diagnoseBackup(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseProtection(KeywordLine &k)
+bool detail::diagnoseProtection(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10644,7 +10699,7 @@ static bool diagnoseProtection(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseEtbCounter(KeywordLine &k)
+bool detail::diagnoseEtbCounter(KeywordLine &k)
 {
     KeywordSupport &entry = k.entry;
     const auto prefixed = [&k](const QStringList &reasons) { k.prefixed(reasons); };
@@ -10660,7 +10715,7 @@ static bool diagnoseEtbCounter(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseLevelUp(KeywordLine &k)
+bool detail::diagnoseLevelUp(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -10709,7 +10764,7 @@ static bool diagnoseLevelUp(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseScavenge(KeywordLine &k)
+bool detail::diagnoseScavenge(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -10738,7 +10793,7 @@ static bool diagnoseScavenge(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseEmbalm(KeywordLine &k)
+bool detail::diagnoseEmbalm(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -10760,7 +10815,7 @@ static bool diagnoseEmbalm(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseSpecialize(KeywordLine &k)
+bool detail::diagnoseSpecialize(KeywordLine &k)
 {
     const CardFace &face = k.face;
     KeywordSupport &entry = k.entry;
@@ -10781,7 +10836,7 @@ static bool diagnoseSpecialize(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseClass(KeywordLine &k)
+bool detail::diagnoseClass(KeywordLine &k)
 {
     const CardFace &face = k.face;
     KeywordSupport &entry = k.entry;
@@ -10795,7 +10850,7 @@ static bool diagnoseClass(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseLandwalk(KeywordLine &k)
+bool detail::diagnoseLandwalk(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10812,7 +10867,7 @@ static bool diagnoseLandwalk(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseAnnihilator(KeywordLine &k)
+bool detail::diagnoseAnnihilator(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10837,7 +10892,7 @@ static bool diagnoseAnnihilator(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseDoubleTeam(KeywordLine &k)
+bool detail::diagnoseDoubleTeam(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10853,7 +10908,7 @@ static bool diagnoseDoubleTeam(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseMyriad(KeywordLine &k)
+bool detail::diagnoseMyriad(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10870,7 +10925,7 @@ static bool diagnoseMyriad(KeywordLine &k)
     return false;
 }
 
-static bool diagnosePersist(KeywordLine &k)
+bool detail::diagnosePersist(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10886,7 +10941,7 @@ static bool diagnosePersist(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseAfterlife(KeywordLine &k)
+bool detail::diagnoseAfterlife(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10906,7 +10961,7 @@ static bool diagnoseAfterlife(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseRecover(KeywordLine &k)
+bool detail::diagnoseRecover(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -10934,7 +10989,7 @@ static bool diagnoseRecover(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseUmbraArmor(KeywordLine &k)
+bool detail::diagnoseUmbraArmor(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -10947,7 +11002,7 @@ static bool diagnoseUmbraArmor(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseRiot(KeywordLine &k)
+bool detail::diagnoseRiot(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -10976,7 +11031,7 @@ static bool diagnoseRiot(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseTribute(KeywordLine &k)
+bool detail::diagnoseTribute(KeywordLine &k)
 {
     const CardFace &face = k.face;
     KeywordSupport &entry = k.entry;
@@ -11004,7 +11059,7 @@ static bool diagnoseTribute(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseUnleash(KeywordLine &k)
+bool detail::diagnoseUnleash(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -11033,7 +11088,7 @@ static bool diagnoseUnleash(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseHideaway(KeywordLine &k)
+bool detail::diagnoseHideaway(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -11053,7 +11108,7 @@ static bool diagnoseHideaway(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseHaunt(KeywordLine &k)
+bool detail::diagnoseHaunt(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -11078,7 +11133,7 @@ static bool diagnoseHaunt(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseIngest(KeywordLine &k)
+bool detail::diagnoseIngest(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -11096,7 +11151,7 @@ static bool diagnoseIngest(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseEvolve(KeywordLine &k)
+bool detail::diagnoseEvolve(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -11114,7 +11169,7 @@ static bool diagnoseEvolve(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseBloodthirst(KeywordLine &k)
+bool detail::diagnoseBloodthirst(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -11173,7 +11228,7 @@ static bool diagnoseBloodthirst(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseModular(KeywordLine &k)
+bool detail::diagnoseModular(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -11215,7 +11270,7 @@ static bool diagnoseModular(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseCastForCost(KeywordLine &k)
+bool detail::diagnoseCastForCost(KeywordLine &k)
 {
     const CardFace &face = k.face;
     KeywordSupport &entry = k.entry;
@@ -11228,7 +11283,7 @@ static bool diagnoseCastForCost(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseEncore(KeywordLine &k)
+bool detail::diagnoseEncore(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -11247,7 +11302,7 @@ static bool diagnoseEncore(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseAlternateAdditionalCost(KeywordLine &k)
+bool detail::diagnoseAlternateAdditionalCost(KeywordLine &k)
 {
     const CardFace &face = k.face;
     KeywordSupport &entry = k.entry;
@@ -11262,7 +11317,7 @@ static bool diagnoseAlternateAdditionalCost(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseMayFlashSac(KeywordLine &k)
+bool detail::diagnoseMayFlashSac(KeywordLine &k)
 {
     KeywordSupport &entry = k.entry;
     if (entry.family == QLatin1String("MayFlashSac")) {
@@ -11273,7 +11328,7 @@ static bool diagnoseMayFlashSac(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseMayFlashCost(KeywordLine &k)
+bool detail::diagnoseMayFlashCost(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -11288,7 +11343,7 @@ static bool diagnoseMayFlashCost(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseCompleated(KeywordLine &k)
+bool detail::diagnoseCompleated(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -11301,7 +11356,7 @@ static bool diagnoseCompleated(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseCombatText(KeywordLine &k)
+bool detail::diagnoseCombatText(KeywordLine &k)
 {
     const CardFace &face = k.face;
     const QString &line = k.line;
@@ -11319,7 +11374,7 @@ static bool diagnoseCombatText(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseAscend(KeywordLine &k)
+bool detail::diagnoseAscend(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -11331,7 +11386,7 @@ static bool diagnoseAscend(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseCompanion(KeywordLine &k)
+bool detail::diagnoseCompanion(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -11350,7 +11405,7 @@ static bool diagnoseCompanion(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseBargain(KeywordLine &k)
+bool detail::diagnoseBargain(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -11367,7 +11422,7 @@ static bool diagnoseBargain(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseCasualty(KeywordLine &k)
+bool detail::diagnoseCasualty(KeywordLine &k)
 {
     const CardFace &face = k.face;
     KeywordSupport &entry = k.entry;
@@ -11383,7 +11438,7 @@ static bool diagnoseCasualty(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseTeamwork(KeywordLine &k)
+bool detail::diagnoseTeamwork(KeywordLine &k)
 {
     const CardFace &face = k.face;
     KeywordSupport &entry = k.entry;
@@ -11399,7 +11454,7 @@ static bool diagnoseTeamwork(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseDredge(KeywordLine &k)
+bool detail::diagnoseDredge(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -11419,7 +11474,7 @@ static bool diagnoseDredge(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseAssist(KeywordLine &k)
+bool detail::diagnoseAssist(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -11435,7 +11490,7 @@ static bool diagnoseAssist(KeywordLine &k)
     return false;
 }
 
-static bool diagnoseSpree(KeywordLine &k)
+bool detail::diagnoseSpree(KeywordLine &k)
 {
     const QString &line = k.line;
     KeywordSupport &entry = k.entry;
@@ -11471,132 +11526,6 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         out.append(entry);
     }
 }
-
-namespace detail
-{
-
-QList<KeywordCheck> keywordChecks()
-{
-    return {
-        {"Enchant", {QStringLiteral("Enchant")}, &diagnoseEnchant},
-        {"EquipShape", {QStringLiteral("Equip")}, &diagnoseEquipShape},
-        {"Equip", {QStringLiteral("Equip")}, &diagnoseEquip},
-        {"Morph", {QStringLiteral("Morph"), QStringLiteral("Megamorph"), QStringLiteral("Disguise")}, &diagnoseMorph},
-        {"AltCast", {}, &diagnoseAltCast},
-        {"ETBReplacement", {QStringLiteral("ETBReplacement")}, &diagnoseETBReplacement},
-        {"EtbOtherCounter", {}, &diagnoseEtbOtherCounter},
-        {"EtbPrepared", {}, &diagnoseEtbPrepared},
-        {"EtbChoose", {}, &diagnoseEtbChoose},
-        {"Evoke", {QStringLiteral("Evoke")}, &diagnoseEvoke},
-        {"Overload", {QStringLiteral("Overload")}, &diagnoseOverload},
-        {"Awaken", {QStringLiteral("Awaken")}, &diagnoseAwaken},
-        {"Exploit", {QStringLiteral("Exploit")}, &diagnoseExploit},
-        {"Fabricate", {QStringLiteral("Fabricate")}, &diagnoseFabricate},
-        {"Champion", {QStringLiteral("Champion")}, &diagnoseChampion},
-        {"CumulativeUpkeep", {QStringLiteral("Cumulative upkeep")}, &diagnoseCumulativeUpkeep},
-        {"Echo", {QStringLiteral("Echo")}, &diagnoseEcho},
-        {"Vanishing", {QStringLiteral("Vanishing"), QStringLiteral("Fading")}, &diagnoseVanishing},
-        {"Affinity", {QStringLiteral("Affinity")}, &diagnoseAffinity},
-        {"Undaunted", {QStringLiteral("Undaunted")}, &diagnoseUndaunted},
-        {"Convoke", {QStringLiteral("Convoke")}, &diagnoseConvoke},
-        {"Suspend", {QStringLiteral("Suspend")}, &diagnoseSuspend},
-        {"Reconfigure", {QStringLiteral("Reconfigure")}, &diagnoseReconfigure},
-        {"Ninjutsu", {QStringLiteral("Ninjutsu")}, &diagnoseNinjutsu},
-        {"Replicate", {QStringLiteral("Replicate")}, &diagnoseReplicate},
-        {"RepeatedCost", {QStringLiteral("RepeatedCost")}, &diagnoseRepeatedCost},
-        {"AnnouncedCost", {QStringLiteral("AnnouncedCost")}, &diagnoseAnnouncedCost},
-        {"Storm", {QStringLiteral("Storm"), QStringLiteral("Gravestorm")}, &diagnoseStorm},
-        {"Demonstrate", {QStringLiteral("Demonstrate")}, &diagnoseDemonstrate},
-        {"Devoid", {QStringLiteral("Devoid")}, &diagnoseDevoid},
-        {"Mobilize", {QStringLiteral("Mobilize")}, &diagnoseMobilize},
-        {"StickerSheet", {QStringLiteral("StickerSheet")}, &diagnoseStickerSheet},
-        {"RollAdjust", {}, &diagnoseRollAdjust},
-        {"Firebending", {QStringLiteral("Firebending")}, &diagnoseFirebending},
-        {"PartnerWith", {QStringLiteral("Partner with")}, &diagnosePartnerWith},
-        {"CombatSentence", {QStringLiteral("Decayed")}, &diagnoseCombatSentence},
-        {"DamageAssignmentSentence", {}, &diagnoseDamageAssignmentSentence},
-        {"Prowess", {QStringLiteral("Prowess")}, &diagnoseProwess},
-        {"Exalted", {QStringLiteral("Exalted")}, &diagnoseExalted},
-        {"Enlist", {QStringLiteral("Enlist")}, &diagnoseEnlist},
-        {"Bushido", {QStringLiteral("Bushido")}, &diagnoseBushido},
-        {"Rampage", {QStringLiteral("Rampage")}, &diagnoseRampage},
-        {"Flanking", {QStringLiteral("Flanking")}, &diagnoseFlanking},
-        {"Provoke", {QStringLiteral("Provoke")}, &diagnoseProvoke},
-        {"StartYourEngines", {QStringLiteral("Start your engines")}, &diagnoseStartYourEngines},
-        {"Crew", {QStringLiteral("Crew")}, &diagnoseCrew},
-        {"Saddle", {QStringLiteral("Saddle")}, &diagnoseSaddle},
-        {"Outlast", {QStringLiteral("Outlast")}, &diagnoseOutlast},
-        {"Ward", {QStringLiteral("Ward")}, &diagnoseWard},
-        {"Station", {QStringLiteral("Station")}, &diagnoseStation},
-        {"Craft", {QStringLiteral("Craft")}, &diagnoseCraft},
-        {"Soulbond", {QStringLiteral("Soulbond")}, &diagnoseSoulbond},
-        {"Ripple", {QStringLiteral("Ripple")}, &diagnoseRipple},
-        {"Cascade", {QStringLiteral("Cascade")}, &diagnoseCascade},
-        {"Rebound", {QStringLiteral("Rebound")}, &diagnoseRebound},
-        {"Paradigm", {QStringLiteral("Paradigm")}, &diagnoseParadigm},
-        {"Epic", {QStringLiteral("Epic")}, &diagnoseEpic},
-        {"Cipher", {QStringLiteral("Cipher")}, &diagnoseCipher},
-        {"Devour", {QStringLiteral("Devour")}, &diagnoseDevour},
-        {"Amplify", {QStringLiteral("Amplify")}, &diagnoseAmplify},
-        {"Backup", {QStringLiteral("Backup")}, &diagnoseBackup},
-        {"Protection", {QStringLiteral("Protection")}, &diagnoseProtection},
-        {"EtbCounter", {QStringLiteral("etbCounter")}, &diagnoseEtbCounter},
-        {"LevelUp",
-         {QStringLiteral("Level up"), QStringLiteral("Transmute"), QStringLiteral("Transfigure"),
-          QStringLiteral("Reinforce")},
-         &diagnoseLevelUp},
-        {"Scavenge", {QStringLiteral("Scavenge")}, &diagnoseScavenge},
-        {"Embalm", {QStringLiteral("Embalm"), QStringLiteral("Eternalize")}, &diagnoseEmbalm},
-        {"Specialize", {QStringLiteral("Specialize")}, &diagnoseSpecialize},
-        {"Class", {QStringLiteral("Class")}, &diagnoseClass},
-        {"Landwalk", {QStringLiteral("Landwalk")}, &diagnoseLandwalk},
-        {"Annihilator",
-         {QStringLiteral("Annihilator"), QStringLiteral("Afflict"), QStringLiteral("Battle cry"),
-          QStringLiteral("Dethrone"), QStringLiteral("Melee"), QStringLiteral("Mentor"), QStringLiteral("Training")},
-         &diagnoseAnnihilator},
-        {"DoubleTeam", {QStringLiteral("Double team")}, &diagnoseDoubleTeam},
-        {"Myriad", {QStringLiteral("Myriad")}, &diagnoseMyriad},
-        {"Persist", {QStringLiteral("Persist"), QStringLiteral("Undying")}, &diagnosePersist},
-        {"Afterlife", {QStringLiteral("Afterlife"), QStringLiteral("Soulshift")}, &diagnoseAfterlife},
-        {"Recover", {QStringLiteral("Recover")}, &diagnoseRecover},
-        {"UmbraArmor", {QStringLiteral("Umbra armor")}, &diagnoseUmbraArmor},
-        {"Riot", {QStringLiteral("Riot")}, &diagnoseRiot},
-        {"Tribute", {QStringLiteral("Tribute")}, &diagnoseTribute},
-        {"Unleash", {QStringLiteral("Unleash")}, &diagnoseUnleash},
-        {"Hideaway", {QStringLiteral("Hideaway")}, &diagnoseHideaway},
-        {"Haunt", {QStringLiteral("Haunt")}, &diagnoseHaunt},
-        {"Ingest", {QStringLiteral("Ingest"), QStringLiteral("Increment"), QStringLiteral("Extort")}, &diagnoseIngest},
-        {"Evolve",
-         {QStringLiteral("Evolve"), QStringLiteral("Job select"), QStringLiteral("For Mirrodin")},
-         &diagnoseEvolve},
-        {"Bloodthirst",
-         {QStringLiteral("Bloodthirst"), QStringLiteral("Sunburst"), QStringLiteral("Ravenous")},
-         &diagnoseBloodthirst},
-        {"Modular", {QStringLiteral("Modular"), QStringLiteral("Graft")}, &diagnoseModular},
-        {"CastForCost",
-         {QStringLiteral("Bestow"), QStringLiteral("Blitz"), QStringLiteral("Dash"), QStringLiteral("Emerge"),
-          QStringLiteral("Freerunning"), QStringLiteral("Impending"), QStringLiteral("Mutate"),
-          QStringLiteral("Prototype"), QStringLiteral("Spectacle"), QStringLiteral("Warp"),
-          QStringLiteral("Web-slinging")},
-         &diagnoseCastForCost},
-        {"Encore", {QStringLiteral("Encore")}, &diagnoseEncore},
-        {"AlternateAdditionalCost", {QStringLiteral("AlternateAdditionalCost")}, &diagnoseAlternateAdditionalCost},
-        {"MayFlashSac", {QStringLiteral("MayFlashSac")}, &diagnoseMayFlashSac},
-        {"MayFlashCost", {QStringLiteral("MayFlashCost")}, &diagnoseMayFlashCost},
-        {"Compleated", {QStringLiteral("Compleated"), QStringLiteral("Storied")}, &diagnoseCompleated},
-        {"CombatText", {}, &diagnoseCombatText},
-        {"Ascend", {QStringLiteral("Ascend")}, &diagnoseAscend},
-        {"Companion", {QStringLiteral("Companion")}, &diagnoseCompanion},
-        {"Bargain", {QStringLiteral("Bargain")}, &diagnoseBargain},
-        {"Casualty", {QStringLiteral("Casualty")}, &diagnoseCasualty},
-        {"Teamwork", {QStringLiteral("Teamwork")}, &diagnoseTeamwork},
-        {"Dredge", {QStringLiteral("Dredge")}, &diagnoseDredge},
-        {"Assist", {QStringLiteral("Assist")}, &diagnoseAssist},
-        {"Spree", {QStringLiteral("Spree"), QStringLiteral("Tiered")}, &diagnoseSpree},
-    };
-}
-
-} // namespace detail
 
 /// Static lines that are provably disjoint from enters-the-battlefield replacements/counters/choices
 /// (e.g. granting an activated/triggered ability like Station$ 12 | AddAbility$, or spell/combat/hand/land statics).
@@ -11837,7 +11766,7 @@ FaceSupport checkSupport(const CardFace &face)
                 }
                 // ActivationZone$ is checked when it activates, and a whole-number ActivationLimit$ and a
                 // True/False SorcerySpeed$ are read there too.
-                if (a.has(QStringLiteral("ActivationZone"))) {
+                if (activationZonesReadable(a.param(QStringLiteral("ActivationZone")))) {
                     readKeys.insert(QStringLiteral("ActivationZone"));
                 }
                 if (restriction.limit > 0) {
@@ -11875,6 +11804,7 @@ FaceSupport checkSupport(const CardFace &face)
                 dropUnreadActivationReasons(a, restrictionReasons);
             }
             entry.reasons.append(restrictionReasons);
+            entry.reasons.removeDuplicates();
         }
         entry.supported = entry.reasons.isEmpty() && !result.abilitiesVetoed;
         result.abilities.append(entry);

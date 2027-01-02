@@ -1088,6 +1088,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
                     mana.unsupported << QStringLiteral("valid:") + part;
                 }
                 mana.addsKeywordsValidText = valid;
+                mana.addsKeywordsSelector = selector;
             }
         }
     }
@@ -1592,9 +1593,11 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability,
         // A Station line's AddStaticAbility$ is AbilityGrant's to judge.
         const bool stationGrant =
             param.first == QLatin1String("AddStaticAbility") && ability.has(QStringLiteral("Station"));
+        const bool removeLandTypes = param.first == QLatin1String("RemoveLandTypes") && allowRemoveLandTypes &&
+                                     TypeGrant::removesLandTypesOf(ability);
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first, ability) && !stationGrant && !TypeRemoval::isKey(param.first) &&
-            !(param.first == QLatin1String("SetName") && NameStatic::parse(ability).supported)) {
+            !removeLandTypes && !(param.first == QLatin1String("SetName") && NameStatic::parse(ability).supported)) {
             result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }

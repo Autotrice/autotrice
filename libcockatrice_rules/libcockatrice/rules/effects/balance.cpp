@@ -2,10 +2,35 @@
 
 #include "../check_context.h"
 #include "../effect_registry.h"
-#include "../valid_selector.h"
+#include "balance_spec.h"
+#include "effect_spec_cache.h"
 
 namespace rules
 {
+
+BalanceSpec BalanceSpec::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+{
+    BalanceSpec spec;
+    spec.hasZone = ability.has(QStringLiteral("Zone"));
+    if (spec.hasZone) {
+        spec.zone =
+            ability.param(QStringLiteral("Zone")).trimmed() == QLatin1String("Hand") ? Zone::Hand : Zone::Invalid;
+    }
+    spec.hasValid = ability.has(QStringLiteral("Valid"));
+    if (spec.hasValid && spec.zone != Zone::Hand) {
+        spec.validRaw = ability.param(QStringLiteral("Valid")).trimmed();
+        spec.validSelector = ValidSelector::parseWithSVars(spec.validRaw, svars);
+    }
+    return spec;
+}
+
+std::shared_ptr<const BalanceSpec> BalanceSpec::cached(const ScriptAbility &link, const QMap<QString, QString> *svars)
+{
+    return detail::cachedLinkSpecWithSVars<BalanceSpec>(
+        link, svars, false, [](const ScriptAbility &ability, const QMap<QString, QString> *map, bool) {
+            return BalanceSpec::parse(ability, map);
+        });
+}
 
 namespace
 {
@@ -16,16 +41,18 @@ QStringList checkBalance(const ScriptAbility &ability, bool playerChosen, const 
 {
     static const QSet<QString> allowed = {QStringLiteral("Valid"), QStringLiteral("Zone")};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
-    const bool hasValid = ability.has(QStringLiteral("Valid"));
-    const bool hasZone = ability.has(QStringLiteral("Zone"));
-    if (hasZone && (ability.param(QStringLiteral("Zone")).trimmed() != QLatin1String("Hand") || hasValid)) {
+    const std::shared_ptr<const BalanceSpec> spec = BalanceSpec::cached(ability, svars);
+    if (spec->hasZone && (spec->zone != BalanceSpec::Zone::Hand || spec->hasValid)) {
         reasons.append(QStringLiteral("param:Balance.Zone"));
     }
-    if (!hasValid && !hasZone) {
+    if (!spec->hasValid && !spec->hasZone) {
         reasons.append(QStringLiteral("param:Balance.Valid")); // no set named: nothing to balance
     }
-    if (hasValid) {
-        const ValidSelector selector = ValidSelector::parseWithSVars(ability.param(QStringLiteral("Valid")), svars);
+    if (spec->hasValid) {
+        const ValidSelector selector =
+            spec->zone == BalanceSpec::Zone::Hand
+                ? ValidSelector::parseWithSVars(ability.param(QStringLiteral("Valid")), svars)
+                : spec->validSelector;
         for (const QString &part : selector.unsupported) {
             reasons.append(QStringLiteral("valid:") + part);
         }

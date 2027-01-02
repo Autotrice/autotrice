@@ -115,10 +115,10 @@ struct ColorStatic
     bool cdaBattlefieldOnly = false; ///< defining static restricted to `EffectZone$ Battlefield`
     /// non-defining `EffectZone$ All` on `Affected$ Card.Self`: the card has the colour in every zone (CR 113.6b)
     bool selfAllZones = false;
-    bool all = false;                ///< `All`: every colour
-    bool chosen = false;             ///< `ChosenColor`: the colour the source chose
-    QStringList colors;              ///< `White`, `Blue`, ... ; empty (and no all / chosen) means colourless
-    AffectedZones zones;             ///< `AffectedZone$`: the zones the line applies in (Battlefield by default)
+    bool all = false;    ///< `All`: every colour
+    bool chosen = false; ///< `ChosenColor`: the colour the source chose
+    QStringList colors;  ///< `White`, `Blue`, ... ; empty (and no all / chosen) means colourless
+    AffectedZones zones; ///< `AffectedZone$`: the zones the line applies in (Battlefield by default)
     ValidSelector affected;
     StaticCondition condition;
     QStringList unsupported; ///< why the server can't apply it (`color:Foo`, `selector:...`, `param:Condition`)
@@ -133,6 +133,24 @@ struct ColorStatic
     }
 
     static ColorStatic parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
+};
+
+/**
+ * ADD-COLOR-STATIC: the layer 5 additive half of a Continuous line, `AddColor$ Blue & Red | All | ChosenColor`
+ * (the affected cards gain those colours in addition to their own).
+ */
+struct AddColorStatic
+{
+    bool present = false;
+    bool supported = false;
+    bool all = false;
+    bool chosen = false;
+    QStringList colors;
+    AffectedZones zones;
+    ValidSelector affected;
+    StaticCondition condition;
+
+    static AddColorStatic parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 
 } // namespace rules

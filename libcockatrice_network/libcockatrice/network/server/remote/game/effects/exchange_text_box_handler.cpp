@@ -20,7 +20,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/link_specs/exchange_text_box_link_spec.h>
+#include <libcockatrice/rules/effects/exchange_text_box_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -111,7 +111,7 @@ public:
             return {}; // with fewer than two creatures there is nothing to exchange
         }
         const bool lastsWithSource =
-            rules::ExchangeTextBoxLinkSpec(link).duration().trimmed() == QLatin1String("AsLongAsInPlay");
+            rules::ExchangeTextBoxSpec::cached(link)->duration == rules::ExchangeTextBoxSpec::Duration::AsLongAsInPlay;
         Server_Card *source = ctx.sourcePermanent;
         if (lastsWithSource && (!serverrules::onBattlefield(source) || (ctx.leaving(source)))) {
             return {}; // the source left already: "for as long as" it remains is over

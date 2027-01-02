@@ -667,7 +667,7 @@ CombatRestriction CombatRestriction::parseImpl(const ScriptAbility &ability, con
         allowed.insert(QStringLiteral("UnlessDefender"));
         result.defenderNotNearestChosen =
             rest.param(QStringLiteral("DefenderNotNearestToYouInChosenDirection")).trimmed() == QLatin1String("True");
-        if (svars && result.defenderNotNearestChosen) {
+        if (svars && result.defenderNotNearestChosen && !result.alsoCantBlock) {
             // A face's own static (not an Effect's) can read the direction its permanent chose as it entered; the
             // caller checks the face has that choice.
             allowed.insert(QStringLiteral("DefenderNotNearestToYouInChosenDirection"));
