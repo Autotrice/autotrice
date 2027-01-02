@@ -15,8 +15,8 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effects/tap_untap_all_spec.h>
 #include <libcockatrice/rules/gap_report.h>
-#include <libcockatrice/rules/link_specs/tap_untap_all_link_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -116,8 +116,10 @@ public:
         if (ctx.targeted && (!ctx.targetPlayer || ctx.targets.size() != 1 || ctx.targetCard)) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
-        bool tap = link.api != QLatin1String("UntapAll");
-        if (link.api == QLatin1String("TapOrUntapAll") || link.api == QLatin1String("TaporUntapAll")) {
+        const std::shared_ptr<const rules::TapUntapAllSpec> tapSpec =
+            rules::TapUntapAllSpec::cached(link, ctx.svars, true);
+        bool tap = tapSpec->kind != rules::TapUntapAllSpec::Kind::UntapAll;
+        if (tapSpec->isTapOrUntapAll()) {
             // The caster picks the direction once, for every permanent; the answer is a prompt.
             const PromptSpec prompt =
                 twoOptionPrompt(PromptSpec::PickMode, ctx.caster ? ctx.caster->getPlayerId() : -1,
@@ -131,14 +133,15 @@ public:
         }
         // RememberTapped$ / RememberUntapped$: the permanents this link changes are remembered for the links after it.
         const QString rememberKey = tap ? QStringLiteral("RememberTapped") : QStringLiteral("RememberUntapped");
-        const bool remember = rules::TapUntapAllLinkSpec(link).named(rememberKey).trimmed() == QLatin1String("True");
-        if (rules::TapUntapAllLinkSpec(link).hasNamed(rememberKey) && (!remember || !ctx.remembered)) {
+        const rules::ScriptAbility::FlagState rememberState = tap ? tapSpec->rememberTapped : tapSpec->rememberUntapped;
+        const bool remember = rememberState == rules::ScriptAbility::FlagState::True;
+        if (rememberState != rules::ScriptAbility::FlagState::Absent && (!remember || !ctx.remembered)) {
             return QStringLiteral("%1 %2 is not resolved by the server yet").arg(link.api, rememberKey);
         }
         QList<Server_Card *> toRemember;
-        const QString valid = rules::TapUntapAllLinkSpec(link).validCards();
+        const QString valid = tapSpec->validCardsRaw;
         // SELX: the selector's X, Y or named-value stat test is bound from this resolve's SVars before matching.
-        rules::ValidSelector selector = rules::ValidSelector::parseWithSVars(valid, ctx.svars, true);
+        rules::ValidSelector selector = tapSpec->validCards;
         if (!selector.isSupported()) {
             return QStringLiteral("this selector can't be read; resolve it by hand");
         }
@@ -149,7 +152,7 @@ public:
         // controller; Sands of Time: the upkeep's player), read through the shared player resolver. It replaces the
         // arrow restriction: Reins of Power names the target and the caster.
         QList<Server_Player *> acting;
-        const QString definedWho = rules::TapUntapAllLinkSpec(link).defined().trimmed();
+        const QString definedWho = tapSpec->defined;
         if (!definedWho.isEmpty()) {
             if (!ctx.definedPlayers) {
                 return QStringLiteral("%1 for %2 is not resolved by the server yet").arg(link.api, definedWho);
