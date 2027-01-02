@@ -9841,7 +9841,9 @@ std::optional<CostPayResult> CostPayer::totalCost(PayWork &work) const
         }
     }
     constexpr int kMaxX = 1000000;
-    // Any X in a cost part (counters, cards, permanents or life) is announced by the payer the same way as
+    // An `XColor$` X becomes one shard per mana (Cost::withX), so it is bounded far lower.
+    constexpr int kMaxRestrictedX = 1000;
+    // X-PAID: any X in a cost part (counters, cards, permanents or life) is announced by the payer the same way as
     // mana X (CR 601.2b), and the payment records it with setXPaid. A `Sac<X/...>` "any number" cost still takes its
     // X from the cards picked when the payer sent no x (Plumb the Forbidden, Sword of the Ages); every other X part
     // needs the announced X.
@@ -9883,6 +9885,9 @@ std::optional<CostPayResult> CostPayer::totalCost(PayWork &work) const
         if (cost.mana.xCount() > 0) {
             maxX = qMin(maxX, kMaxX / cost.mana.xCount());
         }
+        if (!rules::ManaLinkSpec(spellAbility).xColor().isEmpty()) {
+            maxX = qMin(maxX, kMaxRestrictedX);
+        }
         if (lifeXParts > 0) {
             // `PayLife<X>`: X is paid as life, so it is 0 up to the life the player can pay (CR 119.4).
             maxX = qMin(maxX, serverrules::payableLife(player, lifeCause) / lifeXParts);
@@ -9907,7 +9912,8 @@ std::optional<CostPayResult> CostPayer::totalCost(PayWork &work) const
         if (request.x < cost.xMin) {
             return refusedPayment(result, QStringLiteral("X must be at least %1").arg(cost.xMin));
         }
-        // The payer chose X, so every X in the cost is that amount.
+        // X-PAID: the payer chose X, so every X in the cost is that amount. `XColor$` holds that mana to its colours.
+        cost.xColors = rules::xColorLetters(rules::ManaLinkSpec(spellAbility).xColor());
         cost = cost.withX(request.x);
         for (rules::CostModifier &mod : changes.modifiers) {
             if (!mod.xPartsAreAnnounced) {
@@ -10124,7 +10130,7 @@ std::optional<CostPayResult> CostPayer::totalCost(PayWork &work) const
                     }
                     int offeredPower = 0;
                     if (pick.anyCount  ? (!totalPowerOf(*library, candidates, candidateIds, offeredPower) ||
-                                         offeredPower < pick.minTotalPower)
+                                          offeredPower < pick.minTotalPower)
                         : pick.countsX ? false
                                        : candidates.size() < pick.count) {
                         result.optionalCostGone = result.optionalCostCharged && !neededForMana;
@@ -10160,8 +10166,8 @@ std::optional<CostPayResult> CostPayer::totalCost(PayWork &work) const
                         altNeeded.anyNumber = pick.countsX;
                         altNeeded.text =
                             QStringLiteral("Choose %1 card(s) to %2 for %3")
-                                .arg(pick.anyCount ? QStringLiteral("creatures with total power %1 or more")
-                                                         .arg(pick.minTotalPower)
+                                .arg(pick.anyCount  ? QStringLiteral("creatures with total power %1 or more")
+                                                          .arg(pick.minTotalPower)
                                      : pick.countsX ? QStringLiteral("any number of")
                                                     : QString::number(pick.count))
                                 .arg(pick.kind == rules::AltCostPick::Discard  ? QStringLiteral("discard")

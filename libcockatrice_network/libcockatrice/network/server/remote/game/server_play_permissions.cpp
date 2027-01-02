@@ -138,22 +138,16 @@ QString zoneNameFor(const QString &affectedZone)
 /// Whether a permission's AffectedZone$ (one word or a list) covers @p zoneName, the zone a card is cast from.
 bool permissionCoversZone(const rules::PlayPermissionStatic &spec, const QString &zoneName)
 {
-    if (zoneName == ZoneNames::GRAVE) {
-        return spec.coversZone(QStringLiteral("Graveyard"));
-    }
-    if (zoneName == ZoneNames::EXILE) {
-        return spec.coversZone(QStringLiteral("Exile"));
-    }
-    if (zoneName == ZoneNames::DECK) {
-        return spec.coversZone(QStringLiteral("Library"));
-    }
+    // Only the five off-battlefield zones from which a play permission lets a card be cast.
     if (zoneName == ZoneNames::SIDEBOARD) {
+        // rules::forgeWordOf intentionally returns empty for the sideboard.
         return spec.coversZone(QStringLiteral("Sideboard"));
     }
-    if (zoneName == ZoneNames::HAND) {
-        return spec.coversZone(QStringLiteral("Hand"));
+    if (zoneName != ZoneNames::GRAVE && zoneName != ZoneNames::EXILE && zoneName != ZoneNames::DECK &&
+        zoneName != ZoneNames::HAND) {
+        return false;
     }
-    return false;
+    return spec.coversZone(rules::forgeWordOf(zoneName));
 }
 
 const Server_Card *findCard(Server_Game *game, int playerId, const QString &zone, int cardId)

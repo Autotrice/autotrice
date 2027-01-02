@@ -31,11 +31,8 @@ struct CheckResult;
  */
 struct EffectCheck
 {
-    /// When set and false for a link, check doesn't cover it: linkParams judges the link and the resolver's own arm
-    /// handles it. Lets a family take over only part of an API (RemoveCounter with a kind pick).
-    std::function<bool(const ScriptAbility &ability)> coversLink;
-    /// The parameters the generic readers understand for a link check doesn't cover (every link, when check is
-    /// unset). checkAbilityLink() refuses any other parameter.
+    /// The parameters the generic readers understand when check is unset. checkAbilityLink() refuses any other
+    /// parameter.
     std::optional<QSet<QString>> linkParams;
     /// Adds to @p out the reasons one link with this API can't be automated; adds nothing when it can. Replaces
     /// the built-in parameter and target checks for the API; checkLinkParams() covers the common parameters.
@@ -111,6 +108,11 @@ QStringList checkLinkParams(const ScriptAbility &ability,
                             const QSet<QString> &allowed,
                             bool playerChosen,
                             const QMap<QString, QString> *svars = nullptr);
+
+/// The generic parameter and target checks (checkParams(), checkTargets() and the `!TriggeredActivator` trigger
+/// check) for an API whose single check() handles specialized forms and delegates the rest to the shared readers.
+/// Reasons are raised directly because @p context already supplies SVars, trigger scope and parent target state.
+void checkGenericLink(const CheckContext &context, const QSet<QString> &allowed, CheckResult &out);
 
 /// Why a trigger line (the value of an SVar a `Triggers$` list names, or a `T:` line) can't be offered and run on
 /// @p face, whose `svars` hold its Execute$ chain. Empty when it can. Used by the Effect-with-triggers check.

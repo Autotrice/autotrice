@@ -12,7 +12,6 @@ using namespace rules;
 namespace
 {
 using rules_test::supported;
-} // namespace
 
 QStringList reasons(const char *ability)
 {
@@ -21,6 +20,7 @@ QStringList reasons(const char *ability)
     const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
     return s.abilities.isEmpty() ? QStringList() : s.abilities[0].reasons;
 }
+} // namespace
 
 TEST(TargetsNoneRearrangeSpecTest, NoSubjectRearrangeDefaultsToYou)
 {
