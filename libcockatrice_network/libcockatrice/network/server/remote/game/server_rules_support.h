@@ -594,14 +594,7 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
 std::optional<int> commanderCastCount(const Server_Player *player);
 
 /// What counts and conditions can see from @p source's side of the table: the battlefield, graveyards and
-/// hand sizes. Face-down permanents carry no types.
-rules::BoardView buildBoard(const QList<Server_Player *> &players,
-                            const rules::CardScriptLibrary &library,
-                            const Server_Player *controller,
-                            const Server_Card *source,
-                            bool typesMutable);
-
-/// Same as buildBoard(), returning a shared pointer reused from the active BoardEvalCache when available.
+/// hand sizes. Face-down permanents carry no types. Reuses the active BoardEvalCache when available.
 /// When @p includeKeywords is false, battlefield facts carry printed keywords only (useful for gates that never
 /// inspect keywords).
 std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Player *> &players,

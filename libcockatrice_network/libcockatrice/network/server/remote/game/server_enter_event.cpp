@@ -43,6 +43,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
+#include <libcockatrice/rules/board_overlay.h>
 #include <libcockatrice/rules/cant_attach.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
@@ -1083,13 +1084,13 @@ bool selfEnterConditionHolds(const rules::ReplacementSpec::EnterTapped &et,
                 }
                 return false;
             }
-            rules::BoardView board = serverrules::buildBoard(live, library, controller, card,
-                                                             serverrules::anyTypeChangingStatic(live, library));
-            board.yourTurn = activePlayerId == controller->getPlayerId();
-            board.yourTurns = game->turn().getTurnsTaken(controller->getPlayerId());
-            board.startingPlayer = game->getStartingPlayer() == controller->getPlayerId();
+            rules::BoardOverlay board(serverrules::buildBoardShared(live, library, controller, card,
+                                                                    serverrules::anyTypeChangingStatic(live, library)));
+            board.setYourTurn(activePlayerId == controller->getPlayerId());
+            board.setYourTurns(game->turn().getTurnsTaken(controller->getPlayerId()));
+            board.setStartingPlayer(game->getStartingPlayer() == controller->getPlayerId());
             if (card->getXPaid() >= 0) {
-                board.xPaid = card->getXPaid();
+                board.setXPaid(card->getXPaid());
             }
             const rules::CountExpr expr = rules::CountExpr::parseAmount(face.svars.value(et.checkSvar), face.svars);
             const std::optional<int> value = expr.evaluate(board);

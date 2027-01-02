@@ -125,10 +125,9 @@ bool cantBeRegenerated(Server_Game *game,
             }
         }
         if (spec.condition.conditional) {
-            rules::BoardView board = serverrules::buildBoard(players, library, controller, source,
-                                                             serverrules::anyTypeChangingStatic(players, library));
-            board.yourTurn = game->turn().getActivePlayer() == controller->getPlayerId();
-            if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
+            const std::shared_ptr<const rules::BoardView> board = serverrules::buildBoardSharedForGame(
+                game, players, library, controller, source, serverrules::anyTypeChangingStatic(players, library));
+            if (spec.condition.evaluate(spec.condition.measure(*board, face->svars)) != rules::Match::Yes) {
                 return false;
             }
         }

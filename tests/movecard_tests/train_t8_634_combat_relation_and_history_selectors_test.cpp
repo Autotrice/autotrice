@@ -191,10 +191,10 @@ TEST_F(T8634Test, IsGoadedStaysFirmAcrossCachedReadsAndWithoutAGoadStatic)
     // Cached reads (a board build, then repeated fact reads) keep the answer a firm Yes: a later read of an
     // already-cached card must not reset it, and a nested fill must not leave a partial answer in the cache.
     serverrules::BoardEvalScope scope(game, server.library);
-    const rules::BoardView board =
-        serverrules::buildBoard({players[0], players[1], players[2]}, server.library, players[0], nullptr, false);
+    const auto board =
+        serverrules::buildBoardShared({players[0], players[1], players[2]}, server.library, players[0], nullptr, false);
     int yes = 0;
-    for (const rules::CardFacts &facts : board.battlefield) {
+    for (const rules::CardFacts &facts : board->battlefield) {
         yes += sel.matches(facts) == rules::Match::Yes;
     }
     EXPECT_EQ(yes, 1);
@@ -217,10 +217,10 @@ TEST_F(T8634Test, DealtDamageToYouReadWithoutASource)
     history->damageEvents.append(event);
     game->restoreTurnHistory(history, game->getTurnHistoryEpoch());
     const auto sel = rules::ValidSelector::parse("Creature.dealtDamageToYouThisTurn");
-    const rules::BoardView board =
-        serverrules::buildBoard({players[0], players[1], players[2]}, server.library, players[0], nullptr, false);
+    const auto board =
+        serverrules::buildBoardShared({players[0], players[1], players[2]}, server.library, players[0], nullptr, false);
     int yes = 0, no = 0;
-    for (const rules::CardFacts &facts : board.battlefield) {
+    for (const rules::CardFacts &facts : board->battlefield) {
         const rules::Match m = sel.matches(facts);
         yes += m == rules::Match::Yes;
         no += m == rules::Match::No;

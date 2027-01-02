@@ -14,6 +14,7 @@
 
 #include <QSet>
 #include <libcockatrice/rules/alt_cast_spec.h>
+#include <libcockatrice/rules/board_overlay.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
@@ -629,36 +630,36 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     if (!gate.named.named.isEmpty()) {
         const Server_Player *controller = ctx.caster;
         const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
-        rules::BoardView board = serverrules::buildBoard(ctx.players, *ctx.library, controller, source,
-                                                         serverrules::anyTypeChangingStatic(ctx.players, *ctx.library));
-        board.yourTurn = ctx.game && ctx.game->turn().getActivePlayer() == controller->getPlayerId();
+        rules::BoardOverlay board(serverrules::buildBoardSharedForGame(
+            ctx.game, ctx.players, *ctx.library, const_cast<Server_Player *>(controller), source,
+            serverrules::anyTypeChangingStatic(ctx.players, *ctx.library)));
         if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
-            board.yourLife = life->getCount();
+            board.setYourLife(life->getCount());
         }
         if (ctx.game) {
-            board.enduringStoryLatched = ctx.game->hasEnduringStory(controller->getPlayerId()); // Storied
+            board.setEnduringStoryLatched(ctx.game->hasEnduringStory(controller->getPlayerId())); // Storied
         }
         if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
-            board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
+            board.setTimesKicked(ctx.spell->getTimesKicked()); // recorded by CostPayer; a manual cast leaves it unknown
         }
         if (ctx.spell && ctx.spell->getAnnouncedNumber() >= 0 && !ctx.spell->isOfferedAbility() &&
-            !ctx.spell->isOfferedTrigger() && !board.chosenNumber) {
-            board.chosenNumber = ctx.spell->getAnnouncedNumber();
+            !ctx.spell->isOfferedTrigger() && !board.chosenNumber()) {
+            board.setChosenNumber(ctx.spell->getAnnouncedNumber());
         }
         if (ctx.spell && !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger()) {
-            board.announcedCounts = ctx.spell->getAnnouncedCounts();
+            board.setAnnouncedCounts(ctx.spell->getAnnouncedCounts());
         }
         if (ctx.spell && ctx.spell->getTimesCostRepeated() >= 0) {
-            board.timesCostRepeated = ctx.spell->getTimesCostRepeated();
+            board.setTimesCostRepeated(ctx.spell->getTimesCostRepeated());
         }
         if (ctx.spell && ctx.spell->getBargained() >= 0) {
-            board.bargained = ctx.spell->getBargained() > 0; // the caster's answer as it resolves
+            board.setBargained(ctx.spell->getBargained() > 0); // the caster's answer as it resolves
         }
         if (ctx.spell && ctx.spell->getZone() && ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
             !ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility()) {
             // The spell keeps its foretell epoch while it is cast, so on the stack it says whether the
             // card was foretold (CR 702.143a), which is what `Condition$ Foretold` asks; a card never foretold has -1.
-            board.foretold = ctx.spell->getForetoldEpoch() >= 0;
+            board.setForetold(ctx.spell->getForetoldEpoch() >= 0);
         }
         const QMap<QString, QString> noSvars;
         const rules::Match holds = gate.named.evaluate(gate.named.measure(board, ctx.svars ? *ctx.svars : noSvars));
@@ -1070,10 +1071,10 @@ bool typeGrantsReadable(const EffectPlanContext &ctx)
                 if (!cardType || !grant.condition.conditional) {
                     continue;
                 }
-                const rules::BoardView board =
-                    serverrules::buildBoard(ctx.players, *ctx.library, player, card,
-                                            serverrules::anyTypeChangingStatic(ctx.players, *ctx.library));
-                if (grant.condition.evaluate(grant.condition.measure(board, face->svars)) == rules::Match::Unknown) {
+                const std::shared_ptr<const rules::BoardView> board =
+                    serverrules::buildBoardShared(ctx.players, *ctx.library, player, card,
+                                                  serverrules::anyTypeChangingStatic(ctx.players, *ctx.library));
+                if (grant.condition.evaluate(grant.condition.measure(*board, face->svars)) == rules::Match::Unknown) {
                     return false;
                 }
             }

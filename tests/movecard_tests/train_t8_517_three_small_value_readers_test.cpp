@@ -574,14 +574,13 @@ TEST_F(T8517ThreeSmallValueReadersTest, TheStaticBoardListsCommandersFromEveryZo
     ASSERT_NE(putCommander(me, "Test Commander Three", ZoneNames::TABLE), nullptr);
     ASSERT_NE(putCommander(me, "Test Commander Seven", ZoneNames::COMMAND), nullptr);
     ASSERT_NE(putCommander(me, "Test Commander Four", ZoneNames::HAND), nullptr);
-    const rules::BoardView board =
-        serverrules::buildBoard({players[0], players[1]}, server.library, me, nullptr, false);
-    EXPECT_TRUE(board.ownedCommandersKnown);
-    EXPECT_EQ(board.ownedCommanders.size(), 1) << "only the commander in the hand needs carrying";
+    const auto board = serverrules::buildBoardShared({players[0], players[1]}, server.library, me, nullptr, false);
+    EXPECT_TRUE(board->ownedCommandersKnown);
+    EXPECT_EQ(board->ownedCommanders.size(), 1) << "only the commander in the hand needs carrying";
     const rules::CountExpr expr = rules::CountExpr::parseAmount(
         QStringLiteral("Count$ValidAll Card.IsCommander+YouOwn$GreatestCardManaCost"), {});
     ASSERT_TRUE(expr.isSupported());
-    EXPECT_EQ(expr.evaluate(board), 7);
+    EXPECT_EQ(expr.evaluate(*board), 7);
 }
 
 // The X of Tangleweave's static is a count, and its affected set is the equipped creature.

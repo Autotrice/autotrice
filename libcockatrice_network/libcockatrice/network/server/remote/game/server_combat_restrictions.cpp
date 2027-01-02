@@ -22,6 +22,7 @@
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/attack_restrict.h>
 #include <libcockatrice/rules/block_restrict.h>
+#include <libcockatrice/rules/board_overlay.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/combat_restriction.h>
@@ -1859,11 +1860,11 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     if (!typesMutable) {
                         typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
                     }
-                    rules::BoardView board =
-                        serverrules::buildBoard(livePlayers, library, controller, source, *typesMutable);
+                    rules::BoardOverlay board(
+                        serverrules::buildBoardShared(livePlayers, library, controller, source, *typesMutable));
                     if (const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
                         own.countersKnown) {
-                        board.sourceCounters = own.counters;
+                        board.setSourceCounters(own.counters);
                     }
                     const bool handSize =
                         costFace->svars.value(restriction.costVar).trimmed() == QLatin1String(R::HandSizeX);
@@ -2054,13 +2055,9 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                                 if (!typesMutable) {
                                     typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
                                 }
-                                rules::BoardView board =
-                                    serverrules::buildBoard(livePlayers, library, controller, source, *typesMutable);
-                                for (int i = 0; i < board.battlefield.size(); ++i) {
-                                    board.battlefield[i].defenderKnown = true;
-                                    board.battlefield[i].defenderCtrl =
-                                        board.battlefieldControllers.value(i) == attack.defenderPlayerId;
-                                }
+                                rules::BoardOverlay board(serverrules::buildBoardShared(
+                                    livePlayers, library, controller, source, *typesMutable));
+                                board.setDefenderPlayerId(attack.defenderPlayerId);
                                 const rules::CardFace *gateFace =
                                     holder.face ? holder.face : serverrules::faceOf(library, source);
                                 const rules::Match gate = restriction.condition.evaluate(restriction.condition.measure(

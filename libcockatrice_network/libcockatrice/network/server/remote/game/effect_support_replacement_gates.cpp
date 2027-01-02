@@ -36,6 +36,7 @@
 #include <QSet>
 #include <algorithm>
 #include <functional>
+#include <libcockatrice/rules/board_overlay.h>
 #include <libcockatrice/rules/cant_prevent_static.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
@@ -71,14 +72,13 @@ bool cantPreventConditionHolds(Server_Game *game,
         return false;
     }
     const QList<Server_Player *> live = serverrules::livePlayers(game);
-    rules::BoardView board =
-        serverrules::buildBoard(live, library, controller, holder, serverrules::anyTypeChangingStatic(live, library));
-    board.yourTurn = game->turn().getActivePlayer() == controller->getPlayerId();
+    rules::BoardOverlay board(serverrules::buildBoardSharedForGame(game, live, library, controller, holder,
+                                                                   serverrules::anyTypeChangingStatic(live, library)));
     if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
-        board.yourLife = life->getCount(); // buildBoard leaves it to the caller
+        board.setYourLife(life->getCount()); // buildBoardShared leaves it to the caller
     }
     if (holder && holder->getZone() && holder->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
-        board.xPaid = holder->getXPaid(); // a spell's X, read by `Count$xPaid`
+        board.setXPaid(holder->getXPaid()); // a spell's X, read by `Count$xPaid`
     }
     return spec.condition.evaluate(spec.condition.measure(board, face->svars)) == rules::Match::Yes;
 }

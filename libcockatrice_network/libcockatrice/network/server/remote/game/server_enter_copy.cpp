@@ -41,6 +41,7 @@
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/board_overlay.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
@@ -1121,7 +1122,7 @@ void exileAsEntered(Server_Game *game,
         ->execute(ges, steps);
 }
 
-rules::BoardView
+rules::BoardOverlay
 entryBoard(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *controller, Server_Card *card);
 
 std::optional<int> evaluateEtbCopyGate(Server_Game *game,
@@ -1136,20 +1137,21 @@ std::optional<int> evaluateEtbCopyGate(Server_Game *game,
 }
 
 /// The board an as-it-enters amount reads, from @p controller's side.
-rules::BoardView
+rules::BoardOverlay
 entryBoard(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *controller, Server_Card *card)
 {
     const QList<Server_Player *> all = serverrules::livePlayers(game);
-    rules::BoardView board = serverrules::buildBoard(all, library, controller, card, true);
-    board.yourTurn = game->turn().getActivePlayer() == controller->getPlayerId();
-    board.commanderCasts = serverrules::commanderCastCount(controller);
-    board.turnHistory = serverrules::turnHistoryFor(game);
-    board.viewerId = controller->getPlayerId();
+    rules::BoardOverlay board(serverrules::buildBoardSharedForGame(game, all, library, controller, card, true));
+    board.setCommanderCasts(serverrules::commanderCastCount(controller));
+    board.setTurnHistory(serverrules::turnHistoryFor(game));
+    board.setViewerId(controller->getPlayerId());
+    QList<int> opponentIds;
     for (const Server_Player *other : all) {
         if (other != controller) {
-            board.opponentIds.append(other->getPlayerId());
+            opponentIds.append(other->getPlayerId());
         }
     }
+    board.setOpponentIds(std::move(opponentIds));
     return board;
 }
 

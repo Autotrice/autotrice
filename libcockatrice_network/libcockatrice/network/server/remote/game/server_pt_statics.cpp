@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/ability_grant.h>
+#include <libcockatrice/rules/board_overlay.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
@@ -94,18 +95,7 @@ QString printedPtToRestore(const Server_Card *card, const rules::CardFace &face)
     return (card->getPT().isEmpty() || card->getPT() == face.pt) ? QString() : face.pt;
 }
 
-/// Marks which cards of @p board's graveyards belong to the chosen player (`ChosenCtrl`): a card there is its owner's.
-void markChosenGraveyard(rules::BoardView &board, int chosenPlayerId)
-{
-    for (auto *graveyard : {&board.yourGraveyard, &board.oppGraveyards}) {
-        for (rules::CardFacts &facts : *graveyard) {
-            facts.chosenPlayerKnown = facts.ownerId >= 0;
-            facts.controlledByChosenPlayer = facts.ownerId == chosenPlayerId;
-        }
-    }
-}
-
-void populateSourceBoard(rules::BoardView &board,
+void populateSourceBoard(rules::BoardOverlay &board,
                          const QList<Server_Player *> &players,
                          const rules::CardScriptLibrary &library,
                          const Server_Player *player,
@@ -116,7 +106,7 @@ void populateSourceBoard(rules::BoardView &board,
 {
     // A characteristic-defining amount may be the number the permanent keeps (the life paid as it entered).
     if (card && !card->getFaceDown() && card->getChosenNumber()) {
-        board.chosenNumber = card->getChosenNumber();
+        board.setChosenNumber(card->getChosenNumber());
     }
     if (listLibrary) {
         QList<rules::CardFacts> libraryFacts;
@@ -128,30 +118,28 @@ void populateSourceBoard(rules::BoardView &board,
                 libraryFacts.append(facts);
             }
         }
-        board.yourLibrary = libraryFacts;
+        board.setYourLibrary(std::move(libraryFacts));
     }
     if (chosenPlayerId) {
-        board.chosenPlayerId = chosenPlayerId;
-        board.chosenPlayerLeft =
-            std::none_of(players.cbegin(), players.cend(), [&chosenPlayerId](const Server_Player *other) {
-                return other->getPlayerId() == *chosenPlayerId;
-            });
-        markChosenGraveyard(board, *chosenPlayerId);
+        const bool left = std::none_of(players.cbegin(), players.cend(), [&chosenPlayerId](const Server_Player *other) {
+            return other->getPlayerId() == *chosenPlayerId;
+        });
+        board.setChosenPlayer(*chosenPlayerId, left, true);
     }
     if (const Server_Counter *life = player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
-        board.yourLife = life->getCount();
+        board.setYourLife(life->getCount());
     }
-    board.playerCount = static_cast<int>(players.size());
-    board.opponentCount =
-        static_cast<int>(players.size()) - (players.contains(const_cast<Server_Player *>(player)) ? 1 : 0);
+    board.setPlayerCount(static_cast<int>(players.size()));
+    board.setOpponentCount(static_cast<int>(players.size()) -
+                           (players.contains(const_cast<Server_Player *>(player)) ? 1 : 0));
     if (card && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-        board.sourceKey = qMakePair(card->getSerial(), card->getZoneChanges());
+        board.setSourceKey(qMakePair(card->getSerial(), card->getZoneChanges()));
     }
     if (card && !card->getFaceDown()) {
         if (!card->getChosenColor().trimmed().isEmpty()) {
             const QString c = card->getChosenColor().trimmed().toLower();
             const auto index = rules::wubrgLowerNames().indexOf(c);
-            board.chosenColor = index < 0 ? QString() : QString(rules::wubrgLetters().at(index));
+            board.setChosenColor(index < 0 ? QString() : QString(rules::wubrgLetters().at(index)));
         }
         bool countersKnown = true;
         QMap<QString, int> counters;
@@ -169,15 +157,15 @@ void populateSourceBoard(rules::BoardView &board,
             }
         }
         if (countersKnown) {
-            board.sourceCounters = std::move(counters);
+            board.setSourceCounters(std::move(counters));
         }
-        board.sourceStoredRolls = card->getStoredDice(); // Count$MaxSameStoredRolls
+        board.setSourceStoredRolls(card->getStoredDice()); // Count$MaxSameStoredRolls
         if (includeSourceFacts) {
             const rules::CardFacts own = serverrules::factsOf(library, card, true, true);
-            board.sourceCard = own;
+            board.setSourceCard(own);
             if (own.powerKnown) {
-                board.sourcePower = own.power;
-                board.sourceToughness = own.toughness;
+                board.setSourcePower(own.power);
+                board.setSourceToughness(own.toughness);
             }
         }
     }
@@ -193,8 +181,8 @@ void populateSourceBoard(rules::BoardView &board,
             remembered.append(serverrules::factsOf(
                 library, each, cardController && cardController->getPlayerId() == player->getPlayerId(), each == card));
         }
-        board.remembered = remembered;
-        board.rememberedPlayerCount = static_cast<int>(card->getRememberedPlayers().size());
+        board.setRemembered(std::move(remembered));
+        board.setRememberedPlayerCount(static_cast<int>(card->getRememberedPlayers().size()));
     }
 }
 
@@ -438,7 +426,7 @@ void recomputePtStatics(Server_Game *game,
                 const Server_Card *card = holder.card;
                 const rules::CardFace *face = holder.face;
                 Source source{card, player, {}, holder.effect, holder.timestamp};
-                std::optional<rules::BoardView> board;
+                std::optional<rules::BoardOverlay> board;
                 for (const rules::ScriptAbility &ability : holder.statics) {
                     Resolved resolved{rules::cachedPtStatic(*face, ability)};
                     resolved.known = !holder.uncertain;
@@ -477,7 +465,8 @@ void recomputePtStatics(Server_Game *game,
                     } else {
                         if (gated || needsSourceCount) {
                             if (!board) {
-                                board = serverrules::buildBoard(players, library, player, card, typesMutable);
+                                board.emplace(
+                                    serverrules::buildBoardShared(players, library, player, card, typesMutable));
                                 populateSourceBoard(*board, players, library, player, card, true, holder.chosenPlayerId,
                                                     usesLibraryCount(resolved.ptStatic));
                             }
@@ -579,12 +568,14 @@ void recomputePtStatics(Server_Game *game,
                         bool setsPower = false;
                         bool setsToughness = false;
                         bool unknown = false;
-                        std::optional<rules::BoardView> board;
+                        std::optional<rules::BoardOverlay> board;
+                        static const auto emptyBase = std::make_shared<const rules::BoardView>();
                         for (const rules::PtStatic &cda : cdas) {
                             // A gated line (`Condition$ PlayerTurn | SetPower$ X ...`) sets nothing
                             // while its gate fails, so two mutually exclusive lines don't look like a double-set.
                             if (!board && (usesCount(cda) || cda.condition.conditional)) {
-                                board = serverrules::buildBoard(players, library, player, card, typesMutable);
+                                board.emplace(
+                                    serverrules::buildBoardShared(players, library, player, card, typesMutable));
                                 const int cdaChosen = card->getChosenPlayerId();
                                 bool listLibrary = false;
                                 for (const rules::PtStatic &each : cdas) {
@@ -594,8 +585,8 @@ void recomputePtStatics(Server_Game *game,
                                                     cdaChosen >= 0 ? std::optional<int>(cdaChosen) : std::nullopt,
                                                     listLibrary);
                             }
-                            const rules::BoardView empty;
-                            const rules::BoardView &view = board ? *board : empty;
+                            const rules::BoardOverlay empty(emptyBase);
+                            const rules::BoardOverlay &view = board ? *board : empty;
                             const rules::Match top = topCardOf(cda, player);
                             if (top == rules::Match::No) {
                                 continue; // the top card doesn't match: this line sets nothing
@@ -707,17 +698,17 @@ void recomputePtStatics(Server_Game *game,
                 // A per-affected amount (`AddPower$ AffectedX`, `SetPower$ AffectedX`) reads this card's own counters,
                 // colours, mana value and mana symbols, and "Other" / "Self" from it, while "You" / "YouCtrl" /
                 // "OppCtrl" still mean the static holder's controller (CR 109.5).
-                QHash<const Server_Player *, rules::BoardView> affectedBoards;
-                const auto affectedBoardFor = [&](const Source &source) -> const rules::BoardView & {
+                QHash<const Server_Player *, rules::BoardOverlay> affectedBoards;
+                const auto affectedBoardFor = [&](const Source &source) -> const rules::BoardOverlay & {
                     auto boardIt = affectedBoards.find(source.controller);
                     if (boardIt == affectedBoards.end()) {
-                        rules::BoardView board =
-                            serverrules::buildBoard(players, library, source.controller, card, typesMutable);
+                        rules::BoardOverlay board(
+                            serverrules::buildBoardShared(players, library, source.controller, card, typesMutable));
                         const rules::CardFacts own =
                             serverrules::factsOf(library, card, source.controller == player, true);
-                        board.sourceCard = own;
+                        board.setSourceCard(own);
                         if (own.countersKnown) {
-                            board.sourceCounters = own.counters;
+                            board.setSourceCounters(own.counters);
                         }
                         boardIt = affectedBoards.insert(source.controller, std::move(board));
                     }
@@ -743,7 +734,7 @@ void recomputePtStatics(Server_Game *game,
                         int setPower = resolved.power;
                         int setToughness = resolved.toughness;
                         if (usesAffectedCount(resolved.ptStatic)) {
-                            const rules::BoardView &board = affectedBoardFor(source);
+                            const rules::BoardOverlay &board = affectedBoardFor(source);
                             if (resolved.ptStatic.power.perAffected) {
                                 const std::optional<int> value = resolved.ptStatic.power.evaluate(board);
                                 if (!value) {
@@ -771,7 +762,7 @@ void recomputePtStatics(Server_Game *game,
                 std::optional<int> ctrlPower;
                 std::optional<int> ctrlToughness;
                 bool liveCdaSet = false;
-                std::optional<rules::BoardView> liveBoard;
+                std::optional<rules::BoardOverlay> liveBoard;
                 for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                     if (buff.setsPT && buff.targetPlayerId == player->getPlayerId() &&
                         buff.targetCardId == card->getId()) {
@@ -779,7 +770,8 @@ void recomputePtStatics(Server_Game *game,
                         int buffToughness = buff.setToughness;
                         if (buff.livePower || buff.liveToughness) {
                             if (!liveBoard) {
-                                liveBoard = serverrules::buildBoard(players, library, player, card, typesMutable);
+                                liveBoard.emplace(
+                                    serverrules::buildBoardShared(players, library, player, card, typesMutable));
                                 const int liveChosen = card->getChosenPlayerId();
                                 populateSourceBoard(*liveBoard, players, library, player, card, true,
                                                     liveChosen >= 0 ? std::optional<int>(liveChosen) : std::nullopt);
@@ -898,7 +890,7 @@ void recomputePtStatics(Server_Game *game,
                                     manual = true; // a face-down card's counters/colours/mana cost can't be counted
                                     continue;
                                 }
-                                const rules::BoardView &board = affectedBoardFor(source);
+                                const rules::BoardOverlay &board = affectedBoardFor(source);
                                 const std::optional<int> perPower = resolved.ptStatic.power.perAffected
                                                                         ? resolved.ptStatic.power.evaluate(board)
                                                                         : std::optional<int>(addPower);
@@ -937,7 +929,7 @@ void recomputePtStatics(Server_Game *game,
                         continue;
                     }
                     if (!liveBoard) {
-                        liveBoard = serverrules::buildBoard(players, library, player, card, typesMutable);
+                        liveBoard.emplace(serverrules::buildBoardShared(players, library, player, card, typesMutable));
                         const int liveChosen = card->getChosenPlayerId();
                         populateSourceBoard(*liveBoard, players, library, player, card, true,
                                             liveChosen >= 0 ? std::optional<int>(liveChosen) : std::nullopt);
