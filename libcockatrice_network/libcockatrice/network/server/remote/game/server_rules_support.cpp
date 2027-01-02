@@ -1567,32 +1567,21 @@ bool changelingAfter(const QStringList &types, bool changeling, const QList<Type
 rules::TypeGrant
 typeGrantOf(const rules::ScriptAbility &ability, const QMap<QString, QString> &svars, bool *removesLandTypes)
 {
-    rules::TypeGrant grant = rules::TypeGrant::parse(ability, svars);
-    bool remove = false;
-    if (grant.present && rules::TypeGrant::removesLandTypesOf(ability) &&
-        grant.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes"))) {
-        rules::settle(grant.unsupported,
-                      rules::RefusalReason::param(QStringLiteral("Continuous"), QStringLiteral("RemoveLandTypes")));
-        remove = true;
-    }
+    const bool allowRemove = rules::TypeGrant::removesLandTypesOf(ability);
+    rules::TypeGrant grant = rules::TypeGrant::parse(ability, svars, false, allowRemove);
     if (removesLandTypes) {
-        *removesLandTypes = remove && grant.supported();
+        *removesLandTypes = allowRemove && grant.supported();
     }
     return grant;
 }
 
 rules::TypeGrant typeGrantOf(const rules::CardFace &face, const rules::ScriptAbility &ability, bool *removesLandTypes)
 {
-    rules::TypeGrant grant = *rules::cachedTypeGrant(face, ability);
-    bool remove = false;
-    if (grant.present && rules::TypeGrant::removesLandTypesOf(ability) &&
-        grant.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes"))) {
-        rules::settle(grant.unsupported,
-                      rules::RefusalReason::param(QStringLiteral("Continuous"), QStringLiteral("RemoveLandTypes")));
-        remove = true;
-    }
+    const bool allowRemove = rules::TypeGrant::removesLandTypesOf(ability);
+    rules::TypeGrant grant = allowRemove ? rules::TypeGrant::parse(ability, face.svars, false, true)
+                                         : *rules::cachedTypeGrant(face, ability);
     if (removesLandTypes) {
-        *removesLandTypes = remove && grant.supported();
+        *removesLandTypes = allowRemove && grant.supported();
     }
     return grant;
 }

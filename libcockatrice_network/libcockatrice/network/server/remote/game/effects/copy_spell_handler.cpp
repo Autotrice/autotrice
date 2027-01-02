@@ -491,20 +491,17 @@ public:
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         static const QMap<QString, QString> none;
         rules::CopySpec spec;
-        if (!rules::CopySpec::parse(link, svars ? *svars : none, spec) ||
+        // The copy's controller goes through resolveCopyControllers() below (the caster for `You`, the parent link's
+        // target for the targeted forms, the trigger's players, the seat to your left), so CopySpec skips refusing
+        // Controller$ here.
+        if (!rules::CopySpec::parse(link, svars ? *svars : none, spec, true) ||
             spec.api != rules::CopySpec::Api::CopySpellAbility) {
             return QStringLiteral("this copy is made by hand");
         }
-        // The copy's controller goes through the shared player reader (the caster for `You`, the
-        // parent link's target for the targeted forms, the trigger's players, the seat to your left). A record the
-        // trigger doesn't carry names nobody there, and the plan refuses instead of copying for the wrong player.
         QList<Server_Player *> controllers;
         if (const QString reason = resolveCopyControllers(spec, ctx, controllers); !reason.isEmpty()) {
             return reason;
         }
-        // CopySpec refuses every Controller$ on this API; the reader above is what reads it.
-        rules::settle(spec.unsupported,
-                      rules::RefusalReason::param(QStringLiteral("CopySpellAbility"), QStringLiteral("Controller")));
         // The spell that spawned a reflex trigger, read from the spawning trigger's record.
         const rules::DefinedSpec definedSubject = rules::DefinedSpec::parse(spec.defined);
         const bool spawnerSubject = definedSubject.spawner && definedSubject.kind == rules::DefinedSpec::StackObject &&

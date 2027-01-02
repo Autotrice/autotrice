@@ -2077,11 +2077,11 @@ public:
                                    QStringLiteral("resolve"));
             return reason;
         };
-        QStringList unsupported = spec.unsupported;
-        rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:Shuffle")));
+        rules::ZoneMoveSpec::ParseOptions ownSpellOpts;
+        ownSpellOpts.handledParams.insert(QStringLiteral("Shuffle"));
         QString destination = zoneNameFor(spec.destination);
         const bool toLibrary = destination == QLatin1String(ZoneNames::DECK);
-        if (!spell || !ctx.caster || !unsupported.isEmpty() || !spec.hasDestination ||
+        if (!spell || !ctx.caster || spec.hasUnhandled(ownSpellOpts) || !spec.hasDestination ||
             (destination != QLatin1String(ZoneNames::HAND) && destination != QLatin1String(ZoneNames::EXILE) &&
              !toLibrary) ||
             (spec.shuffle && !toLibrary) || (spec.hasLibraryPosition && spec.libraryPosition > 0) ||
@@ -2371,7 +2371,19 @@ public:
         if (link.api == QLatin1String("Craft")) {
             return planCraft(link, ctx, out);
         }
-        rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
+        rules::ZoneMoveSpec::ParseOptions targetHandled;
+        // `TargetUnique$ True` on a targeted link is enforced for every API where the targets are read, so the move
+        // has nothing left to check.
+        if (rules::ZoneLineSpec::cached(link)->hasValidTgts && rules::ZoneLineSpec::cached(link)->targetUnique) {
+            targetHandled.handledParams.insert(QStringLiteral("TargetUnique"));
+        }
+        // `TargetsWithDifferentControllers$` is enforced for every API where the targets are read, too.
+        // `TargetsWithSameController$` is judged by the same shared reader.
+        if (rules::ZoneLineSpec::cached(link)->hasValidTgts) {
+            targetHandled.handledParams.insert(QStringLiteral("TargetsWithDifferentControllers"));
+            targetHandled.handledParams.insert(QStringLiteral("TargetsWithSameController"));
+        }
+        rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link, targetHandled);
         // `Origin$ Graveyard,Exile` that names no card moves the source card itself (Quagnoth, Mister
         // Immortal): the same as `Defined$ Self`. The support check (selfFromGraveyardOrExile) judges the same shape.
         if (!ctx.targeted && link.kind == QLatin1String("AB") && spec.defined.isEmpty() && spec.changeType.isEmpty() &&
@@ -2396,20 +2408,6 @@ public:
             out.effects.append(
                 std::make_shared<SourceGoneNoticeEffect>(ctx.caster, nameOf(ctx.spell), kSourcePhasedOut));
             return {};
-        }
-        // `TargetUnique$ True` on a targeted link is enforced for every API where the targets are read, so the move
-        // has nothing left to check.
-        if (rules::ZoneLineSpec::cached(link)->hasValidTgts && rules::ZoneLineSpec::cached(link)->targetUnique) {
-            rules::settle(spec.unsupported,
-                          rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:TargetUnique")));
-        }
-        // `TargetsWithDifferentControllers$` is enforced for every API where the targets are read, too.
-        // `TargetsWithSameController$` is judged by the same shared reader.
-        if (rules::ZoneLineSpec::cached(link)->hasValidTgts) {
-            rules::settle(spec.unsupported, rules::RefusalReason::fromLegacy(
-                                                QStringLiteral("zone-param:TargetsWithDifferentControllers")));
-            rules::settle(spec.unsupported,
-                          rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:TargetsWithSameController")));
         }
         // `LibraryPosition$ X` (an amount: the paid X, a board count) is worked out once, here, so
         // every path below reads it as a plain number. A position that can't be worked out stays manual.
@@ -2474,7 +2472,7 @@ public:
              spec.defined == QLatin1String("TriggeredCardLKICopy"))) {
             return planStackDefined(link, spec, ctx, out);
         }
-        QStringList unsupported = spec.unsupported;
+        rules::ZoneMoveSpec::ParseOptions moveHandled;
         // `Attacking$ TriggeredDefender` (Kaalia of the Vast) enters attacking the
         // player the trigger's event defended. ZoneMoveSpec keeps only the boolean forms of Attacking$, so the value
         // is read from the link here. `Attacking$ TriggeredTarget` (Shark Shredder) attacks the player the trigger's
@@ -2484,32 +2482,29 @@ public:
         const bool attackingTriggeredTarget = attackingValue == QLatin1String("TriggeredTarget");
         const bool attackingDefenderOrPw = attackingDefenderOrPlaneswalker(link);
         if (attackingTriggeredDefender || attackingTriggeredTarget || attackingDefenderOrPw) {
-            rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:Attacking")));
+            moveHandled.handledParams.insert(QStringLiteral("Attacking"));
         }
         // `GainControl$ <player>` names who gets the card; resolved below.
         const QString controller = rules::ZoneLineSpec::cached(link)->gainControl;
         const bool namedTaker =
             !controller.isEmpty() && controller != QLatin1String("True") && controller != QLatin1String("False");
         if (namedTaker) {
-            rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:GainControl")));
+            moveHandled.handledParams.insert(QStringLiteral("GainControl"));
             spec.gainControl = true;
         }
-        rules::settle(unsupported,
-                      rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:Optional"))); // read by planChosen
-        rules::settle(
-            unsupported,
-            rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:Reveal"))); // read by planLibrarySearch
-        rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:Shuffle")));
-        rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:ShuffleNonMandatory")));
-        rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:DefinedPlayer")));
+        moveHandled.handledParams.insert(QStringLiteral("Optional")); // read by planChosen
+        moveHandled.handledParams.insert(QStringLiteral("Reveal"));   // read by planLibrarySearch
+        moveHandled.handledParams.insert(QStringLiteral("Shuffle"));
+        moveHandled.handledParams.insert(QStringLiteral("ShuffleNonMandatory"));
+        moveHandled.handledParams.insert(QStringLiteral("DefinedPlayer"));
         // A hand pick to face-down exile reads WithMayLook$ itself (planChosen keeps the look permission).
         if (spec.exileFaceDown && spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand &&
             spec.destination == rules::ZoneMoveSpec::Zone::Exile) {
-            rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:WithMayLook")));
+            moveHandled.handledParams.insert(QStringLiteral("WithMayLook"));
             // `Foretold$ True` / `ForetoldCost$ True` on that same hand pick: planChosen marks the exiled card.
             // (A non-pick shape is refused by the ExileFaceDown check below.)
-            rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:Foretold")));
-            rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:ForetoldCost")));
+            moveHandled.handledParams.insert(QStringLiteral("Foretold"));
+            moveHandled.handledParams.insert(QStringLiteral("ForetoldCost"));
         }
         // A library move reads these itself (planLibrarySearch, planLibraryRemembered).
         if (spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Library) {
@@ -2517,20 +2512,20 @@ public:
                                        QStringLiteral("ForgetChanged"), QStringLiteral("ConditionDefined"),
                                        QStringLiteral("ConditionPresent"), QStringLiteral("ConditionCompare"),
                                        QStringLiteral("RandomOrder"), QStringLiteral("ShuffleChangedPile")}) {
-                rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:") + key));
+                moveHandled.handledParams.insert(key);
             }
         }
         // A pick from a hand shows nothing, so `NoReveal$ True` changes nothing there (the support check reads
         // it).
         if (spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand) {
-            rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:NoReveal")));
+            moveHandled.handledParams.insert(QStringLiteral("NoReveal"));
         }
         // `TargetingPlayer$ TriggeredPlayer` is read where the targets are picked (the trigger's player
         // chooses them), beside the triggered player's own library search (triggeredOwnSearch below).
         if (ctx.targeted && rules::ZoneLineSpec::cached(link)->targetingPlayer == QLatin1String("TriggeredPlayer") &&
             rules::ZoneLineSpec::cached(link)->chooser == QLatin1String("TriggeredPlayer") &&
             rules::ZoneLineSpec::cached(link)->definedPlayer == QLatin1String("TriggeredPlayer")) {
-            rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:TargetingPlayer")));
+            moveHandled.handledParams.insert(QStringLiteral("TargetingPlayer"));
         }
         // A link that targets a player picks cards from that player's zone; the cards are not targets.
         bool playerPick = false;
@@ -2578,7 +2573,7 @@ public:
                                (spec.origins.first() == rules::ZoneMoveSpec::Zone::Exile ||
                                 spec.origins.first() == rules::ZoneMoveSpec::Zone::Command);
         if (exilePick) {
-            rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:ForgetChanged")));
+            moveHandled.handledParams.insert(QStringLiteral("ForgetChanged"));
         }
         // `Origin$ Graveyard,Exile`: one untargeted pick across both zones (planChosen).
         const bool graveOrExile = !ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 2 &&
@@ -2649,8 +2644,7 @@ public:
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Graveyard ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Battlefield ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Library)) {
-            rules::settle(unsupported,
-                          rules::RefusalReason::expr(QStringLiteral("ChangeZone"), QStringLiteral("ChangeNum")));
+            moveHandled.allowChangeNumExpr = true;
         }
         // An untargeted pick of the caster's hand, graveyard or library bounds the summed mana value of
         // the cards it takes (planChosen, planLibrarySearch); no other form reads it.
@@ -2658,16 +2652,14 @@ public:
             (spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Graveyard ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Library)) {
-            rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:WithTotalCMC")));
+            moveHandled.handledParams.insert(QStringLiteral("WithTotalCMC"));
         }
         // A targeted link naming the stack takes a spell off it (alone, or with the battlefield).
         const bool stackLink = ctx.targeted && spec.origins.contains(rules::ZoneMoveSpec::Zone::Stack);
         if (stackLink) {
-            rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral(
-                                           "zone-param:TargetType"))); // the support check allows `Spell` only
+            moveHandled.handledParams.insert(QStringLiteral("TargetType")); // the support check allows `Spell` only
             // Judged on the drawn arrow before this link is planned (readTarget).
-            rules::settle(unsupported,
-                          rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:TargetValidTargeting")));
+            moveHandled.handledParams.insert(QStringLiteral("TargetValidTargeting"));
         }
         // A move that names its card with `Defined$ TriggeredNewCardLKICopy` and gives no `Origin$`
         // ("when enchanted creature dies, return that card to the battlefield under your control") moves it from
@@ -2691,7 +2683,7 @@ public:
                        (chosenFromHandOrLibrary && zone == rules::ZoneMoveSpec::Zone::Library);
             });
         const bool definedAnywhere = !spec.defined.isEmpty() && (spec.origins.isEmpty() || definedOriginList);
-        if (!unsupported.isEmpty() ||
+        if (spec.hasUnhandled(moveHandled) ||
             (spec.origins.size() != 1 && !definedAnywhere && !stackLink && !graveOrExile && !handOrGrave &&
              !threeZone && !ownTwoZone && !otherTwoZonePick && !acrossBattlefield && !sideOrExile) ||
             (!spec.hasDestination && !(spec.exactly && originIsSideboardOnly(spec))) ||

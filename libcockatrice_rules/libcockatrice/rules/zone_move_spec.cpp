@@ -159,9 +159,22 @@ AnimateSpec ZoneMoveSpec::animateOfStaticEffect(const QString &svarName,
 
 ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
 {
+    return parse(ability, ParseOptions{});
+}
+
+ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability, const ParseOptions &options)
+{
     ZoneMoveSpec spec;
     QSet<QString> seen;
     auto refuse = [&](const QString &reason) {
+        if (options.allowChangeNumExpr && reason == QLatin1String("expr:ChangeZone.ChangeNum")) {
+            return;
+        }
+        constexpr qsizetype kZoneParamPrefixLen = sizeof("zone-param:") - 1;
+        if (reason.startsWith(QLatin1String("zone-param:")) &&
+            options.handledParams.contains(reason.mid(kZoneParamPrefixLen))) {
+            return;
+        }
         if (!seen.contains(reason)) {
             seen.insert(reason);
             spec.unsupported.append(reason);
@@ -598,6 +611,22 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         refuse(QStringLiteral("param:%1.ExileFaceDown").arg(ability.api));
     }
     return spec;
+}
+
+bool ZoneMoveSpec::hasUnhandled(const ParseOptions &options) const
+{
+    constexpr qsizetype kZoneParamPrefixLen = sizeof("zone-param:") - 1;
+    for (const QString &reason : unsupported) {
+        if (options.allowChangeNumExpr && reason == QLatin1String("expr:ChangeZone.ChangeNum")) {
+            continue;
+        }
+        if (reason.startsWith(QLatin1String("zone-param:")) &&
+            options.handledParams.contains(reason.mid(kZoneParamPrefixLen))) {
+            continue;
+        }
+        return true;
+    }
+    return false;
 }
 
 /// GainControl: true when @p spec names exactly one player (the server's named-taker path takes one).

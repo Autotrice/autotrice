@@ -209,8 +209,20 @@ struct ZoneMoveSpec
                                              QStringList &reasons,
                                              bool *creaturesOnly = nullptr);
 
+    /// Parameters a caller answers itself instead of treating as unsupported `zone-param:<key>` (or
+    /// `expr:ChangeZone.ChangeNum`) refusals.
+    struct ParseOptions
+    {
+        QSet<QString> handledParams;
+        bool allowChangeNumExpr = false;
+    };
+
     /// Parses a `ChangeZone` or `ChangeZoneAll` link. Other APIs yield `unsupported = {"api:<x>"}`.
     static ZoneMoveSpec parse(const ScriptAbility &ability);
+    static ZoneMoveSpec parse(const ScriptAbility &ability, const ParseOptions &options);
+
+    /// True when `unsupported` holds any reason not answered by @p options.
+    [[nodiscard]] bool hasUnhandled(const ParseOptions &options) const;
 
     /// Zone name as written in Forge scripts (`Battlefield`, ...). Returns false for unknown names.
     static bool zoneFromName(const QString &name, Zone &out);
