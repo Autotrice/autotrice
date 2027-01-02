@@ -14,7 +14,6 @@
 #include "../effect_handler.h"
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_draw.h"
-#include "../effect_support_offer_lifecycle.h"
 #include "../effect_support_replacement_gates.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -105,7 +104,6 @@ public:
         }
         QList<int> cast;
         QStringList castNames;
-        QList<QPair<int, int>> castOffers; // the casts' SpellCast triggers, raised here and withdrawn by the undo
         for (int i = 0; i < result.castIds.size(); ++i) {
             // CR 702.60a: the card is cast from the library, never moved to exile first.
             const int pos = positionOf(deck, result.castIds.at(i)); // the library addresses cards by position
@@ -130,7 +128,7 @@ public:
         // CR 603.3: every cast spell is on the stack before any of their triggers is put there.
         if (Server_Game *game = player->getGame()) {
             for (int id : cast) {
-                castOffers.append(game->offerCastTriggers(ges, id));
+                (void)game->offerCastTriggers(ges, id);
             }
         }
         if (result.restOrder.size() == rest.size()) {

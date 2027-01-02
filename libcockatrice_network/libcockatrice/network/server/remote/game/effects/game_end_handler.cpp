@@ -152,6 +152,7 @@ public:
             }
             ResolveUndoStep step = effecthandlers::handlerStep(kFamily, p->getPlayerId(), -1);
             step.data.insert(QStringLiteral("counterId"), id);
+            step.data.insert(QStringLiteral("delta"), now->getCount() - before);
             step.data.insert(QStringLiteral("after"), now->getCount());
             undoSteps.append(step);
             if (Server_Game *game = p->getGame()) {
@@ -263,6 +264,14 @@ public:
             return QStringLiteral("the poison counters have changed since the resolve");
         }
         return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        if (Server_Player *p = findLivePlayer(game, step.playerId)) {
+            p->changeCounter(step.data.value(QStringLiteral("counterId")).toInt(),
+                             -step.data.value(QStringLiteral("delta")).toInt(), ges);
+        }
     }
 
 private:

@@ -173,10 +173,9 @@ public:
             }
         }
         bool found = false;
-        QList<QPair<int, int>> castOffers; // the cast's SpellCast triggers, raised here and withdrawn by the undo
         if (result.cast && result.foundId >= 0) {
             found = exileuntil::placeFoundCard(player, ges, exile, foundTo, result.foundId, true,
-                                               int(foundTo->getCards().size()), castOffers);
+                                               int(foundTo->getCards().size()));
         }
         QList<int> placed;
         exileuntil::bottomRestRandomly(player, ges, deck, exile, rest, placed);
