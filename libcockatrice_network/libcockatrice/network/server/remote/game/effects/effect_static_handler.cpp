@@ -549,10 +549,10 @@ public:
     /// `TgtZone$ Graveyard`: the card the effect remembers is chosen in a graveyard.
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
-        if (rules::EffectStaticLinkSpec(link).tgtZone().trimmed() == QLatin1String("Graveyard")) {
-            return {QString::fromLatin1(ZoneNames::GRAVE)};
-        }
-        return targetZones();
+        // Only the graveyard: every other word keeps the handler's own zones.
+        const QString zone =
+            rules::forgeZoneToServerZoneIn(rules::EffectStaticLinkSpec(link).tgtZone().trimmed(), {"Graveyard"});
+        return zone.isEmpty() ? targetZones() : QStringList{zone};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override

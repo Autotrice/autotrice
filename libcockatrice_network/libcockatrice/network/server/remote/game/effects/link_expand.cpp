@@ -317,9 +317,9 @@ bool collectVotePool(const ExpansionState &state,
         return false;
     }
     const QString zoneWord = linkSpec.zone().trimmed();
-    const QString zoneName = zoneWord.isEmpty()
-                                 ? QString::fromLatin1(ZoneNames::TABLE)
-                                 : rules::forgeZoneToServerZoneIn(zoneWord, {"Battlefield", "Graveyard"});
+    // No Zone$ is the battlefield. Only these two: a vote's cards in any other zone are read by hand.
+    const QString zoneName = rules::forgeZoneToServerZoneIn(
+        zoneWord.isEmpty() ? QStringLiteral("Battlefield") : zoneWord, {"Battlefield", "Graveyard"});
     if (zoneName.isEmpty()) {
         why = QStringLiteral("this vote reads cards from a zone the server does not read; resolve it by hand");
         return false;
