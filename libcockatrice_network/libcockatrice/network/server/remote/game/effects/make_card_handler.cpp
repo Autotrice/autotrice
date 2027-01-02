@@ -1,8 +1,8 @@
 // MakeCard: the resolve side. The support side is libcockatrice/rules/effects/make_card.cpp.
 // A conjured card is a real card (not a token) that the card database knows: the server takes the name from the card
 // script library, as the Token handler reads its token scripts, and refuses a name it has no script for. It is made in
-// the caster's hand (the others see a card they can't read, like one drawn), graveyard, exile or battlefield. The undo
-// step deletes the cards.
+// the caster's hand (the others see a card they can't read, like one drawn), graveyard, exile or battlefield. The
+// resolve's state delta deletes the conjured cards on undo.
 
 #include "../../server_response_containers.h"
 #include "../defined_resolver.h"
@@ -10,7 +10,6 @@
 #include "../effect_support_board_eval.h"
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_utils.h"
-#include "../game_state_snapshot.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_enter_event.h"
@@ -23,7 +22,6 @@
 #include <QVariant>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
-#include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>

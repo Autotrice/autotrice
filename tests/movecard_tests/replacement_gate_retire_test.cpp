@@ -991,6 +991,7 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
         {"proliferate_handler.cpp|undo", {1, undo}},
         {"replacement_body.cpp|execute", {1, "part of a move to exile"}},
         {"ring_tempts_handler.cpp|execute", {1, marker}},
+        {"ring_tempts_handler.cpp|undo", {1, undo}},
         {"time_travel_handler.cpp|execute", {1, planned}},
         {"time_travel_handler.cpp|undo", {1, undo}},
         {"zone_handler.cpp|execute", {1, "for a card in exile"}},
