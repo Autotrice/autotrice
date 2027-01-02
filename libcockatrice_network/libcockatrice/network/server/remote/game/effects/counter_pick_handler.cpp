@@ -156,7 +156,7 @@ public:
         }
         for (auto it = kinds.cbegin(); it != kinds.cend(); ++it) {
             if (takeAll) {
-                // P1c: "remove all" counts what is there when the step runs (an earlier link may have added some)
+                // "remove all" counts what is there when the step runs (an earlier link may have added some)
                 const int now = from->getCounter(from->counterIdForType(it.key()));
                 if (now > 0) {
                     changeCounter(fromController, from, it.key(), -now, ges, undoSteps, cause, fromZone);
@@ -191,7 +191,7 @@ struct Permanent
     Server_AbstractPlayer *controller = nullptr;
 };
 
-/// E1: RemoveCounter from players (a player counter kind, or every counter with `CounterType$ All`). Each change is
+/// RemoveCounter from players (a player counter kind, or every counter with `CounterType$ All`). Each change is
 /// the resolver's own Counter undo step.
 class PlayerCounterRemoveEffect : public PlannedEffect
 {
@@ -294,7 +294,7 @@ public:
         return true;
     }
 
-    /// L6c: `TgtZone$ Graveyard|Exile` picks the card in that zone.
+    /// `TgtZone$ Graveyard|Exile` picks the card in that zone.
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
         return effecthandlers::counterTargetZones(link, targetZones());
@@ -306,7 +306,7 @@ public:
         return true;
     }
 
-    /// E1: RemoveCounter from the players its `ValidTgts$` targets; `CounterType$ All` takes every counter.
+    /// RemoveCounter from the players its `ValidTgts$` targets; `CounterType$ All` takes every counter.
     QString planPlayerRemoval(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
         const rules::CounterPickLinkSpec linkSpec{link};
@@ -360,7 +360,7 @@ public:
         return {};
     }
 
-    /// PLAYER-OR-PERMANENT-REMOVE: `RemoveCounter | CounterType$ Any | CounterNum$ N` aimed at a player (the target
+    /// `RemoveCounter | CounterType$ Any | CounterNum$ N` aimed at a player (the target
     /// slot also took permanents, which the card path resolves). The caster says how many counters of each player
     /// counter kind the player holds to take, up to N in all (exactly min(N, held) without `UpTo$ True`).
     QString planAnyKindOnPlayer(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
@@ -436,7 +436,7 @@ public:
         return {};
     }
 
-    /// CHOICES-PICK: `RemoveCounter | Choices$ <valid>` picks battlefield permanents and takes `CounterNum$`
+    /// `RemoveCounter | Choices$ <valid>` picks battlefield permanents and takes `CounterNum$`
     /// counters off each. With `CounterType$ Any` the kinds come from what each picked permanent holds: the kind is
     /// picked when there is more than one, and with `CounterNum$ Any` the amount is picked per permanent and kind.
     /// `ChoiceAmount$` caps the pick, `MinChoiceAmount$ 0` / `ChoiceOptional$ True` allow an empty one, and
@@ -449,7 +449,7 @@ public:
         if (!ctx.library || !selector.unsupported.isEmpty()) {
             return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
         }
-        // CHOICE-ZONE-EXILE: `ChoiceZone$ Exile` picks among the exiled cards (a fixed kind and a fixed number).
+        // `ChoiceZone$ Exile` picks among the exiled cards (a fixed kind and a fixed number).
         const QString choiceZone = linkSpec.choiceZone(QStringLiteral("Battlefield")).trimmed();
         const bool inExile = choiceZone == QLatin1String("Exile");
         if (choiceZone != QLatin1String("Battlefield") && !inExile) {
@@ -742,7 +742,7 @@ public:
         return {};
     }
 
-    /// CULTIST-REMOVE-ALL: every counter off the one chosen opponent (the card target takes the permanent path); the
+    /// Every counter off the one chosen opponent (the card target takes the permanent path); the
     /// total is remembered. With no target chosen nothing happens and 0 is remembered.
     QString planAllFromOpponent(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
@@ -1172,14 +1172,14 @@ public:
         QMap<QString, int> kinds; // what to take, kind to count
         if (!move && allNum && !upTo && !rememberPut && link.api == QLatin1String("RemoveCounter") &&
             wanted == QLatin1String("All")) {
-            // P1c: every kind, all of each: counted when the step runs, so an earlier link's counters are in it.
+            // Every kind, all of each: counted when the step runs, so an earlier link's counters are in it.
             out.effects.append(std::make_shared<CounterPickEffect>(
                 from.controller, from.card, nullptr, nullptr, QMap<QString, int>{}, QMap<QString, int>{}, false, true));
             return {};
         }
         if (!move && allNum && !upTo && link.api == QLatin1String("RemoveCounter") && !rememberPut &&
             !wanted.isEmpty() && wanted != QLatin1String("Any") && wanted != QLatin1String("All")) {
-            // P1c: all counters of one named kind: counted when the step runs, so an earlier link's counters are in it.
+            // All counters of one named kind: counted when the step runs, so an earlier link's counters are in it.
             const QString kind = Server_Card::normalizeCounterType(wanted);
             if (from.card->counterIdForType(kind) >= 0) {
                 out.effects.append(std::make_shared<CounterPickEffect>(from.controller, from.card, nullptr, nullptr,
@@ -1214,7 +1214,7 @@ public:
                 deciderId = deciders.first()->getPlayerId();
             }
             if (rules::CounterPickLinkSpec(link).eachExistingCounter().trimmed() == QLatin1String("True")) {
-                // EACH-EXISTING-ADDREMOVE: one add-or-remove choice for every kind the permanent holds now; all the
+                // One add-or-remove choice for every kind the permanent holds now; all the
                 // changes are one effect, so they undo together. A kind with fewer counters than the amount can only
                 // gain.
                 QMap<QString, int> deltas;

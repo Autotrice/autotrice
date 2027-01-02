@@ -1,5 +1,5 @@
 /** @file t8_1033_soulfire_eruption_mixed_targets_test.cpp
- *  @brief t8-1033: RepeatEach over mixed player/creature/planeswalker targets with an SVar TargetMax. The real
+ *  @brief RepeatEach over mixed player/creature/planeswalker targets with an SVar TargetMax. The real
  * Soulfire Eruption stays refused (Dig ImprintRevealed$); runtime tests use a MODIFIED copy of it.
  *  @ingroup Tests
  */
@@ -210,7 +210,7 @@ TEST(T81033SoulfireEruptionSupport, RealScriptOnlyRefusesTheDigExileRecordRead)
     if (text.isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
-    // t8-1044: Dig ImprintRevealed$ is read; the Effect's ExiledWithSource read on a Dig host is the one reason left.
+    // Dig ImprintRevealed$ is read; the Effect's ExiledWithSource read on a Dig host is the one reason left.
     EXPECT_EQ(reasonsOf(text).join(","), QString("param:Effect.RememberObjects.ExiledWithSource"));
 }
 

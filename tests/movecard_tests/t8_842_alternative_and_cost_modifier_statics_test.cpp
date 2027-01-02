@@ -71,7 +71,7 @@ const char *kScripts[][2] = {
     // Fist of Suns shape.
     {"fist", "Name:Test Fist\nManaCost:3\nTypes:Artifact\n"
              "S:Mode$ AlternativeCost | ValidSA$ Spell | ValidPlayer$ You | Cost$ W U B R G | Description$ x\n"},
-    // t8-1028: a grantor whose granted cost static is the receiver's own, and a lose-all-abilities spell.
+    // A grantor whose granted cost static is the receiver's own, and a lose-all-abilities spell.
     {"giver", "Name:Test Giver\nManaCost:2\nTypes:Artifact\n"
               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ CutOne\n"
               "SVar:CutOne:Mode$ ReduceCost | ValidCard$ Instant.YouCtrl | Type$ Spell | Amount$ 1 | "
@@ -229,7 +229,7 @@ protected:
 };
 } // namespace
 
-// t8-1028: a cost static granted to a creature stops applying once that creature loses all abilities.
+// A cost static granted to a creature stops applying once that creature loses all abilities.
 TEST_F(T8842Game, GrantedCostStaticStopsWhenTheReceiverLosesAllAbilities)
 {
     startGame();
@@ -269,7 +269,7 @@ TEST_F(T8842Game, StackCardCostRaiseAppliesToSpellsTargetingIt)
     EXPECT_EQ(price(players[1], other), "3 W") << "a spell aimed elsewhere is not taxed";
 }
 
-// #4293: "this spell costs {3} more" is about Hurkyl's Final Meditation alone, not about a spell cast in response.
+// "this spell costs {3} more" is about Hurkyl's Final Meditation alone, not about a spell cast in response.
 TEST_F(T8842Game, AThisSpellCostLineLeavesOtherSpellsAlone)
 {
     startGame();
@@ -283,7 +283,7 @@ TEST_F(T8842Game, AThisSpellCostLineLeavesOtherSpellsAlone)
         << "its caster's turn, with another copy on the stack";
 }
 
-// #4293: a permanent's cost line about other spells starts working on the battlefield (CR 113.6).
+// A permanent's cost line about other spells starts working on the battlefield (CR 113.6).
 TEST_F(T8842Game, APermanentSpellOnTheStackDoesNotChangeOtherCosts)
 {
     startGame();

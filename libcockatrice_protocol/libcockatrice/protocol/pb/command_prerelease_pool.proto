@@ -1,7 +1,7 @@
 syntax = "proto2";
 import "session_commands.proto";
 
-// Prerelease event pools (webatrice#262). A prerelease pool is held by the server per (event, player), apart
+// Prerelease event pools. A prerelease pool is held by the server per (event, player), apart
 // from the player's stored decks. The client opens its kit (collation happens client-side from Scryfall data)
 // and submits the result once; the server never collates. Every command answers with Response_PrereleasePool.
 

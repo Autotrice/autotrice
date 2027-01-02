@@ -1,4 +1,4 @@
-// t8-124 (Shared keys): the `Duration` parameter across the effects that read it one value at a time.
+// The `Duration` parameter across the effects that read it one value at a time.
 // ChangeText: no Duration$ is Forge's default, Permanent (Crystal Spray, Trait Doctoring, Whim of Volrath name none);
 // the text change is an annotation kept as long as the object stays, so only Permanent (or none) is read.
 // ChangeZone: Duration$ UntilHostLeavesPlay is judged from every Origin part, not the raw string (Cloak and Dagger,

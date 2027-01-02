@@ -28,7 +28,7 @@ KeywordAbility keywordAbility(const QString &keyword);
 bool isManaAbility(const CardFace &face, const ScriptAbility &line);
 
 /**
- * MANA-ABILITY-PROPS: the activated and mana abilities a card has, for `hasManaAbility`, `canProduceManaColor` and
+ * The activated and mana abilities a card has, for `hasManaAbility`, `canProduceManaColor` and
  * `hasAbility Activated[.hasTapCost]`. One-sided: what is listed is certain, and a No needs the matching Known flag.
  * A default-constructed value knows nothing; none() is a card known to have no such ability.
  */

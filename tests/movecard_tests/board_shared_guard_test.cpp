@@ -1,5 +1,5 @@
 /** @file board_shared_guard_test.cpp
- *  @brief #4654 and #4647 source guards: by-value buildBoard() / uncached static parses only shrink,
+ *  @brief Source guards: by-value buildBoard() / uncached static parses only shrink,
  *         mana-source paths route face lookups through effectiveManaFaceOf() rather than chooseFace(),
  *         autoTapSources uses cached parsers, and Plot timing uses TurnService::isMainPhase().
  *  @ingroup Tests

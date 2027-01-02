@@ -48,7 +48,7 @@ QStringList checkRearrange(const ScriptAbility &ability, bool playerChosen, cons
     } else if (n > kMaxRearrange) {
         reasons.append(QStringLiteral("cap:RearrangeTopOfLibrary.NumCards"));
     }
-    // A1: with neither ValidTgts$ nor Defined$ the player is Defined$ You, as the resolver reads it.
+    // With neither ValidTgts$ nor Defined$ the player is Defined$ You, as the resolver reads it.
     const QString shuffle = ability.param(QStringLiteral("MayShuffle")).trimmed();
     if (ability.has(QStringLiteral("MayShuffle")) && shuffle != QLatin1String("True") &&
         shuffle != QLatin1String("False")) {
@@ -70,7 +70,7 @@ QStringList checkRevealHand(const ScriptAbility &ability, bool playerChosen)
                                           "RememberRevealedPlayer",
                                           "ImprintRevealed"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    // A1: with neither ValidTgts$ nor Defined$ the player is Defined$ You, as the resolver reads it.
+    // With neither ValidTgts$ nor Defined$ the player is Defined$ You, as the resolver reads it.
     for (const char *key : {"Look", "RememberRevealed", "IsCurse", "Optional", "RememberTargets",
                             "RememberRevealedPlayer", "ImprintRevealed"}) {
         const QString v = ability.param(QLatin1String(key)).trimmed();
@@ -204,7 +204,7 @@ void registerRearrangeTopChecks(EffectRegistry &registry)
     registry.add(QStringLiteral("RearrangeTopOfLibrary"), rearrange);
     EffectCheck reveal;
     reveal.check = listCheck(checkRevealHand);
-    reveal.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
+    reveal.definedNamesPlayers = true; // Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("RevealHand"), reveal);
     EffectCheck revealCards;
     revealCards.check = listCheck(checkReveal);

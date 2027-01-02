@@ -1,5 +1,5 @@
 /** @file combat_triggers_test.cpp
- *  @brief AttackersDeclared, AttackerBlocked, AttackerBlockedByCreature and AttackerUnblocked triggers (TRIG-S8).
+ *  @brief AttackersDeclared, AttackerBlocked, AttackerBlockedByCreature and AttackerUnblocked triggers.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -212,7 +212,7 @@ protected:
         return result;
     }
 
-    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    /// How many triggers @p player's offers stand for (identical ones from one event share a token).
     static int memberCount(Server_Player *player)
     {
         int members = 0;

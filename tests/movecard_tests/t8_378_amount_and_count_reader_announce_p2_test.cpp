@@ -1,5 +1,5 @@
 /** @file t8_378_amount_and_count_reader_announce_p2_test.cpp
- *  @brief PSEUDO-KICKER: "you may pay {cost} any number of times" (RaiseCost with Amount$ <Number$0 SVar> and
+ *  @brief "you may pay {cost} any number of times" (RaiseCost with Amount$ <Number$0 SVar> and
  *         Announce$) is an additional cost paid any number of times, not kicker (CR 702.33); the paid times are read
  *         by the effect. Scripts are made-up cards.
  *  @ingroup Tests
@@ -124,7 +124,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

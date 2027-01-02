@@ -1,5 +1,5 @@
 /** @file replacement_gate_retire_test.cpp
- *  @brief S1-I: Retired legacy ignored-replacements (Counter, LoseMana, BeginPhase, BeginTurn) block automated
+ *  @brief Retired legacy ignored-replacements (Counter, LoseMana, BeginPhase, BeginTurn) block automated
  *         events and record gaps via eventGate(), while GameLoss/GameWin remain inert; unapplied Effect
  *         replacement lines never pass silently through blockingReplacer/eventGate.
  *  @ingroup Tests
@@ -70,7 +70,7 @@ const char *kScripts[][2] = {
                      "R:Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen\n"},
     {"lose_mana", "Name:Test Lose Mana\nManaCost:3\nTypes:Artifact\n"
                   "R:Event$ LoseMana | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ ConvertMana\n"},
-    // A standing "skip your upkeep step" line is automated by rules::BeginPhaseSkip (#1810), so this blocker skips a
+    // A standing "skip your upkeep step" line is automated by rules::BeginPhaseSkip, so this blocker skips a
     // step the server can't name: that BeginPhase line still stays manual and blocks.
     {"begin_phase", "Name:Test Begin Phase\nManaCost:2 B\nTypes:Enchantment\n"
                     "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ NoSuchPhaseAtAll | "
@@ -111,7 +111,7 @@ const char *kScripts[][2] = {
               "SVar:LoseCtr:DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"counterspell", "Name:Test Counterspell\nManaCost:U U\nTypes:Instant\n"
                      "A:SP$ Counter | ValidTgts$ Card | TargetType$ Spell\n"},
-    // #4372: the replacement lines of real cards, each about one player, one step or some cards only.
+    // The replacement lines of real cards, each about one player, one step or some cards only.
     {"necropotence", "Name:Necropotence\nManaCost:B B B\nTypes:Enchantment\n"
                      "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Draw | Skip$ True\n"},
     {"time_vault", "Name:Time Vault\nManaCost:2\nTypes:Artifact\n"
@@ -434,7 +434,7 @@ TEST_F(ReplacementGateRetireTest, UnappliedEffectReplacementsBlockAndUndoRestore
     drawEffect.replacements = {QStringLiteral("TwiceDraw")};
     const int drawEffectId = game->addEffectStatic(drawEffect);
 
-    // #2512: the draw gate reads an Effect-held Draw line's body from the Effect's own face, so the "draw two
+    // The draw gate reads an Effect-held Draw line's body from the Effect's own face, so the "draw two
     // instead" line now applies: two cards, no gap, and undo puts them back.
     const int handBefore = players[0]->getZones().value(ZoneNames::HAND)->getCards().size();
     Server_Card *drawSpell = put(players[0], QStringLiteral("Test Draw One"), ZoneNames::STACK);
@@ -534,7 +534,7 @@ TEST_F(ReplacementGateRetireTest, AutomatedPhaseAndTurnHandlersRefuseAndRecordGa
 {
     startGame();
 
-    // automated by #1810: a standing upkeep skip is applied by TurnService::takePhaseSkip and does not block.
+    // automated: a standing upkeep skip is applied by TurnService::takePhaseSkip and does not block.
     const auto skipLine = [](const char *phase) {
         return rules::BeginPhaseSkip::parse(rules::ScriptAbility::parse(
             QStringLiteral("Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ %1 | Skip$ True")
@@ -619,7 +619,7 @@ TEST_F(ReplacementGateRetireTest, AutomatedPhaseAndTurnHandlersRefuseAndRecordGa
     EXPECT_TRUE(hasReplacementGap(QStringLiteral("BeginTurn")));
 }
 
-// #4372: a line about one player or one step leaves the others alone. Each test uses a real card's own line.
+// A line about one player or one step leaves the others alone. Each test uses a real card's own line.
 TEST_F(ReplacementGateRetireTest, ASkippedDrawStepLeavesExtraCombatsAlone)
 {
     startGame();
@@ -726,7 +726,7 @@ TEST_F(ReplacementGateRetireTest, ACantEnterLineOnlyTouchesTheCardsItNames)
 
 TEST_F(ReplacementGateRetireTest, ExtraTurnSkipLineDropsTheExtraTurn)
 {
-    // BEGIN-TURN-SKIP: "if a player would begin an extra turn, that player skips that turn instead" is applied by
+    // "if a player would begin an extra turn, that player skips that turn instead" is applied by
     // nextTurn() instead of blocking the turn.
     startGame();
     put(players[0], QStringLiteral("Test Extra Turn Skip"), ZoneNames::TABLE);
@@ -906,7 +906,7 @@ TEST_F(ReplacementGateRetireTest, ACounterWriteIsJudgedByItsOwnFunction)
 
 TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
 {
-    // S1-I source guard, #4372: one function answers which counter lines touch a placement. Every call that works out
+    // Source guard: one function answers which counter lines touch a placement. Every call that works out
     // how many counters land has a gate in its own function, or is listed here with the place that asks for it. Nothing
     // but the counter and gate parts of effect_support (effect_support_counter_mill.cpp,
     // effect_support_replacement_gates.cpp) ask the general gate about counters or read a counter line themselves.
@@ -964,7 +964,7 @@ TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
 
 TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
 {
-    // #4451: a step that puts counters asks counterBlocker and replacedCounterCount, or calls addCounters. A direct
+    // A step that puts counters asks counterBlocker and replacedCounterCount, or calls addCounters. A direct
     // write that may raise a number is listed here with why that is right.
     struct Reason
     {
@@ -1041,7 +1041,7 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
 
 TEST_F(ReplacementGateRetireTest, OnlyTheMatcherReadsWhereAStaticWorks)
 {
-    // #4372: `EffectZone$` can be a list or `All`. rules::effectZoneNames and LineFilters::staticWorksIn read it. A
+    // `EffectZone$` can be a list or `All`. rules::effectZoneNames and LineFilters::staticWorksIn read it. A
     // server file that reads the words itself is listed here with how often and why.
     const QMap<QString, int> reasons = {
         // An optional cost without the word works everywhere when it is the spell's own; a mana restriction hands the
@@ -1070,7 +1070,7 @@ TEST_F(ReplacementGateRetireTest, OnlyTheMatcherReadsWhereAStaticWorks)
 
 TEST_F(ReplacementGateRetireTest, CombatAndRedirectDamageOnlyMutateFromTheDamagePlanner)
 {
-    // #4370: combat damage and redirected damage must not call changeLife, setCardDamage or noteTriggerEvent for
+    // Combat damage and redirected damage must not call changeLife, setCardDamage or noteTriggerEvent for
     // damage themselves: they build a damage event through the shared DamagePlanner. The remaining calls in those
     // files are non-damage replacement bodies (GainLife and HealDamage).
     const auto linesWith = [&](const QString &relative, const QString &needle) {

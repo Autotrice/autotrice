@@ -1,5 +1,5 @@
 /** @file train_t8_106_effect_that_carries_its_own_activated_abilitie_test.cpp
- *  @brief T8-106: Effect that carries its own activated abilities (`Abilities$` on an Effect: the effect object's
+ *  @brief Effect that carries its own activated abilities (`Abilities$` on an Effect: the effect object's
  *         own activated abilities, offered on the emblem card it makes in the command zone).
  *         Uses made-up scripts only.
  *  @ingroup Tests
@@ -99,7 +99,7 @@ TEST(T8_106EffectAbilitiesSupport, NoCommandZoneStaysManual)
 
 TEST(T8_106EffectAbilitiesSupport, EndOfTurnEffectStaysManual)
 {
-    // Only a permanent or end-of-turn Effect carries the emblem card its abilities live on (T8-834).
+    // Only a permanent or end-of-turn Effect carries the emblem card its abilities live on.
     EXPECT_TRUE((faceReasons("Name:Test Short Idol\nManaCost:2\nTypes:Artifact\n"
                              "A:AB$ Effect | Cost$ T | Duration$ UntilYourNextTurn | Abilities$ IdolPing "
                              "| SpellDescription$ Short emblem.\n"

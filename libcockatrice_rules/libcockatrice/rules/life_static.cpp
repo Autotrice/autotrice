@@ -31,7 +31,7 @@ LifeStatic LifeStatic::parse(const ScriptAbility &ability)
         }
     }
     if (out.stopsPay) {
-        // CANT-PAY-LIFE: the server refuses the life payments it prices (costs). It reads Spell/Activated causes
+        // The server refuses the life payments it prices (costs). It reads Spell/Activated causes
         // with ForCost$ True only; anything else wants a reader at a site that does not exist yet.
         static const QSet<QString> causes = {"Spell", "Activated", "Activated.!ManaAbility"};
         const QString cause = ability.param(QStringLiteral("ValidCause")).trimmed();

@@ -1,5 +1,5 @@
 /** @file triggered_blocker_players_test.cpp
- *  @brief TRIGGERED-BLOCKER-PLAYERS: `Defined$ TriggeredBlockerController` names the controller recorded with each
+ *  @brief `Defined$ TriggeredBlockerController` names the controller recorded with each
  * AttackerBlockedByCreature trigger (last-known), only where the trigger records a blocker; the reflexive form is
  * refused. Scripts are made-up cards.
  *  @ingroup Tests
@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_trigger_event.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -40,7 +41,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -277,7 +277,7 @@ TEST_F(TriggeredBlockerPlayersTest, ADoubleBlockGivesTwoTriggersEachLosingLifeFo
     Server_Card *first = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = place(players[1], "Test Bear", ZoneNames::TABLE);
     blockedAttack("Test Stinger", {first, second});
-    // G1a: the two triggers share one token; each Resolve takes one member.
+    // The two triggers share one token; each Resolve takes one member.
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(offers(players[0]).first()->getOfferCount(), 2);
     // The second blocker changes controller before anything resolves; its trigger still names the block-time one.
@@ -350,9 +350,9 @@ TEST(TriggeredBlockerPlayersSupport, OnlyATriggerThatRecordsABlockerIsSupported)
             QByteArray(head) +
             "T:Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | Execute$ Eff\nSVar:Eff:" + effect + "\n";
         EXPECT_TRUE(supported(blocked.constData())) << effect;
-        // automated by #1958: a Blocks trigger records its subject as the blocker (and that blocker's controller).
-        const QByteArray blocks = QByteArray(head) + "T:Mode$ Blocks | ValidCard$ Card.Self | Execute$ Eff\nSVar:Eff:" +
-                                  effect + "\n";
+        // automated: a Blocks trigger records its subject as the blocker (and that blocker's controller).
+        const QByteArray blocks =
+            QByteArray(head) + "T:Mode$ Blocks | ValidCard$ Card.Self | Execute$ Eff\nSVar:Eff:" + effect + "\n";
         EXPECT_TRUE(supported(blocks.constData())) << effect;
         // A trigger without the record is refused.
         for (const char *mode : {"Attacks | ValidCard$ Card.Self", "AttackerBlocked | ValidCard$ Card.Self",
@@ -366,7 +366,7 @@ TEST(TriggeredBlockerPlayersSupport, OnlyATriggerThatRecordsABlockerIsSupported)
 
 TEST(TriggeredBlockerPlayersSupport, TheReflexiveFormReadsItsSpawnersScope)
 {
-    // #2166: a reflexive trigger inherits its spawner's trigger scope (the offer carries the spawner's record), so it
+    // A reflexive trigger inherits its spawner's trigger scope (the offer carries the spawner's record), so it
     // reads the blocker's controller when the spawner recorded a blocker.
     const char *script = "Name:T\nManaCost:G\nTypes:Creature Wolf\nPT:2/2\n"
                          "T:Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | Execute$ Imm\n"

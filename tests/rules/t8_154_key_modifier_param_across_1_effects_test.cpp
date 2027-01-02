@@ -1,5 +1,5 @@
 // RollDice `Modifier$` naming an SVar whose count reads the chain's target / remembered cards / hand.
-// Scripts are trimmed copies of the four cards this slice measures.
+// Scripts are trimmed copies of four cards.
 
 #include "test_helpers.h"
 

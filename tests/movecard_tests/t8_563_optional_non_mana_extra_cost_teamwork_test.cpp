@@ -1,7 +1,7 @@
 /** @file t8_562_optional_non_mana_extra_cost_bargain_and_test.cpp
- *  @brief T8-562 (block 18a): `K:Bargain` is an optional extra cost: the server asks sacrifice-or-not as the spell
+ *  @brief `K:Bargain` is an optional extra cost: the server asks sacrifice-or-not as the spell
  *         is cast, charges the sacrifice, records the bargained state, and does not ask again at resolve.
- *         Casualty stays manual (named in the PR). Made-up scripts only.
+ *         Casualty stays manual. Made-up scripts only.
  *  @ingroup Tests
  */
 

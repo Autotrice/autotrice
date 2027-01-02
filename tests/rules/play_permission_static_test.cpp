@@ -72,7 +72,7 @@ TEST(PlayPermissionStatic, OwnHandOnlyLineIsAPriceOnlyLine)
 
 TEST(PlayPermissionStatic, SecondaryDoesNotHideALimit)
 {
-    // LIVE-LIMIT: a card's own static naming every matching card in the zone (Muldrotha, Karador), not just a
+    // A card's own static naming every matching card in the zone (Muldrotha, Karador), not just a
     // remembered/exiled set, is supported too.
     const PlayPermissionStatic p = permission("Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | "
                                               "MayPlay$ True | MayPlayLimit$ 1 | Secondary$ True");
@@ -177,12 +177,6 @@ TEST(PlayPermissionStatic, EffectManaConvertIsReadAndARestrictingOneStaysManual)
     EXPECT_FALSE(reasons("Once").isEmpty());
 }
 
-int main(int argc, char **argv)
-{
-    ::testing::InitGoogleTest(&argc, argv);
-    return RUN_ALL_TESTS();
-}
-
 TEST(PlayPermissionStatic, MayPlayPlayerNamesWhoHoldsThePermission)
 {
     const char *base = "Mode$ Continuous | Affected$ Card.Other | AffectedZone$ Exile | MayPlay$ True | ";
@@ -212,7 +206,7 @@ TEST(PlayPermissionStatic, MayPlayWithFlashIsReadForAListedPermissionOnly)
     const PlayPermissionStatic priceOnly =
         permission("Mode$ Continuous | Affected$ Card.nonLand | AffectedZone$ Hand | MayPlay$ True | "
                    "MayPlayWithFlash$ True | MayPlayDontGrantZonePermissions$ True");
-    // t8-328: the flash on a price-only line is read straight from the line by the server, so it is no longer refused.
+    // The flash on a price-only line is read straight from the line by the server, so it is no longer refused.
     EXPECT_FALSE(priceOnly.reasons.contains(QStringLiteral("mayplay:flash-cost-only")));
     EXPECT_TRUE(priceOnly.costOnly);
     // A hand-only line that is not marked price-only still has nothing to carry its flash.

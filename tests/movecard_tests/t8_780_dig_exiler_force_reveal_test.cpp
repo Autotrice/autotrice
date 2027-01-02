@@ -1,5 +1,5 @@
 /** @file t8_780_dig_exiler_force_reveal_test.cpp
- *  @brief train-t8-780: Dig's ForceReveal$ (who the looked cards are revealed to) and DefinedExiler$ (who is
+ *  @brief Dig's ForceReveal$ (who the looked cards are revealed to) and DefinedExiler$ (who is
  *         recorded as having exiled them), and a Defined$ player that wins over the link's target. The scripts are
  *         made-up cards with the lines of real Forge scripts; the real cards are checked when FORGE_CARDSFOLDER is
  *         set.

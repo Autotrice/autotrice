@@ -1,5 +1,5 @@
 /** @file t8_638c_learn_counter_replacement_test.cpp
- *  @brief t8-638c: a Learn replacement line (Retriever Phoenix: "as long as it is in your graveyard, if you would
+ *  @brief A Learn replacement line (Retriever Phoenix: "as long as it is in your graveyard, if you would
  *         learn, you may instead return it to the battlefield") is read, and the learn handler asks and applies it.
  *  @ingroup Tests
  */

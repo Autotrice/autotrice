@@ -23,7 +23,7 @@
 
 #include <QStringList>
 #include <libcockatrice/rules/effects/effect_static.h>
-#include <libcockatrice/rules/link_specs/extra_turn_link_spec.h>
+#include <libcockatrice/rules/effects/extra_turn_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <optional>
 
@@ -78,41 +78,27 @@ private:
 };
 
 /// What a SkipPhase link skips and when. False for the shapes the support side (extra_turn.cpp) refuses.
-bool readPhaseSkip(const rules::ScriptAbility &link, quint32 &phaseMask, PhaseSkipSpan &span)
+bool readPhaseSkip(const rules::ExtraTurnSpec &spec, quint32 &phaseMask, PhaseSkipSpan &span)
 {
-    const rules::ExtraTurnLinkSpec linkSpec{link};
-    const QString step = linkSpec.step().trimmed();
-    const QString phase = linkSpec.phase().trimmed();
-    if (step == QLatin1String("Draw") && phase.isEmpty()) {
-        phaseMask = 1u << 2;
-    } else if (step == QLatin1String("Untap") && phase.isEmpty()) {
-        phaseMask = 1u << 0;
-    } else if (step.isEmpty() && phase == QLatin1String("BeginCombat")) {
-        phaseMask = 0; // beginning of combat through end of combat
-        for (int p = 4; p <= 8; ++p) {
-            phaseMask |= 1u << p;
-        }
-    } else if (step.isEmpty() && phase == QLatin1String("Main")) {
-        phaseMask = (1u << 3) | (1u << 9); // both main phases
-    } else {
+    if (!spec.phaseSkipValid) {
         return false;
     }
-    const QString start = linkSpec.start().trimmed();
-    const QString duration = linkSpec.duration().trimmed();
-    if (duration == QLatin1String("UntilTheEndOfTargetedNextTurn")) {
-        span = PhaseSkipSpan::WholeNextTurn;
-        return start == QLatin1String("FromNext") && linkSpec.hasValidTgts();
+    phaseMask = spec.phaseSkipMask;
+    switch (spec.phaseSkipSpan) {
+        case rules::ExtraTurnSpec::SkipSpan::NextOne:
+            span = PhaseSkipSpan::NextOne;
+            break;
+        case rules::ExtraTurnSpec::SkipSpan::NextOneThisTurn:
+            span = PhaseSkipSpan::NextOneThisTurn;
+            break;
+        case rules::ExtraTurnSpec::SkipSpan::WholeTurn:
+            span = PhaseSkipSpan::WholeTurn;
+            break;
+        case rules::ExtraTurnSpec::SkipSpan::WholeNextTurn:
+            span = PhaseSkipSpan::WholeNextTurn;
+            break;
     }
-    if (duration.isEmpty()) {
-        span = PhaseSkipSpan::NextOne;
-    } else if (duration == QLatin1String("NextThisTurn")) {
-        span = PhaseSkipSpan::NextOneThisTurn;
-    } else if (duration == QLatin1String("EndOfTurn")) {
-        span = PhaseSkipSpan::WholeTurn;
-    } else {
-        return false;
-    }
-    return start.isEmpty();
+    return true;
 }
 
 class SkipPhaseEffect : public PlannedEffect
@@ -141,7 +127,7 @@ private:
     PhaseSkipSpan span;
 };
 
-/// BEGINPHASE-OPTIONAL: the player accepted "you may skip your draw step" as the step began, so the step ends now and
+/// The player accepted "you may skip your draw step" as the step began, so the step ends now and
 /// the game goes on to the first main phase (the same redirect a standing skip makes). Only the player's own draw step
 /// that is under way is left; anything else (the step is over, or it is someone else's turn) does nothing.
 class SkipCurrentStepEffect : public PlannedEffect
@@ -184,6 +170,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const std::shared_ptr<const rules::ExtraTurnSpec> turnSpec = rules::ExtraTurnSpec::cached(link, ctx.svars);
         QList<Server_Player *> affected;
         if (ctx.targeted) {
             if (!ctx.targetPlayer) {
@@ -191,11 +178,11 @@ public:
             }
             affected.append(ctx.targetPlayer);
         } else if (ctx.definedPlayers) {
-            affected = ctx.definedPlayers(rules::ExtraTurnLinkSpec(link).defined(QStringLiteral("You")).trimmed());
+            affected = ctx.definedPlayers(turnSpec->defined);
         }
         if (link.api == QLatin1String("SkipPhase")) {
-            if (rules::ExtraTurnLinkSpec(link).duration().trimmed() == QLatin1String("CurrentStep")) {
-                if (rules::ExtraTurnLinkSpec(link).step().trimmed() != QLatin1String("Draw")) {
+            if (turnSpec->duration == QLatin1String("CurrentStep")) {
+                if (turnSpec->step != QLatin1String("Draw")) {
                     return QStringLiteral("%1 skips something the server can't follow; resolve it by hand")
                         .arg(link.api);
                 }
@@ -213,7 +200,7 @@ public:
             }
             quint32 phaseMask = 0;
             PhaseSkipSpan span = PhaseSkipSpan::NextOne;
-            if (!readPhaseSkip(link, phaseMask, span)) {
+            if (!readPhaseSkip(*turnSpec, phaseMask, span)) {
                 return QStringLiteral("%1 skips something the server can't follow; resolve it by hand").arg(link.api);
             }
             QList<int> ids;
@@ -277,13 +264,12 @@ public:
         }
         std::optional<EffectStatic> delayedTrigger;
         if (link.api == QLatin1String("AddTurn") &&
-            (rules::ExtraTurnLinkSpec(link).hasExtraTurnDelayedTrigger() ||
-             rules::ExtraTurnLinkSpec(link).hasExtraTurnDelayedTriggerExecute())) {
+            (turnSpec->hasExtraTurnDelayedTrigger || turnSpec->hasExtraTurnDelayedTriggerExecute)) {
             const rules::CardFace *spellFace =
                 ctx.spell && ctx.library ? serverrules::printedFaceOf(*ctx.library, ctx.spell) : nullptr;
             const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
-            const QString triggerSvar = rules::ExtraTurnLinkSpec(link).extraTurnDelayedTrigger().trimmed();
-            const QString explicitExec = rules::ExtraTurnLinkSpec(link).extraTurnDelayedTriggerExecute().trimmed();
+            const QString &triggerSvar = turnSpec->extraTurnDelayedTrigger;
+            const QString &explicitExec = turnSpec->extraTurnDelayedTriggerExecute;
             EffectStatic entry;
             if (!svars || !effectsupport::bindDelayedTriggerSource(ctx, *svars, triggerSvar, entry)) {
                 return QStringLiteral("the face this extra turn's delayed trigger comes from is not known; do it by "
@@ -291,7 +277,7 @@ public:
             }
             const rules::ScriptAbility triggerLine =
                 rules::extraTurnDelayedTriggerLine(svars->value(triggerSvar), explicitExec);
-            const QString execSvar = rules::ExtraTurnLinkSpec(triggerLine).execute().trimmed();
+            const QString execSvar = rules::ExtraTurnSpec::cached(triggerLine)->execute;
             if (!triggerLine.isValid() || execSvar.isEmpty() || !svars->contains(execSvar)) {
                 return QStringLiteral("this extra turn's delayed trigger is done by hand");
             }
@@ -304,9 +290,9 @@ public:
             entry.armed = true;
             delayedTrigger = std::move(entry);
         }
-        out.effects.append(std::make_shared<ExtraTurnEffect>(
-            ctx.game, ids, count, link.api == QLatin1String("SkipTurn"),
-            rules::ExtraTurnLinkSpec(link).skipUntap().trimmed() == QLatin1String("True"), std::move(delayedTrigger)));
+        out.effects.append(
+            std::make_shared<ExtraTurnEffect>(ctx.game, ids, count, link.api == QLatin1String("SkipTurn"),
+                                              turnSpec->skipUntap == QLatin1String("True"), std::move(delayedTrigger)));
         return {};
     }
 

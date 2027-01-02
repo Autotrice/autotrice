@@ -177,7 +177,7 @@ void BuffStore::removeEotBuffs(const QList<EndOfTurnBuff> &buffs)
 
 void BuffStore::pruneEotBuffsOf(int playerId, int cardId, Server_Card *card)
 {
-    // S5-1: the card is between zones: still the old object, with its old id and zone-change count. Where it ends up
+    // The card is between zones: still the old object, with its old id and zone-change count. Where it ends up
     // (on another player's battlefield it is the same object, CR 400.7) is looked up by followBuffTargets.
     const quintptr cardKey = card ? card->getSerial() : 0;
     const auto moves = [&](int onPlayer, int withId, const QPointer<QObject> &object, int zoneChanges) {
@@ -338,7 +338,7 @@ bool BuffStore::eotSetPtOf(int playerId, int cardId, int &power, int &toughness,
     quint64 toughnessTs = 0;
     for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.setsPT && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-            // A6: a live count has no stored number; recomputePtStatics reads it off the board.
+            // A live count has no stored number; recomputePtStatics reads it off the board.
             if (buff.setsPower && !buff.livePower &&
                 (!sawPower || (buff.timestamp == 0 ? powerTs == 0 : buff.timestamp >= powerTs))) {
                 power = buff.setPower;
@@ -654,7 +654,7 @@ bool BuffStore::buffSourceHolds(const EndOfTurnBuff &buff) const
 
 const QList<EndOfTurnBuff> &BuffStore::getEotBuffs() const
 {
-    followBuffTargets(game.rules->eotBuffs); // S5-1: a card may have moved earlier in this command
+    followBuffTargets(game.rules->eotBuffs); // A card may have moved earlier in this command
     return game.rules->eotBuffs;
 }
 

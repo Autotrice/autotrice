@@ -1,4 +1,4 @@
-// t6-cost-trigger: the second pass over trigger root `Cost$` shapes (UnlessSpec::fromTriggerCost): X mana the payer
+// The second pass over trigger root `Cost$` shapes (UnlessSpec::fromTriggerCost): X mana the payer
 // announces, a variable counter amount, and the plural triggered-source sacrifice. Scripts are made-up cards in
 // Forge syntax unless a comment names the real shape.
 
@@ -110,7 +110,7 @@ TEST(T6CostTrigger, SubCounterAmountMayBeAnSVar)
 
 TEST(T6CostTrigger, PluralTriggeredSourcesAreOnePickAsASacrifice)
 {
-    // Descendants' Fury: `Sac<1/Card.TriggeredSources>`: sacrifice one of the sources the event names. t8-763: the
+    // Descendants' Fury: `Sac<1/Card.TriggeredSources>`: sacrifice one of the sources the event names. The
     // Sacrifice link's Amount$ makes the payer pick it.
     const UnlessSpec one = specOf("Sac<1/Card.TriggeredSources>");
     ASSERT_TRUE(one.isSupported()) << one.unsupported.join(",").toStdString();

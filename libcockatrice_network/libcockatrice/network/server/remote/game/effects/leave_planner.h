@@ -3,7 +3,7 @@
 #ifndef SERVER_LEAVE_PLANNER_H
 #define SERVER_LEAVE_PLANNER_H
 
-// RESOLVER-SPLIT B5: the leave-the-battlefield planning of CardEffectResolver::resolve(): which cards already leave,
+// The leave-the-battlefield planning of CardEffectResolver::resolve(): which cards already leave,
 // where each goes, the cards a regeneration shield saves (claimSave), saveByUmbra, the steps a graveyard redirect
 // splits off, and leave(), the one place a permanent is planned to leave. It is the resolver's own code moved out as
 // is, its captured locals now members. The resolver keeps references to the state it reads afterwards.
@@ -55,7 +55,7 @@ public:
     QMap<std::pair<QString, int>, Step> redirectedSteps; ///< leaving cards a graveyard redirect sends elsewhere
     bool lethalPhase = false; ///< the lethal-damage pass is running: damaged permanents may now leave
 
-    /// F2-5: plans @p permanent leaving @p battlefield into @p step. With @p mayAsk, a move that two replacement lines
+    /// Plans @p permanent leaving @p battlefield into @p step. With @p mayAsk, a move that two replacement lines
     /// change in different ways asks the permanent's controller which applies (before anything changes); not when an
     /// earlier step of this resolve has already changed the board. Returns the refusal, "asking" while a question is
     /// pending, or empty when the card now leaves.

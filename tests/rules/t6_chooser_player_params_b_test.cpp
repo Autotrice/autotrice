@@ -1,4 +1,4 @@
-// T6-CHOOSER-PLAYER-PARAMS-B: EffectOwner reads the player forms the server resolves. The first pass accepted
+// EffectOwner reads the player forms the server resolves. The first pass accepted
 // only the controller word and the target forms; the server (EffectStaticHandler) resolves the owner with
 // definedresolver::resolvePlayers, so the trigger-named, source-owner and remembered-card forms are read too.
 // A remembered form still needs a producer earlier in the chain. Scripts are made-up cards.
@@ -75,7 +75,7 @@ TEST(T6ChooserPlayerParamsB, EffectOwnerRememberedNeedsAProducer)
     EXPECT_FALSE(
         chainReasons(QString::fromLatin1(kRememberProducer)).contains(QStringLiteral("param:Effect.EffectOwner")));
     EXPECT_TRUE(chainReasons(QString::fromLatin1(kNoProducer)).contains(QStringLiteral("param:Effect.EffectOwner")));
-    // `RememberedOwner.Opponent` is read since #4107: the opponents among the players an earlier link remembered. A
+    // `RememberedOwner.Opponent` is read: the opponents among the players an earlier link remembered. A
     // chain that remembers cards, or nobody, stays manual.
     EXPECT_FALSE(ownerRefused("DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ RememberedOwner.Opponent"));
     for (const char *chain : {kRememberProducer, kNoProducer}) {
@@ -125,7 +125,7 @@ TEST(T6ChooserPlayerParamsB, EffectOwnerKeepsUnreadableFormsManual)
           "DB$ Effect | StaticAbilities$ Cheaper | RememberObjects$ Remembered | EffectOwner$ Player.Opponent"}) {
         EXPECT_TRUE(ownerRefused(QString::fromLatin1(link))) << link;
     }
-    // The owner of the imprinted cards is read since #4107, in a chain that imprints some.
+    // The owner of the imprinted cards is read, in a chain that imprints some.
     EXPECT_FALSE(ownerRefused(QStringLiteral("DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ ImprintedOwner")));
     EXPECT_TRUE(chainReasons(QStringLiteral("A:SP$ Effect | StaticAbilities$ Cheaper | EffectOwner$ ImprintedOwner\n"
                                             "SVar:Cheaper:Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | "

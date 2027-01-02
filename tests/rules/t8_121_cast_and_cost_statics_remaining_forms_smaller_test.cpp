@@ -1,4 +1,4 @@
-// t8-121: CastWithFlash Phases/PlayerTurn/Condition$ Ferocious and CantBeActivated Activator$ Player.EnchantedBy.
+// CastWithFlash Phases/PlayerTurn/Condition$ Ferocious and CantBeActivated Activator$ Player.EnchantedBy.
 // Made-up scripts; lines are `S:` values as they appear in Forge scripts.
 
 #include <gtest/gtest.h>

@@ -1,5 +1,5 @@
 /** @file train_t8_487_prevention_that_gains_life_and_two_rewrites_test.cpp
- *  @brief Prevention that gains life, and two rewrites: Focused slice tests
+ *  @brief Prevention that gains life, and two rewrites: Focused tests
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

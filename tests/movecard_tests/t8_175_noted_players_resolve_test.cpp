@@ -1,5 +1,5 @@
 /** @file t8_175_noted_players_resolve_test.cpp
- *  @brief t8-175: Bookkeeping NoteCardsFor$ / ClearNotedCardsFor$ resolve as steps (undoable, nothing changes on a
+ *  @brief Bookkeeping NoteCardsFor$ / ClearNotedCardsFor$ resolve as steps (undoable, nothing changes on a
  * refused resolve). Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -77,7 +77,7 @@ const char *kScripts[][2] = {
                     "A:SP$ Bookkeeping | Defined$ Player | NoteCards$ Self | NoteCardsFor$ Everyone | "
                     "SubAbility$ DBLose\n"
                     "SVar:DBLose:DB$ LoseLife | Defined$ Opponent.NotedForEveryone | LifeAmount$ 1\n"},
-    // t8-977: each opponent picks Fame or Fortune (noting themselves), then the loop runs for the Fortune ones.
+    // Each opponent picks Fame or Fortune (noting themselves), then the loop runs for the Fortune ones.
     {"fortune_loop", "Name:Test Fortune Loop\nManaCost:1 B\nTypes:Sorcery\n"
                      "A:SP$ GenericChoice | Defined$ Opponent | TempRemember$ Chooser | Choices$ DBFame,DBFortune | "
                      "SubAbility$ DBLoop\n"
@@ -89,7 +89,7 @@ const char *kScripts[][2] = {
                      "ClearRememberedBeforeLoop$ True | SubAbility$ DBGain\n"
                      "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 2\n"
                      "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
-    // t8-978: Master of Ceremonies' chain as a spell: each opponent picks money, friends or secrets; each loop
+    // Master of Ceremonies' chain as a spell: each opponent picks money, friends or secrets; each loop
     // pass remembers {pass player, caster} and the Token / Draw act on every remembered player.
     {"ceremony",
      "Name:Test Ceremony\nManaCost:1 B\nTypes:Sorcery\n"
@@ -114,7 +114,7 @@ const char *kScripts[][2] = {
      "SVar:DBSecretsNote:DB$ Bookkeeping | RememberObjects$ You | SubAbility$ DBDraw\n"
      "SVar:DBDraw:DB$ Draw | Defined$ Remembered\n"
      "SVar:DBCleanup:DB$ Bookkeeping | Defined$ Player | ClearNotedCardsFor$ Money,Friends,Secrets\n"},
-    // t8-978: the same passes with no one having picked a name.
+    // The same passes with no one having picked a name.
     {"ceremony_none",
      "Name:Test Ceremony Nobody\nManaCost:1 B\nTypes:Sorcery\n"
      "A:SP$ RepeatEach | RepeatPlayers$ Player.NotedForMoney | RepeatSubAbility$ DBMoneyNote | "
@@ -126,7 +126,7 @@ const char *kScripts[][2] = {
      "SVar:DBSecretsNote:DB$ Bookkeeping | RememberObjects$ You | SubAbility$ DBDraw\n"
      "SVar:DBDraw:DB$ Draw | Defined$ Remembered\n"
      "SVar:DBCleanup:DB$ Bookkeeping | Defined$ Player | ClearNotedCardsFor$ Money,Friends,Secrets\n"},
-    // t8-980: Imposing Grandeur's shape.
+    // Imposing Grandeur's shape.
     {"grandeur",
      "Name:Test Grandeur\nManaCost:3 R\nTypes:Sorcery\n"
      "A:SP$ GenericChoice | TempRemember$ Chooser | Defined$ Player | Choices$ Discard,No | "
@@ -141,7 +141,7 @@ const char *kScripts[][2] = {
      "SVar:DBWheelDraw:DB$ Draw | NumCards$ X | Defined$ Player.IsRemembered\n"
      "SVar:DBClearNotes:DB$ Bookkeeping | ClearNotedCardsFor$ Discard\n"
      "SVar:X:Count$ValidBattlefield,Command Card.IsCommander+RememberedPlayerOwn$GreatestCardManaCost\n"},
-    // t8-979: Seize the Spotlight's script, verbatim.
+    // Seize the Spotlight's script, verbatim.
     {"seize",
      "Name:Test Seize\nManaCost:2 R\nTypes:Sorcery\n"
      "A:SP$ GenericChoice | Defined$ Opponent | Choices$ Fame,Fortune | TempRemember$ Chooser | ShowChoice$ True | "

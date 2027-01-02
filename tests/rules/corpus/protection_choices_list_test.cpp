@@ -1,4 +1,4 @@
-// PROTECTION-CHOICES: `Protection | Gains$ Choice | Choices$ <list>` with colorless, a card type or CardType beside
+// `Protection | Gains$ Choice | Choices$ <list>` with colorless, a card type or CardType beside
 // the colours. Script lines are made up in Forge syntax; the sample-card check reads real scripts when
 // FORGE_CARDSFOLDER is set.
 

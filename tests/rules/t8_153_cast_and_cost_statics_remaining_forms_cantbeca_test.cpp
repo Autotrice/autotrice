@@ -1,4 +1,4 @@
-// t8-153: CantBeCast `Card.Self` with an off-battlefield EffectZone list (Haakon, Stromgald Scourge).
+// CantBeCast `Card.Self` with an off-battlefield EffectZone list (Haakon, Stromgald Scourge).
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

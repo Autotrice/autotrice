@@ -1,5 +1,5 @@
 /** @file trigger_modes_4_test.cpp
- *  @brief TRIGGER-MODES-4: UnlockDoor (Room door state), AttackersDeclaredOneTarget and ValidAttackersAmount.
+ *  @brief UnlockDoor (Room door state), AttackersDeclaredOneTarget and ValidAttackersAmount.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -89,7 +89,7 @@ const char *kScripts[][2] = {
     {"horde", "Name:Test Horde\nManaCost:2\nTypes:Artifact\n"
               "T:Mode$ AttackersDeclared | ValidAttackers$ Creature | ValidAttackersAmount$ GE3 | AttackingPlayer$ "
               "You | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    // P5d trigger modes (train-p5d-trigger-modes-batch-a).
+    // More trigger modes.
     {"crewer_watcher", "Name:Test Crewer Watcher\nManaCost:2\nTypes:Artifact\n"
                        "T:Mode$ Crewed | ValidCrew$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                        "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -478,7 +478,7 @@ protected:
         return send(player, command);
     }
 
-    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    /// How many triggers @p player's offers stand for (identical ones from one event share a token).
     static int memberCount(Server_Player *player)
     {
         int members = 0;
@@ -701,7 +701,7 @@ TEST_F(TriggerModes4Test, AmountGateNeedsThreeAttackers)
     EXPECT_EQ(offers(players[0]).size(), 1) << "three attackers";
 }
 
-// P5d trigger modes (train-p5d-trigger-modes-batch-a).
+// More trigger modes.
 
 TEST_F(TriggerModes4Test, AdaptOffersToTheAdaptingPermanentAndUndoes)
 {

@@ -1,5 +1,5 @@
 /** @file undo_snapshot_entries_test.cpp
- *  @brief UNDO-S3: a command of an automated game that pushes no resolve record gets a Snapshot entry holding its
+ *  @brief A command of an automated game that pushes no resolve record gets a Snapshot entry holding its
  *  reverse delta; the server's untap and turn draw do too. Undo and undo-to-point apply the deltas (and records, in
  *  between) newest first. Made-up cards.
  */
@@ -88,7 +88,7 @@ const char *kScripts[][2] = {
     {"altar", "Name:Test Altar\nManaCost:3\nTypes:Artifact\n"
               "A:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n"},
     {"horn", "Name:Test Horn\nManaCost:2\nTypes:Artifact\nA:AB$ GainLife | Cost$ T | LifeAmount$ 1\n"},
-    // #3912: permanents that change the turn while they are there (like Stasis, Intruder Alarm and Upwelling).
+    // Permanents that change the turn while they are there (like Stasis, Intruder Alarm and Upwelling).
     {"stasis", "Name:Test Stasis\nManaCost:1 U\nTypes:Enchantment\n"
                "R:Event$ BeginPhase | ActiveZones$ Battlefield | Phase$ Untap | Skip$ True\n"},
     {"alarm", "Name:Test Alarm\nManaCost:2 U\nTypes:Enchantment\n"
@@ -99,7 +99,7 @@ const char *kScripts[][2] = {
                        "R:Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True\n"},
     {"odd_step", "Name:Test Odd Step\nManaCost:2 B\nTypes:Enchantment\n"
                  "R:Event$ BeginPhase | ActiveZones$ Battlefield | Phase$ NoSuchPhaseAtAll | Skip$ True\n"},
-    // #3913: permanents that change an event while they are there (Rest in Peace, Furnace of Rath, Doubling Season,
+    // Permanents that change an event while they are there (Rest in Peace, Furnace of Rath, Doubling Season,
     // Spider-Punk and others), and Teferi's Protection.
     {"rest", "Name:Test Rest\nManaCost:1 W\nTypes:Enchantment\n"
              "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card | "
@@ -141,7 +141,7 @@ const char *kScripts[][2] = {
                 "SVar:STCantChange:Mode$ CantChangeLife | ValidPlayer$ You\n"
                 "SVar:DBPhases:DB$ Phases | Defined$ Valid Permanent.YouCtrl | SubAbility$ DBChange\n"
                 "SVar:DBChange:DB$ ChangeZone | Origin$ Stack | Destination$ Exile\n"},
-    // #3916: spells that look over the battlefield by themselves (Innocent Blood, Overrun, bolster, Unsubstantiate).
+    // Spells that look over the battlefield by themselves (Innocent Blood, Overrun, bolster, Unsubstantiate).
     {"toll", "Name:Test Toll\nManaCost:B\nTypes:Sorcery\nA:SP$ Sacrifice | Defined$ Player | SacValid$ Creature\n"},
     {"rally", "Name:Test Rally\nManaCost:G\nTypes:Sorcery\n"
               "A:SP$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ +1 | NumDef$ +1\n"},
@@ -792,7 +792,7 @@ GameCommand setPhaseCommand(int phase)
     command.MutableExtension(Command_SetActivePhase::ext)->set_phase(phase);
     return command;
 }
-/// #3674: a land played while a token is there keeps the battlefield as it was, the token included. The spell that
+/// A land played while a token is there keeps the battlefield as it was, the token included. The spell that
 /// destroys the token deletes it, and the undo of the spell makes it again as another object.
 TEST_F(UndoSnapshotEntriesTest, UndoOfALandPlayedNextToATokenKeepsTheTokenAnEarlierUndoMadeAgain)
 {
@@ -857,7 +857,7 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfAnArrowAimsTheOtherOneAtTheTokenOfTheSameP
     EXPECT_EQ(aims, 1);
 }
 
-/// #3671: the entry of a tap keeps what the token was before, and an earlier undo made the token again.
+/// The entry of a tap keeps what the token was before, and an earlier undo made the token again.
 TEST_F(UndoSnapshotEntriesTest, UndoOfATapUntapsTheTokenAnEarlierUndoMadeAgain)
 {
     Server_Player *p = active();
@@ -887,7 +887,7 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfATapUntapsTheTokenAnEarlierUndoMadeAgain)
     EXPECT_FALSE(token->getTapped());
 }
 
-/// #4365: for every pair of entries, undo the older before the newer. Each undo either works or refuses with a
+/// For every pair of entries, undo the older before the newer. Each undo either works or refuses with a
 /// reason, and when the older is refused it can still be undone after the newer one is.
 TEST_F(UndoSnapshotEntriesTest, UndoingAPairOutOfOrderEitherWorksOrRefusesWithAReasonAndLeavesTheOlderUndoable)
 {
@@ -957,7 +957,7 @@ TEST_F(UndoSnapshotEntriesTest, UndoingAPairOutOfOrderEitherWorksOrRefusesWithAR
     game->snapshotRegistry().release(&base);
 }
 
-/// #3828: sacrifice a creature for mana, play a land, undo the mana (the creature is back), undo the land. The land's
+/// Sacrifice a creature for mana, play a land, undo the mana (the creature is back), undo the land. The land's
 /// entry restores only its own card and keeps the creature that came back later.
 TEST_F(UndoSnapshotEntriesTest, UndoOfALandKeepsACreatureReturnedByUndoMana)
 {
@@ -982,7 +982,7 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfALandKeepsACreatureReturnedByUndoMana)
     EXPECT_EQ(tableState.coordinateMap.value(bear->getY()).value(bear->getX()), bear);
 }
 
-/// #3695 case 7: undoing a cast keeps a later paid ability on the stack and in the stack order.
+/// Undoing a cast keeps a later paid ability on the stack and in the stack order.
 TEST_F(UndoSnapshotEntriesTest, UndoOfACastKeepsALaterPaidAbilityInTheStackOrder)
 {
     Server_Player *p = active();
@@ -1002,7 +1002,7 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfACastKeepsALaterPaidAbilityInTheStackOrder
     EXPECT_EQ(game->stack().getStackOrder().first().cardId, ability->getId());
 }
 
-/// #3695 case 8: a card unattached to pay a cost, when neither it nor its host is in the older entry: the kept card
+/// A card unattached to pay a cost, when neither it nor its host is in the older entry: the kept card
 /// gets its grid place back.
 TEST_F(UndoSnapshotEntriesTest, UndoOfAnOlderEntryKeepsAnUnattachedCardOnTheGrid)
 {
@@ -1039,7 +1039,7 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfAnOlderEntryKeepsAnUnattachedCardOnTheGrid
     EXPECT_EQ(tableState.coordinateMap.value(rock->getY()).value(rock->getX()), rock);
 }
 
-/// #3683: the sacrifice for mana makes no entry, so the land's entry is still the newest one.
+/// The sacrifice for mana makes no entry, so the land's entry is still the newest one.
 TEST_F(UndoSnapshotEntriesTest, UndoOfALandIsRefusedWhileACreatureIsSacrificedForMana)
 {
     Server_Player *p = active();
@@ -1083,7 +1083,7 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfATokenIsRefusedWhileItIsSacrificedForManaA
     expectSame(before);
 }
 
-/// #3713: the undo of the cast would take the ability off the stack, and its payment could not be undone any more.
+/// The undo of the cast would take the ability off the stack, and its payment could not be undone any more.
 TEST_F(UndoSnapshotEntriesTest, UndoOfACastIsRefusedWhileAPaidAbilityWaitsAboveIt)
 {
     Server_Player *p = active();
@@ -1122,7 +1122,7 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfACastKeepsThePaidAbilityOfAnotherPlayer)
     EXPECT_EQ(run(other, undoManaCommand()), Response::RespOk);
 }
 
-/// #3713: the cast after the ability knows of it, but the rewind goes back to before it.
+/// The cast after the ability knows of it, but the rewind goes back to before it.
 TEST_F(UndoSnapshotEntriesTest, ARewindIsRefusedOverAPaidAbilityThatALaterCastKnows)
 {
     Server_Player *p = active();
@@ -1148,7 +1148,7 @@ TEST_F(UndoSnapshotEntriesTest, ARewindIsRefusedOverAPaidAbilityThatALaterCastKn
     expectSame(before);
 }
 
-/// #3713: an arrow from the ability names it too, without a change to the stack.
+/// An arrow from the ability names it too, without a change to the stack.
 TEST_F(UndoSnapshotEntriesTest, ARewindOverAnArrowFromAPaidAbilityNamesTheRightOrder)
 {
     Server_Player *p = active();
@@ -1179,7 +1179,7 @@ TEST_F(UndoSnapshotEntriesTest, ARewindOverAnArrowFromAPaidAbilityNamesTheRightO
     EXPECT_EQ(stackSize(p), 0);
 }
 
-/// #3713: a rewind to a keyframe restores every player's stack.
+/// A rewind to a keyframe restores every player's stack.
 TEST_F(UndoSnapshotEntriesTest, ARewindToAKeyframeIsRefusedWhileAnotherPlayersPaidAbilityWaits)
 {
     Server_Player *p = active();
@@ -1412,7 +1412,7 @@ TEST_F(UndoSnapshotEntriesTest, TriggersOneEventFiredEachGetAnEntryAndShareAGrou
     }
 }
 
-// ---- #3912: a phased-out permanent changes nothing about the turn (CR 702.26b) ----------------------------------
+// ---- A phased-out permanent changes nothing about the turn (CR 702.26b) ----------------------------------
 
 namespace
 {
@@ -1631,7 +1631,7 @@ TEST_F(PhasedOutTurnTest, APhasedOutLineTheServerCantReadDoesNotHoldASkipBack)
     EXPECT_EQ(game->turn().getActivePhase(), 3);
 }
 
-// #3913: each of these read the phased-out permanent's line as if it were there.
+// Each of these read the phased-out permanent's line as if it were there.
 TEST_F(PhasedOutTurnTest, APhasedOutGraveyardReplacementExilesNothing)
 {
     Server_Player *mine = active();
@@ -1818,7 +1818,7 @@ TEST_F(PhasedOutTurnTest, ABoardPhasedOutByASpellDoesNothingUntilItIsBack)
     EXPECT_EQ(stackSize(mine), 1) << "its \"phases in\" trigger is offered";
 }
 
-// ---- #3916: nothing the server picks, pumps or counts by itself is phased out -----------------------------------
+// ---- Nothing the server picks, pumps or counts by itself is phased out -----------------------------------
 
 TEST_F(PhasedOutTurnTest, APhasedOutCreatureIsNotSacrificed)
 {

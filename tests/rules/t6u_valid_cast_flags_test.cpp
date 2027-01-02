@@ -1,4 +1,4 @@
-// T6U-CAST-FLAGS: how a spell was cast (indexed kicker, Teamwork, bargained, escaped, surged) and a Case's IsSolved
+// How a spell was cast (indexed kicker, Teamwork, bargained, escaped, surged) and a Case's IsSolved
 // designation, read from CardFacts. Every one of them answers Unknown until a caller records the fact.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/valid_selector.h>

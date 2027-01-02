@@ -1,7 +1,7 @@
 #ifndef SERVER_EARLIER_TARGETS_H
 #define SERVER_EARLIER_TARGETS_H
 
-// LOSELIFE-TARGETED: `Defined$ Targeted` on a link that has no arrows of its own names what the nearest earlier
+// `Defined$ Targeted` on a link that has no arrows of its own names what the nearest earlier
 // targeted link of the chain chose ("target opponent sacrifices a creature ... and loses 3 life"). The resolver keeps
 // those in EffectPlanContext::targets while it plans, so nothing here is stored, serialized or undone.
 
@@ -14,7 +14,7 @@ namespace earliertargets
 {
 
 /// True for the forms this helper reads. Only valid on a link without its own ValidTgts$ (the rules check refuses the
-/// rest). H10a: `ParentTarget` is the same record when the parent is the lone targeting link right before this one
+/// rest). `ParentTarget` is the same record when the parent is the lone targeting link right before this one
 /// (checkChain refuses the other shapes).
 inline bool names(const QString &defined)
 {

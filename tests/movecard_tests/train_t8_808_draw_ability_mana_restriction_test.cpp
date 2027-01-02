@@ -1,5 +1,5 @@
 /** @file train_t8_808_draw_ability_mana_restriction_test.cpp
- *  @brief t8-808: an activated Draw with `ManaRestriction$ ChosenColor` is paid only with mana of the source's chosen
+ *  @brief An activated Draw with `ManaRestriction$ ChosenColor` is paid only with mana of the source's chosen
  *         colour; other mana is refused and left in the pool.
  *  @ingroup Tests
  */

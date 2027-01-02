@@ -1,4 +1,4 @@
-// t6u-board-actions: damage, destroy, sacrifice, life, tap and control params.
+// Damage, destroy, sacrifice, life, tap and control params.
 // Sacrifice reads ValidCard$ as its card set and ChangeNum$ as its amount, and accepts Mode$ TgtChoose (the pick
 // the arm already asks); UntapAll reads ControllerUntaps$ on a player target. Made-up lines, plus the real Forge
 // cards when FORGE_CARDSFOLDER is set.

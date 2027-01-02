@@ -1,4 +1,4 @@
-// T5B-TRIG-COMBAT-PARAMS (attacks.cpp part): the declaration facts FirstAttack$, AttackDifferentPlayers$ and
+// The declaration facts FirstAttack$, AttackDifferentPlayers$ and
 // DefendingPlayerPoisoned$ on a Mode$ Attacks trigger. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

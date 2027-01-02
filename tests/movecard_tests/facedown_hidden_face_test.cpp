@@ -1,5 +1,5 @@
 /** @file facedown_hidden_face_test.cpp
- *  @brief #4853, CR 708.2a: no message names the hidden card of a face-down permanent, and its ward {2} follows from
+ *  @brief CR 708.2a: no message names the hidden card of a face-down permanent, and its ward {2} follows from
  * how it was put face down (cast for its disguise cost, cloaked), never from the hidden card. Made-up cards.
  *  @ingroup Tests
  */

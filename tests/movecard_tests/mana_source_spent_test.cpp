@@ -1,5 +1,5 @@
 /** @file mana_source_spent_test.cpp
- *  @brief CS8: mana provenance and ManaFrom (10 cards): CS8: mana provenance and ManaFrom (10 cards)
+ *  @brief Mana provenance and ManaFrom (10 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

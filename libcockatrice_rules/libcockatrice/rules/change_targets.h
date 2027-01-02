@@ -16,7 +16,7 @@ namespace rules
 {
 
 /**
- * What a Forge `ChangeTargets` link asks for (CHANGE-TARGETS): "change the target of target spell with a single
+ * What a Forge `ChangeTargets` link asks for: "change the target of target spell with a single
  * target", "you may choose new targets for target spell". Parsing only. The stack object is named by one target
  * (`ValidTgts$` with `TargetType$`) or by `Defined$ TriggeredSpellAbility` (the spell a trigger is about), `Targeted`
  * (what an earlier link of the chain targeted) or `Remembered` (what an earlier link of the resolve remembered, if it

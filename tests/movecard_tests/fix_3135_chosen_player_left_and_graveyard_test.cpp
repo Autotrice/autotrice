@@ -1,5 +1,5 @@
 /** @file fix_3135_chosen_player_left_and_graveyard_test.cpp
- *  @brief #3135: a creature whose power and toughness count what its chosen player has (Nyxathid, Lost Order of Jarkeld
+ *  @brief A creature whose power and toughness count what its chosen player has (Nyxathid, Lost Order of Jarkeld
  *         and five more). Real card scripts without their descriptions; three players, so a wrong player shows.
  *  @ingroup Tests
  */
@@ -354,7 +354,7 @@ TEST_F(ChosenPlayerRealCardsTest, TheOtherOpponentCanBeChosen)
     EXPECT_EQ(pt(enter("Lost Order of Jarkeld", players[2])), "2/2");
 }
 
-/// The other cards #3135 names: tapped lands, nonbasic lands, green creature cards in a graveyard, a hand, a graveyard.
+/// The other cards: tapped lands, nonbasic lands, green creature cards in a graveyard, a hand, a graveyard.
 TEST_F(ChosenPlayerRealCardsTest, TheOtherCardsWithSuchALine)
 {
     for (int p : {1, 2}) {

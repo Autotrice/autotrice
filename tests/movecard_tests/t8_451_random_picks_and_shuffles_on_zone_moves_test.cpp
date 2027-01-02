@@ -1,5 +1,5 @@
 /** @file t8_451_random_picks_and_shuffles_on_zone_moves_test.cpp
- *  @brief TRAIN-T8-451-RANDOM-PICKS-AND-SHUFFLES-ON-ZONE-MOVES: `AtRandom$ True` on a library search. The server picks
+ *  @brief `AtRandom$ True` on a library search. The server picks
  *         the found cards itself (server RNG, kept on the spell), asks nobody, honours `NoShuffle$ True`, and the undo
  *         puts the library back. Made-up scripts only.
  *  @ingroup Tests

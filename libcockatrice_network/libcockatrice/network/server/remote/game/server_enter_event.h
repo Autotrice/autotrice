@@ -31,7 +31,7 @@ struct EtbCopySpec;
 } // namespace rules
 
 /**
- * S4-3: The evaluated enter-the-battlefield replacement plan for one entering permanent or token (CR 614.12, 616.1).
+ * The evaluated enter-the-battlefield replacement plan for one entering permanent or token (CR 614.12, 616.1).
  * Persists across iterative CR 616.1c/d -> 616.1e -> 616.1f prompt steps inside EnterPromptQueue so used replacement
  * lines apply at most once (CR 614.5) and re-evaluation runs against the updated copied or transformed profile.
  */
@@ -61,15 +61,15 @@ struct EnterPlan
     bool onlyHostLeft = false;
     bool copyManualFallback = false; ///< Unreadable/blocked Copy leaves the final copied profile unknown
 
-    // Tap/untap outcome decided via F2-6 orderReplacements
+    // Tap/untap outcome decided via orderReplacements
     bool tapDecided = false;
     bool finalTapped = false;
     bool doesntUntap = false;
     bool untappedGapRecorded = false;
-    /// S2a2: EffectStatics whose once-only enter line (a tap body with a self-exile tail) applied, retired on commit.
+    /// EffectStatics whose once-only enter line (a tap body with a self-exile tail) applied, retired on commit.
     QList<int> retireEffectIds;
 
-    // Pre-move S4-4 planned decisions committed atomically once the card/Batch lands on TABLE
+    // Pre-move planned decisions committed atomically once the card/Batch lands on TABLE
     struct DevourChoice
     {
         QList<QPointer<QObject>> targets;
@@ -92,12 +92,12 @@ struct EnterPlan
     QList<QPair<bool, QString>> chosenValues;
     int enterControllerId = -1; ///< an "enters under the control of an opponent of your choice" line chose this player
     int chosenPlayerId = -1;    ///< an "as it enters, choose a player" line was answered with this player
-    QString chosenBranch;       ///< KW-RIOT: the key of the counter-or-haste branch the enter choice was answered with
-    std::optional<int> chosenNumber; ///< t8-742: the number named as it enters
+    QString chosenBranch;       ///< The key of the counter-or-haste branch the enter choice was answered with
+    std::optional<int> chosenNumber; ///< The number named as it enters
     bool chosenNumberSecret = false;
-    QString chosenParity;            ///< t8-765: "Odd" or "Even" as chosen as it enters
+    QString chosenParity;            ///< "Odd" or "Even" as chosen as it enters
     QString chosenMode;              ///< the named mode chosen as it enters (`ChosenMode<Name>`)
-    QString chosenName;              ///< N3: the card name an "as it enters, choose a card name" line was answered with
+    QString chosenName;              ///< The card name an "as it enters, choose a card name" line was answered with
     bool exileAsItEnters = false;    ///< an "as this enters, exile a card from your graveyard" line was planned
     QPointer<QObject> exileChosen;   ///< Server_Card * to exile; null when nothing qualified
     int exileChosenZoneChanges = -1; ///< checked against the card when the plan is committed
@@ -110,7 +110,7 @@ struct EnterPlan
     static EnterPlan fromEvent(const Server_Game *game, const TriggerEvent &event);
 };
 
-/// S4-4: Input descriptor for a permanent or token about to enter TABLE via an automated resolve.
+/// Input descriptor for a permanent or token about to enter TABLE via an automated resolve.
 struct PreMoveEnterItem
 {
     Server_Card *card = nullptr;         ///< Moving card; nullptr for a not-yet-created token
@@ -130,7 +130,7 @@ struct PreMoveEnterItem
 };
 
 /**
- * S4-3: Evaluates and commits EnterPlan replacements for cards entering the battlefield in a batch
+ * Evaluates and commits EnterPlan replacements for cards entering the battlefield in a batch
  * (CR 616.1a-g, CR 614.12).
  */
 class EnterBatch
@@ -148,7 +148,7 @@ public:
                                                                       EnterPlan &plan,
                                                                       GameEventStorage &ges);
 
-    /// F2-6 / CR 616.1e tap/untap ordering via effectsupport::orderReplacements over effectTapped, SelfEntersTapped,
+    /// CR 616.1e tap/untap ordering via effectsupport::orderReplacements over effectTapped, SelfEntersTapped,
     /// SelfDoesntUntap, EntersTappedLine, and EntersUntappedLine. Returns an UnlessPayLife or UnlessReveal prompt if
     /// a choice is needed, or nullopt with @p plan.finalTapped / tapDecided / doesntUntap settled.
     static std::optional<PendingResolve> evaluateTapAndUntap(Server_Game *game,
@@ -160,7 +160,7 @@ public:
                                                              EnterPlan &plan,
                                                              GameEventStorage &ges);
 
-    /// Executes the non-interactive CR 616.1e replacements (final tap/untap state, SelfDoesntUntap, PW-LOYALTY,
+    /// Executes the non-interactive CR 616.1e replacements (final tap/untap state, SelfDoesntUntap, loyalty,
     /// ETB counters, prepared, RememberedEntersWithCounters, vivid/depletion counters) not yet recorded in
     /// @p plan.usedLines. @p undoSteps records all of it; a caller that records the counters, tap and prepared state
     /// itself passes @p buffUndoSteps, which takes only the die-roll base P/T buff (see applyEtbCounters).
@@ -176,7 +176,7 @@ public:
 
     using AskFn = std::function<bool(const PromptSpec &spec, QStringList &keys)>;
 
-    /// S4-4: Plans CR 616.1a-g entry replacements for @p items BEFORE moving any card or creating any token.
+    /// Plans CR 616.1a-g entry replacements for @p items BEFORE moving any card or creating any token.
     /// Returns false when @p ask stopped on an open prompt or a buffered answer became stale.
     /// @p alreadyUsedEffectCopies are the one-shot enter-as-a-copy Effects an earlier enter batch of this resolve
     /// already used; this batch leaves them out. The Effects this batch uses are added to @p usedEffectCopiesOut.
@@ -197,7 +197,7 @@ public:
                                                   const PreMoveEnterItem &item,
                                                   const EnterPlan &plan);
 
-    /// S4-4: Commits pre-planned @p plans for @p committedCards into one undo unit and marks their Entered events
+    /// Commits pre-planned @p plans for @p committedCards into one undo unit and marks their Entered events
     /// already replaced so post-move EnterBatch::run leaves them untouched.
     static void commitPreMove(Server_Game *game,
                               const rules::CardScriptLibrary &library,

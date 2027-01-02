@@ -15,7 +15,7 @@
 /**
  * Restricted mana (`RestrictValid$` on a Mana effect): the parsed restriction, and a pure ledger of floating lots.
  * Pure (no server types). allows() answers No only when sure: anything unreadable, unknown or doubtful is Unknown,
- * because a later slice blocks a payment on No.
+ * because a payment is meant to be blocked on No.
  */
 namespace rules
 {
@@ -54,10 +54,10 @@ struct SpendPurpose
     /// Set by a caller that found this spell among the cards the hosting Effect remembers: a ManaConvert line about
     /// `IsRemembered` / `Spell.MayPlaySource` covers it only then.
     bool rememberedChecked = false;
-    /// F4-S7 TurnFaceUp: which keyword the face-down card is turned up with ("Morph" or "Disguise"; empty = not said).
+    /// TurnFaceUp: which keyword the face-down card is turned up with ("Morph" or "Disguise"; empty = not said).
     /// `Static.MorphUp` is Yes only for Morph. Never the card's name or any other part of its hidden face.
     QString turnUpKeyword;
-    /// MANA-FACTS: the cost being paid (before X is chosen). Each Known flag is false where the server can't say, which
+    /// The cost being paid (before X is chosen). Each Known flag is false where the server can't say, which
     /// makes `CostContainsX` / `CostContainsC` Unknown. Having an X cost is about the cost, not the value: X = 0
     /// counts.
     bool costKnown = false;
@@ -102,7 +102,7 @@ public:
             Selector,
             ChosenType,
             ChosenColor,
-            Fact, ///< MANA-FACTS: one of the spell facts below, read from SpendPurpose
+            Fact, ///< One of the spell facts below, read from SpendPurpose
         };
         enum FactId
         {
@@ -132,7 +132,7 @@ public:
         CantCastNonArtifactSpells,
         NonSpell,
     };
-    /// F4-S7: `Static.<word>` terms: a special action (CR 116) the mana may pay for.
+    /// `Static.<word>` terms: a special action (CR 116) the mana may pay for.
     enum StaticKind
     {
         NoStatic,
@@ -188,7 +188,7 @@ public:
     }
     [[nodiscard]] int total(int type) const;
 
-    /// CS8 provenance (kept in step with the lots: clamp() and clear() cover it too).
+    /// Mana provenance (kept in step with the lots: clamp() and clear() cover it too).
     void addProvenance(const ProvenanceLot &lot); ///< merges with an identical lot
     /// Undo of a tap or a spend: removes these lots as far as they are there (the counters win; never refuses).
     void removeProvenance(const QList<ProvenanceLot> &lots);

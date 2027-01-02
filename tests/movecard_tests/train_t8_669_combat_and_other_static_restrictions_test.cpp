@@ -1,5 +1,5 @@
 /** @file train_t8_669_combat_and_other_static_restrictions_test.cpp
- *  @brief t8-669: the support check reads `Mode$ TapPowerValue` for the creatures its controller controls and for a
+ *  @brief The support check reads `Mode$ TapPowerValue` for the creatures its controller controls and for a
  *         computed Value. Scripts are made-up cards in Forge syntax; the payment itself is in station_test.cpp.
  *  @ingroup Tests
  */

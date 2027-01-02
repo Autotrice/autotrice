@@ -1,4 +1,4 @@
-// W24-2: MayPlay spend-as-any-color: MaySpendManaAsAnyColor$ is the same permission as MayPlayIgnoreColor$.
+// MayPlay spend-as-any-color: MaySpendManaAsAnyColor$ is the same permission as MayPlayIgnoreColor$.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

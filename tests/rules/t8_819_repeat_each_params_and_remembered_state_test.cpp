@@ -1,4 +1,4 @@
-// t8-819: an activated ability whose RepeatEach reads the remembered set may head a chain like a spell does.
+// An activated ability whose RepeatEach reads the remembered set may head a chain like a spell does.
 // Whirlpool Warrior's shape: each player's pass remembers the cards it shuffled away and draws that many.
 
 #include <gtest/gtest.h>

@@ -265,7 +265,7 @@ TEST_F(LibraryCountTest, SearchForAPrintedNumberIsHiddenFromTheTableLikeAnyLibra
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     const Event_PromptRequest others = requestOf(ges, true);
-    // #3131: a library choice shows the table neither the amounts nor the text that may name them.
+    // A library choice shows the table neither the amounts nor the text that may name them.
     EXPECT_FALSE(others.prompt().has_max());
     EXPECT_FALSE(others.prompt().has_total());
     EXPECT_FALSE(others.prompt().text().empty());

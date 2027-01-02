@@ -1,4 +1,4 @@
-// t8-624: zone parameters on effects. Scripts are made-up cards in the shape of the Forge ones.
+// Zone parameters on effects. Scripts are made-up cards in the shape of the Forge ones.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

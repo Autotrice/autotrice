@@ -1,4 +1,4 @@
-// t8-698-loop-replan: Repeat stop checks that read a planned set against itself (Grindstone, Sphinx's Tutelage).
+// Repeat stop checks that read a planned set against itself (Grindstone, Sphinx's Tutelage).
 // Scripts are made-up cards in the shape of the real ones.
 
 #include <gtest/gtest.h>

@@ -1,4 +1,4 @@
-// T6-SEL-SUBTYPE-TABLE: a subtype is a type word whatever its shape. T5A put the whole official list in
+// A subtype is a type word whatever its shape. The whole official list is in
 // one table, but the base-word test still only accepted a single capitalised word, so a selector that
 // *started* with a hyphenated ("Assembly-Worker"), several-word ("Time Lord") or apostrophe ("Urza's")
 // subtype was refused. The table decides now, not the shape.

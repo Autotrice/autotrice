@@ -16,6 +16,7 @@
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
 #include "game/server_text_box_swap.h"
+#include "game/server_trigger_event.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -96,7 +97,7 @@ const char *kScripts[][2] = {
                 "R:Event$ DamageDone | ReplaceWith$ DmgTwice | Description$ Double damage.\n"
                 "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"},
     {"torment", "Name:Test Torment\nManaCost:2 R\nTypes:Artifact\nS:Mode$ CantPreventDamage | Description$ No.\n"},
-    // #1985: a damage floor (Worship): it applies to damage, not to life paid.
+    // A damage floor (Worship): it applies to damage, not to life paid.
     {"worship", "Name:Test Worship\nManaCost:2 W\nTypes:Enchantment\n"
                 "R:Event$ LifeReduced | ActiveZones$ Battlefield | ValidPlayer$ You.lifeGE1 | Result$ LT1 | "
                 "IsDamage$ True | ReplaceWith$ ReduceLoss | "
@@ -104,7 +105,7 @@ const char *kScripts[][2] = {
                 "SVar:ReduceLoss:DB$ ReplaceEffect | VarName$ Amount | VarValue$ X\n"
                 "SVar:X:ReplaceCount$Amount/LimitMax.Difference\n"
                 "SVar:Difference:Count$YourLifeTotal/Minus.1\n"},
-    // #1985: a DamageDone watcher that sees any source damaging its controller.
+    // A DamageDone watcher that sees any source damaging its controller.
     {"watcher", "Name:Test Damage Watcher\nManaCost:2\nTypes:Artifact\n"
                 "T:Mode$ DamageDone | ValidSource$ Card | ValidTarget$ You | CombatDamage$ False | "
                 "TriggerZones$ Battlefield | Execute$ TrigLife\n"
@@ -130,7 +131,7 @@ const char *kScripts[][2] = {
     {"gate", "Name:Test Gate\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo ColorIdentity\n"},
     {"leader", "Name:Test Leader\nManaCost:1 W U\nTypes:Legendary Creature Human\nPT:2/2\n"},
     {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
-             // Losing abilities on top of the Blood Moon shape stays unsupported (#1193 made the plain pair supported).
+             // Losing abilities on top of the Blood Moon shape stays unsupported (the plain pair is supported).
              "S:Mode$ Continuous | Affected$ Land.nonBasic | RemoveAllAbilities$ True | AddType$ Mountain | "
              "RemoveLandTypes$ True\n"},
     {"blood", "Name:Test Blood\nManaCost:2 R\nTypes:Enchantment\n"
@@ -155,7 +156,7 @@ const char *kScripts[][2] = {
     {"counting", "Name:Test Counting\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ TapsForMana | ValidCard$ Forest | Execute$ TrigMana | Static$ True\n"
                  "SVar:TrigMana:DB$ Mana | Produced$ G | Amount$ X\nSVar:X:Count$Valid Forest.YouCtrl\n"},
-    // t8-433: a bonus held by a card in the command zone (Sisay, a plane), and one that watches from the battlefield.
+    // A bonus held by a card in the command zone (Sisay, a plane), and one that watches from the battlefield.
     {"vanguard", "Name:Test Vanguard\nTypes:Vanguard\n"
                  "T:Mode$ TapsForMana | TriggerZones$ Command | ValidCard$ Land | Activator$ You | Execute$ TrigMana | "
                  "Static$ True\n"
@@ -420,12 +421,12 @@ TEST(ManaAbilityTest, ParsesTheForgeProducedForms)
     EXPECT_FALSE(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ X\n")[0].isSupported());
     EXPECT_TRUE(
         abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C | RestrictValid$ Spell\n")[0].restricted);
-    // MANA-S9: a sacrifice of itself or a mana cost is part of the ability; another cost still is not.
+    // A sacrifice of itself or a mana cost is part of the ability; another cost still is not.
     EXPECT_EQ(abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C\n").size(), 1);
     EXPECT_EQ(abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ 1 T | Produced$ C\n").size(), 1);
-    // MANA-TAPX: tapping several permanents is one cost shape (the picks are asked when it is used).
+    // Tapping several permanents is one cost shape (the picks are asked when it is used).
     EXPECT_EQ(abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T tapXType<2/Creature> | Produced$ C\n").size(), 1);
-    // MANA-S8: paying a fixed amount of life is part of a mana ability the server runs.
+    // Paying a fixed amount of life is part of a mana ability the server runs.
     const auto life = abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<2> | Produced$ Any\n");
     ASSERT_EQ(life.size(), 1);
     EXPECT_EQ(life[0].lifeCost, 2);
@@ -622,7 +623,7 @@ TEST_F(ManaTest, RefusedWithoutACardsfolder)
     EXPECT_EQ(tap(players[0], forest, ges).code, Response::RespFunctionNotAllowed);
 }
 
-// CONT-GRANTS: a type-changing static on any battlefield is evaluated, not just stepped aside for: a basic land it
+// A type-changing static on any battlefield is evaluated, not just stepped aside for: a basic land it
 // does not affect still taps normally (Land.nonBasic never matches a Forest).
 TEST_F(ManaTest, ATypeChangingPermanentOnAnyBattlefieldChangesWhatItAffects)
 {
@@ -670,7 +671,7 @@ TEST(ManaAbilityTest, LandStaticsParse)
     ASSERT_EQ(orchard.size(), 1);
     EXPECT_TRUE(orchard[0].isSupported());
     EXPECT_TRUE(orchard[0].reflected);
-    // MANA-REFLECT-IMPRINT: the colours of the card imprinted on the source (Chrome Mox) are read at tap time.
+    // The colours of the card imprinted on the source (Chrome Mox) are read at tap time.
     const auto mox =
         rules::manaAbilities(face("Name:O\nTypes:Land\nA:AB$ ManaReflected | Cost$ T | ColorOrType$ Color | "
                                   "Valid$ Defined.Imprinted | ReflectProperty$ Is\n"));
@@ -703,7 +704,7 @@ TEST_F(ManaTest, ALandTypeStaticGivesTheLandTheIntrinsicAbility)
     EXPECT_TRUE(forest->getTapped());
 }
 
-// CONT-GRANTS: `AddType$ Mountain | RemoveLandTypes$ True` on nonbasic lands (Blood Moon shape) is a supported static:
+// `AddType$ Mountain | RemoveLandTypes$ True` on nonbasic lands (Blood Moon shape) is a supported static:
 // the land is a Mountain only, taps for R through the intrinsic ability, and a basic land is left alone.
 TEST_F(ManaTest, ARemoveLandTypesStaticMakesNonbasicLandsTheNewTypeOnly)
 {
@@ -826,7 +827,7 @@ TEST(ManaAbilityTest, RemoveLandTypesRunsBesideOtherLayersButNotAdditivePT)
     EXPECT_FALSE(vetoes("Name:D\nTypes:Enchantment Aura\nS:Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ "
                         "Swamp | RemoveLandTypes$ True\n")
                      .vetoReasons.contains("static-param:Continuous.RemoveLandTypes"));
-    // CONT-BECOMES: one line may change several layers at once, so losing abilities, other Remove keys and a granted
+    // One line may change several layers at once, so losing abilities, other Remove keys and a granted
     // ability run beside the land-type change.
     EXPECT_FALSE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp | "
                         "RemoveLandTypes$ True | RemoveAllAbilities$ True\n")
@@ -848,7 +849,7 @@ TEST(ManaAbilityTest, RemoveLandTypesRunsBesideOtherLayersButNotAdditivePT)
                     .vetoReasons.contains("static-param:Continuous.RemoveLandTypes"));
 }
 
-// CONT-GRANTS-4: an Animate that makes a land "a Swamp" (Types$ Swamp | RemoveLandTypes$ True) changes its intrinsic
+// An Animate that makes a land "a Swamp" (Types$ Swamp | RemoveLandTypes$ True) changes its intrinsic
 // mana ability with its land type (CR 305.7); once the Animate is gone the old one is back.
 TEST_F(ManaTest, AnAnimateLandTypeChangeReplacesTheIntrinsicAbility)
 {
@@ -966,7 +967,7 @@ TEST_F(ManaTest, ATapsForManaBonusRepeatsACountedAmount)
     EXPECT_EQ(pool(players[0], "g"), 3); // the Forest's own G and one more per Forest
 }
 
-// t8-433: a `TriggerZones$ Command` bonus (Sisay, a plane) applies while its card sits in the command zone, and stops
+// A `TriggerZones$ Command` bonus (Sisay, a plane) applies while its card sits in the command zone, and stops
 // once it is on the battlefield; a battlefield trigger held by a command-zone card never applies from there.
 TEST_F(ManaTest, ACommandZoneBonusAppliesOnlyFromTheCommandZone)
 {
@@ -1098,7 +1099,7 @@ TEST(ManaAbilityTest, ReasonsNameTheCostOrTheForm)
     EXPECT_TRUE(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<1> | Produced$ Any\n").isEmpty());
     EXPECT_TRUE(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C\n").isEmpty());
     EXPECT_TRUE(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T tapXType<2/Creature> | Produced$ C\n").isEmpty());
-    // MANA-SAC: sacrificing one other permanent the player picks is runnable; X of them is not.
+    // Sacrificing one other permanent the player picks is runnable; X of them is not.
     EXPECT_TRUE(
         reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n").isEmpty());
     EXPECT_TRUE(
@@ -1144,7 +1145,7 @@ TEST(ManaAbilityTest, PainAndConditionalManaAbilitiesParse)
 
     const auto targetedDamage = parse("Name:P\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ R | SubAbility$ DBPing\n"
                                       "SVar:DBPing:DB$ DealDamage | NumDmg$ 1 | ValidTgts$ Player\n");
-    // With a target it is no mana ability (CR 605.1a): it resolves on the stack (#3080).
+    // With a target it is no mana ability (CR 605.1a): it resolves on the stack.
     EXPECT_TRUE(targetedDamage.isEmpty());
 
     const auto verge = parse("Name:V\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ U | "
@@ -1209,7 +1210,7 @@ TEST_F(ManaTest, PainlandDealsDamageUndoesSkipsAutoPayAndRespectsDamageReplaceme
     EXPECT_EQ(pool(players[0], "x"), 1);
 }
 
-// t8-1010 (CR 615): the painland's 1 damage meets the controller's prevention shields.
+// CR 615: the painland's 1 damage meets the controller's prevention shields.
 TEST_F(ManaTest, PainlandDamageIsPreventedByAShieldOnTheController)
 {
     startGame();
@@ -1277,7 +1278,7 @@ TEST_F(ManaTest, PainlandColourlessHalfLeavesTheShieldAlone)
     EXPECT_EQ(game->buffs().getEotBuffs().first().preventAmount, 1);
 }
 
-// #1985: the painland's 1 is damage, so `IsDamage$ True` life-loss replacements (Worship) apply to it.
+// The painland's 1 is damage, so `IsDamage$ True` life-loss replacements (Worship) apply to it.
 TEST_F(ManaTest, PainlandSelfDamageIsDamageForLifeLossReplacements)
 {
     startGame();
@@ -1300,7 +1301,7 @@ TEST_F(ManaTest, PainlandSelfDamageIsDamageForLifeLossReplacements)
     EXPECT_EQ(players[0]->getLifeTotal(), 1);
 }
 
-// #1985: a mana ability's own PayLife cost is not damage, so the damage floor leaves it alone.
+// A mana ability's own PayLife cost is not damage, so the damage floor leaves it alone.
 TEST_F(ManaTest, ManaLifeCostIsNotDamage)
 {
     startGame();
@@ -1315,7 +1316,7 @@ TEST_F(ManaTest, ManaLifeCostIsNotDamage)
     EXPECT_EQ(players[0]->getLifeTotal(), 0) << "paying 2 life is not damage, so the floor does not hold it at 1";
 }
 
-// #2114: Karn's Sylex names Activated.!ManaAbility, so the life cost of a mana ability is not stopped by it.
+// Karn's Sylex names Activated.!ManaAbility, so the life cost of a mana ability is not stopped by it.
 TEST_F(ManaTest, ManaAbilityLifeCostIsNotStoppedByASylexThatExcludesManaAbilities)
 {
     startGame();
@@ -1334,7 +1335,7 @@ TEST_F(ManaTest, ManaAbilityLifeCostIsNotStoppedByASylexThatExcludesManaAbilitie
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore - 2);
 }
 
-// #2114: the shockland's "pay 2 life or it enters tapped" is no spell or ability cost, so the choice is still offered.
+// The shockland's "pay 2 life or it enters tapped" is no spell or ability cost, so the choice is still offered.
 TEST_F(ManaTest, ShocklandStillOffersItsLifeChoiceUnderASylex)
 {
     startGame();
@@ -1371,7 +1372,7 @@ TEST_F(ManaTest, ShocklandStillOffersItsLifeChoiceUnderASylex)
     EXPECT_EQ(players[0]->getLifeTotal(), 38);
 }
 
-// #2114: a normal activated ability's life cost is still refused by a matching CantPayLife.
+// A normal activated ability's life cost is still refused by a matching CantPayLife.
 TEST_F(ManaTest, SylexStopsAnOrdinaryActivatedLifeCost)
 {
     startGame();
@@ -1406,7 +1407,7 @@ TEST_F(ManaTest, AnOrdinaryActivatedLifeCostIsPaidWithoutASylex)
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore - 2);
 }
 
-// #1985: the self-damage is a DamageDone event from the land, offered to watchers and withdrawn on undo.
+// The self-damage is a DamageDone event from the land, offered to watchers and withdrawn on undo.
 TEST_F(ManaTest, PainlandSelfDamageIsOfferedToDamageWatchers)
 {
     startGame();
@@ -1439,9 +1440,9 @@ TEST_F(ManaTest, PainlandSelfDamageIsOfferedToDamageWatchers)
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
 }
 
-/// DanFLewis/cockatrice-commander#1154 (Underground River): with a damage replacement on the battlefield the painful
-/// ability is left to the player, and a plain "tap for mana" (no ability chosen) used to quietly add {C}: the coloured
-/// half was never offered and nothing said why. It now steps aside the same way, naming the permanent.
+/// Underground River: with a damage replacement on the battlefield the painful
+/// ability is left to the player, and a plain "tap for mana" (no ability chosen) must not quietly add {C}: the coloured
+/// half would never be offered and nothing would say why. It steps aside the same way, naming the permanent.
 TEST_F(ManaTest, PainlandTappedWithoutAnAbilityStepsAsideWhenDamageIsReplaced)
 {
     startGame();
@@ -1702,7 +1703,7 @@ TEST_F(ManaTest, TapForManaOffersSelfTapTriggerAndUndoWithdrawsIt)
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore - 1);
 }
 
-// PLAYER-SUBJECTS S2: Defined$ TriggeredActivator on a TapsForMana trigger is the player who tapped, not the watcher.
+// Defined$ TriggeredActivator on a TapsForMana trigger is the player who tapped, not the watcher.
 TEST_F(ManaTest, TapsForManaTriggeredActivatorIsThePlayerWhoTapped)
 {
     startGame();
@@ -1888,7 +1889,7 @@ TEST_F(ManaTest, AMatchingSourceMaySacrificeItself)
     EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, "Test Prospector"));
 }
 
-// cockatrice-commander#1164: Dimir Signet ({1}, {T}: Add {U}{B}) with mana already floating.
+// Dimir Signet ({1}, {T}: Add {U}{B}) with mana already floating.
 TEST_F(ManaTest, SignetPaysItsOneFromASingleFloatingMana)
 {
     startGame();
@@ -1950,7 +1951,7 @@ TEST_F(ManaTest, ASecondSignetAsksWhetherBlueOrBlackPaysItsOne)
     EXPECT_EQ(pool(players[0], "b"), 1);
 }
 
-// MANA-TAPX: `tapXType<2/Creature>` asks for both permanents, taps them, and undo untaps them.
+// `tapXType<2/Creature>` asks for both permanents, taps them, and undo untaps them.
 TEST_F(ManaTest, TapXTypeTwoAsksForTwoPicksTapsBothAndUndoUntapsThem)
 {
     startGame();
@@ -2008,7 +2009,7 @@ TEST_F(ManaTest, TapXTypeTwoIsRefusedWithTooFewOrWrongPicks)
     EXPECT_FALSE(forest->getTapped());
 }
 
-// MANA-COST-PICK: `Discard<1/Card>` asks which card, moves it to the graveyard, and undo puts it back in hand.
+// `Discard<1/Card>` asks which card, moves it to the graveyard, and undo puts it back in hand.
 TEST_F(ManaTest, DiscardCostAsksWhichCardDiscardsItAndUndoReturnsIt)
 {
     startGame();
@@ -2085,7 +2086,7 @@ TEST_F(ManaTest, ExileFromHandCostExilesThePickedCardAndUndoReturnsIt)
     EXPECT_FALSE(inZone(players[0], ZoneNames::EXILE, card->getName()));
 }
 
-// MANA-BATTERY: `AddCounter<N/TYPE>` as a mana ability's cost puts the counter on the permanent; undo removes it.
+// `AddCounter<N/TYPE>` as a mana ability's cost puts the counter on the permanent; undo removes it.
 TEST_F(ManaTest, AddCounterCostPutsACounterOnTheSourceAndUndoRemovesIt)
 {
     startGame();
@@ -2104,7 +2105,7 @@ TEST_F(ManaTest, AddCounterCostPutsACounterOnTheSourceAndUndoRemovesIt)
     EXPECT_EQ(pool(players[0], "x"), 0);
 }
 
-// #4647 CR 302.6: summoning sickness blocks plain {T} mana creatures consistently across check, sources, and autoTap.
+// CR 302.6: summoning sickness blocks plain {T} mana creatures consistently across check, sources, and autoTap.
 TEST_F(ManaTest, SummoningSickPlainTapCreatureRefusedAcrossCheckSourcesAndAutoTap)
 {
     startGame();
@@ -2157,7 +2158,7 @@ TEST_F(ManaTest, SummoningSickPlainTapCreatureRefusedAcrossCheckSourcesAndAutoTa
     EXPECT_EQ(pool(players[0], "g"), 2);
 }
 
-// #4647: clones copying mana creatures / artifacts (and copyMods) resolve their copied face across all ManaTapper
+// Clones copying mana creatures / artifacts (and copyMods) resolve their copied face across all ManaTapper
 // paths.
 TEST_F(ManaTest, CloneCopyingManaCreatureAndSolRingWorksAcrossTapSourcesAndAutoTap)
 {
@@ -2219,7 +2220,7 @@ TEST_F(ManaTest, CloneCopyingManaCreatureAndSolRingWorksAcrossTapSourcesAndAutoT
     EXPECT_EQ(pool(players[0], "g"), 2);
 }
 
-// #4647: a permanent with a swapped text box taps for the received mana ability across check, sources, and autoTap.
+// A permanent with a swapped text box taps for the received mana ability across check, sources, and autoTap.
 TEST_F(ManaTest, SwappedTextBoxTapsForManaAndAppearsInSourcesAndAutoTap)
 {
     startGame();

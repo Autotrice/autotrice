@@ -1,4 +1,4 @@
-// t6-defined-key-on-apis-b: second pass over the player-, source- and copy-valued keys an API's parameter set was
+// Second pass over the player-, source- and copy-valued keys an API's parameter set was
 // missing. This pass reads a player-valued `DefinedKW$` hint through the shared player reader. Scripts are made-up
 // cards (Forge's own scripts are never copied here).
 
@@ -50,7 +50,7 @@ TEST(T6DefinedKeyOnApisB, TriggeredPlayerHintIsReadFromTheTrigger)
                           "DefinedKW$ TriggeredPlayer"));
 }
 
-// PUMP-PARAMS: `DefinedKW$` names the parameter inside `KW$`. The server reads the keyword text itself, so a hint
+// `DefinedKW$` names the parameter inside `KW$`. The server reads the keyword text itself, so a hint
 // the text spells changes nothing; a player-valued hint names who that parameter is, and the shared player reader
 // resolves it from the trigger, a target or the chain.
 TEST(T6DefinedKeyOnApisB, PlayerHintBesideAParameterizedKeywordIsRead)

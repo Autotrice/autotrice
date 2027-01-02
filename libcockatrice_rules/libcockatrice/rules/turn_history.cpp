@@ -233,12 +233,60 @@ void TurnHistory::addAttacker(const TurnAttacker &attacker)
     attackers.append(attacker);
 }
 
-void TurnHistory::keepAttackersOf(const TurnHistory &now)
+void TurnHistory::keepDeclarationsOf(const TurnHistory &now)
 {
     attackers = now.attackers;
     attackersTruncated = now.attackersTruncated;
     attackersDeclared = now.attackersDeclared;
     attackersByCombat = now.attackersByCombat;
+    blockersByCombat = now.blockersByCombat;
+    blockPairsByCombat = now.blockPairsByCombat;
+    blockedSinceUpkeep = now.blockedSinceUpkeep;
+}
+
+namespace
+{
+template <typename Records> Records entriesAddedSince(const Records &now, const Records &before)
+{
+    Records added;
+    for (auto it = now.cbegin(); it != now.cend(); ++it) {
+        auto entries = it.value();
+        entries.subtract(before.value(it.key()));
+        if (!entries.isEmpty()) {
+            added.insert(it.key(), entries);
+        }
+    }
+    return added;
+}
+
+template <typename Records> void removeEntries(Records &records, const Records &added)
+{
+    for (auto it = added.cbegin(); it != added.cend(); ++it) {
+        auto found = records.find(it.key());
+        if (found != records.end()) {
+            found->subtract(it.value());
+            if (found->isEmpty()) {
+                records.erase(found);
+            }
+        }
+    }
+}
+} // namespace
+
+TurnHistory TurnHistory::blocksAddedSince(const TurnHistory &before) const
+{
+    TurnHistory added;
+    added.blockersByCombat = entriesAddedSince(blockersByCombat, before.blockersByCombat);
+    added.blockPairsByCombat = entriesAddedSince(blockPairsByCombat, before.blockPairsByCombat);
+    added.blockedSinceUpkeep = entriesAddedSince(blockedSinceUpkeep, before.blockedSinceUpkeep);
+    return added;
+}
+
+void TurnHistory::forgetBlocks(const TurnHistory &added)
+{
+    removeEntries(blockersByCombat, added.blockersByCombat);
+    removeEntries(blockPairsByCombat, added.blockPairsByCombat);
+    removeEntries(blockedSinceUpkeep, added.blockedSinceUpkeep);
 }
 
 std::optional<int> TurnHistory::countAttackers(const ValidSelector &selector, int viewerId) const
@@ -294,7 +342,7 @@ std::optional<int> TurnHistory::countCasts(const SpellFilter &filter,
                                            const QStringList &distinctTypes,
                                            bool greatestManaValue) const
 {
-    // Q1b: `CastSaSource` compares a cast entry with the resolving source. The source's mana cost is read from its
+    // `CastSaSource` compares a cast entry with the resolving source. The source's mana cost is read from its
     // own cast entry (a resolving spell was cast this turn), so the `$CardManaCost` form needs no board.
     QString sourceManaCost;
     bool sourceManaCostKnown = false;
@@ -391,7 +439,7 @@ std::optional<int> TurnHistory::countActivations(const ValidSelector &selector, 
         CardFacts facts = activation.facts;
         facts.youControl = activation.playerId == viewerId;
         facts.zoneName = activation.fromZone;
-        // The ability's own words (Loyalty, Cycling, ...) are read like ability words by the selector. #2846: they say
+        // The ability's own words (Loyalty, Cycling, ...) are read like ability words by the selector. They say
         // what was activated, so the card's own words of that sort go (a card that only has cycling was not cycled by
         // its other abilities); its other keywords stay.
         facts.keywords.removeIf(isActivationKind);
@@ -414,9 +462,7 @@ std::optional<int> TurnHistory::countActivations(const ValidSelector &selector, 
     return total;
 }
 
-std::optional<int> TurnHistory::countLandPlays(const ValidSelector &selector,
-                                              int viewerId,
-                                              SacrificeScope scope) const
+std::optional<int> TurnHistory::countLandPlays(const ValidSelector &selector, int viewerId, SacrificeScope scope) const
 {
     int total = 0;
     for (const TurnLandPlay &play : landPlayList) {

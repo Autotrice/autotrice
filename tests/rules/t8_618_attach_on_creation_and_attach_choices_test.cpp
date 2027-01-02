@@ -1,4 +1,4 @@
-// T8-618: attach choices that name the card the Aura is attached to. Scripts are real-card Forge syntax.
+// Attach choices that name the card the Aura is attached to. Scripts are real-card Forge syntax.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/attach_spec.h>

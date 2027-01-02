@@ -17,7 +17,7 @@ struct CardFace;
 struct TextBoxSwap
 {
     int id = -1;
-    /// #4643: the permanents are held by Server_Card::getSerial(), never by pointer: a token partner is deleted when it
+    /// The permanents are held by Server_Card::getSerial(), never by pointer: a token partner is deleted when it
     /// leaves the battlefield and the swap outlives it. A change of controller moves the permanent to another table
     /// slot with a new id, but it is the same object (CR 110.2) with the same serial.
     quintptr serialA = 0;

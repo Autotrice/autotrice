@@ -47,7 +47,7 @@ bool AttackTargets::accepts(const Facts &facts) const
 bool AttackTargets::isLifeProp(const QString &prop)
 {
     // The shared reader, narrowed to the forms the server's attacked-player answer is proven on: an ordering against an
-    // SVar name. EQ / NE and a numeric or inline operand stay manual (t8-947 pins the refusal).
+    // SVar name. EQ / NE and a numeric or inline operand stay manual.
     static const QRegularExpression svarName(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
     const std::optional<LifeComparison> life = LifeComparison::parse(prop);
     return life && life->op != QLatin1String("EQ") && life->op != QLatin1String("NE") &&
@@ -251,9 +251,9 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
         valid = aura.captured(1);
     }
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    // COMBAT-REFS: declared attackers are on the battlefield, so their combat-reference forms are read like any
+    // Declared attackers are on the battlefield, so their combat-reference forms are read like any
     // other attacker property. appendSelectorReasons adds nothing for a readable selector, except a combat form no
-    // server fact fills yet (IsGoaded, enlisted, hadToAttackThisCombat), which keeps its reason (#2426).
+    // server fact fills yet (IsGoaded, enlisted, hadToAttackThisCombat), which keeps its reason.
     spec.attackers = ValidSelector::parse(valid, {.allowCombatRefs = true});
     // IsGoaded is filled for Attacks and AttackersDeclared alike: the declared facts come from the same
     // factsOf fill (server_combat.cpp), after the goad buff or static is in place.

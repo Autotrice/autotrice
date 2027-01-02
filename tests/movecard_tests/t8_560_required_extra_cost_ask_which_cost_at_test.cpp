@@ -1,5 +1,5 @@
 /** @file t8_560_required_extra_cost_ask_which_cost_at_test.cpp
- *  @brief T8-560 (block 17b): `K:AlternateAdditionalCost` is a required additional cost with a choice: the server
+ *  @brief `K:AlternateAdditionalCost` is a required additional cost with a choice: the server
  *         asks which option as the spell is cast, records it on the spell, and charges it with the payment (its pick
  *         part included). Undo gives back the mana and the card as one unit.
  *         Uses made-up scripts only.

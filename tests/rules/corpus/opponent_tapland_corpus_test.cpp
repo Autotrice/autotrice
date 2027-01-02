@@ -7,7 +7,7 @@
 
 using namespace rules;
 
-/// Webatrice #94: the real "enters tapped unless you have two or more opponents" lands read as an opponent-count
+/// The real "enters tapped unless you have two or more opponents" lands read as an opponent-count
 /// enters-tapped replacement the server applies, and their mana ability is a plain supported one. No real land adds
 /// a counted amount of mana by the number of opponents, so these are the opponent-count lands.
 TEST(ReplacementSpecCorpus, OpponentCountLandsAreSupported)

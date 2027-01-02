@@ -47,7 +47,7 @@ QString planTokenArm(PlanArmContext &arm,
         return reason;
     }
     if (!tokenPlan.counterType.isEmpty() && tokenPlan.counterAmount > 0) {
-        // TOKEN-COUNTERS: the counters land as the token is made; a counter line the server can't read
+        // The counters land as the token is made; a counter line the server can't read
         // could apply to it, so refuse rather than put the wrong number (as the copy handler does).
         if (const Server_Card *replacer =
                 effectsupport::counterBlocker(library, players,
@@ -85,7 +85,7 @@ QString planTokenArm(PlanArmContext &arm,
         return QStringLiteral(
             "the event card's controller is not known or has left the game; create the tokens by hand");
     }
-    // IMPRINT-TOKENS: the made tokens go onto the source permanent, where a later link reads them as
+    // The made tokens go onto the source permanent, where a later link reads them as
     // `Defined$ Imprinted`. Only a permanent on the battlefield can hold them.
     const bool imprintTokens = linkSpec.imprintTokens().trimmed() == QLatin1String("True");
     if (imprintTokens && (!sourcePermanent || !sourcePermanent->getZone() ||
@@ -111,7 +111,7 @@ QString planTokenArm(PlanArmContext &arm,
         // They are the token's memory, not this resolve's.
         remembered.cards.clear();
     }
-    // TOKEN-REMEMBER-SOURCE: the token keeps the permanent that made it as its memory, for its own static
+    // The token keeps the permanent that made it as its memory, for its own static
     // (`Remembered$CardCounters.<KIND>`). Only a permanent on the battlefield can be read back there.
     const bool rememberSource = tokenPlan.rememberSource;
     if (rememberSource && (!sourcePermanent || !sourcePermanent->getZone() ||
@@ -209,7 +209,7 @@ QString planTokenArm(PlanArmContext &arm,
     for (Server_Player *plannedOwner : tokenOwners) {
         effectsupport::TokenPlan perOwnerPlan = tokenPlan;
         perOwnerPlan.total = runningTotal + batchSum;
-        // DOUBLE-TOKEN: replacement effects that change how many tokens are created under plannedOwner's
+        // Replacement effects that change how many tokens are created under plannedOwner's
         // control.
         bool askingToken = false;
         Server_Player *movedTo = nullptr;
@@ -221,11 +221,11 @@ QString planTokenArm(PlanArmContext &arm,
             outcome = ArmOutcome::Return;
             return askingToken ? prompts.refusal : reason; // empty when the cursor holds the question
         }
-        // t8-438a (Crafty Cutpurse): the tokens are created under another player's control instead.
+        // Crafty Cutpurse: the tokens are created under another player's control instead.
         Server_Player *tokenOwner = movedTo ? movedTo : plannedOwner;
         runningTotal = perOwnerPlan.total;
         if (copiedPermanent) {
-            // t8-438b (Mirrormind Crown, Moonlit Meditation): the player chose to create copies of the
+            // Mirrormind Crown, Moonlit Meditation: the player chose to create copies of the
             // permanent the replacement's holder is attached to, as many as the tokens would have been.
             int copies = 0;
             for (const auto &made : perOwnerPlan.tokens) {
@@ -307,7 +307,7 @@ QString planTokenArm(PlanArmContext &arm,
             perOwnerPlan.total > 0 && game->turn().getActivePlayer() == tokenOwner->getPlayerId() &&
             game->turn().getActivePhase() >= combat::FIRST_PHASE &&
             game->turn().getActivePhase() <= combat::LAST_PHASE && game->getCombat().isActive()) {
-            // TOKEN-ATTACKING (rule 508.4): made during combat, the tokens join it attacking, never declared.
+            // CR 508.4: tokens made during combat, they join it attacking, never declared.
             using Attacking = rules::TokenEffect::Attacking;
             const CombatState &combatNow = game->getCombat();
             auto attackOf = [&](const Server_Card *attacker) -> const CombatAttack * {
@@ -404,7 +404,7 @@ QString planTokenArm(PlanArmContext &arm,
             }
         }
         if (perOwnerPlan.blockingTriggeredAttacker && perOwnerPlan.total > 0) {
-            // TOKEN-BLOCKING (Brimaz): made during combat, the tokens block the attacker the trigger named.
+            // Brimaz: made during combat, the tokens block the attacker the trigger named.
             const Server_Card *attacker = card->getOfferedEvent().attackerPtr();
             auto *attackerZone = attacker ? attacker->getZone() : nullptr;
             auto *attackerCtrl = attackerZone ? qobject_cast<Server_Player *>(attackerZone->getPlayer()) : nullptr;
@@ -452,7 +452,7 @@ QString planTokenArm(PlanArmContext &arm,
         step.tokenCounterType = perOwnerPlan.counterType;
         step.tokenCounterAmount = perOwnerPlan.counterAmount;
         if (!perOwnerPlan.pumpKeywords.isEmpty()) {
-            // W11-TOKEN-PUMP: a template buff; the CreateTokens step gives each new token a copy.
+            // A template buff; the CreateTokens step gives each new token a copy.
             EndOfTurnBuff grant;
             grant.addKeywords = perOwnerPlan.pumpKeywords;
             if (!perOwnerPlan.pumpUntilEndOfTurn) {

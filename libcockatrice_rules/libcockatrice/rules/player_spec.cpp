@@ -12,7 +12,7 @@ namespace rules
 namespace
 {
 /// `A & B`: every player the parts name. Only `You` and the Triggered* forms combine here - the chain-target
-/// words (`Targeted & You`) belong to their own slice - and a part no reader knows refuses the whole value.
+/// words (`Targeted & You`) are read elsewhere - and a part no reader knows refuses the whole value.
 bool parseCombinedForm(const QString &form, PlayerSpec &spec)
 {
     const QStringList pieces = PlayerSpec::joinedParts(form);
@@ -389,7 +389,7 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
     return true;
 }
 
-/// t8-942: two or more counted board properties joined with `+` (`controlsLegendary.Creature_EQ0+
+/// Two or more counted board properties joined with `+` (`controlsLegendary.Creature_EQ0+
 /// controlsPlaneswalker_LE0`, Nicol Bolas, Dragon-God's ultimate): the player must satisfy every one. Read only when
 /// every piece is a counted board property the single-property reader knows; the first fills @p spec and the rest go
 /// in `allOf`.
@@ -560,7 +560,7 @@ PlayerSpec PlayerSpec::parse(const QString &value)
     } else if (f == QLatin1String("RememberedController")) {
         spec.kind = K::RememberedController;
     } else if (f == QLatin1String("DelayTriggerRememberedController")) {
-        // A delayed trigger's carried cards are this resolve's remembered set (card_script.cpp DELAY-S1).
+        // A delayed trigger's carried cards are this resolve's remembered set (card_script.cpp).
         spec.kind = K::RememberedController;
     } else if (f == QLatin1String("NonRememberedOwner") || f == QLatin1String("NonRememberedController")) {
         // The players who are not the owner (controller) of a remembered card: each player who did not sacrifice,
@@ -756,7 +756,7 @@ bool PlayerSpec::namesOwner() const
             // Only the plain `Player.NotedFor<name>` form is judged (matchesOwner); a negated or narrowed one is not.
             return !negated && base == Kind::Each;
         case Kind::Unsupported:
-            // H10a: ParentTarget is read as the chain's targeted player.
+            // ParentTarget is read as the chain's targeted player.
             return form == QLatin1String("ParentTarget");
         default:
             return false;

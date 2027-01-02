@@ -1,4 +1,4 @@
-// W22-8: `IsImprinted` / `!IsImprinted` selector properties: the card is among the cards imprinted on the source.
+// `IsImprinted` / `!IsImprinted` selector properties: the card is among the cards imprinted on the source.
 // Facts are hand-built; the server fills them in imprint_effect_test.
 
 #include <gtest/gtest.h>
@@ -27,7 +27,7 @@ EffectStaticSpec parseLink(const char *text, const QMap<QString, QString> &svars
     return EffectStaticSpec::parse(ScriptAbility::parse(text), svars);
 }
 
-/// CE5: made-up scripts shaped like an effect that remembers a land and imprints its own source.
+/// Made-up scripts shaped like an effect that remembers a land and imprints its own source.
 const QMap<QString, QString> kSvars = {
     {"Land", "Mode$ Continuous | AffectedZone$ Battlefield | Affected$ Card.IsRemembered+!IsImprinted | AddPower$ 1"},
     {"Play", "Mode$ Continuous | MayPlay$ True | Affected$ Card.IsImprinted+IsRemembered | AffectedZone$ Exile | "
@@ -92,7 +92,7 @@ TEST(ImprintEffectSpecTest, EachKindOfStaticStillNeedsItsOwnSet)
                     .reasons.contains("static:remembered"));
     EXPECT_TRUE(parseLink("DB$ Effect | RememberObjects$ Self | StaticAbilities$ OnlyImp", kSvars)
                     .reasons.contains("static:imprinted"));
-    // An imprint read from an earlier link runs beside a remembered set now (#3553).
+    // An imprint read from an earlier link runs beside a remembered set now.
     EXPECT_TRUE(
         parseLink("DB$ Effect | RememberObjects$ Self | ImprintCards$ Imprinted | StaticAbilities$ OnlyImp", kSvars)
             .supported());

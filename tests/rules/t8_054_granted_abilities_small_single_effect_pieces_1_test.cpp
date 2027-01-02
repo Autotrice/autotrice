@@ -1,4 +1,4 @@
-// T8-054: granted abilities, small single-effect pieces. A named count SVar as a combat-restriction cost,
+// Granted abilities, small single-effect pieces. A named count SVar as a combat-restriction cost,
 // and a once-per-game limit on a granted activated ability. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

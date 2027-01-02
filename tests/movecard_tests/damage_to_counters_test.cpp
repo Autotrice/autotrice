@@ -1,5 +1,5 @@
 /** @file damage_to_counters_test.cpp
- *  @brief DAMAGE-COUNTERS: "if damage would be dealt to CARDNAME, (prevent it and) put that many +1/+1 or -1/-1
+ *  @brief "if damage would be dealt to CARDNAME, (prevent it and) put that many +1/+1 or -1/-1
  * counters on it instead" (Phytohydra, Phyrexian Hydra shapes) on effect damage.
  *  @ingroup Tests
  */
@@ -320,7 +320,7 @@ TEST_F(DamageToCounters, CounterReplacementAppliesToDamageCounters)
     EXPECT_EQ(counters(victim, "+1/+1"), 0);
 }
 
-/// #4372: a line the server can't apply stops the damage it may be about, to a player or a creature, and no other.
+/// A line the server can't apply stops the damage it may be about, to a player or a creature, and no other.
 TEST_F(DamageToCounters, ALineTheServerCantApplyOnlyStopsItsOwnDamage)
 {
     const struct

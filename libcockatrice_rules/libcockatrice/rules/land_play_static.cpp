@@ -38,7 +38,7 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
     result.forbids = true;
     const QStringList modes = ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts);
     const bool combined = modes.size() > 1;
-    // COMBINED-STATIC: a `Continuous`-led line (`Continuous,CantPlayLand,CantBeCast`) hosts one static per mode; the
+    // A `Continuous`-led line (`Continuous,CantPlayLand,CantBeCast`) hosts one static per mode; the
     // Continuous part's Affected$ belongs to it, and the cast part reads Caster$ / IgnoreEffectCost$ itself.
     const bool hosted = combined && modes.contains(QLatin1String("Continuous"));
     static const QSet<QString> allowed = {"Player", "EffectZone"};
@@ -63,7 +63,7 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
                 land.typesKnown = true;
                 land.types = {QStringLiteral("Land")};
                 if (card.matches(land) != Match::Yes) {
-                    // PLAYED-LAND-FILTER: a selector over the played land's own facts (and the board's names) is
+                    // A selector over the played land's own facts (and the board's names) is
                     // judged against that land; one that reads the host (a chosen name, Self, ...) stays manual.
                     static const QStringList hostWords = {"Named",     "Self",     "Chosen", "Remembered", "Imprinted",
                                                           "Enchanted", "Equipped", "Exiled", "Targeted"};

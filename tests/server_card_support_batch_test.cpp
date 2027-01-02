@@ -1,5 +1,5 @@
 /** @file server_card_support_batch_test.cpp
- *  @brief Command_QueryCardSupportBatch: a deck's automation verdicts outside any game (cockatrice-commander#656).
+ *  @brief Command_QueryCardSupportBatch: a deck's automation verdicts outside any game.
  *  @ingroup Tests
  */
 

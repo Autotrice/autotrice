@@ -1,5 +1,5 @@
 /** @file train_t8_711_counter_forms_part_2_test.cpp
- *  @brief t8-711 counter forms part 2: PutCounter `UniqueType$`+`RandomType$` (a random kind from a list that the
+ *  @brief Counter forms: PutCounter `UniqueType$`+`RandomType$` (a random kind from a list that the
  *         subject does not hold yet), its support check, resolve and undo.
  *  @ingroup Tests
  */

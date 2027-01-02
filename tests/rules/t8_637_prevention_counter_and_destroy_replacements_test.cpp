@@ -1,4 +1,4 @@
-// t8-637: `Event$ Counter | ValidSA$ Spell,Activated,Triggered | Layer$ CantHappen` (Spider-Punk): abilities, not only
+// `Event$ Counter | ValidSA$ Spell,Activated,Triggered | Layer$ CantHappen` (Spider-Punk): abilities, not only
 // spells, can't be countered. Scripts are made-up cards in Forge syntax.
 
 #include <gtest/gtest.h>

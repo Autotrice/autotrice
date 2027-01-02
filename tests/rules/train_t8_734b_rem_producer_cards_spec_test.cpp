@@ -1,4 +1,4 @@
-// t8-734b: the parser credits the ETB-replacement Remember producer (Living Lore) and the TempRemember Chooser
+// The parser credits the ETB-replacement Remember producer (Living Lore) and the TempRemember Chooser
 // producer through picked-branch sub-abilities (Sin Prodder, Sycorax Commander). Scripts are the real card scripts.
 
 #include <cstdio>

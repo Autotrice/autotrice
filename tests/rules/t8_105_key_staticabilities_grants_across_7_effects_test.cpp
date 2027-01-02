@@ -1,4 +1,4 @@
-// T8-105: an Animate's `staticAbilities$` grants. Scripts are made-up cards.
+// An Animate's `staticAbilities$` grants. Scripts are made-up cards.
 
 #include <QStringList>
 #include <gtest/gtest.h>
@@ -51,7 +51,7 @@ TEST(T8105, CantSacrificeOfOtherCardsStaysManual)
 
 TEST(T8105, OnlyTheYourTurnConditionIsRead)
 {
-    // Restless Spire: "during your turn" is read since #4055, as a keyword that counts on its controller's turn only.
+    // Restless Spire: "during your turn" is read, as a keyword that counts on its controller's turn only.
     EXPECT_FALSE(grantRefused(
         reasonsOf("AB$ Animate | Cost$ U R | Defined$ Self | Power$ 2 | Toughness$ 1 | staticAbilities$ STFirstStrike",
                   "SVar:STFirstStrike:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ First Strike | Condition$ "

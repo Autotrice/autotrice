@@ -1,7 +1,7 @@
 /** @file targets_many_test.cpp
- *  @brief Tests for TARGETS-MANY: TargetMin$/TargetMax$ that are amounts worked out when the spell resolves
- *         (Count$Kicked, Count$TimesKicked, X), including a link that works out to no targets. The spells are real Forge
- *         scripts (FORGE_CARDSFOLDER; skipped when unset); the permanents are made up.
+ *  @brief Tests for many targets: TargetMin$/TargetMax$ that are amounts worked out when the spell resolves
+ *         (Count$Kicked, Count$TimesKicked, X), including a link that works out to no targets. The spells are real
+ * Forge scripts (FORGE_CARDSFOLDER; skipped when unset); the permanents are made up.
  *  @ingroup Tests
  */
 
@@ -355,7 +355,7 @@ TEST_F(TargetsManyTest, AnAmountThatWorksOutToZeroTargetsDoesNothingAndIsNotAFiz
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
 }
 
-// L6b: "up to two target players each discard their hand": one arrow per player, one undo.
+// "up to two target players each discard their hand": one arrow per player, one undo.
 TEST_F(TargetsManyTest, DiscardTakesSeveralTargetPlayersAndUndoes)
 {
     startGame();

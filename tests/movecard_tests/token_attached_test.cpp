@@ -1,5 +1,5 @@
 /** @file token_attached_test.cpp
- *  @brief TOKEN-ATTACHED: a Token link with AttachedTo$ makes an Aura (Role) token already attached to its host: a
+ *  @brief A Token link with AttachedTo$ makes an Aura (Role) token already attached to its host: a
  *         targeted spell, an enters trigger naming Self, up to one target, a second Role, an illegal host, undo and the
  *         attachment a reconnecting client is told. Scripts are inline; Forge Role token shapes.
  *  @ingroup Tests

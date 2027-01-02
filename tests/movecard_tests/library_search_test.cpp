@@ -1,5 +1,5 @@
 /** @file library_search_test.cpp
- *  @brief Tests for the private library search (SEARCH-S3): the support check, the private pick, who sees the
+ *  @brief Tests for the private library search: the support check, the private pick, who sees the
  *         cards, failing to find, the shuffle and the refused undo. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -64,13 +64,13 @@ const char *kScripts[][2] = {
      "reveal it, put it into your hand, then shuffle.\n"},
     {"anytutor", "Name:Test Any Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
                  "Hand | ChangeType$ Card | ChangeNum$ 1\n"},
-    // #1916: "search your library for a card" can't fail to find (701.19b); Forge marks it Mandatory.
+    // "search your library for a card" can't fail to find (701.19b); Forge marks it Mandatory.
     {"musttutor", "Name:Test Must Tutor\nManaCost:1 B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
                   "Destination$ Hand | ChangeType$ Card | ChangeNum$ 1 | Mandatory$ True\n"},
     // A search naming a quality may still fail to find, Mandatory or not.
     {"mustland", "Name:Test Must Land\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
                  "Destination$ Hand | ChangeType$ Land.Basic | ChangeNum$ 1 | Mandatory$ True\n"},
-    // #2287: an explicit `Mandatory$ False` asks for no more than the handler does by default.
+    // An explicit `Mandatory$ False` asks for no more than the handler does by default.
     {"maytutor", "Name:Test May Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
                  "Hand | ChangeType$ Creature | ChangeNum$ 1 | Mandatory$ False\n"},
     {"none", "Name:Test Nothing\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
@@ -194,7 +194,7 @@ std::string makeDeck(int unscripted = 0,
         deck.addCard("Test Walker", "main");
     }
     for (int i = 0; i < unscripted; ++i) {
-        deck.addCard("Test Unscripted Oddity", "main"); // LIB-UNKNOWN: no script under this name
+        deck.addCard("Test Unscripted Oddity", "main"); // No script under this name
     }
     for (const char *name :
          {"Test Ramp",          "Test Tutor",          "Test Quiet Tutor",    "Test Trinket Tutor",   "Test Any Tutor",
@@ -411,7 +411,7 @@ TEST_F(LibrarySearchTest, StrippedPromptHidesMatchingCardCount)
     EXPECT_EQ(full.prompt().total(), full.prompt().options_size());
     EXPECT_EQ(full.prompt().max(), 1);
 
-    // The other players get the question, but not how many matching cards are hidden in the library (#3131).
+    // The other players get the question, but not how many matching cards are hidden in the library.
     EXPECT_EQ(stripped.prompt().options_size(), 0);
     EXPECT_FALSE(stripped.prompt().has_total());
     EXPECT_FALSE(stripped.prompt().has_max());
@@ -430,7 +430,7 @@ TEST_F(LibrarySearchTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | Reveal$ True")),
               QStringList{});
-    // A search is always declinable, so `Mandatory$ False` is the handler's default pick (#2287).
+    // A search is always declinable, so `Mandatory$ False` is the handler's default pick.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ "
                                                     "Hand | ChangeType$ Creature | ChangeNum$ 2 | Mandatory$ False")),
               QStringList{});
@@ -454,14 +454,14 @@ TEST_F(LibrarySearchTest, SupportCheck)
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeNum$ 0"))
             .contains(QStringLiteral("zone:ChangeZone.ChangeNum")));
-    // CHANGEZONE-V5: each named player searches their own library; forms that need a trigger record stay manual.
+    // Each named player searches their own library; forms that need a trigger record stay manual.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ ChangeZone | Origin$ Library | Destination$ Hand | DefinedPlayer$ Player.Opponent")),
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ ChangeZone | Origin$ Library | Destination$ Hand | DefinedPlayer$ Player.Other")),
               QStringList{});
-    // CHANGEZONE-V6: a Triggered* form passes the link check; checkChain keeps it to chains that have a trigger.
+    // A Triggered* form passes the link check; checkChain keeps it to chains that have a trigger.
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse(
                              "SP$ ChangeZone | Origin$ Library | Destination$ Hand | DefinedPlayer$ TriggeredPlayer"))
@@ -484,14 +484,14 @@ TEST_F(LibrarySearchTest, SupportCheck)
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeNum$ X"))
             .contains(QStringLiteral("expr:ChangeZone.ChangeNum")));
-    // #2731: a found card may stay in the library; it can't enter tapped there.
+    // A found card may stay in the library; it can't enter tapped there.
     EXPECT_EQ(checkAbilityLink(
                   ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Library | ChangeType$ Land")),
               QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Library | "
                                                       "ChangeType$ Land | Tapped$ True"))
                     .contains(QStringLiteral("zone:ChangeZone.Destination.Library")));
-    // T6-LIBPOS-SHUFFLE (#2159): the search handler reads `Shuffle$ False`, so it no longer needs a later shuffle link.
+    // The search handler reads `Shuffle$ False`, so it no longer needs a later shuffle link.
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Shuffle$ False"))
             .isEmpty());
@@ -534,7 +534,7 @@ TEST_F(LibrarySearchTest, RampPicksPrivatelyShufflesAndUndoRestores)
     EXPECT_EQ(notices[0].card_id(), pickedId); // on the battlefield, so public
     EXPECT_NE(notices[0].reason().find("Test Forest"), std::string::npos);
 
-    // #1830: undo restores the library order the shuffle replaced and puts the picked card back.
+    // Undo restores the library order the shuffle replaced and puts the picked card back.
     EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(table->getCards().isEmpty());
     EXPECT_EQ(library(players[0]).size(), before.size());
@@ -713,7 +713,7 @@ TEST_F(LibrarySearchTest, DefinedPlayerTargetedControllerPromptsOpponentPrivatel
     EXPECT_TRUE(hasShuffle(done));
 }
 
-// CHANGEZONE-V5: "each player may search their library for a basic land card": every player answers their own prompt in
+// "each player may search their library for a basic land card": every player answers their own prompt in
 // turn order, and only that player sees the options.
 TEST_F(LibrarySearchTest, DefinedPlayerEachPlayerSearchesTheirOwnLibraryInTurn)
 {
@@ -750,7 +750,7 @@ TEST_F(LibrarySearchTest, DefinedPlayerEachPlayerSearchesTheirOwnLibraryInTurn)
     }
 }
 
-// CHANGEZONE-V5: the choices go in APNAP order (CR 101.4): the active player first, then the rest in turn order, even
+// The choices go in APNAP order (CR 101.4): the active player first, then the rest in turn order, even
 // when the active player is neither the caster nor the lowest player id.
 TEST_F(LibrarySearchTest, DefinedPlayerEachPlayerSearchesInApnapOrder)
 {
@@ -780,7 +780,7 @@ TEST_F(LibrarySearchTest, DefinedPlayerEachPlayerSearchesInApnapOrder)
         << seen.join(QLatin1Char(',')).toStdString();
 }
 
-// CHANGEZONE-V5: "target opponent puts a creature from their hand onto the battlefield": only the other players act,
+// "target opponent puts a creature from their hand onto the battlefield": only the other players act,
 // each from their own hand.
 TEST_F(LibrarySearchTest, DefinedPlayerOpponentsPutACreatureFromTheirOwnHand)
 {
@@ -824,7 +824,7 @@ TEST_F(LibrarySearchTest, DefinedPlayerOpponentsPutACreatureFromTheirOwnHand)
     }
 }
 
-// LIB-UNKNOWN: one card the server can't read is offered by hand, marked, instead of refusing the search.
+// One card the server can't read is offered by hand, marked, instead of refusing the search.
 TEST_F(LibrarySearchTest, AnUncheckedCardIsOfferedMarkedAlongsideTheMatches)
 {
     unscriptedCards = 1;
@@ -877,7 +877,7 @@ TEST_F(LibrarySearchTest, MostlyUncheckedLibraryStaysManualWithoutNamingCards)
     }
 }
 
-// LIB-UNKNOWN: a split card in the library has both halves' types (709.4), so it is checked, not unknown.
+// A split card in the library has both halves' types (709.4), so it is checked, not unknown.
 TEST_F(LibrarySearchTest, ASplitCardInTheLibraryIsCheckedWithBothHalves)
 {
     splitCard = true;
@@ -979,7 +979,7 @@ TEST_F(LibrarySearchTest, ASplitSearchSettlesItsOwnShuffleWithoutALaterLink)
         return rules::checkSupport(card.faces.at(0)).abilities.first().reasons;
     };
     EXPECT_EQ(reasonsOf(" | Shuffle$ True"), QStringList{});
-    // T6-LIBPOS-SHUFFLE (#2159): `Shuffle$ False` on the search is read by the handler, so the shuffle no longer has
+    // `Shuffle$ False` on the search is read by the handler, so the shuffle no longer has
     // to come from a later link - not even when that link may be skipped or not run at all.
     EXPECT_FALSE(reasonsOf("").contains("zone:ChangeZone.Shuffle"));
     EXPECT_FALSE(reasonsOf(" | Shuffle$ True | Optional$ True").contains("zone:ChangeZone.Shuffle"));
@@ -1069,7 +1069,7 @@ TEST_F(LibrarySearchTest, RampSearchSupportCheck)
         checkAbilityLink(ScriptAbility::parse(
             "SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Creature")),
         QStringList{});
-    // T6-LIBPOS-SHUFFLE (#2159): `Shuffle$ False` is read by the search handler, so it is supported on its own.
+    // `Shuffle$ False` is read by the search handler, so it is supported on its own.
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Shuffle$ False"))
             .isEmpty());
@@ -1089,7 +1089,7 @@ TEST_F(LibrarySearchTest, DifferentNamesAndNoShuffleSupportCheck)
         checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Defined$ Player | Origin$ Library | Destination$ Hand "
                                               "| ChangeType$ Creature | ChangeNum$ 2 | DifferentNames$ True"))
             .contains(QStringLiteral("param:ChangeZone.DifferentNames")));
-    // #2778: a graveyard pick reads DifferentNames too; a pick from the hand doesn't.
+    // A graveyard pick reads DifferentNames too; a pick from the hand doesn't.
     EXPECT_EQ(
         checkAbilityLink(ScriptAbility::parse(
             "SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | DifferentNames$ True")),
@@ -1099,7 +1099,7 @@ TEST_F(LibrarySearchTest, DifferentNamesAndNoShuffleSupportCheck)
             ScriptAbility::parse(
                 "SP$ ChangeZone | Origin$ Hand | Destination$ Exile | ChangeType$ Creature | DifferentNames$ True"))
             .isEmpty());
-    // T6-LIBPOS-SHUFFLE (#2159): the search handler reads `NoShuffle$ True`, so the shuffle no longer has to come
+    // The search handler reads `NoShuffle$ True`, so the shuffle no longer has to come
     // from a later link - neither alone nor chained with another NoShuffle$ True link.
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True"))
@@ -1218,11 +1218,11 @@ TEST_F(LibrarySearchTest, DifferentNamesTakesTwoDifferentlyNamedCardsAndShuffles
     EXPECT_EQ(idols, 1);
     EXPECT_EQ(library(players[0]).size(), before.size() - 2);
     EXPECT_TRUE(hasShuffle(done));
-    EXPECT_EQ(undoResolve(players[0]), Response::RespOk); // #1830: the shuffle is undone
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk); // The shuffle is undone
     EXPECT_EQ(library(players[0]).size(), before.size());
 }
 
-// #4302: a card under an alternate title still has its real name, so it doesn't differ from the card's other printings.
+// A card under an alternate title still has its real name, so it doesn't differ from the card's other printings.
 TEST_F(LibrarySearchTest, DifferentNamesReadsAnAlternateTitleAsTheRealName)
 {
     server.library.addEdition("1 C Test Gem @Some Artist ${\"flavorName\": \"Test Jewel\"}\n");
@@ -1275,7 +1275,7 @@ TEST_F(LibrarySearchTest, NoShuffleSearchLeavesTheShuffleToTheLaterLink)
     }
     EXPECT_EQ(shuffles, 1); // only the DB$ Shuffle link, not the search itself
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size() >= 1, true);
-    EXPECT_EQ(undoResolve(players[0]), Response::RespOk); // #1830: the shuffle is undone
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk); // The shuffle is undone
 }
 
 TEST_F(LibrarySearchTest, SearchToBattlefieldManualCardEntersAndEmitsPartialNotice)
@@ -1309,11 +1309,11 @@ TEST_F(LibrarySearchTest, SearchToBattlefieldManualCardEntersAndEmitsPartialNoti
         }
     }
     EXPECT_TRUE(foundNotice);
-    EXPECT_EQ(undoResolve(players[0]), Response::RespOk); // #1830: the shuffle is undone
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk); // The shuffle is undone
     EXPECT_TRUE(table->getCards().isEmpty());
 }
 
-// #1249 (Trinket Mage): "search your library for ..., reveal it" shows the found card though the script has no Reveal$.
+// Trinket Mage: "search your library for ..., reveal it" shows the found card though the script has no Reveal$.
 TEST_F(LibrarySearchTest, RevealItInTheDescriptionNamesTheFoundCard)
 {
     startGame();
@@ -1328,7 +1328,7 @@ TEST_F(LibrarySearchTest, RevealItInTheDescriptionNamesTheFoundCard)
     EXPECT_NE(notices[0].reason().find("Test Bear"), std::string::npos);
 }
 
-// #4301: "reveal it" shows everyone the found card itself, in the hand it went to.
+// "reveal it" shows everyone the found card itself, in the hand it went to.
 TEST_F(LibrarySearchTest, ARevealedFindIsShownToEveryone)
 {
     startGame();
@@ -1348,7 +1348,7 @@ TEST_F(LibrarySearchTest, ARevealedFindIsShownToEveryone)
     }
 }
 
-// #4301: a search that doesn't say "reveal" shows nobody anything.
+// A search that doesn't say "reveal" shows nobody anything.
 TEST_F(LibrarySearchTest, AFindThatIsNotRevealedIsShownToNobody)
 {
     startGame();
@@ -1367,7 +1367,7 @@ TEST_F(LibrarySearchTest, AFindThatIsNotRevealedIsShownToNobody)
     }
 }
 
-// #4301: finding nothing reveals nothing.
+// Finding nothing reveals nothing.
 TEST_F(LibrarySearchTest, FindingNothingRevealsNothing)
 {
     startGame();
@@ -1393,7 +1393,7 @@ TEST_F(LibrarySearchTest, UnrestrictedTutorStaysPrivate)
     EXPECT_EQ(notices[0].card_id(), -1);
 }
 
-// #1916: a Mandatory unqualified tutor must find a card; one naming a quality may still find nothing.
+// A Mandatory unqualified tutor must find a card; one naming a quality may still find nothing.
 TEST_F(LibrarySearchTest, AMandatoryTutorForAnyCardMustFindOne)
 {
     startGame();
@@ -1418,7 +1418,7 @@ TEST_F(LibrarySearchTest, AMandatoryTutorForAnyCardMustFindOne)
     EXPECT_EQ(requestOf(landGes).prompt().min(), 0u); // a quality: failing to find stays allowed
 }
 
-// #2287: `Mandatory$ False` is the pick the search handler already makes by default: none may be taken.
+// `Mandatory$ False` is the pick the search handler already makes by default: none may be taken.
 TEST_F(LibrarySearchTest, ALibrarySearchWithMandatoryFalseMayTakeNone)
 {
     startGame();
@@ -1480,7 +1480,7 @@ TEST_F(LibrarySearchTest, HarmlessOuterLineMarkersAreRead)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    // `Secondary$ True` / `LockInText$ True` only say a line's text is printed elsewhere (ability_grant.cpp AG1).
+    // `Secondary$ True` / `LockInText$ True` only say a line's text is printed elsewhere (ability_grant.cpp).
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | "
                                                     "Secondary$ True")),
               QStringList{});
@@ -1547,7 +1547,7 @@ TEST_F(LibrarySearchTest, AnOptionalBattlefieldPickLetsTheCasterDecline)
     EXPECT_TRUE(players[0]->getZones().value(ZoneNames::TABLE)->getCards().contains(bear)) << "declining moves nothing";
 }
 
-// Z6: `WithMayLook$ True` on a hand card exiled face down keeps it lookable by the chooser; without it the card is
+// `WithMayLook$ True` on a hand card exiled face down keeps it lookable by the chooser; without it the card is
 // hidden like any other face-down exile.
 TEST_F(LibrarySearchTest, AHandCardExiledFaceDownIsLookableOnlyWithWithMayLook)
 {
@@ -1618,7 +1618,7 @@ TEST_F(LibrarySearchTest, WithMayLookNeedsAFaceDownExile)
             .contains(QStringLiteral("param:ChangeZone.WithMayLook")));
 }
 
-// Z6: `Optional$ You` on a targeted move asks the caster after targeting; declining moves nothing.
+// `Optional$ You` on a targeted move asks the caster after targeting; declining moves nothing.
 TEST_F(LibrarySearchTest, AnOptionalTargetedMoveAsksAndMayBeDeclined)
 {
     startGame();

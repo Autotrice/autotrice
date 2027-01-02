@@ -1,5 +1,5 @@
 /** @file mana_tapxtype_test.cpp
- *  @brief MANA-TAPX: mana abilities whose cost taps one other untapped permanent the player picks (`tapXType<1/Valid>`,
+ *  @brief Mana abilities whose cost taps one other untapped permanent the player picks (`tapXType<1/Valid>`,
  *         with or without `T`). The pick is asked for and sent in the sacrifice fields, and is only ever tapped.
  *         Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

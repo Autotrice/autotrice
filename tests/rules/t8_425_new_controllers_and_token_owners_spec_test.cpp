@@ -1,4 +1,4 @@
-// T8-425: new controllers and token owners. `NewController$ RememberedController` (the controller of the cards an
+// New controllers and token owners. `NewController$ RememberedController` (the controller of the cards an
 // earlier link remembered), `NewController$ Remembered` after a Clash's RememberClasher$, and the token owners
 // `NonTargeted` (each player but the link's target) and `Player.controlsCreature_EQX` (the players with the fewest
 // creatures). Scripts are made-up cards, kept to the shape of the blocked cards.

@@ -1,5 +1,5 @@
 /** @file repeat_each_player_counts_test.cpp
- *  @brief REPEAT-COUNTS: a RepeatEach over players whose amount counts the iteration player's own permanents or
+ *  @brief A RepeatEach over players whose amount counts the iteration player's own permanents or
  *         graveyard cards (`Count$Valid <sel>.RememberedPlayerCtrl`, `Count$ValidGraveyard ...`). Scripts are made-up
  *         cards in Forge syntax.
  *  @ingroup Tests
@@ -556,7 +556,7 @@ TEST_F(RepeatEachPlayerCountsTest, ALibraryCountReadsThePassPlayer)
     EXPECT_EQ(count(players[0], ZoneNames::EXILE), 4);
 }
 
-// #2725: "all but the bottom six" looks at far more cards than the server offers for a choice, but nothing is chosen,
+// "all but the bottom six" looks at far more cards than the server offers for a choice, but nothing is chosen,
 // so it runs on full libraries, and the undo puts every library back in its order.
 TEST_F(RepeatEachPlayerCountsTest, AllButTheBottomSixIsExiledFromFullLibraries)
 {
@@ -662,7 +662,7 @@ TEST_F(RepeatEachPlayerCountsTest, UnsupportedCountsStayManual)
     }
 }
 
-// #2916: the caster sacrifices for every player's creatures, so one pass may change the caster's own count for another.
+// The caster sacrifices for every player's creatures, so one pass may change the caster's own count for another.
 TEST_F(RepeatEachPlayerCountsTest, ASacrificeByTheCasterForEachPlayersCreaturesStaysManual)
 {
     startGame();
@@ -679,7 +679,7 @@ TEST_F(RepeatEachPlayerCountsTest, ASacrificeByTheCasterForEachPlayersCreaturesS
     }
 }
 
-// T8-513: a Sacrifice whose amount counts the pass player's own creatures is planned for every pass (the passes
+// A Sacrifice whose amount counts the pass player's own creatures is planned for every pass (the passes
 // act on different players, so one pass's sacrifice doesn't make the next pass's count stale).
 TEST_F(RepeatEachPlayerCountsTest, ASacrificeShareOfEachPlayersCreaturesResolves)
 {
@@ -694,7 +694,7 @@ TEST_F(RepeatEachPlayerCountsTest, ASacrificeShareOfEachPlayersCreaturesResolves
     }
 }
 
-// #2504: a player pass has no iteration card, so `DefinedPlayer$ RememberedOwner` names nothing: the form stays
+// A player pass has no iteration card, so `DefinedPlayer$ RememberedOwner` names nothing: the form stays
 // manual instead of reading an earlier link's cards.
 TEST_F(RepeatEachPlayerCountsTest, RememberedOwnerInAPlayerLoopStaysManual)
 {

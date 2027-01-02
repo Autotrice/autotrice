@@ -14,12 +14,12 @@ message Command_TapForMana {
     // Pass -1 to evaluate all currently activatable tap-mana abilities on the card and prompt across them
     // (returning per-option ability_index and secondary effects in Response_TapForMana.detailed_options).
     optional sint32 ability_index = 2 [default = 0];
-    // GRANTED-ABILITIES S2: a granted mana ability is addressed by its key (G:<controllerId>:<grantorCardId>:<SVar>), which wins over
+    // A granted mana ability is addressed by its key (G:<controllerId>:<grantorCardId>:<SVar>), which wins over
     // ability_index. Take it from detailed_options; absent for printed abilities.
     optional string ability_key = 4;
     // One letter (W U B R G C) per mana to choose; a single entry applies to every mana of the ability.
     repeated string choice = 3;
-    // MANA-SAC: the permanent to sacrifice for a `Sac<1/Valid>` cost (Ashnod's Altar). When the ability has such a
+    // The permanent to sacrifice for a `Sac<1/Valid>` cost (Ashnod's Altar). When the ability has such a
     // cost and this is missing, the server answers needs_choice with sacrifice_candidates and changes nothing.
     optional sint32 sacrifice_card_id = 5 [default = -1];
     // The mana to spend on the ability's own mana cost (a Signet's {1}) when the pool can pay it more than one way.

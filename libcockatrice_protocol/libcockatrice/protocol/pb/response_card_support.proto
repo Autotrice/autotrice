@@ -58,7 +58,7 @@ message Response_CardSupport {
     // client decides whether to show entries).
     repeated Ability abilities = 5;
 
-    // ALT-COST-ADVERTISE: one `S:Mode$ AlternativeCost` static of the face that is for casting the spell (not an
+    // One `S:Mode$ AlternativeCost` static of the face that is for casting the spell (not an
     // Activated.* one such as Unearth), in script order. Pay it with Command_PayCost alt_cost = true; the server takes
     // the first supported one whose condition holds, so `index` is for display and matching only.
     message AltCost {
@@ -67,7 +67,7 @@ message Response_CardSupport {
         optional string cost = 3;  // the static's Cost$ as written (`0`, `PayLife<1> ExileFromHand<1/Card.Blue+Other>`)
         optional bool automated = 4; // the server can charge it (condition and cost readable); else `reason` says why
         optional string reason = 5;
-        // CAST-OPTION: stable key to send back as Command_PayCost.cast_option. Set for every listed cast option
+        // Stable key to send back as Command_PayCost.cast_option. Set for every listed cast option
         // (normal cost, printed/granted alternative cost, graveyard keyword cost, permission static); empty on an
         // old server. `kind` is normal, alternative, granted-alternative, graveyard-keyword or permission.
         optional string option = 6;

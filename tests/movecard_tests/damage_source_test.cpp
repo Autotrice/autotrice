@@ -1,5 +1,5 @@
 /** @file damage_source_test.cpp
- *  @brief Tests for DAMAGE-SOURCE: DealDamage's DamageSource$ names the permanent that set an Entered trigger off
+ *  @brief Tests for the damage source: DealDamage's DamageSource$ names the permanent that set an Entered trigger off
  *         (TriggeredCard / TriggeredCardLKICopy); its power and keywords, not the trigger source's, decide the damage.
  *  @ingroup Tests
  */
@@ -53,7 +53,7 @@ const char *kScripts[][2] = {
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
     {"leech", "Name:Test Leech\nManaCost:2 G\nTypes:Creature Leech\nPT:2/2\nK:Lifelink\n"},
-    // T8-914: "another creature you control dies: it deals damage equal to its power to target player".
+    // "another creature you control dies: it deals damage equal to its power to target player".
     {"avenger",
      "Name:Test Avenger\nManaCost:5 R R\nTypes:Creature Avatar\nPT:5/5\n"
      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl+Other | "
@@ -65,7 +65,7 @@ const char *kScripts[][2] = {
                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
                "TriggerZones$ Battlefield | Execute$ TrigDmg\n"
                "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | DamageSource$ TriggeredCard\n"},
-    // J5e: `Any.!<Type>` keeps the players and filters the cards.
+    // `Any.!<Type>` keeps the players and filters the cards.
     {"anypinger", "Name:Test Any Pinger\nManaCost:2\nTypes:Artifact\n"
                   "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
                   "TriggerZones$ Battlefield | Execute$ TrigDmg\n"

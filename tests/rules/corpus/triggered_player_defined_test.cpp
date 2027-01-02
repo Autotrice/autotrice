@@ -1,5 +1,5 @@
 /** @file triggered_player_defined_test.cpp
- *  @brief TRIGGERED-PLAYER-DEFINED: Poison, RevealHand, Reveal and SkipPhase accept `Defined$ TriggeredTarget`,
+ *  @brief Poison, RevealHand, Reveal and SkipPhase accept `Defined$ TriggeredTarget`,
  *         `TriggeredDefendingPlayer` and `TriggeredCardController` where the trigger names that player.
  *  @ingroup Tests
  */
@@ -55,7 +55,7 @@ TEST(TriggeredPlayerDefined, WrongTriggerKeepsTheReason)
               QStringList{"defined:Poison.TriggeredTarget"});
     EXPECT_EQ(check(kEtb, "DB$ Poison | Defined$ TriggeredDefendingPlayer | Num$ 1").reasons,
               QStringList{"defined:Poison.TriggeredDefendingPlayer"});
-    // #2522: a DamageDone record carries the damaged player as its defending player, so this one is read.
+    // A DamageDone record carries the damaged player as its defending player, so this one is read.
     EXPECT_EQ(check(kDamage, "DB$ Poison | Defined$ TriggeredDefendingPlayer | Num$ 1").reasons, QStringList{});
     EXPECT_EQ(check(kEtb, "DB$ RevealHand | Defined$ TriggeredTarget").reasons,
               QStringList{"defined:RevealHand.TriggeredTarget"});
@@ -87,7 +87,7 @@ TEST(TriggeredPlayerDefined, OppNonTriggeredTargetStaysManual)
 {
     for (const char *api : {"Poison | Num$ 1", "RevealHand", "SkipPhase | Phase$ BeginCombat"}) {
         const QString link = QStringLiteral("DB$ %1 | Defined$ OppNonTriggeredTarget").arg(QLatin1String(api));
-        // A damage trigger that names the damaged player reads the other opponents (automated by #1871).
+        // A damage trigger that names the damaged player reads the other opponents.
         EXPECT_TRUE(check(kDamage, link.toUtf8().constData()).supported) << qPrintable(link);
         // A trigger with no damaged player still stays manual.
         const AbilitySupport s = check(kEtb, link.toUtf8().constData());
@@ -98,7 +98,7 @@ TEST(TriggeredPlayerDefined, OppNonTriggeredTargetStaysManual)
 
 TEST(TriggeredPlayerDefined, ValidTgtsLinkActsOnItsOwnTarget)
 {
-    // The link's own target is the subject and Defined$ is not read beside it, as in Forge (automated by #1871).
+    // The link's own target is the subject and Defined$ is not read beside it, as in Forge.
     const AbilitySupport poison = check(kDamage, "DB$ Poison | ValidTgts$ Player | Defined$ TriggeredTarget | Num$ 1");
     EXPECT_TRUE(poison.supported);
     const AbilitySupport hand = check(kDamage, "DB$ RevealHand | ValidTgts$ Player | Defined$ TriggeredTarget");

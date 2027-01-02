@@ -1,6 +1,6 @@
 /** @file train_t5b_trig_central_limits_test.cpp
  *  @brief ResolvingCheck$ names the one gate expression judged again as a trigger resolves
- *         (T5B-TRIG-CENTRAL-LIMITS). Scripts are made-up cards in Forge syntax.
+ *         (central trigger limits). Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 

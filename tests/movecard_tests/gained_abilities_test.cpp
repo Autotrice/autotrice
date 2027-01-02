@@ -1,5 +1,5 @@
 /** @file gained_abilities_test.cpp
- *  @brief GRANTED-ABILITIES-REST: `GainsAbilitiesOf$` statics (Necrotic Ooze, Experiment Kraj, Mirran Safehouse),
+ *  @brief `GainsAbilitiesOf$` statics (Necrotic Ooze, Experiment Kraj, Mirran Safehouse),
  * granted lines marked `Secondary$` and granted lines with an activation gate, on real Forge cards (FORGE_CARDSFOLDER).
  *  @ingroup Tests
  */

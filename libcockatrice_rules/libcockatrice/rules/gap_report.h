@@ -9,7 +9,7 @@ namespace rules
 {
 
 /**
- * GAP-LOG: lets rules code that has no game in reach (a selector that answers Unknown, an expression it cannot
+ * Lets rules code that has no game in reach (a selector that answers Unknown, an expression it cannot
  * read) say "automation could not decide this". The server installs a handler for the duration of one command
  * (serverrules::GapScope); with no handler installed reportGap does nothing, so tests and tools are unaffected.
  * The handler is thread-local: commands run one at a time per game thread.

@@ -1,5 +1,5 @@
 /** @file train_t8_492_combat_facts_we_already_have_plus_the_test.cpp
- *  @brief t8-492: firstTurnControlled means "came under control this turn", the LKI "attacking you" spelling,
+ *  @brief firstTurnControlled means "came under control this turn", the LKI "attacking you" spelling,
  *         ValidAll over combat facts, damage taken last turn, wasAttackedThisTurnBy and MustAttack's
  *         AffectedZone$ Battlefield. Made-up scripts and facts only.
  *  @ingroup Tests

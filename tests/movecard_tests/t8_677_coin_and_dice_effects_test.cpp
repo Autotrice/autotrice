@@ -1,5 +1,5 @@
 /** @file t8_677_coin_and_dice_effects_test.cpp
- *  @brief t8-677: a RollDice replacement that lets the roller exchange a six-sided die's result with a creature's
+ *  @brief A RollDice replacement that lets the roller exchange a six-sided die's result with a creature's
  *  base power or toughness (Vedalken Squirrel-Whacker's lines). Prompt, effect and undo.
  *  @ingroup Tests
  */

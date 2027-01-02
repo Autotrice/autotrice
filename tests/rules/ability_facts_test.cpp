@@ -1,5 +1,5 @@
 /** @file ability_facts_test.cpp
- *  @brief #2579: AbilityFacts reads which activated and mana abilities a face has: `A:` lines with their whole
+ *  @brief AbilityFacts reads which activated and mana abilities a face has: `A:` lines with their whole
  *  SubAbility$ chain, `K:` lines and triggered mana abilities. Made-up scripts only.
  *  @ingroup Tests
  */
@@ -206,7 +206,7 @@ TEST(AbilityFacts, CacheFollowsAnEditedFace)
     EXPECT_TRUE(cachedAbilityFacts(face).hasActivated);
 }
 
-// #4319: only a line that has the key, may grant a static with it, or names a static that can't be read counts.
+// Only a line that has the key, may grant a static with it, or names a static that can't be read counts.
 TEST(AbilityFacts, StaticMayCarryFollowsGrantedStatics)
 {
     const CardFace face = faceOf("SVar:Boost:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Trample\n"

@@ -1,4 +1,4 @@
-// t8-816: Omen of Fire: a ChangeZoneAll that returns Islands, then a sacrifice loop that reads white permanents and
+// Omen of Fire: a ChangeZoneAll that returns Islands, then a sacrifice loop that reads white permanents and
 // Plains only. The Islands can't be what the loop reads, so the loop is not stale after the bounce. The parser test
 // judges the made-up script; the server tests run it, and keep it manual when a returned land is what the loop reads.
 

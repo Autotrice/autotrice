@@ -1,4 +1,4 @@
-// t5b-static-maylookat-ends: the look part of a MayLookAt static beyond the plain top-of-library form
+// The look part of a MayLookAt static beyond the plain top-of-library form
 // (a host in the command zone, a condition on the host, a zone list, a standalone exile look), and an
 // Effect whose own trigger ends it while its MayPlay grants are stored. Scripts are made-up cards in
 // Forge's syntax; the shapes are the ones Forge cards use.
@@ -99,7 +99,7 @@ TEST(T5StaticMayLookAtEnds, AZoneListReadsEachPart)
     EXPECT_FALSE(lens.coversZone(QStringLiteral("Exile")));
 }
 
-// A hand shown to every player is read since #3221; one only you may look at stays manual.
+// A hand shown to every player is read; one only you may look at stays manual.
 TEST(T5StaticMayLookAtEnds, OnlyAHandRevealToEveryoneIsRead)
 {
     const LookTopStatic telepathy =

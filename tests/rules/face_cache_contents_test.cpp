@@ -1,4 +1,4 @@
-// #4676: the per-face caches (parsed specs, support, memory use) must follow any edit of the face, not only a change in
+// The per-face caches (parsed specs, support, memory use) must follow any edit of the face, not only a change in
 // how many lines it has. A text-changing or copy effect can rewrite one line in place and keep every count. Scripts
 // are made-up cards.
 
@@ -84,7 +84,7 @@ TEST(FaceCacheContentsTest, ParsedSpecsFollowAnSVarOnlyRewrite)
     EXPECT_EQ(after->source.svars.value(QStringLiteral("X")), QStringLiteral("Number$2"));
 }
 
-// #4892: a static that grants an ability names an SVar, so the kept grant follows the SVar.
+// A static that grants an ability names an SVar, so the kept grant follows the SVar.
 TEST(FaceCacheContentsTest, AbilityGrantFollowsAnSVarOnlyRewrite)
 {
     CardFace face = faceOf(QStringLiteral("S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ Granted\n"

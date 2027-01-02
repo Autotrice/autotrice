@@ -1,5 +1,5 @@
 /** @file etb_tapped_global_test.cpp
- *  @brief C2b: ETBTapped, ETBUntapped and LandTapped: C2b: ETBTapped, ETBUntapped and LandTapped
+ *  @brief ETBTapped, ETBUntapped and LandTapped
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file t8_675_forgetting_and_clearing_remembered_objects_test.cpp
- *  @brief t8-675 FORGETTING-AND-CLEARING-REMEMBERED-OBJECTS: forgetting the imprinted cards narrows a remembered set a
+ *  @brief Forgetting and clearing remembered objects: forgetting the imprinted cards narrows a remembered set a
  *  RepeatEach then walks, and a Remembered count after a Clash reads what its winning branch moved. Scripts are made
  * up.
  *  @ingroup Tests

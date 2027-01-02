@@ -1,5 +1,5 @@
 // Animate staticAbilities$: a Continuous static that gives the animated permanent itself keywords is taken as
-// Keywords$; AG2: a combat-mode or CantRegenerate line is kept by name (AnimateSpec::statics); every other granted
+// Keywords$; a combat-mode or CantRegenerate line is kept by name (AnimateSpec::statics); every other granted
 // static stays manual as grants:staticAbilities[.<Mode>]. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -60,7 +60,7 @@ TEST(GrantStaticAbilitiesSpecTest, OtherStaticsStayManual)
 
 TEST(GrantStaticAbilitiesSpecTest, KeywordOnYourTurnIsKeptApart)
 {
-    // Restless Spire, read since #4055: the keyword holds on its controller's turn only, so it is not a plain grant.
+    // Restless Spire, read: the keyword holds on its controller's turn only, so it is not a plain grant.
     const AnimateSpec s = parse(
         kAnimate, {{"St", "Mode$ Continuous | Affected$ Card.Self | AddKeyword$ Flying | Condition$ PlayerTurn"}});
     EXPECT_TRUE(s.isSupported()) << s.unsupported.join(",").toStdString();

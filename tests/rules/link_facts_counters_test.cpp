@@ -1,4 +1,4 @@
-// LINK-FACTS-FIX: damage writes every counter kind it can change, and a selector that reads card types or colours
+// Damage writes every counter kind it can change, and a selector that reads card types or colours
 // says so (the server then distrusts it on a board where a static ability ties types to state). Made-up scripts.
 
 #include <QMap>
@@ -67,7 +67,7 @@ TEST(LinkFactsCounters, SelectorsNameWhetherTheyReadTypesOrColours)
     }
 }
 
-// T8-667: a Defined$ Remembered return only follows an exile that remembers what it moved, asks nobody, and is the
+// A Defined$ Remembered return only follows an exile that remembers what it moved, asks nobody, and is the
 // only link that remembers.
 TEST(LinkFactsCounters, RememberedTailNeedsTheGuardedLinkAloneToRemember)
 {

@@ -1,6 +1,6 @@
 /** @file t8_1048_excess_damage_trigger_test.cpp
- *  @brief t8-1048: Mode$ ExcessDamage trigger (Toralf, God of Fury; Aegar; Fall of Cair Andros; Magmatic Galleon):
- * t8-1048: Mode$ ExcessDamage trigger (Toralf, God of Fury; Aegar; Fall of Cair Andros; Magmatic Galleon) Uses made-up
+ *  @brief Mode$ ExcessDamage trigger (Toralf, God of Fury; Aegar; Fall of Cair Andros; Magmatic Galleon):
+ * Mode$ ExcessDamage trigger (Toralf, God of Fury; Aegar; Fall of Cair Andros; Magmatic Galleon) Uses made-up
  * scripts only.
  *  @ingroup Tests
  */

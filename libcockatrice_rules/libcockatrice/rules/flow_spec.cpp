@@ -211,7 +211,7 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
                           QStringLiteral("RepeatOptionalForEachPlayer"), QStringLiteral("ChooseOrder"),
                           QStringLiteral("ClearRememberedBeforeLoop"), QStringLiteral("XMax")},
                          line.api, r);
-            // VOTE-COUNTS: AmountFromVotes$ is read only on a loop over the cards a card vote remembered
+            // AmountFromVotes$ is read only on a loop over the cards a card vote remembered
             // (`DefinedCards$ Remembered` with `UseImprinted$ True`); RepeatEachPlan checks the rest.
             if (line.has(QStringLiteral("AmountFromVotes")) && (out.repeatDefined != QLatin1String("Remembered") ||
                                                                 p(line, "UseImprinted") != QLatin1String("True"))) {
@@ -263,7 +263,7 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
             for (const QString &name : names) {
                 out.choices.append(resolveAbility(face, name, r));
             }
-            // RANDOM-PICKS: AtRandom$ True picks one choice per chooser with the server's RNG; a named logic
+            // AtRandom$ True picks one choice per chooser with the server's RNG; a named logic
             // (`AtRandom$ Urza`) and several random choices stay manual.
             const QString atRandom = p(line, "AtRandom");
             if (!atRandom.isEmpty() && atRandom != QLatin1String("True")) {

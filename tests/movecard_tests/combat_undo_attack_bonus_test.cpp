@@ -1,5 +1,5 @@
 /** @file combat_undo_attack_bonus_test.cpp
- *  @brief Undoing combat damage once a bonus that only applies while attacking has ended with combat (#3172), played
+ *  @brief Undoing combat damage once a bonus that only applies while attacking has ended with combat, played
  *         with the commands a client sends (processGameCommand). Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -655,7 +655,7 @@ TEST_F(CombatUndoAttackBonusTest, AttackerThatDiedComesBackWithItsBonus)
     EXPECT_EQ(giant->getDamage(), 3);
 }
 
-// 2 damage does not kill the attacking 3/3, but it is lethal for the 2/2 it is after combat (#3229): it dies as the
+// 2 damage does not kill the attacking 3/3, but it is lethal for the 2/2 it is after combat: it dies as the
 // server moves on, and one undo takes back its death and the damage.
 TEST_F(CombatUndoAttackBonusTest, CreatureThatDiesAsTheBonusEndsComesBackWithTheDamageUndone)
 {
@@ -1676,7 +1676,7 @@ TEST_F(CombatUndoAttackBonusTest, WhatEndsAgainAfterAnUndoneStepStaysOverForAnOl
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
 
-// #3644: a combat without attackers ends too, on the way to the second main phase or to the next turn.
+// A combat without attackers ends too, on the way to the second main phase or to the next turn.
 TEST_F(CombatUndoAttackBonusTest, EndOfCombatDutyIsDoneWhenNobodyAttacked)
 {
     startGame();
@@ -2388,7 +2388,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpUntilEndOfCombatComesBackToo)
     }
 }
 
-// #3641: a +0/+1 lord dies in combat, so the 1/1 it kept alive dies to the state-based actions right after, and the
+// A +0/+1 lord dies in combat, so the 1/1 it kept alive dies to the state-based actions right after, and the
 // effect that remembers it ends too. One undo brings the 1/1 and the effect back; the next takes back the combat.
 TEST_F(CombatUndoAttackBonusTest, EffectThatEndsWithTheCreatureTheLordKeptAliveComesBackWithTheDeaths)
 {

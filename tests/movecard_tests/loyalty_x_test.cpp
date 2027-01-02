@@ -1,5 +1,5 @@
 /** @file loyalty_x_test.cpp
- *  @brief LOYALTY-X: planeswalker abilities whose cost is SubCounter<X/LOYALTY>. Scripts are made-up cards.
+ *  @brief Planeswalker abilities whose cost is SubCounter<X/LOYALTY>. Scripts are made-up cards.
  *  @ingroup Tests
  */
 

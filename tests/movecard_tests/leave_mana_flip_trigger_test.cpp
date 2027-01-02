@@ -1,5 +1,5 @@
 /** @file leave_mana_flip_trigger_test.cpp
- *  @brief Mode$ Sacrificed, TapsForMana and TurnFaceUp triggers (TRIG-MODES).
+ *  @brief Mode$ Sacrificed, TapsForMana and TurnFaceUp triggers.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

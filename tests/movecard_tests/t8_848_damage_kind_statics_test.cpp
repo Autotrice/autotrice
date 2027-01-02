@@ -1,5 +1,5 @@
 /** @file t8_848_damage_kind_statics_test.cpp
- *  @brief T8-848: statics that change the kind of damage dealt. `Mode$ WitherDamage` (Everlasting Torment) makes all
+ *  @brief Statics that change the kind of damage dealt. `Mode$ WitherDamage` (Everlasting Torment) makes all
  *         damage wither damage: -1/-1 counters on creatures, ordinary damage to players. Made-up cards.
  *  @ingroup Tests
  */

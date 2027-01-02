@@ -1,4 +1,4 @@
-// T6-COPY-SUBJECT: the second pass over CopyPermanent's and Clone's subject forms. The copy names its subject
+// More of CopyPermanent's and Clone's subject forms. The copy names its subject
 // through the shared DefinedSpec vocabulary: Equipped, ChosenCard, Imprinted, Remembered[.<filter>],
 // RememberedLKI, Sacrificed, ParentTarget / ThisTargetedCard, TriggeredSpellAbilityTargets and the Triggered*
 // forms (LKICopy on `Defined$`, any on `CloneTarget$`). Scripts are made-up cards.
@@ -48,8 +48,8 @@ bool supported(const char *ability, const char *extra = "")
 }
 } // namespace
 
-// The forms the first pass read stay read (Enchanted, Exiled / ExiledWith, Valid <sel>, Triggered*LKICopy).
-// t8-183: CopyPermanent's handler plans Enchanted and Exiled / ExiledWith too, so the support check claims them.
+// The basic forms are read (Enchanted, Exiled / ExiledWith, Valid <sel>, Triggered*LKICopy).
+// CopyPermanent's handler plans Enchanted and Exiled / ExiledWith too, so the support check claims them.
 TEST(CopyCloneSubjectT6, KeepsTheFirstPassForms)
 {
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ Enchanted").isEmpty());
@@ -68,7 +68,7 @@ TEST(CopyCloneSubjectT6, EquippedIsASubject)
 {
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ Equipped").isEmpty());
     EXPECT_TRUE(parseReasons("DB$ Clone | Defined$ Equipped").isEmpty());
-    // #2508: the CopyPermanent handler plans Equipped like Enchanted (the host of the source's attachment).
+    // The CopyPermanent handler plans Equipped like Enchanted (the host of the source's attachment).
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Equipped"));
     EXPECT_TRUE(supported("Clone | Defined$ Equipped | CloneTarget$ Self"));
     EXPECT_TRUE(supported("Clone | Defined$ ChosenCard | CloneTarget$ Equipped"));
@@ -92,7 +92,7 @@ TEST(CopyCloneSubjectT6, TargetedFormsAreSubjects)
 }
 
 // Triggered* forms name the object a trigger's event hands over. Defined$ keeps the LKICopy spelling, which the
-// trigger-context slices own; CloneTarget$ names the permanent that becomes the copy, so it reads live ones too.
+// trigger-context readers use; CloneTarget$ names the permanent that becomes the copy, so it reads live ones too.
 TEST(CopyCloneSubjectT6, TriggeredFormsAreSubjects)
 {
     EXPECT_TRUE(parseReasons("DB$ Clone | Defined$ Self | CloneTarget$ TriggeredTarget").isEmpty());
@@ -131,7 +131,7 @@ TEST(CopyCloneSubjectT6, ValidZoneFormsAreSubjects)
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ ValidExile Card").isEmpty());
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ ValidExile Card.ExiledWithSource").isEmpty());
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ ValidGraveyard Creature").isEmpty());
-    // #2508: CopyPermanent's handler copies the zone-scoped forms' cards as public-zone cards; an unreadable
+    // CopyPermanent's handler copies the zone-scoped forms' cards as public-zone cards; an unreadable
     // selector still keeps it manual.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidExile Card"));
     EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidGraveyard Creature"));
@@ -145,17 +145,17 @@ TEST(CopyCloneSubjectT6, ValidZoneFormsAreSubjects)
 // Shapes the copy family can't name in this seam stay manual.
 TEST(CopyCloneSubjectT6, OtherFormsStayManual)
 {
-    EXPECT_TRUE(parseReasons("DB$ Clone | Defined$ TopOfLibrary").isEmpty()); // T8-343
+    EXPECT_TRUE(parseReasons("DB$ Clone | Defined$ TopOfLibrary").isEmpty());
     EXPECT_FALSE(parseReasons("DB$ CopyPermanent | Defined$ CounterPutCards").isEmpty());
     EXPECT_FALSE(parseReasons("DB$ CopyPermanent | Defined$ Revealed").isEmpty());
-    // #2381 reads Imprinted.ExiledWithSource as the Imprinted record (Mimic Vat), and CopyPermanent's handler plans
+    // Imprinted.ExiledWithSource is read as the Imprinted record (Mimic Vat), and CopyPermanent's handler plans
     // that record from the resolve's imprinted set.
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ Imprinted.ExiledWithSource").isEmpty());
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Imprinted.ExiledWithSource"));
 }
 
-// The exact shapes of the two TriggeredCardLKICopy faces still blocked in the coverage dump (The Myriad Pools,
-// The Magic Bandit). The forms are read; The Myriad Pools' targeted pairing is still refused (#2397 cleared Bandit).
+// The exact shapes of the two TriggeredCardLKICopy faces (The Myriad Pools,
+// The Magic Bandit). The forms are read; The Myriad Pools' targeted pairing is still refused.
 TEST(CopyCloneSubjectT6, TriggeredCardLKICopyShapes)
 {
     const QString pools =
@@ -169,8 +169,8 @@ TEST(CopyCloneSubjectT6, TriggeredCardLKICopyShapes)
         QString::fromLatin1(kCreature) +
         "T:Mode$ LandPlayed | ValidCard$ Land.YouCtrl+YouDontOwn | TriggerZones$ Battlefield | Execute$ TrigCopyLand\n"
         "SVar:TrigCopyLand:DB$ CopyPermanent | Defined$ TriggeredCardLKICopy\n";
-    // #2397 gave LandPlayed the event card in the trigger scope table, so The Magic Bandit's copy of the land played
-    // is no longer refused by script_support's trigger-scope check.
+    // LandPlayed has the event card in the trigger scope table, so The Magic Bandit's copy of the land played
+    // is not refused by script_support's trigger-scope check.
     EXPECT_FALSE(faceReasons(bandit).contains(QStringLiteral("defined:CopyPermanent.TriggeredCardLKICopy")))
         << faceReasons(bandit).join(",").toStdString();
 }

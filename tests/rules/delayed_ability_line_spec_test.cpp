@@ -1,4 +1,4 @@
-// DELAYED-ABILITY-LINE: an `AB$` / `SP$ DelayedTrigger` line is read like the `DB$` form. CardScript::parse stores the
+// An `AB$` / `SP$ DelayedTrigger` line is read like the `DB$` form. CardScript::parse stores the
 // trigger part of the line as a synthetic SVar; DelayedTriggerSpec finds it. Made-up cards.
 
 #include <gtest/gtest.h>
@@ -69,7 +69,7 @@ TEST(DelayedAbilityLineSpec, OtherLinesAddNoSvar)
     EXPECT_EQ(plain.svars.size(), 1) << "only TrigCopy";
     const CardFace db = faceOf("A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ D",
                                "SVar:D:DB$ DelayedTrigger | Mode$ SpellCast | Execute$ TrigCopy\n");
-    // #2346: a DelayedTrigger in an SVar chain link gets the synthetic trigger SVar too (D, TrigCopy and it).
+    // A DelayedTrigger in an SVar chain link gets the synthetic trigger SVar too (D, TrigCopy and it).
     EXPECT_EQ(db.svars.size(), 3);
     EXPECT_TRUE(db.svars.contains(rules::keywordSVar(u"DelayedAbilityLine")));
 }

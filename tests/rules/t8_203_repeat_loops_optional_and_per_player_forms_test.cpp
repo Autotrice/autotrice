@@ -1,4 +1,4 @@
-// T8-203: RepeatEach's optional per-player pass and ChooseOrder on the deferred loops. The targeted and
+// RepeatEach's optional per-player pass and ChooseOrder on the deferred loops. The targeted and
 // direct-remembered splices can order once the cards are read; the remembered / chosen-card loops are expanded in
 // the planning loop and stay manual with ChooseOrder. RepeatOptionalForEachPlayer asks each player of a player loop.
 // Scripts are made-up cards unless they are the real shapes quoted from Forge.

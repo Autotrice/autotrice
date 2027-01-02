@@ -1,5 +1,5 @@
 /** @file copy_spell_effect_test.cpp
- *  @brief #3083: an `Effect` made by a copy of a spell lasts after the copy has stopped existing: its static,
+ *  @brief An `Effect` made by a copy of a spell lasts after the copy has stopped existing: its static,
  * replacement and trigger lines still apply, undo takes it back and it ends with the turn. Made-up cards.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file t8_305_zone_words_on_statics_and_effects_zone_p1_test.cpp
- *  @brief t8-305 (part 1): ChangeZone origin/destination lists. A hand pick into a graveyard moves one card from the
+ *  @brief ChangeZone origin/destination lists. A hand pick into a graveyard moves one card from the
  *         caster's hand and the undo puts it back. Made-up scripts.
  *  @ingroup Tests
  */

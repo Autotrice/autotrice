@@ -1,5 +1,5 @@
 /** @file durations_pump_test.cpp
- *  @brief Tests for DURATIONS-PUMP: Pump and PumpAll with Duration$ Permanent and UntilYourNextTurn. Made-up cards.
+ *  @brief Tests for pump durations: Pump and PumpAll with Duration$ Permanent and UntilYourNextTurn. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -59,7 +59,7 @@ const char *kScripts[][2] = {
                "1 | Duration$ UntilEndOfCombat\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"sprite", "Name:Test Sprite\nManaCost:1 U\nTypes:Creature Faerie\nPT:1/1\nK:Flying\n"},
-    // CONT-BECOMES: enchanted permanent becomes a colorless land with a mana ability and loses its other types and
+    // Enchanted permanent becomes a colorless land with a mana ability and loses its other types and
     // abilities.
     {"moon", "Name:Test Moon Aura\nManaCost:2 U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
              "S:Mode$ Continuous | AffectedDefined$ Enchanted | SetColor$ Colorless | AddType$ Land | "

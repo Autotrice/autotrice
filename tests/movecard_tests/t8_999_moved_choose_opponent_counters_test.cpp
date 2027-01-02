@@ -48,7 +48,7 @@ using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // t8-999: Canker Abomination's own text, and two made-up variants it must refuse.
+    // Canker Abomination's own text, and two made-up variants it must refuse.
     {"canker", "Name:Test Canker\nManaCost:5 B\nTypes:Creature Horror\nPT:6/6\n"
                "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ChooseP | "
                "ReplacementResult$ Updated | Description$ As this enters, choose an opponent.\n"
@@ -92,7 +92,7 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-// t8-999: `R:Event$ Moved ... ReplaceWith$ <ChoosePlayer | SubAbility$ PutCounter>` (Canker Abomination).
+// `R:Event$ Moved ... ReplaceWith$ <ChoosePlayer | SubAbility$ PutCounter>` (Canker Abomination).
 class CankerTest : public movecard_test::MoveCardTestBase<4, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:

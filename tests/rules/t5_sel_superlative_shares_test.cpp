@@ -1,4 +1,4 @@
-// t5a-sel-superlative-shares: set-relative selector properties. `leastPower` (the mirror of greatestPower),
+// Set-relative selector properties. `leastPower` (the mirror of greatestPower),
 // `MostProminentColor <color>` and `SharesColorWith MostProminentColor` (the most common colours among the
 // battlefield permanents), `AllColors`, `sharesLandTypeWith` and `SharesCMCWith <reference>` (with
 // greatestRememberedCMC) read one board read or one reference set, filled by the server.

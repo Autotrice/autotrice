@@ -1,5 +1,5 @@
 /** @file graveyard_keyword_grant_test.cpp
- *  @brief D5: Keywords granted to cards in graveyards: D5: Keywords granted to cards in graveyards
+ *  @brief Keywords granted to cards in graveyards
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -265,7 +265,7 @@ TEST_F(GraveyardKeywordGrantTest, UnearthIsRefusedForACardTheGrantDoesNotName)
     EXPECT_NE(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
 }
-// GRAVE-HIDDEN-KW: the count-as hidden keyword of a card in a graveyard is part of its card facts. The EffectZone$
+// The count-as hidden keyword of a card in a graveyard is part of its card facts. The EffectZone$
 // word is the Forge one ("Graveyard"), not the protocol zone name ("grave").
 TEST_F(GraveyardKeywordGrantTest, ACountAsHiddenKeywordInAGraveyardIsCounted)
 {

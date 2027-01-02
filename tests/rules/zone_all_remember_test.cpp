@@ -27,7 +27,7 @@ TEST(ZoneAllRemember, RememberedMoveFeedsLaterLink)
 
 TEST(ZoneAllRemember, ACardFilterIsRead)
 {
-    // Collision of Realms (#2803): only the moved cards that match stay remembered.
+    // Collision of Realms: only the moved cards that match stay remembered.
     const FaceSupport s =
         supportOf("Name:Test Sweep\nManaCost:2 W\nTypes:Sorcery\nA:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ "
                   "Battlefield | Destination$ Exile | RememberChanged$ Card.!token\n");

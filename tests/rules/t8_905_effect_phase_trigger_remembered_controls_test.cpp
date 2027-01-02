@@ -1,4 +1,4 @@
-// t8-905: an Effect's Phase trigger on the player who controls a remembered card
+// An Effect's Phase trigger on the player who controls a remembered card
 // (`Player.controlsCard.IsRemembered`, `Player.controlsCreature.IsRemembered_GE1`). Scripts are made-up cards.
 
 #include <gtest/gtest.h>

@@ -1,4 +1,4 @@
-// t8-693: cast, play and cost statics. Scripts are copies of the card lines (no card-name logic in the code).
+// Cast, play and cost statics. Scripts are copies of the card lines (no card-name logic in the code).
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

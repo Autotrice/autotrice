@@ -1,5 +1,5 @@
 /** @file earthbend_permanent_creature_test.cpp
- *  @brief W11: `SP$ PermanentCreature` (a creature spell with an additional cost) enters on Resolve, and `Earthbend`
+ *  @brief `SP$ PermanentCreature` (a creature spell with an additional cost) enters on Resolve, and `Earthbend`
  *         animates a land, puts counters on it and returns it tapped when it dies. Scripts are made-up cards.
  *  @ingroup Tests
  */

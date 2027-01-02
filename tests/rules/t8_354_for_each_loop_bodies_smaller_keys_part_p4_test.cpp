@@ -1,5 +1,5 @@
 /** @file t8_354_for_each_loop_bodies_smaller_keys_part_p4_test.cpp
- *  @brief T8-354 (part 4): RepeatEach bodies read the smaller keys. A `ChoosePlayer | Choices$` player list that
+ *  @brief RepeatEach bodies read the smaller keys. A `ChoosePlayer | Choices$` player list that
  *         names the iteration player (`Player.OpponentOf Remembered`) or the chain's own remembered set
  *         (`Opponent.!IsRemembered`), a `ChooseCard | ConditionDefined$ Remembered` gate in a player pass, a
  *         `ChooseCard | ControlledByPlayer$ Chooser` asking the iteration player, and a remembered pool read from

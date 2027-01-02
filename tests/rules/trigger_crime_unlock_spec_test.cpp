@@ -1,4 +1,4 @@
-// W20-14 CRIME-UNLOCK: Mode$ CommitCrime and Mode$ FullyUnlock parse into their own events.
+// Mode$ CommitCrime and Mode$ FullyUnlock parse into their own events.
 // Trigger lines are shaped like Forge's; the cards are made up.
 
 #include <gtest/gtest.h>
@@ -57,7 +57,7 @@ TEST(TriggerCrimeUnlock, CommitCrimeOddFormsStayManualWithAReason)
     EXPECT_TRUE(who.supported()) << who.unsupported.join(",").toStdString();
     const TriggerSpec extra = specOf("Mode$ CommitCrime | ValidPlayer$ You | ValidCause$ Card | Execute$ X");
     EXPECT_TRUE(extra.unsupported.contains("trigger-param:CommitCrime.ValidCause"));
-    // #2721 watches the hand; the ante zone has no watcher.
+    // The hand is watched; the ante zone has no watcher.
     const TriggerSpec hand = specOf("Mode$ CommitCrime | ValidPlayer$ You | TriggerZones$ Hand | Execute$ X");
     EXPECT_TRUE(hand.supported()) << hand.unsupported.join(",").toStdString();
     const TriggerSpec zone = specOf("Mode$ CommitCrime | ValidPlayer$ You | TriggerZones$ Ante | Execute$ X");

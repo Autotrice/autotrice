@@ -1,4 +1,4 @@
-// CHANGEZONE-MANDATORY: `Mandatory$ True` on a targeted ChangeZone only says the caster can't decline.
+// `Mandatory$ True` on a targeted ChangeZone only says the caster can't decline.
 // Ability lines below are copied from Forge scripts as test input; the cards are not copied.
 
 #include <gtest/gtest.h>

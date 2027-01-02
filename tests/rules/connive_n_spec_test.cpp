@@ -1,4 +1,4 @@
-// Connive N and draw-before-discard: Connive N and draw-before-discard
+// Connive N and draw-before-discard
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

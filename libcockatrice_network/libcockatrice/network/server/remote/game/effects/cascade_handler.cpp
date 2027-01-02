@@ -53,7 +53,7 @@ const QString kDeclineKey = QStringLiteral("decline");
 const QString kNoLandKey = QStringLiteral("noland");
 const QString kLandKeyPrefix = QStringLiteral("land:");
 
-/// t8-638b: what the cascade replacement lines in play say about @p player's cascade. `landLines` counts the
+/// What the cascade replacement lines in play say about @p player's cascade. `landLines` counts the
 /// face-up battlefield `CascadeLandLine`s of @p player's own, each offering one land pick (CR 616.1); `unknown` names a
 /// holder of any other line for the Cascade event (or an Effect's), which keeps the cascade manual.
 struct CascadeLines
@@ -125,7 +125,7 @@ public:
             effecthandlers::makeNotice(Event_GameLogNotice::DIG_UNTIL, spellName, {}, std::nullopt,
                                        effecthandlers::kNoticeCardIdUnset, ZoneNames::DECK);
         if (!deck || !exile || !foundTo || libraryIds(deck).mid(0, result.revealed.size()) != result.revealed) {
-            rules::reportGap(QStringLiteral("manual:library-changed"), spellName); // GAP-LOG-2
+            rules::reportGap(QStringLiteral("manual:library-changed"), spellName);
             notice.set_value(0);
             notice.set_card_id(-1);
             notice.set_reason(
@@ -156,14 +156,14 @@ public:
                 CardToMove move;
                 move.set_card_id(landId);
                 // Moved untapped, then tapped, so "enters untapped" replacements still see an ordinary entry.
-                placed = mutators::moveCard(player, ges, exile, {&move}, table, 0, kAutoTableRow) == Response::RespOk &&
-                         table->getCard(landId) != nullptr;
-                if (placed) {
-                    Server_Card *entered = table->getCard(landId);
-                    if (entered && !entered->getTapped()) {
-                        mutators::setCardTapped(player, ges, landId, true, false);
-                    }
+                Server_Card *entered =
+                    mutators::moveCard(player, ges, exile, {&move}, table, 0, kAutoTableRow) == Response::RespOk
+                        ? table->getCard(landId)
+                        : nullptr;
+                if (serverrules::exists(entered) && !entered->getTapped()) {
+                    mutators::setCardTapped(player, ges, landId, true, false);
                 }
+                placed = entered != nullptr;
             }
             if (placed) {
                 landsPlaced.append(landId);

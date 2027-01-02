@@ -1,4 +1,4 @@
-// t6u-param-other-b: parameters that were the only blocker of a card, one API at a time:
+// Parameters that were the only blocker of a card, one API at a time:
 // Protection's `Gains$ <card type|colorless>`, Poison's generic `ConditionCheckSVar$` gate,
 // Manifest's `Shuffle$ True` on a remembered pile, RemoveFromCombat's
 // `UnblockCreaturesBlockedOnlyBy$` naming the removed creature, and TargetOnly's `Origin$`

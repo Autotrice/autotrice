@@ -1,4 +1,4 @@
-// P2b-rest: Imprinted$ and Exiled$ list counts (the imprinted cards of the source, the cards an ExileFromGrave cost
+// Imprinted$ and Exiled$ list counts (the imprinted cards of the source, the cards an ExileFromGrave cost
 // exiled), and TriggerCount$Result on a RolledDieOnce trigger.
 // Scripts are made-up cards.
 
@@ -161,7 +161,7 @@ TEST(CountImprintedExiledSpecTest, AttackersValidFiltersTheDeclaration)
     EXPECT_EQ(twice.evaluate(board), 4) << "Twice doubles the two matching creatures";
 }
 
-// The P2b heads that need state the server does not track stay refused with their own reason.
+// The heads that need state the server does not track stay refused with their own reason.
 TEST(CountImprintedExiledSpecTest, RemainingP2bHeadsStayManual)
 {
     EXPECT_FALSE(parse("Count$Emerged.T.1").isSupported()); // needs emerge state (the sacrificed creature)

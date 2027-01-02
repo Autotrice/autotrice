@@ -1,5 +1,5 @@
 /** @file t8_817_after_effect_amounts_and_counter_results_test.cpp
- *  @brief T8-817: cards whose later link reads what an earlier link did (damage, token, dig, charm).
+ *  @brief Cards whose later link reads what an earlier link did (damage, token, dig, charm).
  *  @ingroup Tests
  */
 
@@ -367,7 +367,7 @@ TEST(T8817AfterEffect, ANonPlainCountingLinkWithALinkAfterItStaysManual)
         << reasonsOf(script).join(',').toStdString();
 }
 
-// The other cards of this slice stay refused with the reason they raise today.
+// The other cards stay refused with the reason they raise today.
 TEST(T8817AfterEffect, TheRestStayManual)
 {
     EXPECT_EQ(reasonsOf(kIronMan).join(',').toStdString(), "prompt:after-token");

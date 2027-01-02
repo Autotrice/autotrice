@@ -1,4 +1,4 @@
-// T8-647: damage and prevention replacements (counters, redirects, doubling, prevention by chosen source).
+// Damage and prevention replacements (counters, redirects, doubling, prevention by chosen source).
 // Scripts are the Forge card scripts with the flavour text and AI hints removed.
 
 #include <gtest/gtest.h>
@@ -237,7 +237,7 @@ TEST(T8_647Damage, DesperateGambitOnceOnlyDoubleAndPreventAreSupported)
     EXPECT_EQ(reasonsOf(kDesperateGambit).toStdString(), "");
 }
 
-// Still manual: each of these needs server work the slice did not reach (named reasons pinned so a change shows).
+// Still manual: each of these needs server work that is not there (named reasons pinned so a change shows).
 TEST(T8_647Damage, BattletideAlchemistPreventXStaysManual)
 {
     const QString reasons = reasonsOf(kBattletideAlchemist);
@@ -268,7 +268,7 @@ TEST(T8_647Damage, DivineDeflectionNextNShieldStaysManual)
     EXPECT_TRUE(reasons.contains(QStringLiteral("replacement:DamageDone.body:ReplaceDamage"))) << reasons.toStdString();
 }
 
-// t8-902: the chosen source is kept as the Effect's imprinted set, so the redirect body is read.
+// The chosen source is kept as the Effect's imprinted set, so the redirect body is read.
 TEST(T8_647Damage, BeaconOfDestinyRedirectToSourceIsRead)
 {
     const QString reasons = reasonsOf(kBeaconOfDestiny);

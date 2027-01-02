@@ -1,5 +1,5 @@
 /** @file ninjutsu_test.cpp
- *  @brief Tests for KW-NINJUTSU: `K:Ninjutsu:<cost>` is an ability from the hand that returns an unblocked attacker
+ *  @brief Tests for ninjutsu: `K:Ninjutsu:<cost>` is an ability from the hand that returns an unblocked attacker
  *         and puts the card onto the battlefield tapped and attacking the same defender.
  *  @ingroup Tests
  */
@@ -141,7 +141,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

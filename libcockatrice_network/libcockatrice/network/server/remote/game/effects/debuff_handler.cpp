@@ -16,7 +16,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
-#include <libcockatrice/rules/link_specs/debuff_link_spec.h>
+#include <libcockatrice/rules/effects/debuff_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -184,16 +184,16 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const std::shared_ptr<const rules::DebuffSpec> debuffSpec = rules::DebuffSpec::cached(link);
         QList<EffectTarget> subjects;
-        const QString defined = rules::DebuffLinkSpec(link).defined().trimmed();
-        if (rules::DebuffLinkSpec(link).hasValidTgts()) {
+        if (debuffSpec->hasValidTgts) {
             if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
             }
             subjects.append({nullptr, ctx.targetCard, ctx.targetController});
-        } else if (!defined.isEmpty() && defined != QLatin1String("Self")) {
+        } else if (!debuffSpec->definedRaw.isEmpty() && debuffSpec->definedRaw != QLatin1String("Self")) {
             if (const QString reason =
-                    definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, subjects);
+                    definedresolver::resolveCards(debuffSpec->defined, ctx, ZoneNames::TABLE, subjects);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -216,22 +216,12 @@ public:
             return reason;
         }
         subjects = live;
-        QStringList keywords;
-        keywords.append(rules::splitTrimmed(rules::DebuffLinkSpec(link).keywords(), QStringLiteral(" & ")));
-        // AllSuffixKeywords$ walk: the shared removal matcher takes every keyword ending with the suffix, so the
-        // family is stored as one marker and stays dynamic for keywords granted later.
-        for (const QString &suffix :
-             rules::splitTrimmed(rules::DebuffLinkSpec(link).allSuffixKeywords(), QLatin1Char('&'))) {
-            if (!suffix.isEmpty()) {
-                keywords.append(QStringLiteral("AllSuffixKeywords:") + suffix);
-            }
-        }
+        const QStringList &keywords = debuffSpec->keywords;
         if (keywords.isEmpty()) {
             return QStringLiteral("this effect names no keyword to remove");
         }
-        const QString duration = rules::DebuffLinkSpec(link).duration().trimmed();
-        const bool untilNextTurn = duration == QLatin1String("UntilYourNextTurn");
-        const bool permanent = duration == QLatin1String("Permanent");
+        const bool untilNextTurn = debuffSpec->untilYourNextTurn;
+        const bool permanent = debuffSpec->permanent;
         const QString source = ctx.sourceLabel();
         for (const EffectTarget &each : subjects) {
             out.effects.append(std::make_shared<GrantEffect>(ctx.game, each.card, each.controller,

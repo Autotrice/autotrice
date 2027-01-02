@@ -680,7 +680,7 @@ TEST_F(VanishedShortfallTest, PickModePromptOffersOnlyArrowsThatFitTheLink)
     EXPECT_FALSE(b->getTapped());
 }
 
-// #4692, CR 608.2b: whichever target is lost, and however, each of the others gets the effect it was chosen for.
+// CR 608.2b: whichever target is lost, and however, each of the others gets the effect it was chosen for.
 class LostTargetLinkTest : public VanishedShortfallTest,
                            public ::testing::WithParamInterface<std::tuple<int, bool, bool>>
 {

@@ -10,7 +10,7 @@
 namespace rules
 {
 
-/// The typed read side of a link (#4656). Each API family names the keys it reads in its own subclass under
+/// The typed read side of a link. Each API family names the keys it reads in its own subclass under
 /// link_specs/, so server code never spells a key at the point of use. A spec is a view: it holds the link by
 /// reference, costs nothing to make and must not outlive it.
 class LinkSpec

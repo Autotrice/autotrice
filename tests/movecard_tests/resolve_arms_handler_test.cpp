@@ -1,5 +1,5 @@
 /** @file resolve_arms_handler_test.cpp
- *  @brief #4657 C1: one resolve per API that the built-in plan arms cover, with the state it leaves behind. Written
+ *  @brief One resolve per API that the built-in plan arms cover, with the state it leaves behind. Written
  *         against the inline arm chain and unchanged by moving the arms behind the effect handler registry.
  *  @ingroup Tests
  */

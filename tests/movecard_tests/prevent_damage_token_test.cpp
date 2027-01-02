@@ -1,5 +1,5 @@
 /** @file prevent_damage_token_test.cpp
- *  @brief PREVENT-TOKEN: an Effect that prevents combat damage and makes that many tokens. Made-up cards.
+ *  @brief An Effect that prevents combat damage and makes that many tokens. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -285,7 +285,7 @@ TEST(PreventDamageTokenSpec, TokenBodiesAreReadUnlessALaterLinkIsRefused)
         return rules::EffectStaticSpec::parse(link, svars).supported();
     };
     EXPECT_TRUE(supported("Shield"));
-    // All damage, not only combat damage, since #2844. AllDamageIsPreventedAndMakesTokens checks what it does.
+    // All damage, not only combat damage,. AllDamageIsPreventedAndMakesTokens checks what it does.
     EXPECT_TRUE(supported("Any"));
     // A link after the token is read when a damage body can run it.
     EXPECT_TRUE(supported("Chain"));

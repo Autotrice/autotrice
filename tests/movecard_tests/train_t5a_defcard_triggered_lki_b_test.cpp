@@ -1,5 +1,5 @@
 /** @file train_t5a_defcard_triggered_lki_b_test.cpp
- *  @brief LKI-TRIGGERED: the plural Triggered* Defined forms name every object of the event
+ *  @brief The plural Triggered* Defined forms name every object of the event
  *         (TriggeredAttackers / TriggeredBlockers / TriggeredSources / TriggeredTargets) and
  *         TriggeredSpellAbilityTargets names the triggering spell's targets. Scripts are made-up cards.
  *  @ingroup Tests
@@ -11,6 +11,7 @@
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
+#include "game/server_trigger_event.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -59,7 +60,7 @@ const char *kScripts[][2] = {
                 "T:Mode$ AttackersDeclared | ValidAttackers$ Creature.YouCtrl | ValidAttackersAmount$ GE2 | "
                 "AttackingPlayer$ You | Execute$ TrigPump | TriggerZones$ Battlefield\n"
                 "SVar:TrigPump:DB$ Pump | Defined$ TriggeredAttackers | NumAtt$ +1\n"},
-    // #1995: AttackedTarget$ You: only the creatures attacking you get -1/-0 (Sabotage Strategist).
+    // AttackedTarget$ You: only the creatures attacking you get -1/-0 (Sabotage Strategist).
     {"strategist", "Name:Test Strategist\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
                    "T:Mode$ AttackersDeclared | AttackedTarget$ You | TriggerZones$ Battlefield | Execute$ TrigCurse\n"
                    "SVar:TrigCurse:DB$ Pump | Defined$ TriggeredAttackers | NumAtt$ -1 | IsCurse$ True\n"},
@@ -67,7 +68,7 @@ const char *kScripts[][2] = {
     {"isshin", "Name:Test Isshin\nManaCost:2 R W\nTypes:Legendary Creature Human\nPT:3/4\n"
                "S:Mode$ Panharmonicon | ValidMode$ Attacks,AttackersDeclared,AttackersDeclaredOneTarget | "
                "ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | Description$ Attack triggers trigger again.\n"},
-    // #1995: AttackedTarget$ also limits ValidAttackersAmount$ and TriggerObjectsAttackers$.
+    // AttackedTarget$ also limits ValidAttackersAmount$ and TriggerObjectsAttackers$.
     {"amount_watch", "Name:Test Amount Watch\nManaCost:2\nTypes:Artifact\n"
                      "T:Mode$ AttackersDeclared | AttackedTarget$ You | ValidAttackers$ Creature | "
                      "ValidAttackersAmount$ EQ1 | TriggerZones$ Battlefield | Execute$ TrigGain\n"
@@ -380,7 +381,7 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, AttackersDeclaredPumpsEveryAttacker)
     EXPECT_EQ(serverrules::factsOf(server.library, bear, true).power, 2);
 }
 
-// #1995: AttackedTarget$ You names only the attackers attacking the watcher's controller, not those attacking
+// AttackedTarget$ You names only the attackers attacking the watcher's controller, not those attacking
 // another player in the same declaration.
 TEST_F(T5DefcardTriggeredLkiBMoveTest, AttackedTargetYouNamesOnlyTheCreaturesAttackingYou)
 {
@@ -398,7 +399,7 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, AttackedTargetYouNamesOnlyTheCreaturesAtt
     EXPECT_EQ(serverrules::factsOf(server.library, bear, true).power, 2) << "attacks someone else";
 }
 
-// #1995: the doubler's extra trigger names the same attackers as the first one.
+// The doubler's extra trigger names the same attackers as the first one.
 TEST_F(T5DefcardTriggeredLkiBMoveTest, ADoubledAttackedTargetTriggerNamesTheSameAttackers)
 {
     startGame();
@@ -432,7 +433,7 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, AttackedTargetYouIgnoresAttacksOnOthers)
     EXPECT_TRUE(offers(players[1]).isEmpty());
 }
 
-// #1995: AttackedTarget$ You also limits ValidAttackersAmount$ and TriggerObjectsAttackers$: of two attackers,
+// AttackedTarget$ You also limits ValidAttackersAmount$ and TriggerObjectsAttackers$: of two attackers,
 // only the one attacking the watcher's controller counts (EQ1 matches, and the amount is 1).
 TEST_F(T5DefcardTriggeredLkiBMoveTest, AttackedTargetLimitsValidAttackersAmount)
 {
@@ -563,7 +564,7 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, DamageAllNamesAMergedSourceOnce)
     ASSERT_EQ(block(players[1], first, brute), Response::RespOk);
     ASSERT_EQ(block(players[1], second, brute), Response::RespOk);
     ASSERT_EQ(confirm(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
-    // #2347: the attacking player divides a multi-blocker attack; the deal waits for the answer, which deals.
+    // The attacking player divides a multi-blocker attack; the deal waits for the answer, which deals.
     ASSERT_EQ(deal(), Response::RespContextError) << "the division question waits";
     ASSERT_NE(game->getPendingResolve(), nullptr);
     int division = -1;

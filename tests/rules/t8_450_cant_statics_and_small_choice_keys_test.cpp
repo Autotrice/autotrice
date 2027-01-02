@@ -1,9 +1,9 @@
-// t8-450: re-bucketed leftovers - cant-statics and small choice keys.
+// Re-bucketed leftovers - cant-statics and small choice keys.
 // One gap here is card-backed: a combined `Mode$ CantAttack,CantBlock` line whose `CheckSVar$ X` gate is
-// `PlayerCountPlayers$LowestValidHand Card.YouOwn` (the smallest hand size). Every other reason this slice
+// `PlayerCountPlayers$LowestValidHand Card.YouOwn` (the smallest hand size). Every other reason here
 // grouped (Foretell on cards in hand, LosesGame.ValidPlayer, Cloak / UnlockDoor / Vote choice keys, the
 // Commander attribute, emblem mana values, the pay-to-ignore CantBeCast / CantPlayLand statics) needs an
-// engine piece that does not fit one slice and stays manual; they are named in the PR.
+// engine piece that is larger and stays manual.
 // Scripts are made-up cards; no card names are branched on.
 
 #include <gtest/gtest.h>

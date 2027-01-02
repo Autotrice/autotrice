@@ -1,5 +1,5 @@
 /** @file staples1_test.cpp
- *  @brief STAPLES-1: ChangeZoneAll aimed at one player's graveyard (Bojuka Bog, Rakdos Charm) and the
+ *  @brief ChangeZoneAll aimed at one player's graveyard (Bojuka Bog, Rakdos Charm) and the
  *         hasABasicLandType selector (Perilous Forays). Real Forge scripts need FORGE_CARDSFOLDER.
  *  @ingroup Tests
  */
@@ -513,7 +513,7 @@ TEST_F(Staples1Test, RakdosCharmExileModeTakesTheTargetedGraveyard)
     Server_Card *spell = put(p, "Rakdos Charm", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     ASSERT_EQ(arrowAtPlayer(p, spell, players[2]), Response::RespOk);
-    // MODES-AT-CAST (#383): the mode is chosen before the spell can resolve; Exile is the first.
+    // The mode is chosen before the spell can resolve; Exile is the first.
     const PendingResolve *modes = game->getPendingResolve();
     ASSERT_NE(modes, nullptr);
     GameEventStorage chosen;
@@ -642,7 +642,7 @@ TEST_F(Staples1Test, HexproofFromAColorStopsOnlyThatColorAndUndoRemovesIt)
     ASSERT_EQ(resolve(opp, redTap, allowed), Response::RespOk) << refusalOf(allowed).toStdString();
     ASSERT_EQ(undoResolve(opp), Response::RespOk); // the red tap
     // The opponent's arrow from the Rot at the player (arrowAtPlayer runs a real command) is the opponent's own undo
-    // entry after the veil (UNDO-S3). An undo of the veil by its caster alone would open a rewind vote (UNDO-S4) and
+    // entry after the veil. An undo of the veil by its caster alone would open a rewind vote and
     // undo nothing, so the opponent takes the arrow back first.
     ASSERT_EQ(undoResolve(opp), Response::RespOk); // the Rot's arrow
     ASSERT_EQ(undoResolve(p), Response::RespOk);   // the veil

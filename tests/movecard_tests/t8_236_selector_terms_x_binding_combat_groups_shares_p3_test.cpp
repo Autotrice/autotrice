@@ -1,5 +1,5 @@
 /** @file t8_236_selector_terms_x_binding_combat_groups_shares_p3_test.cpp
- *  @brief t8-236 part 3: `SharesColorWith TopOfLibrary` reads the colours of the live top card for a
+ *  @brief `SharesColorWith TopOfLibrary` reads the colours of the live top card for a
  *  continuous static. Made-up cards.
  *  @ingroup Tests
  */

@@ -184,7 +184,7 @@ TEST(RepeatPlayersP4, NonOpponentIsRead)
     EXPECT_FALSE(raisesRepeatPlayers(reasons)) << reasons.join(", ").toStdString();
 }
 
-// The owners of the imprinted cards are read since #4321: one pass per owner, none when nothing is imprinted.
+// The owners of the imprinted cards are read: one pass per owner, none when nothing is imprinted.
 TEST(RepeatPlayersP4, ImprintedOwnerIsRead)
 {
     const QStringList reasons =

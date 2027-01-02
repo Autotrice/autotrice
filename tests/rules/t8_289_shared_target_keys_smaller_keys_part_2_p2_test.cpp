@@ -1,4 +1,4 @@
-// t8-289 part 2 (Shared target keys: smaller keys): the shared target gate reads a Destroy's
+// The shared target gate reads a Destroy's
 // TargetsWithEqualToughness, an Effect's TargetsWithSameCreatureType, an ExchangeControl's shared card type
 // with the triggered card, and a ChooseCard's graveyard target zone. Scripts are made-up cards.
 

@@ -1,5 +1,5 @@
 /** @file refusal_hidden_card_test.cpp
- *  @brief #3355: a refusal names a hidden card (in a hand or a library, or face down) only to the player who acted.
+ *  @brief A refusal names a hidden card (in a hand or a library, or face down) only to the player who acted.
  *         Every player's own notices are checked, and a spectator's. Uses made-up scripts only.
  *  @ingroup Tests
  */

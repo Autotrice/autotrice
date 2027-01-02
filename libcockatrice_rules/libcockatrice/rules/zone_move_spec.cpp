@@ -192,19 +192,18 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("WithTotalPower"),
         QStringLiteral("WithTotalCardTypes"),
         QStringLiteral("ChangeTypeDesc"),
-        QStringLiteral(
-            "AbilityCount"), // t8-757: names the ChangeType$ test's SVar; the ChangeZoneAll support check judges it
-        QStringLiteral("Announce"), // the announced cost count is read from the paid X (settleCostAnnounce)
+        QStringLiteral("AbilityCount"), // Names the ChangeType$ test's SVar; the ChangeZoneAll support check judges it
+        QStringLiteral("Announce"),     // the announced cost count is read from the paid X (settleCostAnnounce)
         QStringLiteral("IsCurse"),
         QStringLiteral("ActivationZone"),           // checked where the ability is activated
-        QStringLiteral("AdditionalActivationZone"), // t8-779: read beside ActivationZone by the activation command
+        QStringLiteral("AdditionalActivationZone"), // Read beside ActivationZone by the activation command
         QStringLiteral("SelectPrompt"),
         QStringLiteral("TgtZone"),            // checked against Origin by the support check
-        QStringLiteral("ConditionCheckSVar"), // H4a: the resolver gate measures it before the move
+        QStringLiteral("ConditionCheckSVar"), // The resolver gate measures it before the move
         QStringLiteral("ConditionSVarCompare"),
         QStringLiteral("OrOtherConditionSVarCompare"),
         QStringLiteral("ActivationZone"), // where an activated ability may be activated; read by the activation command
-        // T5A-REVEAL-VISIBILITY: the visibility parameters say who is shown the moved cards, never which cards
+        // The visibility parameters say who is shown the moved cards, never which cards
         // move. The support side judges their values (checkVisibilityParams); a library search's handler reads
         // Reveal / NoReveal / NoLooking itself.
         QStringLiteral("Reveal"),
@@ -264,7 +263,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("RememberChanged")) {
             isTrue(key, value, spec.rememberChanged);
         } else if (key == QLatin1String("RememberSearcher")) {
-            // T6: a search's RememberSearcher$ keeps the found cards for the later links, as RememberChanged$ does.
+            // A search's RememberSearcher$ keeps the found cards for the later links, as RememberChanged$ does.
             isTrue(key, value, spec.rememberChanged);
         } else if (key == QLatin1String("ForgetChanged")) {
             isTrue(key, value, spec.forgetChanged); // the moved cards are dropped from the remembered set
@@ -281,7 +280,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("Tapped")) {
             isTrue(key, value, spec.tapped);
         } else if (key == QLatin1String("Shuffle")) {
-            // ZONE-MOVE-OPTIONS: every variant reads it (ChangeZoneAll shuffles after the batch too).
+            // Every variant reads it (ChangeZoneAll shuffles after the batch too).
             isTrue(key, value, spec.shuffle);
         } else if (key == QLatin1String("ShuffleNonMandatory")) {
             isTrue(key, value, spec.shuffleNonMandatory);
@@ -304,7 +303,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             // The attacker the entered creature blocks; the ChangeZone shape reader judges which values it reads.
             spec.blocking = value;
         } else if (key == QLatin1String("GainControl")) {
-            // ZONE-MOVE-OPTIONS: the value names who controls the moved card; it is carried here and judged by
+            // The value names who controls the moved card; it is carried here and judged by
             // gainControlReasons() in each shape's reader.
             if (value == QLatin1String("True") || value == QLatin1String("You")) {
                 spec.gainControl = true;
@@ -357,7 +356,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
                 refuse(QStringLiteral("param:ChangeZone.FaceDownSetType"));
             }
         } else if (key == QLatin1String("ExileFaceDown")) {
-            // ZONE-MOVE-OPTIONS: the cards go to exile face down, for every variant that can exile (ChangeZone,
+            // The cards go to exile face down, for every variant that can exile (ChangeZone,
             // ChangeZoneAll, Dig). Only a move into exile reads it (checked below).
             isTrue(key, value, spec.exileFaceDown);
         } else if (key == QLatin1String("Foretold") || key == QLatin1String("ForetoldCost")) {
@@ -368,7 +367,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
                 refuse(QStringLiteral("zone-param:") + key);
             }
         } else if (key == QLatin1String("StaticEffect")) {
-            spec.staticEffect = value; // CHANGEZONE-STATIC (ChangeZone and ChangeZoneAll)
+            spec.staticEffect = value; // ChangeZone and ChangeZoneAll
         } else if (key == QLatin1String("StaticEffectCheckSVar") && !spec.all) {
             spec.staticEffectCheck = value;
         } else if (key == QLatin1String("StaticEffectSVarCompare") && !spec.all) {
@@ -377,23 +376,22 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
                 refuse(QStringLiteral("param:ChangeZone.StaticEffectSVarCompare"));
             }
         } else if (key == QLatin1String("Imprint")) {
-            isTrue(key, value, spec.imprint); // CHOSEN-STATE: the moved cards are imprinted on the source
+            isTrue(key, value, spec.imprint); // The moved cards are imprinted on the source
         } else if (key == QLatin1String("Unimprint") && !spec.all) {
             // The cards imprinted before this move are dropped from the source (Duplicant, Distant Memories).
             isTrue(key, value, spec.unimprint);
         } else if (key == QLatin1String("ImprintLast") && !spec.all) {
             isTrue(key, value, spec.imprintLast); // ChangeZone: only the last moved card is imprinted (needs Imprint$)
         } else if (key == QLatin1String("Duration") && value == QLatin1String("UntilHostLeavesPlay")) {
-            spec.untilHostLeaves =
-                true; // CHANGEZONE-DURATION: the exiled card returns when the source leaves the battlefield
+            spec.untilHostLeaves = true; // The exiled card returns when the source leaves the battlefield
         } else if (key == QLatin1String("ReturnAbility") && !spec.all) {
-            spec.returnAbility = value.trimmed(); // t8-777: the support check reads the shape and the chain
+            spec.returnAbility = value.trimmed(); // The support check reads the shape and the chain
         } else if (key == QLatin1String("ReturnValid") && !spec.all) {
             spec.returnValid = value.trimmed();
         } else if (key == QLatin1String("Haunting") && !spec.all) {
-            isTrue(key, value, spec.haunting); // KW-HAUNT: exile the defined card haunting the targets
+            isTrue(key, value, spec.haunting); // Exile the defined card haunting the targets
         } else if (key == QLatin1String("LeaveBattlefield")) {
-            // CHANGEZONE-LEAVE: "if it would leave the battlefield, exile it instead" on an entering card.
+            // "if it would leave the battlefield, exile it instead" on an entering card.
             if (value == QLatin1String("Exile") && !spec.all) {
                 spec.leaveExile = true;
             } else {
@@ -419,7 +417,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("TargetsWithDifferentNames") && !spec.all) {
             isTrue(key, value, spec.targetsWithDifferentNames);
         } else if (key == QLatin1String("WithCountersType")) {
-            // ZONE-MOVE-OPTIONS: every variant reads the counters the moved cards land with (ChangeZoneAll too).
+            // Every variant reads the counters the moved cards land with (ChangeZoneAll too).
             spec.withCountersType = value.toUpper();
         } else if (key == QLatin1String("WithCountersAmount")) {
             bool ok = false;
@@ -427,7 +425,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             if (ok && n >= 1) {
                 spec.withCountersAmount = n;
             } else if (!ok && !value.trimmed().isEmpty()) {
-                // W13-COUNTERS-EXPR: `X` / `Count$...`; the server works it out when the move is planned (the support
+                // `X` / `Count$...`; the server works it out when the move is planned (the support
                 // check only lets a computable one through).
                 spec.withCountersAmountExpr = value.trimmed();
             } else {
@@ -448,7 +446,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
                 }
             }
         } else if (key == QLatin1String("DestAltSVar") && !spec.all) {
-            // T8-131: `[MANDATORY] <count expression>`; the expression picks the alternative destination.
+            // `[MANDATORY] <count expression>`; the expression picks the alternative destination.
             QString text = value.trimmed();
             if (text.startsWith(QLatin1String("MANDATORY "))) {
                 spec.destAltSVarMandatory = true;
@@ -504,7 +502,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
                 spec.libraryPosition = n;
                 spec.hasLibraryPosition = true;
             } else if (!ok && !value.isEmpty()) {
-                // CHANGEZONE-V8: `X` / `Count$...`; the server works it out when the move is planned (the support
+                // `X` / `Count$...`; the server works it out when the move is planned (the support
                 // check only lets a computable one through).
                 spec.libraryPositionExpr = value;
                 spec.hasLibraryPosition = true;
@@ -515,7 +513,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             refuse(QStringLiteral("zone-param:") + key);
         }
     }
-    // T8-308-S3: a pick out of the caster's sideboard that only reveals and remembers the cards (`Exactly$ True`, no
+    // A pick out of the caster's sideboard that only reveals and remembers the cards (`Exactly$ True`, no
     // Destination$): a later link moves one of them. Only that shape may leave the destination out.
     const bool sideboardRevealPick = spec.exactly && !spec.all && spec.origins.size() == 1 &&
                                      spec.origins.first() == Zone::Sideboard && spec.rememberChanged;
@@ -568,12 +566,12 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         spec.withCountersAmountExpr.isEmpty()) {
         spec.withCountersAmount = 1; // Forge's default amount
     }
-    // Q6c: a decider is optional (without one the player making the move chooses), but it needs a destination to
+    // A decider is optional (without one the player making the move chooses), but it needs a destination to
     // choose between.
     if (!spec.alternativeDecider.isEmpty() && !spec.hasAlternative) {
         refuse(QStringLiteral("zone-param:AlternativeDecider"));
     }
-    // T8-131: the SVar choice needs a second destination. A second destination nobody chooses between stays
+    // The SVar choice needs a second destination. A second destination nobody chooses between stays
     // manual (only the Library/Graveyard forms above are read without a DestAltSVar).
     if (!spec.destAltSVar.isEmpty()) {
         if (!spec.alternativeDestination || *spec.alternativeDestination == spec.destination) {
@@ -664,7 +662,7 @@ gainControlReasons(const ScriptAbility &ability, const QString &destination, con
         case GainControlForms::NamedTaker:
             ok = ok && (who == QLatin1String("True") || who == QLatin1String("You") ||
                         who == QLatin1String("ParentTarget") || player.usesTriggered() || namesOnePlayer(player) ||
-                        // t8-684: the player a delayed trigger carries beside the card it returns (Plague Reaver).
+                        // The player a delayed trigger carries beside the card it returns (Plague Reaver).
                         who == QLatin1String("DelayTriggerRemembered"));
             break;
     }

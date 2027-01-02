@@ -1,5 +1,5 @@
 /** @file spellcast_filter_rest_test.cpp
- *  @brief H2: SpellCast ValidSA and Static triggers (75 and 56 cards): H2: SpellCast ValidSA and Static triggers (75
+ *  @brief SpellCast ValidSA and Static triggers (75
  * and 56 cards) Uses made-up scripts only.
  *  @ingroup Tests
  */

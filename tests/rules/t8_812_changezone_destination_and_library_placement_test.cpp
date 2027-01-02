@@ -1,4 +1,4 @@
-// TRAIN-T8-812-CHANGEZONE-DESTINATION-AND-LIBRARY-PLACEMENT: Focused slice tests
+// Focused tests
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

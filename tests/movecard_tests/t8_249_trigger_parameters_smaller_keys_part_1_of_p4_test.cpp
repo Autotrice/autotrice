@@ -1,5 +1,5 @@
 /** @file t8_249_trigger_parameters_smaller_keys_part_1_of_p4_test.cpp
- *  @brief TRAIN-T8-249-TRIGGER-PARAMETERS-SMALLER-KEYS-PART-1-OF-P4: DamageDealtOnce AtLeastOneInstance is judged per
+ *  @brief DamageDealtOnce AtLeastOneInstance is judged per
  *         damage instance, not on the offer's total; ChangesZoneAll ValidCause$ LandAbility with InvertValidCause$.
  *  @ingroup Tests
  */

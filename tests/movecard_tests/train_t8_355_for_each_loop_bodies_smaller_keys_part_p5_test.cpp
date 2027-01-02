@@ -1,5 +1,5 @@
 /** @file train_t8_355_for_each_loop_bodies_smaller_keys_part_p5_test.cpp
- *  @brief t8-355: for-each loop bodies, smaller keys (part 5). The RepeatEach body reader reads a per-iteration
+ *  @brief For-each loop bodies, smaller keys (part 5). The RepeatEach body reader reads a per-iteration
  *         player selector on `Tap.CardChoices`, `PutCounter.Choices` and `GainControl.Choices`, a per-iteration
  *         amount on `Tap.ChoiceAmount`, a card reference on `MakeCard.DefinedName`, and a `ConditionPresent$` that
  *         names the pass's own imprinted card. Made-up scripts in the shape of the blocked cards.

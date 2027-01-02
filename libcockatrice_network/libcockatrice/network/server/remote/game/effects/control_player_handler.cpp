@@ -10,7 +10,7 @@
 #include "../server_player.h"
 
 #include <QStringList>
-#include <libcockatrice/rules/link_specs/control_player_link_spec.h>
+#include <libcockatrice/rules/effects/control_player_spec.h>
 
 namespace
 {
@@ -79,13 +79,12 @@ public:
         if (!ctx.caster) {
             return QStringLiteral("%1 needs a player target").arg(link.api);
         }
-        // T8-724b: the controlled player is the target or `Defined$`; `Controller$` names who plays its turn (the
+        const std::shared_ptr<const rules::ControlPlayerSpec> cpSpec = rules::ControlPlayerSpec::cached(link);
+        // The controlled player is the target or `Defined$`; `Controller$` names who plays its turn (the
         // caster when absent). Both are read now, so a later link's `ParentTarget` / `Player.Chosen` is this one's.
         QList<Server_Player *> subjects;
-        if (rules::ControlPlayerLinkSpec(link).hasDefined()) {
-            if (const QString reason =
-                    resolveNamed(rules::ControlPlayerLinkSpec(link).defined().trimmed(), ctx, subjects);
-                !reason.isEmpty()) {
+        if (cpSpec->hasDefined) {
+            if (const QString reason = resolveNamed(cpSpec->definedRaw, ctx, subjects); !reason.isEmpty()) {
                 return reason;
             }
         } else if (ctx.targeted && ctx.targetPlayer) {
@@ -95,11 +94,9 @@ public:
             return QStringLiteral("%1 needs one player to control").arg(link.api);
         }
         Server_Player *controller = ctx.caster;
-        if (rules::ControlPlayerLinkSpec(link).hasController()) {
+        if (cpSpec->hasController) {
             QList<Server_Player *> controllers;
-            if (const QString reason =
-                    resolveNamed(rules::ControlPlayerLinkSpec(link).controller().trimmed(), ctx, controllers);
-                !reason.isEmpty()) {
+            if (const QString reason = resolveNamed(cpSpec->controllerRaw, ctx, controllers); !reason.isEmpty()) {
                 return reason;
             }
             if (controllers.size() != 1) {
@@ -107,9 +104,8 @@ public:
             }
             controller = controllers.first();
         }
-        const bool combatOnly = rules::ControlPlayerLinkSpec(link).combat().trimmed() == QLatin1String("True");
         out.effects.append(std::make_shared<ControlPlayerEffect>(ctx.game, subjects.first()->getPlayerId(),
-                                                                 controller->getPlayerId(), combatOnly));
+                                                                 controller->getPlayerId(), cpSpec->combatOnly));
         return {};
     }
 

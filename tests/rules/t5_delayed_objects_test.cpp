@@ -1,5 +1,5 @@
 /** @file t5_delayed_objects_test.cpp
- *  @brief DELAYED-PARTS, DELAYED-REFS and DELAYED-CONDITION: a delayed trigger's `RememberObjects$` is a `&` list of
+ *  @brief A delayed trigger's `RememberObjects$` is a `&` list of
  *         card and player parts, its Execute chain may read the carried set through the shared handlers, and its
  *         `Mode$` is judged as the trigger it creates. Made-up lines in Forge's script syntax.
  *  @ingroup Tests
@@ -129,7 +129,7 @@ TEST(DelayedObjects, EventCardFormsNeedAPhaseTrigger)
 
 TEST(DelayedObjects, SpawnerFormsReadTheSpawnersEvent)
 {
-    // SPAWNER-REF: the card form after `Spawner>` names the event of the trigger that spawned this delayed one.
+    // The card form after `Spawner>` names the event of the trigger that spawned this delayed one.
     const DelayedTriggerSpec spec = parse(QStringLiteral("DB$ DelayedTrigger | %1 | Execute$ Act | "
                                                          "RememberObjects$ Spawner>TriggeredAttacker")
                                               .arg(kEndStep));
@@ -246,7 +246,7 @@ TEST(DelayedObjects, ABareConditionPresentIsJudgedOnTheBattlefield)
     // A bare `ConditionPresent$` is the condition the delayed link judges when it resolves, not the trigger's
     // intervening-if: it is not turned into `IsPresent$`, so it is not judged again when the trigger is offered.
     // With no `ConditionDefined$` it reads the cards in `ConditionZone$` (Battlefield), not the carried cards
-    // (#2267: Mana Sculpt's "if you control a Wizard" is not asked of the countered spell).
+    // (Mana Sculpt's "if you control a Wizard" is not asked of the countered spell).
     const QString line = QStringLiteral("DB$ DelayedTrigger | %1 | Execute$ Act | RememberObjects$ RememberedLKI | "
                                         "ConditionPresent$ Wizard.YouCtrl")
                              .arg(kEndStep);

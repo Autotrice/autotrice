@@ -1,4 +1,4 @@
-// T8-389 (part 2): a RepeatEach body reads the subject the pass supplies: `Defined$ Imprinted` under
+// A RepeatEach body reads the subject the pass supplies: `Defined$ Imprinted` under
 // `UseImprinted$ True` (the iteration card) and `Defined$ RememberedOwner` (the owner of the iteration card). A
 // combined `Imprinted & Remembered` stays manual: when the remembered cards are tokens made earlier in the same
 // resolve, they do not exist yet while the chain is planned and the server refuses the read. Scripts are made-up
@@ -41,8 +41,8 @@ TEST(T8_389ForEachLoopBodiesDefinedP2, PlayDefinedImprintedIsTheIterationCard)
 
 TEST(T8_389ForEachLoopBodiesDefinedP2, FightOfRememberedTokenNeedsThePassesTokenLink)
 {
-    // The shape of Ezuri's Predation: the iteration creature fights the token the previous link remembered. Since
-    // t8-607 the Fight step binds that token when it runs; without a Token link that remembers one token in the same
+    // The shape of Ezuri's Predation: the iteration creature fights the token the previous link remembered. The
+    // Fight step binds that token when it runs; without a Token link that remembers one token in the same
     // pass the form stays manual.
     const FaceSupport ok =
         check(QStringLiteral("RepeatEach | RepeatCards$ Creature.OppCtrl | ChooseOrder$ True | UseImprinted$ True | "
@@ -73,7 +73,7 @@ TEST(T8_389ForEachLoopBodiesDefinedP2, LoseLifeDefinedRememberedOwnerIsTheIterat
         check(QStringLiteral("RepeatEach | RepeatCards$ Card.nonLand | Zone$ Exile | RepeatSubAbility$ DBLose"), body);
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_TRUE(support.abilities[0].supported) << reasonsOf(support).toStdString();
-    // #2586: Mohiam's own pool is the cards it just exiled, which the resolver can't pick out of exile before they are
+    // Mohiam's own pool is the cards it just exiled, which the resolver can't pick out of exile before they are
     // there: that alone keeps it manual, not the body.
     const FaceSupport remembered = check(
         QStringLiteral("RepeatEach | RepeatCards$ Card.IsRemembered | Zone$ Exile | RepeatSubAbility$ DBLose"), body);

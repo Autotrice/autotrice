@@ -1,5 +1,5 @@
 /** @file x_paid_test.cpp
- *  @brief Tests for X-PAID: the payer chooses X in Command_PayCost / Command_ActivateAbility, the cost is
+ *  @brief Tests for paid X: the payer chooses X in Command_PayCost / Command_ActivateAbility, the cost is
  *         charged with it, the stack item records it and `Count$xPaid` reads it when the item resolves. A cast
  *         the server did not pay for leaves X manual. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
@@ -140,7 +140,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

@@ -14,7 +14,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
-#include <libcockatrice/rules/link_specs/protection_link_spec.h>
+#include <libcockatrice/rules/effects/protection_effect_spec.h>
 #include <libcockatrice/rules/protection_choices.h>
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -76,8 +76,9 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const std::shared_ptr<const rules::ProtectionEffectSpec> protSpec = rules::ProtectionEffectSpec::cached(link);
         QList<QPair<Server_AbstractPlayer *, Server_Card *>> subjects; // (controller, card)
-        if (rules::ProtectionLinkSpec(link).hasValidTgts()) {
+        if (protSpec->hasValidTgts) {
             if (!ctx.targeted) {
                 return {}; // TargetMin$ 0 with nothing chosen: it resolves doing nothing
             }
@@ -90,8 +91,7 @@ public:
             if (subjects.isEmpty()) {
                 subjects.append({ctx.targetController, ctx.targetCard});
             }
-        } else if (rules::DefinedSpec::parse(rules::ProtectionLinkSpec(link).defined()).kind ==
-                   rules::DefinedSpec::Targeted) {
+        } else if (protSpec->defined.kind == rules::DefinedSpec::Targeted) {
             // `Defined$ Targeted` with no arrow of its own: the target an earlier link of the chain took.
             if (ctx.targets.isEmpty()) {
                 if (!ctx.targetCard) {
@@ -119,11 +119,10 @@ public:
             names.append(nameOf(card));
         }
         const QString who = names.join(QStringLiteral(", "));
-        const QString gains = rules::ProtectionLinkSpec(link).gains().trimmed();
         QStringList keywords;
-        if (gains == QLatin1String("Choice")) {
-            QList<rules::ProtectionChoice> options;
-            if (!rules::parseProtectionChoices(rules::ProtectionLinkSpec(link).choices(), options)) {
+        if (protSpec->gainsKind == rules::ProtectionEffectSpec::GainsKind::Choice) {
+            const QList<rules::ProtectionChoice> &options = protSpec->parsedChoices;
+            if (!protSpec->choicesValid) {
                 return QStringLiteral("the protection choices are not understood; give protection by hand");
             }
             bool onlyColors = true;
@@ -141,9 +140,9 @@ public:
             }
             prompt.text = onlyColors ? QStringLiteral("Choose a color for protection (%1)").arg(who)
                                      : QStringLiteral("Choose a quality for protection (%1)").arg(who);
-            // CHOOSER-PLAYER-PARAMS-A: `Choser$ Controller` asks the protected permanent's controller for the
+            // `Choser$ Controller` asks the protected permanent's controller for the
             // colour. Several targets with different controllers have no one choice.
-            if (rules::ProtectionLinkSpec(link).choser().trimmed() == QLatin1String("Controller")) {
+            if (protSpec->choserIsController) {
                 Server_AbstractPlayer *controller = subjects.first().first;
                 for (const auto &subject : subjects) {
                     if (subject.first != controller) {
@@ -163,7 +162,7 @@ public:
                     keywords.append(choice.keyword);
                 }
             }
-        } else if (gains == QLatin1String("ChosenColor")) {
+        } else if (protSpec->gainsKind == rules::ProtectionEffectSpec::GainsKind::ChosenColor) {
             // The colour chosen for the source (Floating Shield). A cost may have sacrificed it already, so the
             // ability's stack token keeps the choice (server_abilities.cpp); the source is the fallback.
             QString chosen = ctx.spell ? ctx.spell->getChosenColor().trimmed() : QString();
@@ -173,7 +172,7 @@ public:
             for (const QString &part : rules::splitTrimmed(chosen, QLatin1Char(','))) {
                 keywords.append(keywordFor(part.toLower()));
             }
-        } else if (gains.startsWith(QLatin1String("Defined "))) {
+        } else if (protSpec->gainsKind == rules::ProtectionEffectSpec::GainsKind::Defined) {
             // The triggered card of the event (Opal Titan): protection from each of its colours.
             Server_Card *from = ctx.triggeredCard;
             if (!from) {
@@ -190,7 +189,7 @@ public:
                 return {};
             }
         } else {
-            for (const QString &part : rules::splitTrimmed(gains, QLatin1Char(','), Qt::KeepEmptyParts)) {
+            for (const QString &part : protSpec->fixedQualities) {
                 if (!part.isEmpty()) {
                     keywords.append(keywordFor(part));
                 }
@@ -202,7 +201,7 @@ public:
         EndOfTurnBuff buff;
         // Duration$ Permanent keeps the protection until the permanent leaves the battlefield; the default is the
         // turn's end.
-        if (rules::ProtectionLinkSpec(link).duration().trimmed() == QLatin1String("Permanent")) {
+        if (protSpec->isPermanent) {
             buff.duration = serverrules::Duration::permanent();
         }
         buff.sourceName = ctx.sourceLabel();

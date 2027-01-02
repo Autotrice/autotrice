@@ -1,5 +1,5 @@
 /** @file t6_sel_combat_refs_test.cpp
- *  @brief t6-sel-combat-refs: the remaining combat references. The forms still missing after the
+ *  @brief The remaining combat references. The forms still missing after the
  *         first pass (`blockingSelf`, `blockingCreatureYouCtrl`, `blockingEnchanted`,
  *         `blockingEquipped`, `isBlockedByRemembered`, `blockedValidThisTurn <sel>`) are named,
  *         accepted only where the call site sets allowCombatRefs, and matched from the facts the
@@ -164,7 +164,7 @@ protected:
 
 } // namespace
 
-// T6-SEL-COMBAT-REFS: each remaining form is refused by default and accepted where the call site opts in.
+// Each remaining form is refused by default and accepted where the call site opts in.
 TEST(CombatRefsParse, RemainingFormsNeedTheCallSite)
 {
     const char *gated[] = {"Creature.isBlockedByRemembered",   "Creature.blockingSelf",
@@ -176,7 +176,7 @@ TEST(CombatRefsParse, RemainingFormsNeedTheCallSite)
     }
 }
 
-// T6-SEL-COMBAT-REFS: the aliases read the facts their source-relative form reads, and the new block facts stay
+// The aliases read the facts their source-relative form reads, and the new block facts stay
 // Unknown until a caller reads the combat.
 TEST(CombatRefsMatch, RemainingFormsReadTheirFacts)
 {
@@ -233,7 +233,7 @@ TEST(CombatRefsScriptSupport, ValidTgtsReadsCombatForEveryTargetingApi)
             .isEmpty());
     EXPECT_TRUE(reasons("SP$ GainControl | ValidTgts$ Creature.attackedYouThisTurn").isEmpty());
     EXPECT_TRUE(reasons("SP$ DealDamage | Cost$ Sac<1/CARDNAME> | ValidTgts$ Creature.blockingSource")
-                    .contains("valid:ValidTgts.blockingSource")); // #2170 names the target parameter
+                    .contains("valid:ValidTgts.blockingSource")); // names the target parameter
 }
 
 // The server fills the block facts the new forms read from the combat state and the source's attachment.

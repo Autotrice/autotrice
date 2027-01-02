@@ -245,7 +245,7 @@ TEST_F(GrantedMayPlayTest, KeywordGrantedForYourTurnIsKeptApart)
     ASSERT_EQ(arrow(players[0], card, bear), Response::RespOk);
     GameEventStorage ges;
     resolve(players[0], card, ges);
-    // Read since #4055: first strike counts on its controller's turn only, so it is not a plain keyword.
+    // Read: first strike counts on its controller's turn only, so it is not a plain keyword.
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(game->buffs().getEotBuffs().first().controllerTurnKeywords, QStringList{QStringLiteral("First Strike")});
     EXPECT_TRUE(game->buffs().getEotBuffs().first().addKeywords.isEmpty());

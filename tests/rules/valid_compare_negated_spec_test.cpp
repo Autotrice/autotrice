@@ -1,4 +1,4 @@
-// E2: stat comparisons and negated properties: E2: stat comparisons and negated properties
+// Stat comparisons and negated properties
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

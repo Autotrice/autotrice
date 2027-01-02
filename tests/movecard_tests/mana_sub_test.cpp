@@ -1,5 +1,5 @@
 /** @file mana_sub_test.cpp
- *  @brief MANA-SUB: a `SubAbility$` rider on a mana ability (GainLife, Draw, LoseLife, DealDamage, PutCounter...) runs
+ *  @brief A `SubAbility$` rider on a mana ability (GainLife, Draw, LoseLife, DealDamage, PutCounter...) runs
  *         through the generic resolver with the mana, and undoing the mana undoes the rider. Made-up cards.
  *  @ingroup Tests
  */
@@ -332,7 +332,7 @@ TEST(ManaSubParseTest, RidersTheResolverRunsAreSupportedAndTheRestKeepRefusing)
             }
         }
     }
-    // A rider with a target makes it no mana ability (CR 605.1a): it resolves on the stack (#3080).
+    // A rider with a target makes it no mana ability (CR 605.1a): it resolves on the stack.
     for (const auto &[path, text] : kScripts) {
         if (QString::fromLatin1(text).startsWith(QStringLiteral("Name:Test Targeter\n"))) {
             const rules::CardFace face = rules::CardScript::parse(text).faces[0];

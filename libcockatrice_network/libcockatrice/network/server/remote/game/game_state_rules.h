@@ -1,13 +1,13 @@
 #ifndef GAME_STATE_RULES_H
 #define GAME_STATE_RULES_H
 
-/// Capture, comparison and restore of the game-wide rules state (Server_Game::RulesState) for undo (S2).
+/// Capture, comparison and restore of the game-wide rules state (Server_Game::RulesState) for undo.
 ///
 /// Internal to the snapshot code: include game_state_snapshot.h for the API. The fields of RulesState are listed in
 /// seven groups below, so a delta keeps only the groups that changed. What nearly every command changes (marks, by
 /// sagaLoreWatchOpen alone) is apart from the effects and the moments: undoing one that left those alone, such as an
 /// arrow, must not put back what they were then. Left OUT on purpose:
-///   resolveHistory, nextResolveRecordId, publishedResolveIds, resolvesRecorded (S3 decides how they interact),
+///   resolveHistory, nextResolveRecordId, publishedResolveIds, resolvesRecorded,
 ///   publishedStackResolvers (what clients were last told, not what is so),
 ///   nextMomentId, lastCombatSerial, commandSerial, nextTimestamp, nextChoiceSequence (what a rewind leaves alone, such
 ///   as a kept mana record or a control effect an undo made again, has its number, so a number must not come twice),
@@ -518,7 +518,7 @@ inline bool rsame(const rules::ProvenanceLot &a, const rules::ProvenanceLot &b)
 /// ManaState compares the history by its records, not by its length.
 /// riderAsked is left out on purpose: it says whether the waiting rider's question is open (set when it asks, cleared
 /// when it finishes, kept by a cancel), so it follows the rider token, not undo. Comparing it put the flag back to
-/// true when the rider's finished resolve was undone, and the mana could then not be undone (#4669, t8_148).
+/// true when the rider's finished resolve was undone, and the mana could then not be undone (t8_148).
 inline bool rsame(const ManaRecord &a, const ManaRecord &b)
 {
     const auto fields = [](const ManaRecord &x) {

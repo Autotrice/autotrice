@@ -1,9 +1,8 @@
-// review-G6-L4 precondition (#4384 finding): plainBeforePause ("runs straight through a pause") is not "asks nothing
-// at resolve". The late vote's 39 explicit exceptions that L1 shipped (36 plainBeforePause APIs the vote still waits
-// for, and BlankLine / Planeswalk / ChaosEnsues, which it does not) are decided from their own rules-layer fact,
-// rules::apiQuietAtResolve, instead of a hard-coded vote list. The table below pins every one of the 39 answers (plus
-// the four plainBeforePause APIs that were already quiet), bare and with each modifier; it passed on develop before the
-// switch and passes after it.
+// plainBeforePause ("runs straight through a pause") is not "asks nothing at resolve". The late vote's 39 explicit
+// exceptions (36 plainBeforePause APIs the vote still waits for, and BlankLine / Planeswalk / ChaosEnsues, which it
+// does not) are decided from their own rules-layer fact, rules::apiQuietAtResolve, instead of a hard-coded vote
+// list. The table below pins every one of the 39 answers (plus the four plainBeforePause APIs that are quiet), bare
+// and with each modifier.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -17,10 +16,10 @@ struct Row
 {
     const char *api;
     bool plain;     ///< plainBeforePause lists it
-    bool voteWaits; ///< the bare link makes a later plain vote wait (the answer L1 shipped)
+    bool voteWaits; ///< the bare link makes a later plain vote wait (the pinned answer)
 };
 
-/// The 39 exceptions L1 listed, then the four plainBeforePause APIs both sides already called quiet.
+/// The 39 exceptions, then the four plainBeforePause APIs both sides call quiet.
 const Row kTable[] = {
     // 36 plainBeforePause APIs the vote waits for.
     {"ChangeZone", true, true},

@@ -1,4 +1,4 @@
-// t8-218 (part 4): zone words on ChangeZone destinations. A move names where its card goes; these pin the
+// Zone words on ChangeZone destinations. A move names where its card goes; these pin the
 // destinations the shared reader accepts and the shapes that stay manual.
 
 #include "test_helpers.h"
@@ -76,7 +76,7 @@ TEST(T8_218ZoneWordsP4, DefinedCardReturnsToTheCommandZone)
 }
 
 // ---------------------------------------------------------------- Still manual
-// Each pins the exact reason a card below still raises. The PR names what is missing for each.
+// Each pins the exact reason a card below still raises.
 
 TEST(T8_218ZoneWordsP4, TargetedCardWithoutOriginStaysManual)
 {
@@ -99,8 +99,8 @@ TEST(T8_218ZoneWordsP4, TargetedTwoZoneOriginStaysManual)
 
 TEST(T8_218ZoneWordsP4, ChosenCardWithoutOriginIsReadWhereItsAmountCannotBeWorkedOut)
 {
-    // Chief Montgomery Scott: the chosen card enters with counters. t8-930 reads the chosen card from wherever it sits
-    // (hand or library), so the missing origin is no longer a reason; an amount `X` with no SVar to read it from
+    // Chief Montgomery Scott: the chosen card enters with counters. The chosen card is read from wherever it sits
+    // (hand or library), so the missing origin is not a reason; an amount `X` with no SVar to read it from
     // still is.
     const QStringList reasons = reasonsOf("DB$ ChangeZone | Destination$ Battlefield | Defined$ ChosenCard | "
                                           "WithCountersType$ P1P1,CHARGE | WithCountersAmount$ X");
