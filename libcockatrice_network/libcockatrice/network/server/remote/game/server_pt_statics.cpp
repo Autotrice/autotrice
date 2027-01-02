@@ -22,8 +22,8 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/effects/pt_statics_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
-#include <libcockatrice/rules/link_specs/pt_statics_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/rules_primitives.h>
@@ -254,8 +254,8 @@ void recomputePtStatics(Server_Game *game,
             holders.append({player, card, face, liveStaticsOf(card, *face), nullptr, lossUnknown, card->getTimestamp(),
                             chosen >= 0 ? std::optional<int>(chosen) : std::nullopt});
             for (const rules::ScriptAbility &line : face->statics) {
-                if (!rules::PtStaticsLinkSpec(line).hasAddStaticAbility() ||
-                    rules::PtStaticsLinkSpec(line).hasStation()) {
+                const auto lineSpec = rules::PtStaticsSpec::cached(line);
+                if (!lineSpec->hasAddStaticAbility || lineSpec->hasStation) {
                     continue;
                 }
                 rules::AbilityGrant grant = rules::AbilityGrant::parse(line, *face);
@@ -305,7 +305,7 @@ void recomputePtStatics(Server_Game *game,
                 }
                 const bool lossUnknown = abilityLossOf(game, library, card).kind == AbilityLossKind::Unknown;
                 for (const rules::ScriptAbility &line : liveStaticsOf(card, *face)) {
-                    if (rules::PtStaticsLinkSpec(line).hasEffectZone() &&
+                    if (rules::PtStaticsSpec::cached(line)->hasEffectZone &&
                         rules::effectZoneNames(line, QStringLiteral("Command"))) {
                         const int cmdChosen = card->getChosenPlayerId();
                         holders.append({player,

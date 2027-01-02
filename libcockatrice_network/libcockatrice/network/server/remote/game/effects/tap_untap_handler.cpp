@@ -22,9 +22,9 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_limits.h>
+#include <libcockatrice/rules/effects/tap_untap_spec.h>
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_condition.h>
-#include <libcockatrice/rules/link_specs/tap_untap_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -438,7 +438,7 @@ public:
     /// the payment is undone separately (Command_UndoMana untaps the crew while the ability is still on the stack).
     QString planCrew(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        const rules::TapUntapLinkSpec linkSpec{link};
+        const auto linkSpec = rules::TapUntapSpec::cached(link);
         Server_Card *vehicle = ctx.sourcePermanent;
         Server_CardZone *vehicleZone = vehicle ? vehicle->getZone() : nullptr;
         if (!vehicle || !vehicleZone || vehicleZone->getName() != QLatin1String(ZoneNames::TABLE) ||
@@ -448,8 +448,8 @@ public:
         if (vehicle->getFaceDown()) {
             return QStringLiteral("a face-down permanent is crewed by hand");
         }
-        bool numeric = false;
-        const int needed = linkSpec.crewPower().trimmed().toInt(&numeric);
+        const bool numeric = linkSpec->crewPowerOk;
+        const int needed = linkSpec->crewPower;
         if (!numeric || needed < 0) {
             return QStringLiteral("this Crew number is not one the server reads; crew by hand");
         }
@@ -603,25 +603,25 @@ public:
     /// them take as many as they can up to N.
     QString planUntapChosen(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        const rules::TapUntapLinkSpec linkSpec{link};
+        const auto linkSpec = rules::TapUntapSpec::cached(link);
         int amount = 0;
         if (!ctx.caster || !ctx.library || !ctx.caster->getGame() ||
             !effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount)) {
             return QStringLiteral("this untap's number can't be counted; untap by hand");
         }
-        const QString defined = linkSpec.defined().trimmed();
+        const QString defined = linkSpec->defined;
         QList<Server_Player *> choosers;
         if (const QString reason = definedresolver::resolvePlayers(
                 rules::PlayerSpec::parse(defined.isEmpty() ? QStringLiteral("You") : defined), ctx, choosers);
             !reason.isEmpty()) {
             return reason;
         }
-        const QString type = linkSpec.untapType().trimmed();
+        const QString type = linkSpec->untapType;
         const rules::ValidSelector selector = rules::ValidSelector::parse(type);
         if (!selector.isSupported()) {
             return QStringLiteral("this untap's permanent type isn't one the server reads; untap by hand");
         }
-        const bool exactly = linkSpec.untapExactly().trimmed() == QLatin1String("True");
+        const bool exactly = linkSpec->untapExactly;
         for (Server_Player *chooser : choosers) {
             QList<EffectTarget> candidates;
             for (const auto &[owner, c] : serverrules::permanentsInPlay(ctx.caster->getGame())) {
@@ -694,7 +694,7 @@ public:
     /// names who controls them); `RememberTapped$` remembers the ones picked.
     QString planTapAnyNumber(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        const rules::TapUntapLinkSpec linkSpec{link};
+        const auto linkSpec = rules::TapUntapSpec::cached(link);
         if (!ctx.caster || !ctx.library || !ctx.caster->getGame()) {
             return QStringLiteral("Tap needs the card scripts; tap by hand");
         }
@@ -702,7 +702,7 @@ public:
         // the caster otherwise. `YouCtrl` in the selector is judged against that player.
         Server_Player *picker = ctx.caster;
         // Tapper$ names the same player (a RepeatEach pass's player); the support check keeps it equal to Defined$.
-        const QString defined = linkSpec.hasDefined() ? linkSpec.defined().trimmed() : linkSpec.tapper().trimmed();
+        const QString defined = linkSpec->hasDefined ? linkSpec->defined : linkSpec->tapper;
         if (!defined.isEmpty()) {
             QList<Server_Player *> named;
             if (const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(defined), ctx, named);
@@ -715,11 +715,11 @@ public:
             }
             picker = named.first();
         }
-        const bool rememberTapped = linkSpec.rememberTapped().trimmed() == QLatin1String("True");
-        if (linkSpec.hasRememberTapped() && (!rememberTapped || !ctx.remembered)) {
+        const bool rememberTapped = linkSpec->rememberTapped;
+        if (linkSpec->hasRememberTapped && (!rememberTapped || !ctx.remembered)) {
             return QStringLiteral("Tap RememberTapped is not resolved by the server yet");
         }
-        const rules::ValidSelector selector = rules::ValidSelector::parse(linkSpec.cardChoices());
+        const rules::ValidSelector selector = rules::ValidSelector::parse(linkSpec->cardChoicesRaw);
         if (!selector.isSupported()) {
             return QStringLiteral("this tap's permanent type isn't one the server reads; tap by hand");
         }
@@ -756,11 +756,9 @@ public:
             return QStringLiteral("too many permanents to list; tap by hand");
         }
         int most = candidates.size();
-        if (linkSpec.hasChoiceAmount()) {
-            bool numeric = false;
-            const int n = linkSpec.choiceAmount().trimmed().toInt(&numeric);
-            if (numeric) {
-                most = qMin(most, qMax(0, n));
+        if (linkSpec->hasChoiceAmount) {
+            if (linkSpec->choiceAmountOk) {
+                most = qMin(most, qMax(0, linkSpec->choiceAmount));
             }
         }
         const auto keyOf = [](const EffectTarget &each) {
@@ -770,10 +768,9 @@ public:
         prompt.kind = PromptSpec::PickCards;
         prompt.responderId = picker->getPlayerId();
         // ChoiceExactly$ True: a cost, so the payer must tap exactly the amount picked above.
-        prompt.min = linkSpec.choiceExactly().trimmed() == QLatin1String("True") ? most : 0;
+        prompt.min = linkSpec->choiceExactly ? most : 0;
         prompt.max = most;
-        prompt.text =
-            linkSpec.hasChoicePrompt() ? linkSpec.choicePrompt() : QStringLiteral("Tap any number of permanents");
+        prompt.text = linkSpec->choicePromptOr(QStringLiteral("Tap any number of permanents"));
         for (const EffectTarget &each : candidates) {
             PromptOption o;
             o.key = keyOf(each);
@@ -801,8 +798,8 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        if (link.api == QLatin1String("Tap") && !rules::TapUntapLinkSpec(link).hasValidTgts() &&
-            rules::TapUntapLinkSpec(link).hasCardChoices()) {
+        const auto linkSpec = rules::TapUntapSpec::cached(link);
+        if (link.api == QLatin1String("Tap") && !linkSpec->hasValidTgts && linkSpec->hasCardChoices) {
             return planTapAnyNumber(link, ctx, out);
         }
         if (link.api == QLatin1String("Saddle")) {
@@ -814,8 +811,7 @@ public:
         if (link.api == QLatin1String("Crew")) {
             return planCrew(link, ctx, out);
         }
-        if (!ctx.targeted && link.api == QLatin1String("Untap") &&
-            rules::TapUntapLinkSpec(link).defined().trimmed() == QLatin1String("Remembered")) {
+        if (!ctx.targeted && link.api == QLatin1String("Untap") && linkSpec->defined == QLatin1String("Remembered")) {
             const rules::LinkCondition condition = rules::LinkCondition::parse(link);
             if (!ctx.remembered || !ctx.remembered->produced || !ctx.caster || !ctx.library ||
                 !condition.isSupported()) {
@@ -825,16 +821,14 @@ public:
                                                                        ctx.library, ctx.spell));
             return {};
         }
-        if (link.api == QLatin1String("Untap") && !rules::TapUntapLinkSpec(link).hasValidTgts() &&
-            rules::TapUntapLinkSpec(link).hasUntapType()) {
+        if (link.api == QLatin1String("Untap") && !linkSpec->hasValidTgts && linkSpec->hasUntapType) {
             return planUntapChosen(link, ctx, out);
         }
         const bool tapOrUntap = link.api == QLatin1String("TapOrUntap");
         const bool tap = link.api == QLatin1String("Tap");
         // `RememberTapped$ True` remembers the permanents this link taps (untapped when planned).
-        const bool rememberTapped =
-            tap && rules::TapUntapLinkSpec(link).rememberTapped().trimmed() == QLatin1String("True");
-        if (rules::TapUntapLinkSpec(link).hasRememberTapped() && (!rememberTapped || !ctx.remembered)) {
+        const bool rememberTapped = tap && linkSpec->rememberTapped;
+        if (linkSpec->hasRememberTapped && (!rememberTapped || !ctx.remembered)) {
             return QStringLiteral("Tap RememberTapped is not resolved by the server yet");
         }
         if (rememberTapped) {
@@ -867,9 +861,9 @@ public:
                 std::make_shared<TapEffect>(ctx.plannedPermanent(card), card, controller, tapIt, ctx.library));
         };
         QString refusal;
-        if (!rules::TapUntapLinkSpec(link).hasValidTgts()) {
+        if (!linkSpec->hasValidTgts) {
             // Defined$ names the permanents; a missing Defined$ is Self (Forge's default).
-            const QString defined = rules::TapUntapLinkSpec(link).defined().trimmed();
+            const QString defined = linkSpec->defined;
             QList<EffectTarget> subjects;
             if (const QString reason = definedresolver::resolveCards(
                     rules::DefinedSpec::parse(defined.isEmpty() ? QStringLiteral("Self") : defined), ctx,

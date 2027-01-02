@@ -35,7 +35,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
-#include <libcockatrice/rules/link_specs/effect_support_draw_link_spec.h>
+#include <libcockatrice/rules/effects/effect_support_draw_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
@@ -161,9 +161,9 @@ bool drawPhaseMatches(const QString &activePhases, int activePhase)
 
 bool drawLineIsLibraryEmptyCheck(const rules::ScriptAbility &line)
 {
-    return rules::EffectSupportDrawLinkSpec(line).presentZone().trimmed() == QLatin1String("Library") &&
-           rules::EffectSupportDrawLinkSpec(line).presentCompare().trimmed() == QLatin1String("EQ0") &&
-           rules::EffectSupportDrawLinkSpec(line).isPresent().trimmed() == QLatin1String("Card.YouOwn");
+    const auto spec = rules::EffectSupportDrawSpec::cached(line);
+    return spec->presentZone == QLatin1String("Library") && spec->presentCompare == QLatin1String("EQ0") &&
+           spec->isPresent == QLatin1String("Card.YouOwn");
 }
 
 bool drawLineMayApply(const Server_Game *game,
@@ -182,31 +182,29 @@ bool drawLineMayApply(const Server_Game *game,
     if (line.api != QLatin1String("Draw") && line.api != QLatin1String("DrawCards")) {
         return false;
     }
-    if (rules::EffectSupportDrawLinkSpec(line).hasActiveZones()) {
-        const QString zones = rules::EffectSupportDrawLinkSpec(line).activeZones().trimmed();
+    const auto lineSpec = rules::EffectSupportDrawSpec::cached(line);
+    if (lineSpec->hasActiveZones) {
+        const QString zones = lineSpec->activeZones;
         if (!zones.contains(QLatin1String("Battlefield")) && !zones.contains(QLatin1String("Command"))) {
             return false;
         }
     }
-    if (rules::EffectSupportDrawLinkSpec(line).number().trimmed() == QLatin1String("GE2") && count < 2 &&
-        !hasDrawReplacers) {
+    if (lineSpec->number == QLatin1String("GE2") && count < 2 && !hasDrawReplacers) {
         return false;
     }
-    if (rules::EffectSupportDrawLinkSpec(line).hasValidCause()) {
-        const QString cause = rules::EffectSupportDrawLinkSpec(line).validCause().trimmed();
+    if (lineSpec->hasValidCause) {
+        const QString cause = lineSpec->validCause;
         if (cause.contains(QLatin1String("Cycling"), Qt::CaseInsensitive) && !ctx.isCycling) {
             return false;
         }
     }
-    if (rules::EffectSupportDrawLinkSpec(line).hasActivePhases() &&
-        !drawPhaseMatches(rules::EffectSupportDrawLinkSpec(line).activePhases(), game->turn().getActivePhase())) {
+    if (lineSpec->hasActivePhases && !drawPhaseMatches(lineSpec->activePhasesRaw, game->turn().getActivePhase())) {
         return false;
     }
-    if (rules::EffectSupportDrawLinkSpec(line).playerTurn().trimmed() == QLatin1String("True") && holder &&
-        game->turn().getActivePlayer() != holder->getPlayerId()) {
+    if (lineSpec->playerTurn && holder && game->turn().getActivePlayer() != holder->getPlayerId()) {
         return false;
     }
-    const QString validPlayer = rules::EffectSupportDrawLinkSpec(line).validPlayer().trimmed();
+    const QString validPlayer = lineSpec->validPlayer;
     const bool holderIsDrawer = holder == drawer;
     if (validPlayer == QLatin1String("Player.IsRemembered") || validPlayer == QLatin1String("RememberedPlayer")) {
         // The line replaces the draws of the player the holder remembered (Plagiarize). A printed line has no
@@ -220,7 +218,7 @@ bool drawLineMayApply(const Server_Game *game,
         holderIsDrawer) {
         return false;
     }
-    if (rules::EffectSupportDrawLinkSpec(line).hellbent().trimmed() == QLatin1String("True") && holder) {
+    if (lineSpec->hellbent && holder) {
         const Server_CardZone *hand = holder->getZones().value(ZoneNames::HAND);
         const int handSize = holderIsDrawer ? drawerHandSize : (hand ? int(hand->getCards().size()) : 0);
         if (handSize > 0) {
