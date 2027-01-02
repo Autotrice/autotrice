@@ -15,7 +15,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
-#include <libcockatrice/rules/link_specs/target_only_link_spec.h>
+#include <libcockatrice/rules/effects/target_only_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -80,23 +80,22 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const std::shared_ptr<const rules::TargetOnlySpec> targetSpec = rules::TargetOnlySpec::cached(link);
         QList<EffectTarget> named = ctx.targets;
         if (!ctx.targeted) {
             // No ValidTgts$: `Defined$` Self / Targeted / Remembered / TriggeredCard (the forms the parser accepts)
             // name the cards; a bare `You` names a player and has nothing to remember.
-            const QString text = rules::TargetOnlyLinkSpec(link).defined().trimmed();
-            const rules::DefinedSpec defined = rules::DefinedSpec::parse(text);
             using Kind = rules::DefinedSpec::Kind;
             QString reason;
-            if (rules::TargetOnlyLinkSpec(link).hasValidTgts() || !rules::TargetOnlyLinkSpec(link).hasDefined()) {
+            if (targetSpec->hasValidTgts || !targetSpec->hasDefined) {
                 reason = QStringLiteral("TargetOnly needs targets; resolve it by hand");
-            } else if (rules::PlayerSpec::parse(text).kind == rules::PlayerSpec::Kind::You) {
+            } else if (targetSpec->definedIsBareYou) {
                 named.clear();
-            } else if (defined.kind != Kind::Self && defined.kind != Kind::Targeted &&
-                       defined.kind != Kind::Remembered && defined.kind != Kind::Triggered) {
+            } else if (targetSpec->defined.kind != Kind::Self && targetSpec->defined.kind != Kind::Targeted &&
+                       targetSpec->defined.kind != Kind::Remembered && targetSpec->defined.kind != Kind::Triggered) {
                 reason = QStringLiteral("this effect names a card the server can't find; apply it by hand");
             } else {
-                reason = definedresolver::resolveCards(defined, ctx, ZoneNames::TABLE, named);
+                reason = definedresolver::resolveCards(targetSpec->defined, ctx, ZoneNames::TABLE, named);
             }
             if (!reason.isEmpty()) {
                 gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
@@ -110,9 +109,8 @@ public:
         // `RememberObjects$` remembers this link's own targets: `Targeted` / `ThisTargetedCard` (cards, and the
         // players a player target made) and `TargetedController` (the player whose zone the target is in).
         // `RememberTargets$ True` keeps the card targets, as it always did.
-        const QString objects = rules::TargetOnlyLinkSpec(link).rememberObjects().trimmed();
-        const bool rememberTargets =
-            rules::TargetOnlyLinkSpec(link).rememberTargets().trimmed() == QLatin1String("True");
+        const QString &objects = targetSpec->rememberObjects;
+        const bool rememberTargets = targetSpec->rememberTargets == QLatin1String("True");
         const bool rememberCards = objects == QLatin1String("Targeted") || objects == QLatin1String("ThisTargetedCard");
         const bool rememberController = objects == QLatin1String("TargetedController");
         const bool remember = rememberTargets || rememberCards || rememberController;
@@ -139,7 +137,7 @@ public:
         }
         // `ImprintCards$ Targeted` / `ThisTargetedCard`: the same own card targets go into the imprinted set, which a
         // later link reads as `Defined$ Imprinted` (and a static as `Card.IsImprinted`).
-        const QString imprint = rules::TargetOnlyLinkSpec(link).imprintCards().trimmed();
+        const QString &imprint = targetSpec->imprintCards;
         if ((imprint == QLatin1String("Targeted") || imprint == QLatin1String("ThisTargetedCard") ||
              imprint == QLatin1String("TargetedSource")) &&
             ctx.remembered) {
@@ -149,8 +147,7 @@ public:
                 }
             }
         }
-        const QString grants = rules::TargetOnlyLinkSpec(link).staticAbilities().trimmed();
-        if (!grants.isEmpty()) {
+        if (targetSpec->hasStaticAbilities && !targetSpec->staticAbilitiesRaw.trimmed().isEmpty()) {
             // The SVars are the granting card's: the offer is a token of that card, as for an Animate.
             if (!ctx.spell || ctx.spell->getFaceDown() || !ctx.spell->getActiveFace().isEmpty()) {
                 const QString reason =
@@ -159,10 +156,7 @@ public:
                                        {}, link.api, reason, QStringLiteral("resolve"));
                 return reason;
             }
-            QStringList names;
-            for (const QString &name : rules::splitTrimmed(grants, QLatin1Char(','))) {
-                names.append(name);
-            }
+            const QStringList &names = targetSpec->staticAbilityNames;
             QList<EndOfTurnBuff> buffs;
             for (const EffectTarget &each : named) {
                 const Server_CardZone *zone = each.card ? each.card->getZone() : nullptr;
