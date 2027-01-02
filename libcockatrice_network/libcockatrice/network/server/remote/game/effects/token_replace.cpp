@@ -614,10 +614,9 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         if (lines[i].spec.tokenAmount.copyPicked) {
             // t8-438c: the permanents the selector allows; none means nothing to copy (the line doesn't apply).
             for (Server_Player *p : players) {
-                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-                for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-                    if (card->isOfferedTrigger() || card->getPhasedOut()) {
-                        continue; // a phased-out permanent is treated as though it doesn't exist (CR 702.26b)
+                for (Server_Card *card : serverrules::permanentsOf(p)) {
+                    if (card->isOfferedTrigger()) {
+                        continue;
                     }
                     const rules::Match m = lines[i].spec.tokenAmount.copyPick.matches(
                         serverrules::factsOf(library, card, p == owner, card == lines[i].holder));

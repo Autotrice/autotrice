@@ -251,7 +251,7 @@ public:
             effecthandlers::createTokens(ges, controller, table, look, kSoldierScript, tokens, &undoSteps);
             return;
         }
-        const bool onTable = subject && table && table->getCard(subject->getId()) == subject;
+        const bool onTable = serverrules::exists(subject) && table && table->getCard(subject->getId()) == subject;
         if (!nonland || counters <= 0 || !onTable) {
             return;
         }
@@ -394,6 +394,9 @@ public:
         if (Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE)) {
             subject = table->getCard(subjectId);
         }
+        if (!serverrules::exists(subject)) {
+            subject = nullptr;
+        }
         const int counters = subject ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject,
                                                                            controller, kPlusCounter, 1, controller)
                                      : 0;
@@ -432,6 +435,9 @@ public:
             out.continuationRefusal = QStringLiteral("this chain can't stop to ask the discard; resolve it by hand");
         };
         Server_Card *subject = table->getCard(linkSpec.named(kStageSubject).toInt());
+        if (!serverrules::exists(subject)) {
+            subject = nullptr;
+        }
         const int counters = subject ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject,
                                                                            controller, kPlusCounter, 1, controller)
                                      : 0;

@@ -169,9 +169,12 @@ checkUndo(Server_Game *game, const ResolveUndoStep &step, const QString &actorPa
         }
     }
     if (step.data.contains(QStringLiteral("lands"))) {
+        // Undo checks the physical card even if it phased out.
+        const QList<Server_Card *> tableCards = serverrules::tableCardsOf(p);
         for (int land : librarymoves::fromVariants(step.data.value(QStringLiteral("lands")))) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-            if (!table || !table->getCard(land)) {
+            const bool present = std::any_of(tableCards.cbegin(), tableCards.cend(),
+                                             [land](const Server_Card *card) { return card->getId() == land; });
+            if (!present) {
                 return QStringLiteral("the land put onto the battlefield by the %1 has left it").arg(eventNoun);
             }
         }

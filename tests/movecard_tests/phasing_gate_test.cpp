@@ -36,6 +36,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -64,6 +65,9 @@ const char *kScripts[][2] = {
      "Name:Test Doom Sac\nManaCost:1 B\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Creature | Power$ 4 | Toughness$ 4 "
      "| Duration$ Permanent | AtEOT$ Sacrifice\n"},
     {"slip", "Name:Test Slip\nManaCost:U\nTypes:Instant\nA:SP$ Phases | ValidTgts$ Creature\n"},
+    {"slipdouble", "Name:Test Slip Double\nManaCost:1 U\nTypes:Instant\n"
+                   "A:SP$ Phases | ValidTgts$ Creature | SubAbility$ DBDouble\n"
+                   "SVar:DBDouble:DB$ MultiplyCounter | Defined$ Targeted | CounterType$ P1P1 | Multiplier$ 2\n"},
     {"untapper", "Name:Test Untapper\nManaCost:0\nTypes:Artifact\n"
                  "A:AB$ Tap | Cost$ 0 | ValidTgts$ Creature | RememberTapped$ True | SubAbility$ DBUntap\n"
                  "SVar:DBUntap:DB$ Untap | Defined$ Remembered\n"},
@@ -99,6 +103,7 @@ std::string makeDeck()
     deck.addCard("Crucible of Worlds", "main");
     deck.addCard("Test Doom Sac", "main");
     deck.addCard("Test Slip", "main");
+    deck.addCard("Test Slip Double", "main");
     deck.addCard("Test Untapper", "main");
     return deck.writeToString_Native().toStdString();
 }
@@ -369,6 +374,32 @@ TEST_F(PhasingGateTest, AnEndStepDutySkipsAPhasedOutPermanent)
     EXPECT_TRUE(game->getEndStepDuties().isEmpty()) << "the duty is spent without finding the phased-out card";
 }
 
+// #4653: MultiplyCounter skips a creature phased out by an earlier link in the same resolve (CR 702.26b).
+TEST_F(PhasingGateTest, MultiplyCounterSkipsACreaturePhasedOutByAnEarlierLink)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    Command_SetCardCounter setCmd;
+    setCmd.set_zone(ZoneNames::TABLE);
+    setCmd.set_card_id(bear->getId());
+    setCmd.set_counter_type("+1/+1");
+    setCmd.set_counter_value(1);
+    ResponseContainer rc(0);
+    GameEventStorage setGes;
+    ASSERT_EQ(players[0]->cmdSetCardCounter(setCmd, rc, setGes), Response::RespOk);
+    const int p1p1Id = bear->counterIdForType(QStringLiteral("+1/+1"));
+    ASSERT_EQ(bear->getCounter(p1p1Id), 1);
+
+    Server_Card *spell = put(players[0], QStringLiteral("Test Slip Double"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(bear->getPhasedOut());
+    EXPECT_EQ(bear->getCounter(p1p1Id), 1);
+}
+
 // PHASING-GATE GUARD: every rules read of the battlefield goes through the one existence gate (permanentsOf,
 // onBattlefield or tableCardsOf). A raw table walk or id lookup in a file outside the allowlist fails this scan.
 namespace gate_guard
@@ -414,46 +445,26 @@ const QMap<QString, int> &allowedFileSiteCounts()
         {QStringLiteral("server_sba.cpp"), 8},
         // Legacy raw table reads in files not migrated yet.
         {QStringLiteral("effects/alter_attribute_handler.cpp"), 5},
-        {QStringLiteral("effects/amass_handler.cpp"), 2},
         {QStringLiteral("effects/animate_handler.cpp"), 6},
         {QStringLiteral("effects/attach_handler.cpp"), 20},
-        {QStringLiteral("effects/attack_enlist_handler.cpp"), 1},
-        {QStringLiteral("effects/attack_exert_handler.cpp"), 2},
         {QStringLiteral("effects/balance_handler.cpp"), 1},
-        {QStringLiteral("effects/cascade_handler.cpp"), 1},
-        {QStringLiteral("effects/charm_memory_handler.cpp"), 1},
-        {QStringLiteral("effects/choose_handler.cpp"), 2},
-        {QStringLiteral("effects/combat_block_handler.cpp"), 1},
-        {QStringLiteral("effects/connive_handler.cpp"), 2},
         {QStringLiteral("effects/copy_permanent_handler.cpp"), 3},
         {QStringLiteral("effects/counter_defined_handler.cpp"), 5},
         {QStringLiteral("effects/destroy_handler.cpp"), 1},
         {QStringLiteral("effects/dice_handler.cpp"), 4},
         {QStringLiteral("effects/discard_sacrifice_arm.cpp"), 1},
         {QStringLiteral("effects/each_damage_handler.cpp"), 2},
-        {QStringLiteral("effects/empower_handler.cpp"), 1},
-        {QStringLiteral("effects/endure_handler.cpp"), 1},
-        {QStringLiteral("effects/exile_until.h"), 1},
-        {QStringLiteral("effects/gain_control_handler.cpp"), 1},
-        {QStringLiteral("effects/goad_handler.cpp"), 2},
-        {QStringLiteral("effects/learn_handler.cpp"), 2},
-        {QStringLiteral("effects/library_look_handler.cpp"), 2},
         {QStringLiteral("effects/library_search_handler.cpp"), 1},
-        {QStringLiteral("effects/life_replace.h"), 1},
         {QStringLiteral("effects/link_condition_gate.cpp"), 1},
-        {QStringLiteral("effects/mana_handler.cpp"), 1},
         {QStringLiteral("effects/manifest_handler.cpp"), 4},
-        {QStringLiteral("effects/multiply_counter_handler.cpp"), 1},
         {QStringLiteral("effects/permanent_handler.cpp"), 4},
         {QStringLiteral("effects/proliferate_handler.cpp"), 3},
-        {QStringLiteral("effects/protection_all_handler.cpp"), 2},
         {QStringLiteral("effects/pump_arm.cpp"), 4},
         {QStringLiteral("effects/remove_from_combat_handler.cpp"), 4},
         {QStringLiteral("effects/set_state_handler.cpp"), 13},
         {QStringLiteral("effects/tap_untap_all_handler.cpp"), 3},
         {QStringLiteral("effects/tap_untap_handler.cpp"), 6},
         {QStringLiteral("effects/time_travel_handler.cpp"), 1},
-        {QStringLiteral("effects/token_replace.cpp"), 1},
         {QStringLiteral("effects/zone_all_handler.cpp"), 2},
         {QStringLiteral("effects/zone_handler.cpp"), 10},
         {QStringLiteral("server_abilities.cpp"), 3},

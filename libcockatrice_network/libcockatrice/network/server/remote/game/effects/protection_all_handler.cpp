@@ -80,8 +80,8 @@ public:
         QList<EndOfTurnBuff> buffs;
         for (const Entry &entry : entries) {
             Server_CardZone *table = entry.controller->getZones().value(ZoneNames::TABLE);
-            if (entry.cardId != kPlayerBuff && (!table || !table->getCard(entry.cardId))) {
-                continue; // it left since the plan: skip, never refuse
+            if (entry.cardId != kPlayerBuff && (!table || !serverrules::exists(table->getCard(entry.cardId)))) {
+                continue; // it left or phased out since the plan: skip, never refuse
             }
             EndOfTurnBuff buff;
             buff.targetPlayerId = entry.controller->getPlayerId();

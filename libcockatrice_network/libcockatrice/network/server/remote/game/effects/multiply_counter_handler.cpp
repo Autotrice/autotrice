@@ -13,6 +13,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -60,8 +61,8 @@ public:
     {
         for (const Subject &subject : subjects) {
             Server_CardZone *table = subject.controller->getZones().value(ZoneNames::TABLE);
-            if (!table || table->getCard(subject.card->getId()) != subject.card) {
-                continue; // it left the battlefield since the plan
+            if (!table || !serverrules::exists(subject.card) || table->getCard(subject.card->getId()) != subject.card) {
+                continue; // it left the battlefield or phased out since the plan
             }
             // The kinds to multiply, read from the live card: the named one, or every kind it has.
             for (const int id : multipliedCounters(subject.card, type)) {

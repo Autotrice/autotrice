@@ -75,8 +75,8 @@ public:
         bool created = false;
         if (cardId >= 0) {
             army = table ? table->getCard(cardId) : nullptr;
-            if (!army) {
-                return; // it left since the question was asked: skip, never refuse
+            if (!serverrules::exists(army)) {
+                return; // it left or phased out since the question was asked: skip, never refuse
             }
         } else {
             army = effecthandlers::createTokens(ges, caster, table, look, script, 1, &undoSteps).value(0);
@@ -143,8 +143,8 @@ public:
         for (const Pick &pick : picks) {
             Server_CardZone *table = pick.player->getZones().value(ZoneNames::TABLE);
             Server_Card *card = table ? table->getCard(pick.cardId) : nullptr;
-            if (!card) {
-                continue; // it left since the question was asked: skip, never refuse
+            if (!serverrules::exists(card)) {
+                continue; // it left or phased out since the question was asked: skip, never refuse
             }
             if (card->counterIdForType(type) < 0) {
                 continue;
