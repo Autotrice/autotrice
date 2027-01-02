@@ -184,30 +184,30 @@ void readNameStatics(const rules::CardScriptLibrary &library,
     }
     const auto read = [&](const Server_Player *owner, const Server_Card *source, const rules::CardFace &face) {
         for (const rules::ScriptAbility &ability : liveStaticsOf(source, face)) {
-            const rules::NameStatic line = rules::cachedNameStatic(face, ability);
-            if (!line.supported) {
+            const std::shared_ptr<const rules::NameStatic> line = rules::cachedNameStatic(face, ability);
+            if (!line->supported) {
                 continue;
             }
             const bool reaches =
-                line.affectedDefined == QLatin1String("Self") ? source == card : source->getParentCard() == card;
+                line->affectedDefined == QLatin1String("Self") ? source == card : source->getParentCard() == card;
             if (!reaches || source->getTimestamp() < latestTimestamp) {
                 continue;
             }
-            if (line.chosenName && source->getChosenName().isEmpty()) {
+            if (line->chosenName && source->getChosenName().isEmpty()) {
                 continue; // nothing chosen yet: it keeps its name
             }
-            if (line.hasAffected) {
+            if (line->hasAffected) {
                 const rules::Match match = [&] {
                     const rules::ScopedValue<bool> naming(matchingNameStatic, true);
                     const rules::CardFacts facts = factsOf(library, card, card->getZone()->getPlayer() == owner,
                                                            source == card, source->getParentCard() == card, source);
-                    return line.affected.matches(facts);
+                    return line->affected.matches(facts);
                 }();
                 if (match != rules::Match::Yes) {
                     continue;
                 }
             }
-            latest = line.chosenName ? source->getChosenName() : line.name;
+            latest = line->chosenName ? source->getChosenName() : line->name;
             latestTimestamp = source->getTimestamp();
         }
     };
@@ -1316,10 +1316,10 @@ bool hasReadableStrippedCda(const rules::CardFace &printed)
 {
     bool anyReadable = false;
     for (const rules::ScriptAbility &ability : printed.statics) {
-        const rules::PtStatic pt = rules::cachedPtStatic(printed, ability);
-        if (pt.kind == rules::PtStatic::Cda) {
+        const std::shared_ptr<const rules::PtStatic> pt = rules::cachedPtStatic(printed, ability);
+        if (pt->kind == rules::PtStatic::Cda) {
             anyReadable = true;
-        } else if (pt.kind != rules::PtStatic::None && pt.defining) {
+        } else if (pt->kind != rules::PtStatic::None && pt->defining) {
             return false; // an unreadable defining static keeps the card manual
         }
     }
@@ -1582,7 +1582,7 @@ typeGrantOf(const rules::ScriptAbility &ability, const QMap<QString, QString> &s
 
 rules::TypeGrant typeGrantOf(const rules::CardFace &face, const rules::ScriptAbility &ability, bool *removesLandTypes)
 {
-    rules::TypeGrant grant = rules::cachedTypeGrant(face, ability);
+    rules::TypeGrant grant = *rules::cachedTypeGrant(face, ability);
     bool remove = false;
     if (grant.present && rules::TypeGrant::removesLandTypesOf(ability) &&
         grant.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes"))) {
@@ -1980,18 +1980,19 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
             if (ability.api != QLatin1String("Continuous") || !rules::RulesSupportLinkSpec(ability).hasSetColor()) {
                 continue;
             }
-            const rules::ColorStatic color = rules::cachedColorStatic(*ownFace, ability);
-            if (!color.supported() || !(color.defining || (color.selfAllZones && !onTable)) ||
-                (!onTable && color.cdaBattlefieldOnly)) {
+            const std::shared_ptr<const rules::ColorStatic> color = rules::cachedColorStatic(*ownFace, ability);
+            if (!color->supported() || !(color->defining || (color->selfAllZones && !onTable)) ||
+                (!onTable && color->cdaBattlefieldOnly)) {
                 continue; // a CDA restricted to the battlefield does not apply in another zone
             }
-            if (color.condition.conditional) {
+            if (color->condition.conditional) {
                 if (!ownBoard) {
                     ownBoard = buildBoard(players, library, qobject_cast<Server_Player *>(zone->getPlayer()), card,
                                           isTypesMutable());
                     fillGateBoardStats(*ownBoard, players, qobject_cast<Server_Player *>(zone->getPlayer()));
                 }
-                const rules::Match gate = color.condition.evaluate(color.condition.measure(*ownBoard, ownFace->svars));
+                const rules::Match gate =
+                    color->condition.evaluate(color->condition.measure(*ownBoard, ownFace->svars));
                 if (gate == rules::Match::No) {
                     continue;
                 }
@@ -2001,7 +2002,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
                 }
             }
             QStringList cdaColors;
-            if (resolveStaticColors(color, card, cdaColors)) {
+            if (resolveStaticColors(*color, card, cdaColors)) {
                 if (!hasCda) {
                     hasCda = true;
                     firstCda = std::move(cdaColors);
@@ -2050,11 +2051,11 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
         }
         bool isSet = false;
         bool isAdd = false;
-        rules::ColorStatic setColor;
-        rules::AddColorStatic addColor;
+        std::shared_ptr<const rules::ColorStatic> setColor;
+        std::shared_ptr<const rules::AddColorStatic> addColor;
         if (rules::RulesSupportLinkSpec(ability).hasSetColor()) {
             setColor = rules::cachedColorStatic(*face, ability);
-            if (!setColor.supported() || setColor.defining || !setColor.zones.names(zoneWord)) {
+            if (!setColor->supported() || setColor->defining || !setColor->zones.names(zoneWord)) {
                 return;
             }
             if (!effect && !rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
@@ -2063,7 +2064,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
             isSet = true;
         } else if (rules::RulesSupportLinkSpec(ability).hasAddColor()) {
             addColor = rules::cachedAddColorStatic(*face, ability);
-            if (!addColor.supported || !addColor.zones.names(zoneWord)) {
+            if (!addColor->supported || !addColor->zones.names(zoneWord)) {
                 return;
             }
             isAdd = true;
@@ -2075,7 +2076,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
         if (effect) {
             markRemembered(printed, *effect, card);
         }
-        const rules::ValidSelector &affected = isSet ? setColor.affected : addColor.affected;
+        const rules::ValidSelector &affected = isSet ? setColor->affected : addColor->affected;
         const rules::Match match = affected.matches(printed);
         if (match == rules::Match::No) {
             return;
@@ -2084,7 +2085,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
             noteUnknown(timestamp);
             return;
         }
-        const rules::StaticCondition &cond = isSet ? setColor.condition : addColor.condition;
+        const rules::StaticCondition &cond = isSet ? setColor->condition : addColor->condition;
         if (cond.conditional) {
             if (!board) {
                 board = buildBoard(players, library, owner, source, isTypesMutable());
@@ -2100,8 +2101,8 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
             }
         }
         QStringList resolved;
-        const bool ok = isSet ? resolveStaticColors(setColor, source, resolved)
-                              : resolveColorSpec(addColor.all, addColor.chosen, addColor.colors, source, resolved);
+        const bool ok = isSet ? resolveStaticColors(*setColor, source, resolved)
+                              : resolveColorSpec(addColor->all, addColor->chosen, addColor->colors, source, resolved);
         if (ok) {
             effects.append({timestamp, isSet, std::move(resolved)});
         }
@@ -2318,11 +2319,11 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
         if (ability.api != QLatin1String("Continuous") || !rules::RulesSupportLinkSpec(ability).hasSetColor()) {
             continue;
         }
-        const rules::ColorStatic color = rules::cachedColorStatic(*face, ability);
-        if (!color.supported() || !(color.defining || color.selfAllZones) || color.cdaBattlefieldOnly) {
+        const std::shared_ptr<const rules::ColorStatic> color = rules::cachedColorStatic(*face, ability);
+        if (!color->supported() || !(color->defining || color->selfAllZones) || color->cdaBattlefieldOnly) {
             continue;
         }
-        if (color.condition.conditional) {
+        if (color->condition.conditional) {
             Server_Player *player = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
             Server_Game *game = player ? player->getGame() : nullptr;
             if (!game) {
@@ -2332,11 +2333,11 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
             const std::shared_ptr<const rules::BoardView> boardShared =
                 buildBoardShared(players, library, player, card, anyTypeChangingStatic(players, library));
             const rules::BoardView &board = *boardShared;
-            if (color.condition.evaluate(color.condition.measure(board, face->svars)) != rules::Match::Yes) {
+            if (color->condition.evaluate(color->condition.measure(board, face->svars)) != rules::Match::Yes) {
                 continue;
             }
         }
-        if (resolveStaticColors(color, card, colors)) {
+        if (resolveStaticColors(*color, card, colors)) {
             colorsKnown = true;
         }
     }
@@ -3521,19 +3522,20 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                             if (goaded || !rules::RulesSupportLinkSpec(*line.ability).hasGoad() || !line.player) {
                                 return;
                             }
-                            const rules::GoadStatic goad = rules::cachedGoadStatic(*line.face, *line.ability);
-                            if (!goad.supported()) {
+                            const std::shared_ptr<const rules::GoadStatic> goad =
+                                rules::cachedGoadStatic(*line.face, *line.ability);
+                            if (!goad->supported()) {
                                 unreadable = true;
                                 return;
                             }
-                            if (goad.condition.conditional) {
-                                const rules::Match gate = walk.gate(line, goad.condition);
+                            if (goad->condition.conditional) {
+                                const rules::Match gate = walk.gate(line, goad->condition);
                                 if (gate != rules::Match::Yes) {
                                     unreadable = unreadable || gate == rules::Match::Unknown;
                                     return;
                                 }
                             }
-                            const rules::Match affected = walk.affects(line, goad.affected);
+                            const rules::Match affected = walk.affects(line, goad->affected);
                             if (affected == rules::Match::Yes) {
                                 goaded = true;
                             } else if (affected == rules::Match::Unknown) {

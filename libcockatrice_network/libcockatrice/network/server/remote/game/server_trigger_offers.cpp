@@ -1014,7 +1014,7 @@ prepareFace(OfferContext &ctx, const QString &name, const QString &activeFace, c
                         reasons += a.reasons;
                     }
                 }
-                rules::TriggerSpec spec = rules::cachedTriggerSpec(face, face.triggers[i]);
+                rules::TriggerSpec spec = *rules::cachedTriggerSpec(face, face.triggers[i]);
                 // A `Static$ True` line whose chain asks nothing is offered, then run at the end of the
                 // command (runStaticOffers). The refusal stays on every other static line.
                 if (spec.staticRuns) {

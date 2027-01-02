@@ -591,10 +591,10 @@ TEST_F(T8517ThreeSmallValueReadersTest, TangleweaveStaticParsesXAsACount)
     ASSERT_TRUE(lookup.script != nullptr);
     const rules::CardFace &face = lookup.script->faces[lookup.face < 0 ? 0 : lookup.face];
     ASSERT_FALSE(face.statics.isEmpty());
-    const rules::PtStatic pt = rules::cachedPtStatic(face, face.statics.first());
-    ASSERT_TRUE(pt.power.expr) << "AddPower$ X is a count, not a constant";
-    EXPECT_TRUE(pt.toughness.expr);
-    EXPECT_TRUE(pt.affected.unsupported.isEmpty()) << pt.affected.unsupported.join(QLatin1Char(',')).toStdString();
+    const std::shared_ptr<const rules::PtStatic> pt = rules::cachedPtStatic(face, face.statics.first());
+    ASSERT_TRUE(pt->power.expr) << "AddPower$ X is a count, not a constant";
+    EXPECT_TRUE(pt->toughness.expr);
+    EXPECT_TRUE(pt->affected.unsupported.isEmpty()) << pt->affected.unsupported.join(QLatin1Char(',')).toStdString();
 }
 
 // Tangleweave Armor: a static reads the greatest mana value among your commanders, wherever they are.

@@ -484,7 +484,7 @@ ExistingLossResult existingCardLoss(Server_Game *game,
         const rules::CardFace *face = nullptr;
         const rules::ScriptAbility *ability = nullptr;
         const serverrules::EffectStaticSource *effect = nullptr;
-        rules::LoseAbilitiesStatic spec;
+        std::shared_ptr<const rules::LoseAbilitiesStatic> spec;
         bool uncertain = false;
     };
     QList<Rem> removers;
@@ -502,8 +502,9 @@ ExistingLossResult existingCardLoss(Server_Game *game,
                 if (!rules::EnterEventLinkSpec(ability).hasRemoveAllAbilities() || !hasBattlefieldEffectZone(ability)) {
                     continue;
                 }
-                rules::LoseAbilitiesStatic spec = rules::cachedLoseAbilitiesStatic(*ref.printedFace, ability);
-                if (spec.present) {
+                std::shared_ptr<const rules::LoseAbilitiesStatic> spec =
+                    rules::cachedLoseAbilitiesStatic(*ref.printedFace, ability);
+                if (spec->present) {
                     removers.append({ref.player, ref.card, ref.printedFace, &ability, nullptr, std::move(spec), false});
                 }
             }
@@ -523,8 +524,9 @@ ExistingLossResult existingCardLoss(Server_Game *game,
                         !hasBattlefieldEffectZone(ability)) {
                         continue;
                     }
-                    rules::LoseAbilitiesStatic spec = rules::cachedLoseAbilitiesStatic(*sFace, ability);
-                    if (spec.present) {
+                    std::shared_ptr<const rules::LoseAbilitiesStatic> spec =
+                        rules::cachedLoseAbilitiesStatic(*sFace, ability);
+                    if (spec->present) {
                         removers.append({player, source, sFace, &ability, nullptr, std::move(spec), false});
                     }
                 }
@@ -537,8 +539,9 @@ ExistingLossResult existingCardLoss(Server_Game *game,
         if (!rules::EnterEventLinkSpec(effect.ability).hasRemoveAllAbilities()) {
             continue;
         }
-        rules::LoseAbilitiesStatic spec = rules::LoseAbilitiesStatic::parse(effect.ability, effect.face->svars);
-        if (spec.present) {
+        auto spec = std::make_shared<const rules::LoseAbilitiesStatic>(
+            rules::LoseAbilitiesStatic::parse(effect.ability, effect.face->svars));
+        if (spec->present) {
             removers.append(
                 {effect.controller, effect.card, effect.face, &effect.ability, &effect, std::move(spec), false});
         }
@@ -548,7 +551,7 @@ ExistingLossResult existingCardLoss(Server_Game *game,
     }
     bool anyKwReader = false;
     for (const Rem &r : removers) {
-        if (!r.spec.affected.keywordsRead().isEmpty() || conditionReadsKeywordsLookahead(r.spec.condition)) {
+        if (!r.spec->affected.keywordsRead().isEmpty() || conditionReadsKeywordsLookahead(r.spec->condition)) {
             anyKwReader = true;
             break;
         }
@@ -577,7 +580,7 @@ ExistingLossResult existingCardLoss(Server_Game *game,
             facts.typesMutable = layer4.typesUncertain;
             return facts;
         };
-        if (!r.spec.supported()) {
+        if (!r.spec->supported()) {
             QStringList why;
             const QString sel = rules::continuousAffectedSelector(*r.ability, why);
             if (!why.isEmpty() || sel.isEmpty()) {
@@ -590,23 +593,23 @@ ExistingLossResult existingCardLoss(Server_Game *game,
             return parsed.matches(tFacts()) == rules::Match::No ? rules::Match::No : rules::Match::Unknown;
         }
         if (kwMods &&
-            (!r.spec.affected.keywordsRead().isEmpty() || conditionReadsKeywordsLookahead(r.spec.condition))) {
+            (!r.spec->affected.keywordsRead().isEmpty() || conditionReadsKeywordsLookahead(r.spec->condition))) {
             return rules::Match::Unknown;
         }
         rules::Match gate = rules::Match::Yes;
-        if (r.spec.condition.conditional) {
+        if (r.spec->condition.conditional) {
             if (!boardTypesMutable) {
                 boardTypesMutable = anyExistingUncertainTypeChanger(players, library, excluded);
             }
             const std::shared_ptr<const rules::BoardView> boardShared =
                 serverrules::buildBoardShared(players, library, r.player, r.source, *boardTypesMutable);
             const rules::BoardView &board = *boardShared;
-            gate = r.spec.condition.evaluate(r.spec.condition.measure(board, r.face->svars));
+            gate = r.spec->condition.evaluate(r.spec->condition.measure(board, r.face->svars));
             if (gate == rules::Match::No) {
                 return rules::Match::No;
             }
         }
-        const rules::Match m = r.spec.affected.matches(tFacts());
+        const rules::Match m = r.spec->affected.matches(tFacts());
         if (m == rules::Match::No) {
             return rules::Match::No;
         }
@@ -631,7 +634,7 @@ ExistingLossResult existingCardLoss(Server_Game *game,
         if (m == rules::Match::No) {
             continue;
         }
-        if (m == rules::Match::Yes && r.spec.supported() && !r.uncertain) {
+        if (m == rules::Match::Yes && r.spec->supported() && !r.uncertain) {
             anyDef = true;
         } else {
             anyUnk = true;
@@ -2254,15 +2257,15 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             if (ability.api != QLatin1String("Continuous") || !rules::EnterEventLinkSpec(ability).hasSetColor()) {
                 continue;
             }
-            const rules::ColorStatic color = rules::cachedColorStatic(*face, ability);
-            if (!color.supported() || !color.defining) {
+            const std::shared_ptr<const rules::ColorStatic> color = rules::cachedColorStatic(*face, ability);
+            if (!color->supported() || !color->defining) {
                 continue;
             }
-            if (color.condition.conditional) {
+            if (color->condition.conditional) {
                 const rules::BoardView board =
                     buildLookaheadBoard(game, library, players, controller, selfCard, true, controller, selfCard,
                                         result.facts, boardExcluded, result.typesUncertain || existingUncertain());
-                const rules::Match gate = color.condition.evaluate(color.condition.measure(board, face->svars));
+                const rules::Match gate = color->condition.evaluate(color->condition.measure(board, face->svars));
                 if (gate == rules::Match::No) {
                     continue;
                 }
@@ -2272,7 +2275,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                 }
             }
             QStringList cdaColors;
-            if (resolveLookaheadColors(color.all, color.chosen, color.colors, selfCard, plan, true, cdaColors)) {
+            if (resolveLookaheadColors(color->all, color->chosen, color->colors, selfCard, plan, true, cdaColors)) {
                 if (!hasCda) {
                     hasCda = true;
                     firstCda = std::move(cdaColors);
@@ -2315,7 +2318,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             return;
         }
         bool isSet = false;
-        rules::ColorStatic setColor;
+        std::shared_ptr<const rules::ColorStatic> setColor;
         QStringList addColors;
         bool addAll = false;
         bool addChosen = false;
@@ -2323,7 +2326,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         rules::StaticCondition addCond;
         if (rules::EnterEventLinkSpec(ability).hasSetColor()) {
             setColor = rules::cachedColorStatic(*sFace, ability);
-            if (!setColor.supported() || setColor.defining) {
+            if (!setColor->supported() || setColor->defining) {
                 return;
             }
             isSet = true;
@@ -2367,7 +2370,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         if (effect) {
             serverrules::markRemembered(matchFacts, *effect, selfCard);
         }
-        const rules::ValidSelector &affected = isSet ? setColor.affected : addAffected;
+        const rules::ValidSelector &affected = isSet ? setColor->affected : addAffected;
         const rules::Match match = affected.matches(matchFacts);
         if (match == rules::Match::No) {
             return;
@@ -2376,7 +2379,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             noteColorUnknown(timestamp);
             return;
         }
-        const rules::StaticCondition &cond = isSet ? setColor.condition : addCond;
+        const rules::StaticCondition &cond = isSet ? setColor->condition : addCond;
         if (cond.conditional) {
             const rules::BoardView board =
                 buildLookaheadBoard(game, library, players, owner, sourceCard, sourceIsSelf, controller, selfCard,
@@ -2392,7 +2395,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         }
         QStringList resolved;
         const bool ok =
-            isSet ? resolveLookaheadColors(setColor.all, setColor.chosen, setColor.colors, sourceCard, plan,
+            isSet ? resolveLookaheadColors(setColor->all, setColor->chosen, setColor->colors, sourceCard, plan,
                                            sourceIsSelf, resolved)
                   : resolveLookaheadColors(addAll, addChosen, addColors, sourceCard, plan, sourceIsSelf, resolved);
         if (ok) {
@@ -2590,7 +2593,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         const rules::CardFace *face = nullptr;
         const rules::ScriptAbility *ability = nullptr;
         const serverrules::EffectStaticSource *effect = nullptr;
-        rules::LoseAbilitiesStatic spec;
+        std::shared_ptr<const rules::LoseAbilitiesStatic> spec;
         bool isSelfEntering = false;
         bool uncertain = false;
     };
@@ -2606,8 +2609,9 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                         !hasBattlefieldEffectZone(ability)) {
                         continue;
                     }
-                    rules::LoseAbilitiesStatic spec = rules::cachedLoseAbilitiesStatic(*ref.printedFace, ability);
-                    if (spec.present) {
+                    std::shared_ptr<const rules::LoseAbilitiesStatic> spec =
+                        rules::cachedLoseAbilitiesStatic(*ref.printedFace, ability);
+                    if (spec->present) {
                         removers.append(
                             {ref.player, ref.card, ref.printedFace, &ability, nullptr, std::move(spec), false, false});
                     }
@@ -2629,8 +2633,9 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                         !hasBattlefieldEffectZone(ability)) {
                         continue;
                     }
-                    rules::LoseAbilitiesStatic spec = rules::cachedLoseAbilitiesStatic(*sFace, ability);
-                    if (spec.present) {
+                    std::shared_ptr<const rules::LoseAbilitiesStatic> spec =
+                        rules::cachedLoseAbilitiesStatic(*sFace, ability);
+                    if (spec->present) {
                         removers.append({p, src, sFace, &ability, nullptr, std::move(spec), false, false});
                     }
                 }
@@ -2643,8 +2648,9 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         if (!rules::EnterEventLinkSpec(effect.ability).hasRemoveAllAbilities()) {
             continue;
         }
-        rules::LoseAbilitiesStatic spec = rules::LoseAbilitiesStatic::parse(effect.ability, effect.face->svars);
-        if (spec.present) {
+        auto spec = std::make_shared<const rules::LoseAbilitiesStatic>(
+            rules::LoseAbilitiesStatic::parse(effect.ability, effect.face->svars));
+        if (spec->present) {
             removers.append(
                 {effect.controller, effect.card, effect.face, &effect.ability, &effect, std::move(spec), false, false});
         }
@@ -2654,8 +2660,8 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             if (!rules::EnterEventLinkSpec(ability).hasRemoveAllAbilities() || !hasBattlefieldEffectZone(ability)) {
                 continue;
             }
-            rules::LoseAbilitiesStatic spec = rules::cachedLoseAbilitiesStatic(*face, ability);
-            if (spec.present) {
+            std::shared_ptr<const rules::LoseAbilitiesStatic> spec = rules::cachedLoseAbilitiesStatic(*face, ability);
+            if (spec->present) {
                 removers.append({controller, selfCard, face, &ability, nullptr, std::move(spec), true, false});
             }
         }
@@ -2664,7 +2670,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
     if (!removers.isEmpty()) {
         bool anyKeywordReader = false;
         for (const Remover &r : removers) {
-            if (!r.spec.affected.keywordsRead().isEmpty() || conditionReadsKeywordsLookahead(r.spec.condition)) {
+            if (!r.spec->affected.keywordsRead().isEmpty() || conditionReadsKeywordsLookahead(r.spec->condition)) {
                 anyKeywordReader = true;
                 break;
             }
@@ -2687,7 +2693,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             if (r.effect) {
                 serverrules::markRemembered(targetFacts, *r.effect, selfCard);
             }
-            if (!r.spec.supported()) {
+            if (!r.spec->supported()) {
                 QStringList why;
                 const QString sel = rules::continuousAffectedSelector(*r.ability, why);
                 if (!why.isEmpty() || sel.isEmpty()) {
@@ -2700,20 +2706,20 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                 return parsed.matches(targetFacts) == rules::Match::No ? rules::Match::No : rules::Match::Unknown;
             }
             if (keywordModifiersPresent &&
-                (!r.spec.affected.keywordsRead().isEmpty() || conditionReadsKeywordsLookahead(r.spec.condition))) {
+                (!r.spec->affected.keywordsRead().isEmpty() || conditionReadsKeywordsLookahead(r.spec->condition))) {
                 return rules::Match::Unknown;
             }
             rules::Match gate = rules::Match::Yes;
-            if (r.spec.condition.conditional) {
+            if (r.spec->condition.conditional) {
                 const rules::BoardView board = buildLookaheadBoard(
                     game, library, players, r.player, r.source, r.isSelfEntering, controller, selfCard, result.facts,
                     boardExcluded, result.typesUncertain || existingUncertain());
-                gate = r.spec.condition.evaluate(r.spec.condition.measure(board, r.face->svars));
+                gate = r.spec->condition.evaluate(r.spec->condition.measure(board, r.face->svars));
                 if (gate == rules::Match::No) {
                     return rules::Match::No;
                 }
             }
-            const rules::Match match = r.spec.affected.matches(targetFacts);
+            const rules::Match match = r.spec->affected.matches(targetFacts);
             if (match == rules::Match::No) {
                 return rules::Match::No;
             }
@@ -2764,7 +2770,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                 }
                 return f;
             };
-            if (!r.spec.supported()) {
+            if (!r.spec->supported()) {
                 QStringList why;
                 const QString sel = rules::continuousAffectedSelector(*r.ability, why);
                 if (!why.isEmpty() || sel.isEmpty()) {
@@ -2777,20 +2783,20 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                 return parsed.matches(targetFacts()) == rules::Match::No ? rules::Match::No : rules::Match::Unknown;
             }
             if (keywordModifiersPresent &&
-                (!r.spec.affected.keywordsRead().isEmpty() || conditionReadsKeywordsLookahead(r.spec.condition))) {
+                (!r.spec->affected.keywordsRead().isEmpty() || conditionReadsKeywordsLookahead(r.spec->condition))) {
                 return rules::Match::Unknown;
             }
             rules::Match gate = rules::Match::Yes;
-            if (r.spec.condition.conditional) {
+            if (r.spec->condition.conditional) {
                 const rules::BoardView board = buildLookaheadBoard(
                     game, library, players, r.player, r.source, r.isSelfEntering, controller, selfCard, result.facts,
                     boardExcluded, result.typesUncertain || existingUncertain());
-                gate = r.spec.condition.evaluate(r.spec.condition.measure(board, r.face->svars));
+                gate = r.spec->condition.evaluate(r.spec->condition.measure(board, r.face->svars));
                 if (gate == rules::Match::No) {
                     return rules::Match::No;
                 }
             }
-            const rules::Match match = r.spec.affected.matches(targetFacts());
+            const rules::Match match = r.spec->affected.matches(targetFacts());
             if (match == rules::Match::No) {
                 return rules::Match::No;
             }
@@ -2819,7 +2825,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             if (m == rules::Match::No) {
                 continue;
             }
-            if (m == rules::Match::Yes && r.spec.supported() && !r.uncertain) {
+            if (m == rules::Match::Yes && r.spec->supported() && !r.uncertain) {
                 anyDefinite = true;
             } else {
                 anyUnknown = true;

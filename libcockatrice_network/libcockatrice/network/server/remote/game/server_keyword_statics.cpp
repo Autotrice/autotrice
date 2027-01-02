@@ -56,7 +56,7 @@ struct CachedKeywordGrantEntry
     int effectIndex = -1;
     bool uncertain = false;
     quint64 timestamp = 0;
-    rules::KeywordGrant grant;
+    std::shared_ptr<const rules::KeywordGrant> grant;
     QStringList selectorReads;
     QStringList gateReads;
     bool reader = false;
@@ -429,7 +429,7 @@ QStringList selfExemptQualities(Server_Game *game, const rules::CardScriptLibrar
             continue;
         }
         const ContinuousStatic line{controller, attached, face, &ability, nullptr, false, attached->getTimestamp()};
-        for (const QString &keyword : rules::cachedKeywordGrant(*face, ability, true).keywords) {
+        for (const QString &keyword : rules::cachedKeywordGrant(*face, ability, true)->keywords) {
             if (!rules::ProtectionSpec::parse(keyword).hostException) {
                 continue;
             }
@@ -796,8 +796,9 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                     if (!rules::KeywordStaticsLinkSpec(ability).hasAddKeyword()) {
                         return;
                     }
-                    rules::KeywordGrant grant = rules::cachedKeywordGrant(*face, ability, effectIdx < 0);
-                    if (!grant.present) {
+                    std::shared_ptr<const rules::KeywordGrant> grant =
+                        rules::cachedKeywordGrant(*face, ability, effectIdx < 0);
+                    if (!grant->present) {
                         return;
                     }
                     CachedKeywordGrantEntry entry;
@@ -808,16 +809,16 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                     entry.effectIndex = effectIdx;
                     entry.uncertain = uncertain;
                     entry.timestamp = timestamp;
-                    if (grant.supported()) {
-                        entry.selectorReads = grant.affected.keywordsRead();
-                        entry.gateReads = gateKeywordsRead(grant.condition);
+                    if (grant->supported()) {
+                        entry.selectorReads = grant->affected.keywordsRead();
+                        entry.gateReads = gateKeywordsRead(grant->condition);
                         entry.reader = !entry.selectorReads.isEmpty() || !entry.gateReads.isEmpty();
                         const QString affectedDef = rules::KeywordStaticsLinkSpec(ability).affectedDefined().trimmed();
                         entry.onlySelf = affectedDef == QLatin1String("Self");
                         entry.onlyAttached =
                             affectedDef == QLatin1String("Enchanted") || affectedDef == QLatin1String("Equipped");
-                        entry.allLiteral = !grant.keywords.isEmpty() && !grant.hasTopCard && !grant.shared;
-                        for (const QString &kw : grant.keywords) {
+                        entry.allLiteral = !grant->keywords.isEmpty() && !grant->hasTopCard && !grant->shared;
+                        for (const QString &kw : grant->keywords) {
                             if (rules::isChosenColorProtection(kw) || rules::isChosenTypeProtection(kw) ||
                                 rules::isChosenPlayerProtection(kw) || rules::isChosenTypeLandwalk(kw) ||
                                 rules::isYourBasicLandwalk(kw) || rules::isVariableWard(kw, face->svars) ||
@@ -827,7 +828,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                                 break;
                             }
                         }
-                        built->allNamed.append(grant.keywords);
+                        built->allNamed.append(grant->keywords);
                         built->anyReader = built->anyReader || entry.reader;
                     }
                     entry.grant = std::move(grant);
@@ -877,17 +878,18 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         if (!rules::KeywordStaticsLinkSpec(*line.ability).hasCantHaveKeyword()) {
             return;
         }
-        const rules::KeywordRemoval removal = line.face ? rules::cachedKeywordRemoval(*line.face, *line.ability)
-                                                        : rules::KeywordRemoval::parse(*line.ability);
-        if (!removal.supported() || removal.cantHave.isEmpty()) {
+        const std::shared_ptr<const rules::KeywordRemoval> removal =
+            line.face ? rules::cachedKeywordRemoval(*line.face, *line.ability)
+                      : std::make_shared<const rules::KeywordRemoval>(rules::KeywordRemoval::parse(*line.ability));
+        if (!removal->supported() || removal->cantHave.isEmpty()) {
             return; // a line the server can't read is manual: coverage names it
         }
-        const rules::Match match = walk.affects(line, removal.affected);
+        const rules::Match match = walk.affects(line, removal->affected);
         if (match == rules::Match::Unknown || (line.uncertain && match != rules::Match::No)) {
             cantUnknown = true;
-            mayNotHave.append(removal.cantHave);
+            mayNotHave.append(removal->cantHave);
         } else if (match == rules::Match::Yes) {
-            cantHave.append(removal.cantHave);
+            cantHave.append(removal->cantHave);
         }
     });
     const auto finish = [&] {
@@ -1179,23 +1181,24 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             return;
         }
         // Off the battlefield the line is read for any zone it names (the cached parse only keeps battlefield lines).
-        const rules::KeywordGrant grant =
+        const std::shared_ptr<const rules::KeywordGrant> grant =
             onTable ? rules::cachedKeywordGrant(*line.face, *line.ability, line.effect == nullptr)
-                    : rules::KeywordGrant::parse(*line.ability, line.face->svars, line.effect == nullptr, true);
-        if (!grant.present || !grant.zones.names(zoneWord)) {
+                    : std::make_shared<const rules::KeywordGrant>(
+                          rules::KeywordGrant::parse(*line.ability, line.face->svars, line.effect == nullptr, true));
+        if (!grant->present || !grant->zones.names(zoneWord)) {
             return;
         }
-        const QStringList selectorReads = grant.supported() ? grant.affected.keywordsRead() : QStringList();
-        const QStringList gateReads = grant.supported() ? gateKeywordsRead(grant.condition) : QStringList();
+        const QStringList selectorReads = grant->supported() ? grant->affected.keywordsRead() : QStringList();
+        const QStringList gateReads = grant->supported() ? gateKeywordsRead(grant->condition) : QStringList();
         const bool reader = !selectorReads.isEmpty() || !gateReads.isEmpty();
-        visitParsed(line, grant, selectorReads, gateReads, reader, secondPass, false);
+        visitParsed(line, *grant, selectorReads, gateReads, reader, secondPass, false);
     };
     if (cachedGrants) {
         named = cachedGrants->allNamed;
         sawReader = cachedGrants->anyReader;
         auto runCached = [&](bool secondPass) {
             for (const CachedKeywordGrantEntry &entry : cachedGrants->entries) {
-                if (!entry.grant.zones.names(zoneWord)) {
+                if (!entry.grant->zones.names(zoneWord)) {
                     continue; // this entry's AffectedZone$ does not name the card's zone
                 }
                 if (entry.onlySelf && entry.source != card) {
@@ -1204,10 +1207,10 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 if (entry.onlyAttached && (!entry.source || entry.source->getParentCard() != card)) {
                     continue;
                 }
-                if (!secondPass && !entry.reader && entry.grant.supported() && entry.allLiteral && !entry.uncertain &&
+                if (!secondPass && !entry.reader && entry.grant->supported() && entry.allLiteral && !entry.uncertain &&
                     grantedSurvives(loss, entry.timestamp) == GrantedSurvival::Survives) {
                     bool allPresent = true;
-                    for (const QString &kw : entry.grant.keywords) {
+                    for (const QString &kw : entry.grant->keywords) {
                         // A newer grant of a keyword already present still moves its Layer 6 timestamp (CR 613.7).
                         if (!result.keywords.contains(kw) || entry.timestamp > result.keywordTimestamps.value(kw, 0)) {
                             allPresent = false;
@@ -1226,7 +1229,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                                                                    : nullptr,
                                             entry.uncertain,
                                             entry.timestamp};
-                visitParsed(line, entry.grant, entry.selectorReads, entry.gateReads, entry.reader, secondPass, true);
+                visitParsed(line, *entry.grant, entry.selectorReads, entry.gateReads, entry.reader, secondPass, true);
             }
         };
         runCached(false);
@@ -1315,17 +1318,17 @@ void addDependentKeywords(Server_Game *game,
             if (!rules::KeywordStaticsLinkSpec(*line.ability).hasAddKeyword()) {
                 return;
             }
-            const rules::KeywordGrant grant =
+            const std::shared_ptr<const rules::KeywordGrant> grant =
                 rules::cachedKeywordGrant(*line.face, *line.ability, line.effect == nullptr);
             const bool sameLine = !line.effect && rules::KeywordStaticsLinkSpec(*line.ability).hasRemoveAllAbilities();
             // A line the server can't read has its keywords on the list already (grantedKeywordsOf).
-            if (!grant.present || !grant.supported() ||
-                !(inDoubt(grant.affected.keywordsRead()) || inDoubt(gateKeywordsRead(grant.condition))) ||
+            if (!grant->present || !grant->supported() ||
+                !(inDoubt(grant->affected.keywordsRead()) || inDoubt(gateKeywordsRead(grant->condition))) ||
                 grantedSurvives(loss, line.timestamp, sameLine) == GrantedSurvival::Lost ||
-                walk.affects(line, grant.affected, &sure, true) == rules::Match::No) {
+                walk.affects(line, grant->affected, &sure, true) == rules::Match::No) {
                 return;
             }
-            for (const QString &written : grant.keywords) {
+            for (const QString &written : grant->keywords) {
                 bool unused = false;
                 for (const QString &given : grantedKeywordsFor(library, players, line, written, unused, typesMutable)) {
                     if (!uncertain.contains(given)) {
