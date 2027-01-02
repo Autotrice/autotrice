@@ -1457,9 +1457,11 @@ bool selectorTestsNoType(const QString &selector, bool keepsCreature = false)
 void parseTypeRemoval(const ScriptAbility &ability,
                       const QMap<QString, QString> &svars,
                       const QString &selector,
-                      TypeGrant &grant)
+                      TypeGrant &grant,
+                      bool allowRemoveLandTypes)
 {
-    if (ability.has(QStringLiteral("RemoveLandTypes"))) {
+    if (ability.has(QStringLiteral("RemoveLandTypes")) &&
+        !(allowRemoveLandTypes && TypeGrant::removesLandTypesOf(ability))) {
         // Its own reason: callers that read RemoveLandTypes$ with AddType$ take the `param:` one back.
         grant.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:RemoveLandTypes")));
     }
@@ -1553,7 +1555,10 @@ bool TypeGrant::decidedByDevotion(const ScriptAbility &ability, const QMap<QStri
     return selfOnly && devotion.match(count).hasMatch();
 }
 
-TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars, bool anyZone)
+TypeGrant TypeGrant::parse(const ScriptAbility &ability,
+                           const QMap<QString, QString> &svars,
+                           bool anyZone,
+                           bool allowRemoveLandTypes)
 {
     TypeGrant result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
@@ -1588,9 +1593,11 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
         // A Station line's AddStaticAbility$ is AbilityGrant's to judge.
         const bool stationGrant =
             param.first == QLatin1String("AddStaticAbility") && ability.has(QStringLiteral("Station"));
+        const bool removeLandTypes = param.first == QLatin1String("RemoveLandTypes") && allowRemoveLandTypes &&
+                                     TypeGrant::removesLandTypesOf(ability);
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first, ability) && !stationGrant && !TypeRemoval::isKey(param.first) &&
-            !(param.first == QLatin1String("SetName") && NameStatic::parse(ability).supported)) {
+            !removeLandTypes && !(param.first == QLatin1String("SetName") && NameStatic::parse(ability).supported)) {
             result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }
@@ -1632,7 +1639,7 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
         }
     }
     if (TypeRemoval::isOn(ability)) {
-        parseTypeRemoval(ability, svars, selector, result);
+        parseTypeRemoval(ability, svars, selector, result, allowRemoveLandTypes);
     }
     static const QStringList basics = {QStringLiteral("Plains"), QStringLiteral("Island"), QStringLiteral("Swamp"),
                                        QStringLiteral("Mountain"), QStringLiteral("Forest")};
