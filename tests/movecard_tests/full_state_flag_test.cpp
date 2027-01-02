@@ -28,6 +28,7 @@ TEST_F(FullStateFlagTest, APartialStateEventIsNotMarked)
     const auto states = notice_state_test::statesIn(uis[0]->seen);
     ASSERT_FALSE(states.isEmpty());
     for (const Event_GameStateChanged &state : states) {
+        EXPECT_TRUE(state.has_is_full_state());
         EXPECT_FALSE(state.is_full_state());
     }
 }

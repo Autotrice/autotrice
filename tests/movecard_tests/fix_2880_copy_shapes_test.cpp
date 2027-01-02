@@ -8,6 +8,7 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -483,6 +484,7 @@ TEST_F(CopyShapesTest, GwyndalaShapeCopiesTokenEquipmentOntoTheTargetEquipment)
                   .toStdString(),
               std::string());
     ASSERT_EQ(plan.effects.size(), 1);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     GameEventStorage ges;
     QList<ResolveUndoStep> steps;
     plan.effects.first()->execute(ges, steps);
@@ -493,7 +495,11 @@ TEST_F(CopyShapesTest, GwyndalaShapeCopiesTokenEquipmentOntoTheTargetEquipment)
     ASSERT_NE(face, nullptr);
     EXPECT_EQ(face->name, QString("Test Blade"));
     const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
-    handler->undo(game, steps.first(), ges);
+    EXPECT_TRUE(handler->checkUndo(game, steps.first()).isEmpty());
+    QString reason;
+    ASSERT_TRUE(
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game)).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_TRUE(buckler->getCopyOf().isEmpty());
 }
 
@@ -510,6 +516,7 @@ TEST_F(CopyShapesTest, GwyndalaShapeCopiesATokenScriptTargetAndKeepsItAToken)
                   .toStdString(),
               std::string());
     ASSERT_EQ(plan.effects.size(), 1);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     GameEventStorage ges;
     QList<ResolveUndoStep> steps;
     plan.effects.first()->execute(ges, steps);
@@ -520,7 +527,11 @@ TEST_F(CopyShapesTest, GwyndalaShapeCopiesATokenScriptTargetAndKeepsItAToken)
     EXPECT_TRUE(facts.types.contains("Artifact"));
     EXPECT_TRUE(facts.types.contains("Equipment"));
     const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
-    handler->undo(game, steps.first(), ges);
+    EXPECT_TRUE(handler->checkUndo(game, steps.first()).isEmpty());
+    QString reason;
+    ASSERT_TRUE(
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game)).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_TRUE(other->getCopyOf().isEmpty());
     EXPECT_TRUE(other->getCopyMods().copyTokenScript.isEmpty());
 }

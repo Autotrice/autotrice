@@ -18,8 +18,239 @@
 namespace rules
 {
 
+namespace detail
+{
+struct CompiledPropExtra
+{
+    QString nestedText;
+    std::shared_ptr<const ValidSelector> nested;
+    PlayerSpec playerSpec;
+};
+} // namespace detail
+
 namespace
 {
+
+enum class HasAbilitySpec : uint8_t
+{
+    Activated = 0,
+    Tap,
+    NonTap,
+    OtherAbility,
+    Exhaust,
+};
+
+enum class AttachKind : uint8_t
+{
+    Any = 0,
+    Aura,
+    Equipment,
+    Fortification,
+};
+
+enum class PlayerHostKind : uint8_t
+{
+    None = 0,
+    Player,
+    You,
+    Opponent,
+    EnchantedBy,
+};
+
+enum class BlockPartnerKind : uint8_t
+{
+    BlockingNow = 0,
+    BlockedValidThisTurn,
+    BlockedByValidThisTurn,
+};
+
+enum BlockPartnerRef : int
+{
+    BlockPartnerRefSelector = 0,
+    BlockPartnerRefParentTarget = 1,
+    BlockPartnerRefTargeted = 2,
+    BlockPartnerRefOtherDefined = 3,
+};
+
+enum class ZoneKind : uint8_t
+{
+    Hand = 0,
+    Grave,
+    Exile,
+    Deck,
+    Command,
+};
+
+enum class ExtremeQualifier : uint8_t
+{
+    None = 0,
+    You,
+    Opponent,
+    CardController,
+    Targeted,
+    Remembered,
+    TriggeredPlayer,
+    TriggeredTarget,
+    TriggeredDefendingPlayer,
+};
+
+enum class ColorKind : uint8_t
+{
+    MultiColor = 0,
+    MonoColor,
+    Colorless,
+    NonColorless,
+    HasColor,
+    NotColor,
+};
+
+enum class SharesRefKind : uint8_t
+{
+    None = 0,
+    Self,
+    EnchantedEquipped,
+    YourGraveyard,
+    Graveyard,
+    Battlefield,
+    NonToken,
+    OtherYourBattlefield,
+    RoomYouCtrl,
+    ChosenCard,
+    Imprinted,
+    ThisTurnCast,
+    Targeted,
+    TriggeredCard,
+    TriggeredAttacker,
+    TriggeredCards,
+    Remembered,
+    Sacrificed,
+    AttachedBySacrificed,
+    Exiled,
+    Discarded,
+    Commander,
+    LastCastThisTurn,
+    MostProminentColor,
+    TopOfLibrary,
+    TriggeredProduced,
+    ValidSelector,
+};
+
+const char *zoneNameForKind(ZoneKind kind)
+{
+    switch (kind) {
+        case ZoneKind::Hand:
+            return ZoneNames::HAND;
+        case ZoneKind::Grave:
+            return ZoneNames::GRAVE;
+        case ZoneKind::Exile:
+            return ZoneNames::EXILE;
+        case ZoneKind::Deck:
+            return ZoneNames::DECK;
+        case ZoneKind::Command:
+            return ZoneNames::COMMAND;
+    }
+    return ZoneNames::HAND;
+}
+
+bool compareCompiledNumbers(detail::CompiledProp::CmpOp op, int have, int rhs, int remainder = 0)
+{
+    using CmpOp = detail::CompiledProp::CmpOp;
+    switch (op) {
+        case CmpOp::GE:
+            return have >= rhs;
+        case CmpOp::LE:
+            return have <= rhs;
+        case CmpOp::LT:
+            return have < rhs;
+        case CmpOp::GT:
+            return have > rhs;
+        case CmpOp::NE:
+            return have != rhs;
+        case CmpOp::Even:
+            return have % 2 == 0;
+        case CmpOp::Odd:
+            return have % 2 != 0;
+        case CmpOp::Modulo:
+            return rhs > 0 && have % rhs == remainder;
+        case CmpOp::EQ:
+        case CmpOp::ChosenEvenOdd:
+            break;
+    }
+    return have == rhs;
+}
+
+detail::CompiledProp::CmpOp cmpOpFromString(const QString &op, int *modulusOut = nullptr, int *remainderOut = nullptr)
+{
+    using CmpOp = detail::CompiledProp::CmpOp;
+    if (op == QLatin1String("GE")) {
+        return CmpOp::GE;
+    }
+    if (op == QLatin1String("LE")) {
+        return CmpOp::LE;
+    }
+    if (op == QLatin1String("LT")) {
+        return CmpOp::LT;
+    }
+    if (op == QLatin1String("GT")) {
+        return CmpOp::GT;
+    }
+    if (op == QLatin1String("NE") || op == QLatin1String("NOT")) {
+        return CmpOp::NE;
+    }
+    if (op == QLatin1String("Even")) {
+        return CmpOp::Even;
+    }
+    if (op == QLatin1String("Odd")) {
+        return CmpOp::Odd;
+    }
+    if (op == QLatin1String("ChosenEvenOdd")) {
+        return CmpOp::ChosenEvenOdd;
+    }
+    if (op.startsWith(QLatin1Char('M'))) {
+        const QString digits = op.mid(1);
+        if (remainderOut) {
+            *remainderOut = digits.back().digitValue();
+        }
+        if (modulusOut) {
+            *modulusOut = digits.size() > 1 ? digits.left(digits.size() - 1).toInt() : 10;
+        }
+        return CmpOp::Modulo;
+    }
+    return CmpOp::EQ;
+}
+
+detail::CompiledProp::StatKind statKindFromString(const QString &stat)
+{
+    using StatKind = detail::CompiledProp::StatKind;
+    if (stat == QLatin1String("cmc")) {
+        return StatKind::Cmc;
+    }
+    if (stat == QLatin1String("power")) {
+        return StatKind::Power;
+    }
+    if (stat == QLatin1String("toughness")) {
+        return StatKind::Toughness;
+    }
+    if (stat == QLatin1String("basePower")) {
+        return StatKind::BasePower;
+    }
+    if (stat == QLatin1String("baseToughness")) {
+        return StatKind::BaseToughness;
+    }
+    if (stat == QLatin1String("baseLoyalty")) {
+        return StatKind::BaseLoyalty;
+    }
+    if (stat == QLatin1String("totalPT")) {
+        return StatKind::TotalPT;
+    }
+    if (stat == QLatin1String("numColors")) {
+        return StatKind::NumColors;
+    }
+    if (stat == QLatin1String("numTypes")) {
+        return StatKind::NumTypes;
+    }
+    return StatKind::None;
+}
 
 thread_local quint64 t_boardReadMisses = 0;
 
@@ -90,18 +321,29 @@ bool parseDealtCombatDamageProp(const QString &prop, bool &toCreature, bool &toP
     return toCreature || toPlayer || toYou || prop == QLatin1String("dealtCombatDamageThisTurn");
 }
 
-/// The nested selector for @p text: the one compiled when the outer selector was parsed, or a fresh parse when none
-/// was compiled for that text.
-std::shared_ptr<const ValidSelector> nestedSelector(const QList<PrecompiledNested> *pre, const QString &text)
+/// The nested selector compiled on @p prop, or a fresh parse when withoutPrecompiledNested() cleared it.
+std::shared_ptr<const ValidSelector> resolveNested(const detail::CompiledProp &prop)
 {
-    if (pre) {
-        for (const PrecompiledNested &n : *pre) {
-            if (n.text == text) {
-                return n.selector;
-            }
+    if (prop.extra && prop.extra->nested) {
+        return prop.extra->nested;
+    }
+    return std::make_shared<const ValidSelector>(ValidSelector::parse(prop.extra ? prop.extra->nestedText : QString()));
+}
+
+/// Lookup @p text in the per-parse @p nestedCache, parsing once and caching on miss.
+std::shared_ptr<const ValidSelector> getOrParseNested(const QString &text,
+                                                      QHash<QString, std::shared_ptr<const ValidSelector>> *nestedCache)
+{
+    if (nestedCache) {
+        if (const auto it = nestedCache->constFind(text); it != nestedCache->constEnd()) {
+            return *it;
         }
     }
-    return std::make_shared<const ValidSelector>(ValidSelector::parse(text));
+    const auto parsed = std::make_shared<const ValidSelector>(ValidSelector::parse(text));
+    if (nestedCache) {
+        nestedCache->insert(text, parsed);
+    }
+    return parsed;
 }
 
 /// `DamagedBy` and `DamagedBy <selector>` name the cards that damaged this card this turn. Forge also
@@ -167,13 +409,14 @@ Match matchAnyRelated(const ValidSelector &selector, const QList<std::shared_ptr
     return result;
 }
 
-/// DAMAGED-BY: the damage sources the facts carry, judged by @p nested; Unknown when the history was not read.
-Match matchDamagedBy(const QString &nested, const CardFacts &card, const QList<PrecompiledNested> *pre)
+/// DAMAGED-BY: the damage sources the facts carry, judged by the compiled nested selector; Unknown when the history
+/// was not read.
+Match matchDamagedBy(const detail::CompiledProp &prop, const CardFacts &card)
 {
     if (!card.damagedByKnown) {
         return Match::Unknown;
     }
-    return matchAnyRelated(*nestedSelector(pre, damagedByNested(nested)), card.damagedBySources);
+    return matchAnyRelated(*resolveNested(prop), card.damagedBySources);
 }
 
 bool isTargetReference(const QString &nested)
@@ -192,24 +435,22 @@ bool isDefinedReference(const QString &nested)
 
 /// BLOCK-PARTNERS: `blockingValid` / `blockedValidThisTurn` / `blockedByValidThisTurn <selector>` over the partners the
 /// facts carry. Where the blocks were not read, only a card not in that role at all is certain.
-Match matchBlockPartners(const QString &prop,
-                         const QString &nested,
-                         const CardFacts &card,
-                         const QList<PrecompiledNested> *pre)
+Match matchBlockPartners(const detail::CompiledProp &prop, const CardFacts &card)
 {
-    const bool now = prop.startsWith(QLatin1String("blockingValid"));
+    const auto kind = static_cast<BlockPartnerKind>(prop.subKind);
+    const bool now = kind == BlockPartnerKind::BlockingNow;
     if (!card.blockPartnersKnown) {
-        const bool blockedBy = prop.startsWith(QLatin1String("blockedByValidThisTurn"));
+        const bool blockedBy = kind == BlockPartnerKind::BlockedByValidThisTurn;
         const bool outOfRole = blockedBy ? card.blockedKnown && !card.blocked : card.blockingKnown && !card.blocking;
         return outOfRole ? Match::No : Match::Unknown;
     }
-    const bool blockedValid = prop.startsWith(QLatin1String("blockedValidThisTurn"));
+    const bool blockedValid = kind == BlockPartnerKind::BlockedValidThisTurn;
     const QList<CardFacts::ObjectRef> &objects = now            ? card.blockingNowObjects
                                                  : blockedValid ? card.blockedThisTurnObjects
                                                                 : card.blockedByThisTurnObjects;
-    if (isDefinedReference(nested)) {
-        const auto &refs = nested == QLatin1String("ParentTarget") ? card.parentTargetObjects : card.targetedObjects;
-        if (now || !isTargetReference(nested) || !refs) {
+    if (prop.value != BlockPartnerRefSelector) {
+        const auto &refs = prop.value == BlockPartnerRefParentTarget ? card.parentTargetObjects : card.targetedObjects;
+        if (now || prop.value == BlockPartnerRefOtherDefined || !refs) {
             return Match::Unknown;
         }
         const bool any = std::any_of(objects.cbegin(), objects.cend(),
@@ -220,7 +461,7 @@ Match matchBlockPartners(const QString &prop,
                                                               : blockedValid ? card.blockedThisTurnPartners
                                                                              : card.blockedByThisTurnPartners;
     if (!partners.isEmpty()) {
-        return matchAnyRelated(*nestedSelector(pre, nested), partners);
+        return matchAnyRelated(*resolveNested(prop), partners);
     }
     if (objects.isEmpty()) {
         return Match::No; // nothing to judge, and most permanents block nothing
@@ -228,23 +469,7 @@ Match matchBlockPartners(const QString &prop,
     if (!card.blockPartnerSource) {
         return Match::Unknown;
     }
-    return matchAnyRelated(*nestedSelector(pre, nested), card.blockPartnerSource->load(objects));
-}
-
-/// `attackingSame`, `attackedBattleThisTurn` and `attackingBattle` (the attack's defender is a Battle permanent):
-/// Unknown unless the facts carry the record each reads.
-Match matchAttackRecord(const QString &prop, const CardFacts &card)
-{
-    if (prop == QLatin1String("attackedBattleThisTurn")) {
-        return !card.attackedBattleKnown ? Match::Unknown : card.attackedBattleThisTurn ? Match::Yes : Match::No;
-    }
-    if (prop == QLatin1String("attackingSame")) {
-        return !card.combat.attackingSameKnown ? Match::Unknown : card.combat.attackingSame ? Match::Yes : Match::No;
-    }
-    return !card.attacking                     ? Match::No
-           : !card.combat.attackingBattleKnown ? Match::Unknown
-           : card.combat.attackingBattle       ? Match::Yes
-                                               : Match::No;
+    return matchAnyRelated(*resolveNested(prop), card.blockPartnerSource->load(objects));
 }
 
 /// The creature types (CR 205.3d): the words a changeling is and a creature filter may name as a subtype
@@ -358,13 +583,27 @@ QString attachedToWord(const QString &prop)
 /// A player host of `AttachedTo <word>`: a Curse is attached to a player, not a permanent (`AttachedTo You`,
 /// `AttachedTo Player.EnchantedBy`). Only words matchAttachedTo can answer are accepted: `Player.EquippedBy` and
 /// `Player.AttachedBy` are not read from the host facts, so they stay unsupported and the line stays manual.
+PlayerHostKind playerHostKindOf(const QString &text)
+{
+    if (text == QLatin1String("Player")) {
+        return PlayerHostKind::Player;
+    }
+    if (text == QLatin1String("You") || text == QLatin1String("Player.You")) {
+        return PlayerHostKind::You;
+    }
+    if (text == QLatin1String("Opponent") || text == QLatin1String("Player.Opponent") ||
+        text == QLatin1String("Player.Other")) {
+        return PlayerHostKind::Opponent;
+    }
+    if (text == QLatin1String("Player.EnchantedBy")) {
+        return PlayerHostKind::EnchantedBy;
+    }
+    return PlayerHostKind::None;
+}
+
 bool isPlayerHostText(const QString &text)
 {
-    if (text == QLatin1String("You") || text == QLatin1String("Player") || text == QLatin1String("Opponent")) {
-        return true;
-    }
-    static const QSet<QString> props = {"Player.You", "Player.Opponent", "Player.Other", "Player.EnchantedBy"};
-    return props.contains(text);
+    return playerHostKindOf(text) != PlayerHostKind::None;
 }
 
 /// The keyword and the nested selector of an attachment property (`AttachedTo Creature.YouCtrl`,
@@ -515,31 +754,31 @@ Match permanentPropMatch(const CardFacts &card)
 
 /// `AttachedTo <selector>`: the nested selector is judged on the host's facts (the server reads them beside this
 /// card's). A card attached to nothing is a firm No; a host the caller did not read leaves the question open.
-Match matchAttachedTo(const QString &nested, const CardFacts &card, const QList<PrecompiledNested> *pre)
+Match matchAttachedTo(const detail::CompiledProp &prop, const CardFacts &card)
 {
-    if (isPlayerHostText(nested)) {
+    const auto hostKind = static_cast<PlayerHostKind>(prop.subKind);
+    if (hostKind != PlayerHostKind::None) {
         const bool hostPlayerKnown = card.attachedToPlayerKnown && card.attachedToPlayerId >= 0;
-        if (nested == QLatin1String("Player")) {
-            return !card.attachedToPlayerKnown ? Match::Unknown : hostPlayerKnown ? Match::Yes : Match::No;
+        switch (hostKind) {
+            case PlayerHostKind::Player:
+                return !card.attachedToPlayerKnown ? Match::Unknown : hostPlayerKnown ? Match::Yes : Match::No;
+            case PlayerHostKind::You:
+                // An unresolved "you" id cannot say the host is you or not: never a firm No.
+                return (!card.attachedToPlayerKnown || !card.attachedToPlayerIsYouKnown) ? Match::Unknown
+                       : card.attachedToPlayerIsYou                                      ? Match::Yes
+                                                                                         : Match::No;
+            case PlayerHostKind::Opponent:
+                return (!card.attachedToPlayerKnown || !card.attachedToPlayerIsYouKnown) ? Match::Unknown
+                       : hostPlayerKnown && !card.attachedToPlayerIsYou                  ? Match::Yes
+                                                                                         : Match::No;
+            case PlayerHostKind::EnchantedBy:
+                return !card.attachedToPlayerKnown                                 ? Match::Unknown
+                       : hostPlayerKnown && card.attachedToPlayerEnchantedBySource ? Match::Yes
+                                                                                   : Match::No;
+            case PlayerHostKind::None:
+                break;
         }
-        if (nested == QLatin1String("You") || nested == QLatin1String("Player.You")) {
-            // An unresolved "you" id cannot say the host is you or not: never a firm No.
-            return (!card.attachedToPlayerKnown || !card.attachedToPlayerIsYouKnown) ? Match::Unknown
-                   : card.attachedToPlayerIsYou                                      ? Match::Yes
-                                                                                     : Match::No;
-        }
-        if (nested == QLatin1String("Opponent") || nested == QLatin1String("Player.Opponent") ||
-            nested == QLatin1String("Player.Other")) {
-            return (!card.attachedToPlayerKnown || !card.attachedToPlayerIsYouKnown) ? Match::Unknown
-                   : hostPlayerKnown && !card.attachedToPlayerIsYou                  ? Match::Yes
-                                                                                     : Match::No;
-        }
-        if (nested == QLatin1String("Player.EnchantedBy")) {
-            return !card.attachedToPlayerKnown                                 ? Match::Unknown
-                   : hostPlayerKnown && card.attachedToPlayerEnchantedBySource ? Match::Yes
-                                                                               : Match::No;
-        }
-        return Match::Unknown; // another player property: the host player's identity is not read
+        return Match::Unknown;
     }
     if (!card.attachedKnown) {
         return Match::Unknown;
@@ -550,31 +789,29 @@ Match matchAttachedTo(const QString &nested, const CardFacts &card, const QList<
     if (!card.attachedToFacts) {
         return Match::Unknown;
     }
-    return nestedSelector(pre, nested)->matches(*card.attachedToFacts);
+    return resolveNested(prop)->matches(*card.attachedToFacts);
 }
 
 /// `EnchantedBy <sel>` / `EquippedBy[Valid] <sel>` / `FortifiedBy <sel>` / `AttachedBy <sel>`: Yes when one card
 /// attached to this one matches, with the attachment kind the keyword implies (Aura, Equipment, Fortification, any).
-Match matchAttachedCards(const QString &keyword,
-                         const QString &nested,
-                         const CardFacts &card,
-                         const QList<PrecompiledNested> *pre)
+Match matchAttachedCards(const detail::CompiledProp &prop, const CardFacts &card)
 {
-    const QString wanted = keyword == QLatin1String("EnchantedBy")           ? QStringLiteral("Aura")
-                           : keyword.startsWith(QLatin1String("EquippedBy")) ? QStringLiteral("Equipment")
-                           : keyword == QLatin1String("FortifiedBy")         ? QStringLiteral("Fortification")
-                                                                             : QString();
+    const auto kind = static_cast<AttachKind>(prop.subKind);
+    const QString wanted = kind == AttachKind::Aura            ? QStringLiteral("Aura")
+                           : kind == AttachKind::Equipment     ? QStringLiteral("Equipment")
+                           : kind == AttachKind::Fortification ? QStringLiteral("Fortification")
+                                                               : QString();
     if (!card.attachedCardsKnown && card.attachedCardFacts.isEmpty()) {
         // Only a tracked absence is certain without the attachment list.
-        if (wanted == QLatin1String("Aura") && card.enchantedKnown && !card.enchanted) {
+        if (kind == AttachKind::Aura && card.enchantedKnown && !card.enchanted) {
             return Match::No;
         }
-        if (wanted == QLatin1String("Equipment") && card.equippedKnown && !card.equipped) {
+        if (kind == AttachKind::Equipment && card.equippedKnown && !card.equipped) {
             return Match::No;
         }
         return Match::Unknown;
     }
-    const std::shared_ptr<const ValidSelector> selector = nestedSelector(pre, nested);
+    const std::shared_ptr<const ValidSelector> selector = resolveNested(prop);
     Match result = Match::No;
     for (const std::shared_ptr<const CardFacts> &attached : card.attachedCardFacts) {
         if (!attached) {
@@ -584,11 +821,11 @@ Match matchAttachedCards(const QString &keyword,
         if (!wanted.isEmpty()) {
             // hasType honours a mutable type line: a static may have added or removed the kind, so an attached
             // card whose types are not certain is Unknown, never skipped as a firm No.
-            const Match kind = hasType(*attached, wanted);
-            if (kind == Match::No) {
+            const Match attachKind = hasType(*attached, wanted);
+            if (attachKind == Match::No) {
                 continue;
             }
-            if (kind == Match::Unknown) {
+            if (attachKind == Match::Unknown) {
                 result = Match::Unknown; // might be the kind the keyword reads
                 continue;
             }
@@ -657,7 +894,7 @@ Match matchEquippedByEnchanted(const CardFacts &card)
 
 /// `Spell.IsTargeting <selector>`: one of the stack object's targets is a card or player the nested selector
 /// matches. Unanswerable when the targets were not read (the property never guesses "targets nothing").
-Match matchIsTargeting(const QString &nested, const CardFacts &card, const QList<PrecompiledNested> *pre)
+Match matchIsTargeting(const detail::CompiledProp &prop, const CardFacts &card)
 {
     if (!card.stackTargetsKnown) {
         return Match::Unknown;
@@ -670,12 +907,12 @@ Match matchIsTargeting(const QString &nested, const CardFacts &card, const QList
             found = Match::Unknown;
         }
     };
-    if (isTargetingPlayerForm(nested)) {
-        const PlayerSpec spec = PlayerSpec::parse(nested);
+    if (prop.isPlayerForm) {
+        const auto specKind = static_cast<PlayerSpec::Kind>(prop.subKind);
         for (const int id : card.targetPlayerIds) {
-            if (spec.kind == PlayerSpec::Kind::Each || card.stackCasterId < 0) {
-                take(spec.kind == PlayerSpec::Kind::Each ? Match::Yes : Match::Unknown);
-            } else if (spec.kind == PlayerSpec::Kind::You) {
+            if (specKind == PlayerSpec::Kind::Each || card.stackCasterId < 0) {
+                take(specKind == PlayerSpec::Kind::Each ? Match::Yes : Match::Unknown);
+            } else if (specKind == PlayerSpec::Kind::You) {
                 take(id == card.stackCasterId ? Match::Yes : Match::No);
             } else {
                 take(id != card.stackCasterId ? Match::Yes : Match::No);
@@ -683,7 +920,7 @@ Match matchIsTargeting(const QString &nested, const CardFacts &card, const QList
         }
         return found;
     }
-    const std::shared_ptr<const ValidSelector> nestedSel = nestedSelector(pre, isTargetingNestedText(nested));
+    const std::shared_ptr<const ValidSelector> nestedSel = resolveNested(prop);
     if (!nestedSel->isSupported()) {
         return Match::Unknown;
     }
@@ -857,40 +1094,6 @@ int countCardTypes(const QStringList &types)
         }
     }
     return count;
-}
-
-/// A numeric comparison, a parity test (`Even` / `Odd`) or a modulo `M<modulus><remainder>` (`cmcM20`: even,
-/// `cmcM21`: odd).
-bool compareNumbers(const QString &op, int have, int rhs)
-{
-    if (op == QLatin1String("GE")) {
-        return have >= rhs;
-    }
-    if (op == QLatin1String("LE")) {
-        return have <= rhs;
-    }
-    if (op == QLatin1String("LT")) {
-        return have < rhs;
-    }
-    if (op == QLatin1String("GT")) {
-        return have > rhs;
-    }
-    if (op == QLatin1String("NE") || op == QLatin1String("NOT")) {
-        return have != rhs;
-    }
-    if (op == QLatin1String("Even")) {
-        return have % 2 == 0;
-    }
-    if (op == QLatin1String("Odd")) {
-        return have % 2 != 0;
-    }
-    if (op.startsWith(QLatin1Char('M'))) {
-        const QString digits = op.mid(1);
-        const int remainder = digits.back().digitValue();
-        const int modulus = digits.size() > 1 ? digits.left(digits.size() - 1).toInt() : 10;
-        return modulus > 0 && have % modulus == remainder;
-    }
-    return have == rhs;
 }
 
 /// `powerGE3`, `toughnessLE2`, `cmcGE4`, `totalPT_LE5`, `powerEven`, `cmcChosenEvenOdd`, or (when @p allowX)
@@ -1320,21 +1523,12 @@ const QSet<QString> &nameOnlyShareRefs()
 /// A reference that is itself a selector (`sharesCreatureTypeWith Valid Creature.YouCtrl`, and
 /// Forge's `ValidExile <selector>` spelling). The nested selector is parsed to know the form is supported; the cards
 /// it matches are filled into CardFacts::selectorRefs by the server.
-bool validShareRef(const QString &ref,
-                   const QList<PrecompiledNested> *pre = nullptr,
-                   QHash<QString, std::shared_ptr<const ValidSelector>> *nestedCache = nullptr)
+bool validShareRef(const QString &ref, QHash<QString, std::shared_ptr<const ValidSelector>> *nestedCache = nullptr)
 {
     if (!ref.startsWith(QLatin1String("Valid ")) && !ref.startsWith(QLatin1String("ValidExile "))) {
         return false;
     }
     const QString inner = ref.section(QLatin1Char(' '), 1);
-    if (pre) {
-        for (const PrecompiledNested &n : *pre) {
-            if (n.text == inner) {
-                return n.selector && n.selector->isSupported();
-            }
-        }
-    }
     if (nestedCache) {
         if (const auto it = nestedCache->constFind(inner); it != nestedCache->constEnd()) {
             return *it && (*it)->isSupported();
@@ -1362,10 +1556,9 @@ bool validShareRef(const QString &ref,
 
 bool shareTypeRef(const QString &ref,
                   const QSet<QString> &typeRefs,
-                  const QList<PrecompiledNested> *pre = nullptr,
                   QHash<QString, std::shared_ptr<const ValidSelector>> *nestedCache = nullptr)
 {
-    return typeRefs.contains(ref) || validShareRef(ref, pre, nestedCache);
+    return typeRefs.contains(ref) || validShareRef(ref, nestedCache);
 }
 
 /// Splits a property list on '+', but keeps a nested `Valid <selector>` / `ValidExile <selector>`
@@ -1393,7 +1586,6 @@ QStringList splitPropsKeepingValidRefs(const QString &text)
 bool parseSharesProp(const QString &rawProp,
                      SharesKind &kind,
                      QString &ref,
-                     const QList<PrecompiledNested> *pre = nullptr,
                      QHash<QString, std::shared_ptr<const ValidSelector>> *nestedCache = nullptr)
 {
     // `Imprinted.ExiledWithSource` names the imprinted cards still in exile, the record `Imprinted`
@@ -1448,7 +1640,7 @@ bool parseSharesProp(const QString &rawProp,
     }
     if (prop.startsWith(QLatin1String("sharesNameWith "))) {
         ref = prop.mid(15).trimmed();
-        if (!nameRefs.contains(ref) && !validShareRef(ref, pre, nestedCache)) {
+        if (!nameRefs.contains(ref) && !validShareRef(ref, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesName;
@@ -1461,7 +1653,7 @@ bool parseSharesProp(const QString &rawProp,
     }
     if (prop.startsWith(QLatin1String("doesNotShareNameWith "))) {
         ref = prop.mid(21).trimmed();
-        if (!nameRefs.contains(ref) && !validShareRef(ref, pre, nestedCache)) {
+        if (!nameRefs.contains(ref) && !validShareRef(ref, nestedCache)) {
             return false;
         }
         kind = SharesKind::DoesNotShareName;
@@ -1481,7 +1673,7 @@ bool parseSharesProp(const QString &rawProp,
     }
     if (prop.startsWith(QLatin1String("sharesCreatureTypeWith "))) {
         ref = prop.mid(23).trimmed();
-        if (ref != QLatin1String("Commander") && !shareTypeRef(ref, typeRefs, pre, nestedCache)) {
+        if (ref != QLatin1String("Commander") && !shareTypeRef(ref, typeRefs, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesCreatureType;
@@ -1494,7 +1686,7 @@ bool parseSharesProp(const QString &rawProp,
     }
     if (prop.startsWith(QLatin1String("sharesCardTypeWith "))) {
         ref = prop.mid(19).trimmed();
-        if (!shareTypeRef(ref, typeRefs, pre, nestedCache)) {
+        if (!shareTypeRef(ref, typeRefs, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesCardType;
@@ -1502,7 +1694,7 @@ bool parseSharesProp(const QString &rawProp,
     }
     if (prop.startsWith(QLatin1String("sharesPermanentTypeWith "))) {
         ref = prop.mid(24).trimmed();
-        if (!shareTypeRef(ref, typeRefs, pre, nestedCache)) {
+        if (!shareTypeRef(ref, typeRefs, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesPermanentType;
@@ -1528,7 +1720,7 @@ bool parseSharesProp(const QString &rawProp,
                                                 QStringLiteral("MostProminentColor"),
                                                 QStringLiteral("TopOfLibrary"),
                                                 QStringLiteral("TriggeredProduced")};
-        if (!colorRefs.contains(ref) && !validShareRef(ref, pre, nestedCache)) {
+        if (!colorRefs.contains(ref) && !validShareRef(ref, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesColor;
@@ -1541,7 +1733,7 @@ bool parseSharesProp(const QString &rawProp,
     }
     if (prop.startsWith(QLatin1String("sharesLandTypeWith "))) {
         ref = prop.mid(19).trimmed();
-        if (!shareTypeRef(ref, typeRefs, pre, nestedCache)) {
+        if (!shareTypeRef(ref, typeRefs, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesLandType;
@@ -1551,7 +1743,7 @@ bool parseSharesProp(const QString &rawProp,
     if (prop.startsWith(QLatin1String("SharesCMCWith")) || prop.startsWith(QLatin1String("sharesCMCWith"))) {
         const QString refText = prop.mid(13).trimmed();
         ref = refText.isEmpty() ? QStringLiteral("Self") : refText;
-        if (!shareTypeRef(ref, typeRefs, pre, nestedCache)) {
+        if (!shareTypeRef(ref, typeRefs, nestedCache)) {
             return false;
         }
         kind = SharesKind::SharesCMC;
@@ -1610,13 +1802,6 @@ Match matchTriggerObject(const CardFacts &card, TriggerObject object)
     return !ref.known ? Match::Unknown : ref.isObject ? Match::Yes : Match::No;
 }
 
-/// The card is the selector's source itself.
-bool isSourceProp(const QString &prop)
-{
-    return prop == QLatin1String("Self") || prop == QLatin1String("StrictlySelf") ||
-           prop == QLatin1String("EffectSource");
-}
-
 /// `ChosenMode<Name>`: the source's chosen mode (a GenericChoice with `SetChosenMode$ True`) is `<Name>`.
 bool parseChosenModeProp(const QString &prop, QString &mode)
 {
@@ -1650,73 +1835,98 @@ QStringList splitNameHalves(const QString &name)
     return halves;
 }
 
-const CardFacts::NameRef *nameRefFor(const CardFacts &card, const QString &ref)
+SharesRefKind sharesRefKindFromString(const QString &ref)
 {
-    if (ref == QLatin1String("Self")) {
-        return &card.sourceNameRef;
+    static const QHash<QString, SharesRefKind> map = {
+        {QStringLiteral("Self"), SharesRefKind::Self},
+        {QStringLiteral("Enchanted"), SharesRefKind::EnchantedEquipped},
+        {QStringLiteral("Equipped"), SharesRefKind::EnchantedEquipped},
+        {QStringLiteral("YourGraveyard"), SharesRefKind::YourGraveyard},
+        {QStringLiteral("Graveyard"), SharesRefKind::Graveyard},
+        {QStringLiteral("Battlefield"), SharesRefKind::Battlefield},
+        {QStringLiteral("NonToken"), SharesRefKind::NonToken},
+        {QStringLiteral("OtherYourBattlefield"), SharesRefKind::OtherYourBattlefield},
+        {QStringLiteral("Room.YouCtrl"), SharesRefKind::RoomYouCtrl},
+        {QStringLiteral("ChosenCard"), SharesRefKind::ChosenCard},
+        {QStringLiteral("Imprinted"), SharesRefKind::Imprinted},
+        {QStringLiteral("ThisTurnCast"), SharesRefKind::ThisTurnCast},
+        {QStringLiteral("Targeted"), SharesRefKind::Targeted},
+        {QStringLiteral("TriggeredCard"), SharesRefKind::TriggeredCard},
+        {QStringLiteral("TriggeredCardLKICopy"), SharesRefKind::TriggeredCard},
+        {QStringLiteral("TriggeredAttacker"), SharesRefKind::TriggeredAttacker},
+        {QStringLiteral("TriggeredAttackerLKICopy"), SharesRefKind::TriggeredAttacker},
+        {QStringLiteral("TriggeredCards"), SharesRefKind::TriggeredCards},
+        {QStringLiteral("Remembered"), SharesRefKind::Remembered},
+        {QStringLiteral("Sacrificed"), SharesRefKind::Sacrificed},
+        {QStringLiteral("AttachedBy Sacrificed"), SharesRefKind::AttachedBySacrificed},
+        {QStringLiteral("Exiled"), SharesRefKind::Exiled},
+        {QStringLiteral("Discarded"), SharesRefKind::Discarded},
+        {QStringLiteral("Commander"), SharesRefKind::Commander},
+        {QStringLiteral("LastCastThisTurn"), SharesRefKind::LastCastThisTurn},
+        {QStringLiteral("MostProminentColor"), SharesRefKind::MostProminentColor},
+        {QStringLiteral("TopOfLibrary"), SharesRefKind::TopOfLibrary},
+        {QStringLiteral("TriggeredProduced"), SharesRefKind::TriggeredProduced},
+    };
+    if (const auto it = map.constFind(ref); it != map.constEnd()) {
+        return *it;
     }
-    if (ref == QLatin1String("Enchanted") || ref == QLatin1String("Equipped")) {
-        return &card.attachedHostNameRef;
+    if (ref.startsWith(QLatin1String("Valid ")) || ref.startsWith(QLatin1String("ValidExile "))) {
+        return SharesRefKind::ValidSelector;
     }
-    if (ref == QLatin1String("YourGraveyard")) {
-        return &card.yourGraveyardNames;
+    return SharesRefKind::None;
+}
+
+const CardFacts::NameRef *nameRefFor(const CardFacts &card, SharesRefKind refKind)
+{
+    switch (refKind) {
+        case SharesRefKind::Self:
+            return &card.sourceNameRef;
+        case SharesRefKind::EnchantedEquipped:
+            return &card.attachedHostNameRef;
+        case SharesRefKind::YourGraveyard:
+            return &card.yourGraveyardNames;
+        case SharesRefKind::Graveyard:
+            return &card.graveyardNames;
+        case SharesRefKind::Battlefield:
+            return &card.battlefieldNames;
+        case SharesRefKind::NonToken:
+            return &card.nonTokenNames;
+        case SharesRefKind::OtherYourBattlefield:
+            return &card.otherYourBattlefieldNames;
+        case SharesRefKind::RoomYouCtrl:
+            return &card.roomYouCtrlNames;
+        case SharesRefKind::ChosenCard:
+            return &card.chosenCardNames;
+        case SharesRefKind::Imprinted:
+            return &card.imprintedNames;
+        case SharesRefKind::ThisTurnCast:
+            return &card.thisTurnCastNames;
+        case SharesRefKind::Targeted:
+            return &card.targetedNames;
+        case SharesRefKind::TriggeredCard:
+            return &card.triggeredCardNames;
+        case SharesRefKind::TriggeredAttacker:
+            return &card.triggeredAttackerRef.names;
+        case SharesRefKind::TriggeredCards:
+            return &card.triggeredCardsRef.names;
+        case SharesRefKind::Remembered:
+            return &card.rememberedRef.names;
+        case SharesRefKind::Sacrificed:
+            return &card.sacrificedRef.names;
+        case SharesRefKind::Exiled:
+            return &card.exiledRef.names;
+        case SharesRefKind::Discarded:
+            return &card.discardedRef.names;
+        default:
+            return nullptr;
     }
-    if (ref == QLatin1String("Graveyard")) {
-        return &card.graveyardNames;
-    }
-    if (ref == QLatin1String("Battlefield")) {
-        return &card.battlefieldNames;
-    }
-    if (ref == QLatin1String("NonToken")) {
-        return &card.nonTokenNames;
-    }
-    if (ref == QLatin1String("OtherYourBattlefield")) {
-        return &card.otherYourBattlefieldNames;
-    }
-    if (ref == QLatin1String("Room.YouCtrl")) {
-        return &card.roomYouCtrlNames;
-    }
-    if (ref == QLatin1String("ChosenCard")) {
-        return &card.chosenCardNames;
-    }
-    if (ref == QLatin1String("Imprinted")) {
-        return &card.imprintedNames;
-    }
-    if (ref == QLatin1String("ThisTurnCast")) {
-        return &card.thisTurnCastNames;
-    }
-    if (ref == QLatin1String("Targeted")) {
-        return &card.targetedNames;
-    }
-    if (ref == QLatin1String("TriggeredCard") || ref == QLatin1String("TriggeredCardLKICopy")) {
-        return &card.triggeredCardNames;
-    }
-    if (ref == QLatin1String("TriggeredAttacker") || ref == QLatin1String("TriggeredAttackerLKICopy")) {
-        return &card.triggeredAttackerRef.names;
-    }
-    if (ref == QLatin1String("TriggeredCards")) {
-        return &card.triggeredCardsRef.names;
-    }
-    if (ref == QLatin1String("Remembered")) {
-        return &card.rememberedRef.names;
-    }
-    if (ref == QLatin1String("Sacrificed")) {
-        return &card.sacrificedRef.names;
-    }
-    if (ref == QLatin1String("Exiled")) {
-        return &card.exiledRef.names;
-    }
-    if (ref == QLatin1String("Discarded")) {
-        return &card.discardedRef.names;
-    }
-    return nullptr;
 }
 
 /// The cards a nested `Valid <selector>` reference matched, as the server filled them. Null when
 /// the reference was not supplied, which makes the shares test Unknown.
-const CardFacts::CardSetRef *selectorRefFor(const CardFacts &card, const QString &ref)
+const CardFacts::CardSetRef *selectorRefFor(const CardFacts &card, SharesRefKind refKind, const QString &ref)
 {
-    if (!ref.startsWith(QLatin1String("Valid ")) && !ref.startsWith(QLatin1String("ValidExile "))) {
+    if (refKind != SharesRefKind::ValidSelector) {
         return nullptr;
     }
     const auto found = card.selectorRefs.constFind(ref);
@@ -1724,7 +1934,7 @@ const CardFacts::CardSetRef *selectorRefFor(const CardFacts &card, const QString
 }
 
 /// CR 201.2 / 708.2: a nameless (face-down) card has no name and shares a name with nothing.
-Match matchSharesName(const CardFacts &card, const QString &ref)
+Match matchSharesName(const CardFacts &card, SharesRefKind refKind, const QString &ref)
 {
     if (card.nameless) {
         return Match::No;
@@ -1733,15 +1943,15 @@ Match matchSharesName(const CardFacts &card, const QString &ref)
         return Match::Unknown;
     }
     CardFacts::NameRef effective;
-    if (ref == QLatin1String("Self") && card.isSource && !card.sourceNameRef.known) {
+    if (refKind == SharesRefKind::Self && card.isSource && !card.sourceNameRef.known) {
         effective.known = true;
         effective.names.append(card.name);
         if (card.nameBothHalves && card.name.contains(QLatin1String(" // "))) {
             effective.names.append(splitNameHalves(card.name));
         }
-    } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, ref)) {
+    } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, refKind, ref)) {
         effective = set->names;
-    } else if (const CardFacts::NameRef *slot = nameRefFor(card, ref)) {
+    } else if (const CardFacts::NameRef *slot = nameRefFor(card, refKind)) {
         effective = *slot;
     } else {
         return Match::Unknown;
@@ -1795,40 +2005,33 @@ QStringList creatureSubtypesOf(const QStringList &types)
     return out;
 }
 
-const CardFacts::CreatureTypeRef *typeRefFor(const CardFacts &card, const QString &ref)
+const CardFacts::CreatureTypeRef *typeRefFor(const CardFacts &card, SharesRefKind refKind)
 {
-    if (ref == QLatin1String("Commander")) {
-        return &card.commanderTypeRef;
+    switch (refKind) {
+        case SharesRefKind::Commander:
+            return &card.commanderTypeRef;
+        case SharesRefKind::Targeted:
+            return &card.targetedTypeRef;
+        case SharesRefKind::TriggeredCard:
+            return &card.triggeredCardTypeRef;
+        case SharesRefKind::TriggeredAttacker:
+            return &card.triggeredAttackerRef.types;
+        case SharesRefKind::TriggeredCards:
+            return &card.triggeredCardsRef.types;
+        case SharesRefKind::Remembered:
+            return &card.rememberedRef.types;
+        case SharesRefKind::Sacrificed:
+            return &card.sacrificedRef.types;
+        case SharesRefKind::AttachedBySacrificed:
+            // CONNECT: the creature types of the host a sacrificed Aura was on.
+            return &card.attachedBySacrificedTypeRef;
+        case SharesRefKind::Exiled:
+            return &card.exiledRef.types;
+        case SharesRefKind::Discarded:
+            return &card.discardedRef.types;
+        default:
+            return nullptr;
     }
-    if (ref == QLatin1String("Targeted")) {
-        return &card.targetedTypeRef;
-    }
-    if (ref == QLatin1String("TriggeredCard") || ref == QLatin1String("TriggeredCardLKICopy")) {
-        return &card.triggeredCardTypeRef;
-    }
-    if (ref == QLatin1String("TriggeredAttacker") || ref == QLatin1String("TriggeredAttackerLKICopy")) {
-        return &card.triggeredAttackerRef.types;
-    }
-    if (ref == QLatin1String("TriggeredCards")) {
-        return &card.triggeredCardsRef.types;
-    }
-    if (ref == QLatin1String("Remembered")) {
-        return &card.rememberedRef.types;
-    }
-    if (ref == QLatin1String("Sacrificed")) {
-        return &card.sacrificedRef.types;
-    }
-    if (ref == QLatin1String("AttachedBy Sacrificed")) {
-        // CONNECT: the creature types of the host a sacrificed Aura was on.
-        return &card.attachedBySacrificedTypeRef;
-    }
-    if (ref == QLatin1String("Exiled")) {
-        return &card.exiledRef.types;
-    }
-    if (ref == QLatin1String("Discarded")) {
-        return &card.discardedRef.types;
-    }
-    return nullptr;
 }
 
 /// The card types two cards can share (CR 205.2a). Supertypes (Legendary, Snow, Basic, World) are not card types, so
@@ -1845,10 +2048,10 @@ const QStringList &sharedCardTypeWords()
 
 /// `sharesCardTypeWith` / `sharesPermanentTypeWith`: the card and the reference share at least one of the types in
 /// @p words.
-Match matchSharesTypeOf(const CardFacts &card, const QString &ref, const QStringList &words)
+Match matchSharesTypeOf(const CardFacts &card, SharesRefKind refKind, const QString &ref, const QStringList &words)
 {
     CardFacts::CreatureTypeRef effective;
-    if (ref == QLatin1String("Self")) {
+    if (refKind == SharesRefKind::Self) {
         if (card.sourceTypeRef.known || card.sourceTypeRef.typesMutable) {
             effective = card.sourceTypeRef;
         } else if (card.isSource) {
@@ -1856,15 +2059,15 @@ Match matchSharesTypeOf(const CardFacts &card, const QString &ref, const QString
             effective.typesMutable = card.typesMutable;
             effective.types = card.types;
         }
-    } else if (ref == QLatin1String("Enchanted") || ref == QLatin1String("Equipped")) {
+    } else if (refKind == SharesRefKind::EnchantedEquipped) {
         effective = card.attachedHostTypeRef;
-    } else if (ref == QLatin1String("ChosenCard")) {
+    } else if (refKind == SharesRefKind::ChosenCard) {
         effective = card.chosenCardTypeRef;
-    } else if (ref == QLatin1String("Imprinted")) {
+    } else if (refKind == SharesRefKind::Imprinted) {
         effective = card.imprintedTypeRef;
-    } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, ref)) {
+    } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, refKind, ref)) {
         effective = set->types;
-    } else if (const CardFacts::CreatureTypeRef *slot = typeRefFor(card, ref)) {
+    } else if (const CardFacts::CreatureTypeRef *slot = typeRefFor(card, refKind)) {
         effective = *slot;
     }
     if (card.typesMutable || effective.typesMutable || !card.typesKnown || !effective.known) {
@@ -1892,10 +2095,10 @@ Match matchSharesOwner(const CardFacts &card)
     return card.ownerId == card.triggeredCardOwnerId ? Match::Yes : Match::No;
 }
 
-Match matchSharesCreatureType(const CardFacts &card, const QString &ref)
+Match matchSharesCreatureType(const CardFacts &card, SharesRefKind refKind, const QString &ref)
 {
     CardFacts::CreatureTypeRef effective;
-    if (ref == QLatin1String("Self")) {
+    if (refKind == SharesRefKind::Self) {
         if (card.sourceTypeRef.known || card.sourceTypeRef.typesMutable) {
             effective = card.sourceTypeRef;
         } else if (card.isSource) {
@@ -1904,15 +2107,15 @@ Match matchSharesCreatureType(const CardFacts &card, const QString &ref)
             effective.changeling = card.changeling;
             effective.types = card.types;
         }
-    } else if (ref == QLatin1String("Enchanted") || ref == QLatin1String("Equipped")) {
+    } else if (refKind == SharesRefKind::EnchantedEquipped) {
         effective = card.attachedHostTypeRef;
-    } else if (ref == QLatin1String("ChosenCard")) {
+    } else if (refKind == SharesRefKind::ChosenCard) {
         effective = card.chosenCardTypeRef;
-    } else if (ref == QLatin1String("Imprinted")) {
+    } else if (refKind == SharesRefKind::Imprinted) {
         effective = card.imprintedTypeRef;
-    } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, ref)) {
+    } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, refKind, ref)) {
         effective = set->types;
-    } else if (const CardFacts::CreatureTypeRef *slot = typeRefFor(card, ref)) {
+    } else if (const CardFacts::CreatureTypeRef *slot = typeRefFor(card, refKind)) {
         effective = *slot;
     }
     if (card.typesMutable || effective.typesMutable) {
@@ -1939,36 +2142,30 @@ Match matchSharesCreatureType(const CardFacts &card, const QString &ref)
     return Match::No;
 }
 
-const CardFacts::ColorRef *colorRefFor(const CardFacts &card, const QString &ref)
+const CardFacts::ColorRef *colorRefFor(const CardFacts &card, SharesRefKind refKind)
 {
-    if (ref == QLatin1String("Self")) {
-        return &card.sourceColorRef;
+    switch (refKind) {
+        case SharesRefKind::Self:
+            return &card.sourceColorRef;
+        case SharesRefKind::EnchantedEquipped:
+            return &card.attachedHostColorRef;
+        case SharesRefKind::ChosenCard:
+            return &card.chosenCardColorRef;
+        case SharesRefKind::Imprinted:
+            return &card.imprintedColorRef;
+        case SharesRefKind::Targeted:
+            return &card.targetedColorRef;
+        case SharesRefKind::TriggeredCard:
+            return &card.triggeredCardColorRef;
+        case SharesRefKind::Sacrificed:
+            return &card.sacrificedRef.colors; // the colours of the cards the cost sacrificed (Mind Extraction)
+        case SharesRefKind::LastCastThisTurn:
+            return &card.lastCastColorRef;
+        case SharesRefKind::TopOfLibrary:
+            return &card.topOfLibraryColorRef;
+        default:
+            return nullptr;
     }
-    if (ref == QLatin1String("Enchanted") || ref == QLatin1String("Equipped")) {
-        return &card.attachedHostColorRef;
-    }
-    if (ref == QLatin1String("ChosenCard")) {
-        return &card.chosenCardColorRef;
-    }
-    if (ref == QLatin1String("Imprinted")) {
-        return &card.imprintedColorRef;
-    }
-    if (ref == QLatin1String("Targeted")) {
-        return &card.targetedColorRef;
-    }
-    if (ref == QLatin1String("TriggeredCard") || ref == QLatin1String("TriggeredCardLKICopy")) {
-        return &card.triggeredCardColorRef;
-    }
-    if (ref == QLatin1String("Sacrificed")) {
-        return &card.sacrificedRef.colors; // the colours of the cards the cost sacrificed (Mind Extraction)
-    }
-    if (ref == QLatin1String("LastCastThisTurn")) {
-        return &card.lastCastColorRef;
-    }
-    if (ref == QLatin1String("TopOfLibrary")) {
-        return &card.topOfLibraryColorRef;
-    }
-    return nullptr;
 }
 
 /// The colour names of mana letters (WUBRG order; `C`, colourless, names no colour).
@@ -1985,29 +2182,29 @@ QStringList colorsOfManaLetters(const QString &letters)
 }
 
 /// CR 105.2: `SharesColorWith`: the card and the reference share at least one colour (two colourless cards share none).
-Match matchSharesColor(const CardFacts &card, const QString &ref)
+Match matchSharesColor(const CardFacts &card, SharesRefKind refKind, const QString &ref)
 {
     if (!card.colorsKnown) {
         return Match::Unknown;
     }
     CardFacts::ColorRef effective;
-    if (ref == QLatin1String("MostProminentColor")) {
+    if (refKind == SharesRefKind::MostProminentColor) {
         // The most common colours among all permanents, ties included.
         if (!card.boardSummary.known) {
             return boardReadMiss();
         }
         effective.known = true;
         effective.colors = card.boardSummary.mostProminentColors;
-    } else if (ref == QLatin1String("TriggeredProduced")) {
+    } else if (refKind == SharesRefKind::TriggeredProduced) {
         // The mana the triggering tap produced, as the offer recorded its letters.
         effective.known = card.triggeredProducedManaKnown;
         effective.colors = colorsOfManaLetters(card.triggeredProducedMana);
-    } else if (ref == QLatin1String("Self") && card.isSource && !card.sourceColorRef.known) {
+    } else if (refKind == SharesRefKind::Self && card.isSource && !card.sourceColorRef.known) {
         effective.known = card.colorsKnown;
         effective.colors = card.colors;
-    } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, ref)) {
+    } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, refKind, ref)) {
         effective = set->colors;
-    } else if (const CardFacts::ColorRef *slot = colorRefFor(card, ref)) {
+    } else if (const CardFacts::ColorRef *slot = colorRefFor(card, refKind)) {
         effective = *slot;
     } else {
         return Match::Unknown;
@@ -2025,10 +2222,10 @@ Match matchSharesColor(const CardFacts &card, const QString &ref)
 
 /// CR 305.6: `sharesLandTypeWith`: the card and the reference share at least one land subtype (a basic land type
 /// or another land type such as Gate or Desert).
-Match matchSharesLandType(const CardFacts &card, const QString &ref)
+Match matchSharesLandType(const CardFacts &card, SharesRefKind refKind, const QString &ref)
 {
     CardFacts::CreatureTypeRef effective;
-    if (ref == QLatin1String("Self")) {
+    if (refKind == SharesRefKind::Self) {
         if (card.sourceTypeRef.known || card.sourceTypeRef.typesMutable) {
             effective = card.sourceTypeRef;
         } else if (card.isSource) {
@@ -2036,15 +2233,15 @@ Match matchSharesLandType(const CardFacts &card, const QString &ref)
             effective.typesMutable = card.typesMutable;
             effective.types = card.types;
         }
-    } else if (ref == QLatin1String("Enchanted") || ref == QLatin1String("Equipped")) {
+    } else if (refKind == SharesRefKind::EnchantedEquipped) {
         effective = card.attachedHostTypeRef;
-    } else if (ref == QLatin1String("ChosenCard")) {
+    } else if (refKind == SharesRefKind::ChosenCard) {
         effective = card.chosenCardTypeRef;
-    } else if (ref == QLatin1String("Imprinted")) {
+    } else if (refKind == SharesRefKind::Imprinted) {
         effective = card.imprintedTypeRef;
-    } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, ref)) {
+    } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, refKind, ref)) {
         effective = set->types;
-    } else if (const CardFacts::CreatureTypeRef *slot = typeRefFor(card, ref)) {
+    } else if (const CardFacts::CreatureTypeRef *slot = typeRefFor(card, refKind)) {
         effective = *slot;
     }
     if (card.typesMutable || effective.typesMutable || !card.typesKnown || !effective.known) {
@@ -2060,18 +2257,18 @@ Match matchSharesLandType(const CardFacts &card, const QString &ref)
 
 /// `SharesCMCWith <ref>`: the card's mana value equals one of the reference objects' (CR 202.3 compares the
 /// mana value). A partially known reference can still answer Yes; a No needs every reference value read.
-Match matchSharesCMC(const CardFacts &card, const QString &ref)
+Match matchSharesCMC(const CardFacts &card, SharesRefKind refKind, const QString &ref)
 {
     if (!card.cmcKnown) {
         return Match::Unknown;
     }
     CardFacts::ManaValueRef effective;
-    if (ref == QLatin1String("Self") && card.isSource && !card.sourceNameRef.manaValues.known) {
+    if (refKind == SharesRefKind::Self && card.isSource && !card.sourceNameRef.manaValues.known) {
         effective.known = true;
         effective.values = {card.cmc};
-    } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, ref)) {
+    } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, refKind, ref)) {
         effective = set->names.manaValues;
-    } else if (const CardFacts::NameRef *slot = nameRefFor(card, ref)) {
+    } else if (const CardFacts::NameRef *slot = nameRefFor(card, refKind)) {
         effective = slot->manaValues;
     } else {
         return Match::Unknown;
@@ -2103,31 +2300,62 @@ bool isColorProp(const QString &prop)
            !colorSourceWord(prop).isEmpty() || (prop.startsWith(QLatin1String("non")) && isWubrgName(prop.mid(3)));
 }
 
-Match colorPropMatch(const QString &prop, const CardFacts &card)
+Match colorPropMatch(ColorKind kind, const QString &colorName, const CardFacts &card)
 {
     if (!card.colorsKnown) {
         return Match::Unknown;
     }
-    if (const QString source = colorSourceWord(prop); !source.isEmpty()) {
-        return colorPropMatch(source, card);
-    }
     const int count = card.colors.size();
+    switch (kind) {
+        case ColorKind::MultiColor:
+            return count >= 2 ? Match::Yes : Match::No;
+        case ColorKind::MonoColor:
+            return count == 1 ? Match::Yes : Match::No;
+        case ColorKind::Colorless:
+            return count == 0 ? Match::Yes : Match::No;
+        case ColorKind::NonColorless:
+            return count > 0 ? Match::Yes : Match::No;
+        case ColorKind::NotColor:
+            return card.colors.contains(colorName, Qt::CaseInsensitive) ? Match::No : Match::Yes;
+        case ColorKind::HasColor:
+            return card.colors.contains(colorName, Qt::CaseInsensitive) ? Match::Yes : Match::No;
+    }
+    return Match::Unknown;
+}
+
+bool compileColorProp(const QString &rawProp, ColorKind &kind, QString &colorName)
+{
+    QString prop = rawProp;
+    if (const QString source = colorSourceWord(prop); !source.isEmpty()) {
+        prop = source;
+    }
     if (prop == QLatin1String("MultiColor")) {
-        return count >= 2 ? Match::Yes : Match::No;
+        kind = ColorKind::MultiColor;
+        return true;
     }
     if (prop == QLatin1String("MonoColor")) {
-        return count == 1 ? Match::Yes : Match::No;
+        kind = ColorKind::MonoColor;
+        return true;
     }
     if (prop == QLatin1String("Colorless")) {
-        return count == 0 ? Match::Yes : Match::No;
+        kind = ColorKind::Colorless;
+        return true;
     }
     if (prop == QLatin1String("nonColorless")) {
-        return count > 0 ? Match::Yes : Match::No;
+        kind = ColorKind::NonColorless;
+        return true;
     }
-    if (prop.startsWith(QLatin1String("non"))) {
-        return card.colors.contains(prop.mid(3), Qt::CaseInsensitive) ? Match::No : Match::Yes;
+    if (prop.startsWith(QLatin1String("non")) && isWubrgName(prop.mid(3))) {
+        kind = ColorKind::NotColor;
+        colorName = prop.mid(3);
+        return true;
     }
-    return card.colors.contains(prop, Qt::CaseInsensitive) ? Match::Yes : Match::No;
+    if (isWubrgName(prop)) {
+        kind = ColorKind::HasColor;
+        colorName = prop;
+        return true;
+    }
+    return false;
 }
 
 /// Mana-cost shape properties: `CostsHybridMana` (a hybrid or twobrid symbol), `CostsPhyrexianMana` (a Phyrexian
@@ -2136,29 +2364,6 @@ bool isManaCostShapeProp(const QString &prop)
 {
     return prop == QLatin1String("CostsHybridMana") || prop == QLatin1String("CostsPhyrexianMana") ||
            prop == QLatin1String("ManaCostPartialBlue");
-}
-
-Match manaCostShapeMatch(const QString &prop, const CardFacts &card)
-{
-    if (!card.manaCostKnown) {
-        return Match::Unknown;
-    }
-    const ManaCost cost = ManaCost::parse(card.manaCost);
-    if (!cost.valid) {
-        return Match::Unknown;
-    }
-    if (prop == QLatin1String("CostsHybridMana")) {
-        return cost.count(ManaShard::Hybrid) + cost.count(ManaShard::TwoBrid) > 0 ? Match::Yes : Match::No;
-    }
-    if (prop == QLatin1String("CostsPhyrexianMana")) {
-        return cost.count(ManaShard::Phyrexian) > 0 ? Match::Yes : Match::No;
-    }
-    for (const ManaShard &shard : cost.shards) {
-        if (shard.colors.contains(QLatin1Char('U'))) {
-            return Match::Yes;
-        }
-    }
-    return Match::No;
 }
 
 /// `CastSa Spell.<prop>`: a property of the spell the card was cast as (`Card.CastSa Spell.Mayhem`). The cast record
@@ -2548,14 +2753,18 @@ bool splitDamagedController(const QString &who, QString &selector, int &count)
     return !selector.isEmpty();
 }
 
-/// splitDamagedController plus a check that the selector parses. @p pre supplies the selector compiled when the outer
-/// selector was parsed, so matching a card does not parse it again.
+/// splitDamagedController plus a check that the selector parses. @p nestedCache reuses any already-parsed nested
+/// selector during parse().
 bool parseDamagedController(const QString &who,
                             QString &selector,
                             int &count,
-                            const QList<PrecompiledNested> *pre = nullptr)
+                            QHash<QString, std::shared_ptr<const ValidSelector>> *nestedCache = nullptr)
 {
-    return splitDamagedController(who, selector, count) && nestedSelector(pre, selector)->isSupported();
+    if (!splitDamagedController(who, selector, count)) {
+        return false;
+    }
+    const auto parsed = getOrParseNested(selector, nestedCache);
+    return parsed && parsed->isSupported();
 }
 
 /// `ControlledBy <player spec>` / `!ControlledBy <player spec>`: the card's controller is one of
@@ -2575,18 +2784,18 @@ bool splitControlledByProp(const QString &prop, QString &who, bool &negated)
     return !who.isEmpty();
 }
 
-/// splitControlledByProp plus a check that the spec is one the matcher reads. @p pre is as for parseDamagedController.
+/// splitControlledByProp plus a check that the spec is one the matcher reads.
 bool parseControlledByProp(const QString &prop,
                            QString &who,
                            bool &negated,
-                           const QList<PrecompiledNested> *pre = nullptr)
+                           QHash<QString, std::shared_ptr<const ValidSelector>> *nestedCache = nullptr)
 {
     if (!splitControlledByProp(prop, who, negated)) {
         return false;
     }
     QString damagedBy;
     int damagedCount = 0;
-    return namesController(controllerSpec(who)) || parseDamagedController(who, damagedBy, damagedCount, pre) ||
+    return namesController(controllerSpec(who)) || parseDamagedController(who, damagedBy, damagedCount, nestedCache) ||
            who == QLatin1String("Player.wasDealtCombatDamageThisTurnBySource");
 }
 
@@ -3059,82 +3268,781 @@ bool parseMostProminentCreatureTypeProp(const QString &prop, QString &type);
 
 namespace
 {
-/// Parse, once, every selector a property of @p props holds, under the same text matchProp would parse, including
-/// under the generic `!` negation (matchProp strips the `!` and reads the rest). Matching a card then looks these
-/// up instead of parsing them; only a selector that is not held on a term is parsed at match time.
-QList<QList<PrecompiledNested>>
-compileNestedProps(const QStringList &props,
-                   QHash<QString, std::shared_ptr<const ValidSelector>> *nestedCache = nullptr)
+
+struct ExactPropSpec
 {
-    QList<QList<PrecompiledNested>> out;
-    out.reserve(props.size());
-    const auto add = [nestedCache](QList<PrecompiledNested> &list, const QString &text) {
-        for (const PrecompiledNested &n : std::as_const(list)) {
-            if (n.text == text) {
-                return;
-            }
-        }
-        if (nestedCache) {
-            if (const auto it = nestedCache->constFind(text); it != nestedCache->constEnd()) {
-                list.append({text, *it});
-                return;
-            }
-        }
-        const auto parsed = std::make_shared<const ValidSelector>(ValidSelector::parse(text));
-        if (nestedCache) {
-            nestedCache->insert(text, parsed);
-        }
-        list.append({text, parsed});
+    detail::CompiledProp::Kind kind = detail::CompiledProp::Kind::Unknown;
+    uint8_t subKind = 0;
+    detail::CompiledProp::CmpOp cmpOp = detail::CompiledProp::CmpOp::EQ;
+    uint8_t negated = 0;
+    uint8_t hadLeadingBang = 0;
+    uint8_t greatest = 0;
+    int value = 0;
+};
+
+/// Exact-string property lookup table: maps every parameterless property (plus exact negated spellings and exact
+/// extreme/zone/power-vs-toughness forms) in O(1) directly to a CompiledProp specification.
+const QHash<QString, ExactPropSpec> &exactPropTable()
+{
+    using K = detail::CompiledProp::Kind;
+    using C = detail::CompiledProp::CmpOp;
+    static const QHash<QString, ExactPropSpec> table = [] {
+        QHash<QString, ExactPropSpec> t;
+        t.reserve(240);
+        auto add = [&t](const char *name, ExactPropSpec spec) { t.insert(QString::fromLatin1(name), spec); };
+        auto simple = [&add](const char *name, K kind, bool negated = false, bool bang = false) {
+            add(name, {kind, 0, C::EQ, static_cast<uint8_t>(negated), static_cast<uint8_t>(bang), 0, 0});
+        };
+        auto sub = [&add](const char *name, K kind, uint8_t subKind, bool negated = false, bool bang = false,
+                          int value = 0) {
+            add(name, {kind, subKind, C::EQ, static_cast<uint8_t>(negated), static_cast<uint8_t>(bang), 0, value});
+        };
+        auto ext = [&add](const char *name, K kind, bool greatest, ExtremeQualifier q) {
+            add(name, {kind, static_cast<uint8_t>(q), C::EQ, 0, 0, static_cast<uint8_t>(greatest), 0});
+        };
+        auto pvt = [&add](const char *name, C op) { add(name, {K::PowerVsToughness, 0, op, 0, 0, 0, 0}); };
+
+        // Mana ability exact forms
+        simple("hasManaAbility", K::HasManaAbility);
+        simple("canProduceSameManaTypeWith", K::CanProduceSameManaType);
+
+        // Board extremes and summaries
+        ext("greatestPower", K::PowerExtreme, true, ExtremeQualifier::None);
+        ext("greatestPowerControlledByYou", K::PowerExtreme, true, ExtremeQualifier::You);
+        ext("greatestPowerControlledByCardController", K::PowerExtreme, true, ExtremeQualifier::CardController);
+        ext("greatestPowerControlledByTargeted", K::PowerExtreme, true, ExtremeQualifier::Targeted);
+        ext("greatestPowerControlledByRemembered", K::PowerExtreme, true, ExtremeQualifier::Remembered);
+        ext("greatestPowerControlledByTriggeredPlayer", K::PowerExtreme, true, ExtremeQualifier::TriggeredPlayer);
+        ext("greatestPowerControlledByTriggeredTarget", K::PowerExtreme, true, ExtremeQualifier::TriggeredTarget);
+        ext("greatestPowerControlledByTriggeredDefendingPlayer", K::PowerExtreme, true,
+            ExtremeQualifier::TriggeredDefendingPlayer);
+        ext("leastPower", K::PowerExtreme, false, ExtremeQualifier::None);
+        ext("leastPowerControlledByYou", K::PowerExtreme, false, ExtremeQualifier::You);
+        ext("leastPowerControlledByCardController", K::PowerExtreme, false, ExtremeQualifier::CardController);
+        ext("leastPowerControlledByTargeted", K::PowerExtreme, false, ExtremeQualifier::Targeted);
+        ext("leastPowerControlledByRemembered", K::PowerExtreme, false, ExtremeQualifier::Remembered);
+        ext("leastPowerControlledByTriggeredPlayer", K::PowerExtreme, false, ExtremeQualifier::TriggeredPlayer);
+        ext("leastPowerControlledByTriggeredTarget", K::PowerExtreme, false, ExtremeQualifier::TriggeredTarget);
+        ext("leastPowerControlledByTriggeredDefendingPlayer", K::PowerExtreme, false,
+            ExtremeQualifier::TriggeredDefendingPlayer);
+        ext("greatestToughness", K::ToughnessExtreme, true, ExtremeQualifier::None);
+        ext("greatestToughnessControlledByYou", K::ToughnessExtreme, true, ExtremeQualifier::You);
+        ext("greatestToughnessControlledByOpponent", K::ToughnessExtreme, true, ExtremeQualifier::Opponent);
+        ext("greatestToughnessControlledByCardController", K::ToughnessExtreme, true, ExtremeQualifier::CardController);
+        ext("greatestToughnessControlledByTargeted", K::ToughnessExtreme, true, ExtremeQualifier::Targeted);
+        ext("greatestToughnessControlledByRemembered", K::ToughnessExtreme, true, ExtremeQualifier::Remembered);
+        ext("greatestToughnessControlledByTriggeredPlayer", K::ToughnessExtreme, true,
+            ExtremeQualifier::TriggeredPlayer);
+        ext("greatestToughnessControlledByTriggeredDefendingPlayer", K::ToughnessExtreme, true,
+            ExtremeQualifier::TriggeredDefendingPlayer);
+        ext("leastToughness", K::ToughnessExtreme, false, ExtremeQualifier::None);
+        ext("leastToughnessControlledByYou", K::ToughnessExtreme, false, ExtremeQualifier::You);
+        ext("leastToughnessControlledByOpponent", K::ToughnessExtreme, false, ExtremeQualifier::Opponent);
+        ext("leastToughnessControlledByCardController", K::ToughnessExtreme, false, ExtremeQualifier::CardController);
+        ext("leastToughnessControlledByTargeted", K::ToughnessExtreme, false, ExtremeQualifier::Targeted);
+        ext("leastToughnessControlledByRemembered", K::ToughnessExtreme, false, ExtremeQualifier::Remembered);
+        ext("leastToughnessControlledByTriggeredPlayer", K::ToughnessExtreme, false, ExtremeQualifier::TriggeredPlayer);
+        ext("leastToughnessControlledByTriggeredDefendingPlayer", K::ToughnessExtreme, false,
+            ExtremeQualifier::TriggeredDefendingPlayer);
+        simple("lowestCMC", K::LowestCMC);
+        simple("greatestCMC_Creature", K::GreatestCreatureCMC);
+        simple("yardGreatestPower", K::YardGreatestPower);
+        simple("greatestRememberedCMC", K::GreatestRememberedCMC);
+        simple("MostProminentCreatureTypeInLibrary", K::MostProminentCreatureTypeInLibrary);
+
+        // Colors & mana-cost shapes
+        simple("AllColors", K::AllColors);
+        sub("MultiColor", K::Color, static_cast<uint8_t>(ColorKind::MultiColor));
+        sub("MonoColor", K::Color, static_cast<uint8_t>(ColorKind::MonoColor));
+        sub("Colorless", K::Color, static_cast<uint8_t>(ColorKind::Colorless));
+        sub("nonColorless", K::Color, static_cast<uint8_t>(ColorKind::NonColorless));
+        simple("CostsHybridMana", K::CostsHybridMana);
+        simple("CostsPhyrexianMana", K::CostsPhyrexianMana);
+        simple("ManaCostPartialBlue", K::ManaCostPartialBlue);
+
+        // Ownership, control, identity
+        simple("YouCtrl", K::YouCtrl);
+        simple("YourTeamCtrl", K::YouCtrl);
+        simple("ActivePlayerCtrl", K::ActivePlayerCtrl);
+        // Preserves matchProp's exact positive-form behavior (no defenderKnown/defenderCtrl fallback).
+        simple("ControlledBy TriggeredDefendingPlayer", K::TriggeredDefenderCtrlOnly);
+        simple("OppCtrl", K::OppCtrl);
+        simple("YouDontCtrl", K::OppCtrl);
+        simple("YouOwn", K::YouOwn);
+        simple("YouDontOwn", K::OppOwn);
+        simple("OppOwn", K::OppOwn);
+        simple("OwnerDoesntControl", K::OwnerDoesntControl);
+        simple("NotDefinedTargeted", K::TargetedCard, true);
+        simple("targetedBy", K::TargetedCard);
+        simple("Other", K::Other);
+        simple("StrictlyOther", K::Other);
+        simple("otherAbility", K::Other);
+        simple("Self", K::IsSource);
+        simple("StrictlySelf", K::IsSource);
+        simple("EffectSource", K::IsSource);
+        simple("Above", K::Above);
+        simple("DirectlyAbove", K::DirectlyAbove);
+        simple("modified", K::Modified);
+        simple("!modified", K::Modified, true, true);
+        simple("ChosenCtrl", K::ChosenCtrl);
+        simple("ChosenCard", K::ChosenCard);
+        simple("ChosenCardStrict", K::ChosenCard);
+        simple("!ChosenCard", K::ChosenCard, true, true);
+        simple("nonChosenCard", K::ChosenCard, true);
+        simple("ChosenType", K::ChosenType);
+        simple("IsNotChosenType", K::IsNotChosenType);
+        simple("ChosenColor", K::ChosenColor);
+        simple("NamedCard", K::NamedCard);
+        simple("IsCommander", K::IsCommander);
+        simple("IsNotCommander", K::IsCommander, true);
+        simple("IsRingbearer", K::IsRingbearer);
+        simple("!IsRingbearer", K::IsRingbearer, true, true);
+
+        // Attachments
+        simple("EquippedBy", K::SourceAttachedTo);
+        simple("EnchantedBy", K::SourceAttachedTo);
+        simple("AttachedBy", K::SourceAttachedTo);
+        simple("!EquippedBy", K::SourceAttachedTo, true, true);
+        simple("!EnchantedBy", K::SourceAttachedTo, true, true);
+        simple("!AttachedBy", K::SourceAttachedTo, true, true);
+        simple("FortifiedBy", K::FortifiedBy);
+        simple("!FortifiedBy", K::FortifiedBy, true, true);
+        simple("CanEnchantSource", K::CanEnchantSource);
+        simple("CanBeEnchantedBy", K::CanBeEnchantedBy);
+        simple("CanEnchantEquippedBy", K::CanEnchantEquippedBy);
+        simple("EquippedByEnchanted", K::EquippedByEnchanted);
+        simple("EquippedByTargeted", K::EquippedByTargeted);
+        simple("equipped", K::Equipped);
+        simple("!equipped", K::Equipped, true, true);
+        simple("enchanted", K::Enchanted);
+        simple("!enchanted", K::Enchanted, true, true);
+        simple("Attached", K::Attached);
+        simple("!Attached", K::Attached, true, true);
+        simple("AttachedHere", K::AttachedHere);
+        simple("Paired", K::Paired);
+        simple("PairedWith", K::PairedWith);
+
+        // Tap, combat, damage
+        simple("tapped", K::Tapped);
+        simple("untapped", K::Tapped, true);
+        simple("DefenderCtrl", K::DefenderCtrl);
+        simple("attacking", K::Attacking);
+        simple("!attacking", K::Attacking, true, true);
+        simple("attackedThisCombat", K::Attacking);
+        simple("blockedThisCombat", K::BlockedThisCombat);
+        simple("blocking", K::BlockedThisCombat);
+        simple("unblocked", K::Unblocked);
+        simple("blocked", K::Blocked);
+        simple("gotBlockedThisTurn", K::Blocked);
+        simple("blockingSource", K::BlockingSource);
+        simple("blockingSelf", K::BlockingSource);
+        simple("blockedBySource", K::BlockedBySource);
+        simple("blockedBySourceLKI", K::BlockedBySource);
+        simple("blockedBySourceThisTurn", K::BlockedBySource);
+        simple("blockedThisTurn", K::BlockedThisTurn);
+        simple("blockedByThisTurn", K::BlockedThisTurn);
+        simple("turnedFaceUpThisTurn", K::TurnedFaceUpThisTurn);
+        simple("!turnedFaceUpThisTurn", K::TurnedFaceUpThisTurn, true, true);
+        simple("!blockedThisTurn", K::BlockedThisTurn, true, true);
+        simple("blockedOrBeenBlockedSinceYourLastUpkeep", K::BlockedSinceUpkeep);
+        simple("blockingRemembered", K::BlockingRemembered);
+        simple("blockedRemembered", K::BlockedRemembered);
+        simple("blockedByRemembered", K::BlockedByRemembered);
+        simple("isBlockedByRemembered", K::BlockedByRemembered);
+        simple("DefenderCtrlForRemembered", K::DefenderCtrlForRemembered);
+        simple("blockingTriggeredAttacker", K::BlockingTriggeredAttacker);
+        simple("attackingYou", K::AttackingYou);
+        simple("!attackingYou", K::AttackingYou, true, true);
+        simple("attackingYouOrYourPW", K::AttackingYouOrYourPW);
+        simple("attackingYouOrYourPWLKI", K::AttackingYouOrYourPWLKI);
+        simple("blockingCreatureYouCtrl", K::BlockingYouCtrl);
+        simple("blockingEnchanted", K::BlockingAttachedSource);
+        simple("blockingEquipped", K::BlockingAttachedSource);
+        simple("IsGoaded", K::IsGoaded);
+        simple("enlisted", K::Enlisted);
+        simple("enlistedThisCombat", K::Enlisted);
+        simple("attackersBandedWith", K::AttackersBandedWith);
+        simple("hadToAttackThisCombat", K::HadToAttackThisCombat);
+        simple("TriggeredAttackers", K::TriggeredAttackers);
+        simple("NotDefinedTriggeredAttackers", K::TriggeredAttackers, true);
+        simple("attackedYouThisTurn", K::AttackedYouThisTurn);
+        simple("attackingSame", K::AttackingSame);
+        simple("attackedBattleThisTurn", K::AttackedBattleThisTurn);
+        simple("attackingBattle", K::AttackingBattle);
+        simple("attackingAlone", K::AttackingAlone);
+        simple("blockingAlone", K::BlockingAlone);
+        simple("attackedThisTurn", K::AttackedThisTurn);
+        simple("!attackedThisTurn", K::AttackedThisTurn, true, true);
+        simple("attackedLastTurn", K::AttackedLastTurn);
+        simple("!attackedLastTurn", K::AttackedLastTurn, true, true);
+        simple("isDamaged", K::DealtDamageMarked);
+        simple("!isDamaged", K::DealtDamageMarked, true, true);
+        simple("Damaged", K::DealtDamageMarked);
+        simple("wasDealtDamageThisTurn", K::DealtDamageMarked);
+        simple("wasDealtNonCombatDamageThisTurn", K::WasDealtNonCombatDamage);
+        simple("dealtDamageThisTurn", K::DealtDamageByThisTurn);
+        simple("dealtDamageToYouThisTurn", K::DealtDamageToYouThisTurn);
+        simple("dealtDamageToOppThisTurn", K::DealtDamageToOppThisTurn);
+        simple("dealtDamagetoAny", K::DealtDamageToAny);
+        simple("dealtCombatDamageThisTurn", K::DealtCombatDamageByThisTurn);
+        simple("dealtCombatDamageThisTurn Creature", K::DealtCombatDamageToCreature);
+        simple("dealtCombatDamageThisTurn Player", K::DealtCombatDamageToPlayer);
+        simple("dealtCombatDamageThisTurn You", K::DealtCombatDamageToYou);
+        simple("dealtCombatDamagetoAny", K::DealtCombatDamageToAny);
+
+        // Zones & zone edges
+        simple("inZoneStack", K::InZoneStack);
+        simple("inZoneBattlefield", K::InZoneBattlefield);
+        simple("inRealZoneBattlefield", K::InRealZoneBattlefield);
+        sub("inZoneHand", K::InZone, static_cast<uint8_t>(ZoneKind::Hand));
+        sub("inRealZoneHand", K::InZone, static_cast<uint8_t>(ZoneKind::Hand));
+        sub("inZoneGraveyard", K::InZone, static_cast<uint8_t>(ZoneKind::Grave));
+        sub("inRealZoneGraveyard", K::InZone, static_cast<uint8_t>(ZoneKind::Grave));
+        sub("inZoneExile", K::InZone, static_cast<uint8_t>(ZoneKind::Exile));
+        sub("inRealZoneExile", K::InZone, static_cast<uint8_t>(ZoneKind::Exile));
+        sub("inZoneLibrary", K::InZone, static_cast<uint8_t>(ZoneKind::Deck));
+        simple("TopLibrary", K::TopLibrary);
+        simple("TopGraveyard", K::TopGraveyard);
+        simple("TopGraveyardCreature", K::TopGraveyardCreature);
+        simple("BottomLibrary", K::BottomLibrary);
+        simple("BottomGraveyard", K::BottomGraveyard);
+
+        // Memory, imprint, exile, trigger objects
+        simple("IsRemembered", K::IsRemembered);
+        simple("Remembered", K::IsRemembered);
+        simple("IsTriggerRemembered", K::IsRemembered);
+        simple("!IsRemembered", K::IsRemembered, true, true);
+        simple("TriggeredCards", K::TriggeredCards);
+        sub("TriggeredCard", K::TriggerObject, static_cast<uint8_t>(TriggerObject::Card));
+        sub("TriggeredAttacker", K::TriggerObject, static_cast<uint8_t>(TriggerObject::Attacker));
+        sub("TriggeredNewCard", K::TriggerObject, static_cast<uint8_t>(TriggerObject::NewCard));
+        sub("TriggeredTarget", K::TriggerObject, static_cast<uint8_t>(TriggerObject::Target));
+        sub("NotDefinedTriggeredCard", K::TriggerObject, static_cast<uint8_t>(TriggerObject::Card), true);
+        sub("NotDefinedTriggeredTarget", K::TriggerObject, static_cast<uint8_t>(TriggerObject::Target), true);
+        sub("NotDefinedTriggeredAttacker", K::TriggerObject, static_cast<uint8_t>(TriggerObject::Attacker), true);
+        simple("IsImprinted", K::IsImprinted);
+        simple("!IsImprinted", K::IsImprinted, true, true);
+        simple("ExiledWithSource", K::ExiledWithSource);
+        simple("ExiledWithSourceLKI", K::ExiledWithSource);
+        simple("ExiledWithEffectSource", K::ExiledWithSource);
+        simple("!ExiledWithSource", K::ExiledWithSource, true, true);
+        simple("!ExiledWithSourceLKI", K::ExiledWithSource, true, true);
+        simple("!ExiledWithEffectSource", K::ExiledWithSource, true, true);
+        simple("HauntedBy", K::HauntedBy);
+        simple("!HauntedBy", K::HauntedBy, true, true);
+        simple("ExiledByYou", K::ExiledByYou);
+
+        // Cast / state / card flags
+        simple("firstTurnControlled", K::FirstTurnControlled);
+        simple("cameUnderControlSinceLastUpkeep", K::CameUnderControlSinceLastUpkeep);
+        simple("CastSaSource", K::CastSaSource);
+        simple("CastSaSource$CardManaCost", K::CastSaSourceManaCost);
+        simple("faceDown", K::FaceDown);
+        simple("!faceDown", K::FaceDown, true, true);
+        simple("faceUp", K::FaceDown, true);
+        simple("!faceUp", K::FaceDown, false, true);
+        simple("HasCounters", K::HasCounters);
+        simple("!HasCounters", K::HasCounters, true, true);
+        simple("IsMonstrous", K::IsMonstrous);
+        simple("DrawnThisTurn", K::DrawnThisTurn);
+        simple("ThisTurnEnteredYourHand", K::ThisTurnEnteredYourHand);
+        simple("suspended", K::Suspended);
+        simple("AdventureCard", K::AdventureCard);
+        simple("Adventure", K::Adventure);
+        simple("surveilledThisTurn", K::SurveilledThisTurn);
+        simple("DoubleFaced", K::DoubleFaced);
+        simple("Transformed", K::Transformed);
+        simple("NoAbilities", K::NoAbilities);
+        simple("IsRenowned", K::IsRenowned);
+        simple("milledThisTurn", K::MilledThisTurn);
+        simple("DiscardedThisTurn", K::DiscardedThisTurn);
+        simple("Teamwork", K::Teamwork);
+        simple("bargained", K::Bargained);
+        simple("escaped", K::Escaped);
+        simple("surged", K::Surged);
+        simple("IsSolved", K::IsSolved);
+        simple("exertedThisTurn", K::ExertedThisTurn);
+        simple("notExertedThisTurn", K::ExertedThisTurn, true);
+        simple("SecondSpellCastThisTurn", K::SecondSpellCastThisTurn);
+        simple("CrewedThisTurn", K::CrewedThisTurn);
+        simple("SaddledThisTurn", K::SaddledThisTurn);
+        simple("IsSaddled", K::SaddledThisTurn);
+        simple("harnessed", K::Harnessed);
+        simple("tributeDeclined", K::TributeDeclined);
+        simple("HasDevoured", K::HasDevoured);
+        simple("FullyUnlocked", K::FullyUnlocked);
+        simple("IsSuspected", K::IsSuspected);
+        simple("foretold", K::Foretold);
+        simple("prepared", K::Prepared);
+        simple("IsPrepared", K::Prepared);
+        simple("token", K::Token);
+        simple("nonToken", K::Token, true);
+        simple("!token", K::Token, true, true);
+        simple("copiedSpell", K::CopiedSpell);
+        simple("nonCopiedSpell", K::CopiedSpell, true);
+        simple("kicked", K::Kicked);
+        simple("Kicked", K::Kicked);
+        simple("madness", K::Madness);
+        simple("PromisedGift", K::PromisedGift);
+        simple("IsUnearthed", K::IsUnearthed);
+        simple("ThisTurnCast", K::ThisTurnCast);
+        simple("activated", K::Activated);
+        simple("blitzed", K::Blitzed);
+        simple("impended", K::Impended);
+        simple("dashed", K::Dashed);
+        simple("warped", K::Warped);
+        simple("webSlinged", K::WebSlinged);
+        simple("extraCostRepeated", K::ExtraCostRepeated);
+        simple("evoked", K::Evoked);
+        sub("wasCastFromHand", K::WasCastFromZone, static_cast<uint8_t>(ZoneKind::Hand), false, false, 0);
+        sub("wasCastFromTheirHand", K::WasCastFromZone, static_cast<uint8_t>(ZoneKind::Hand), false, false, 0);
+        sub("wasCastFromYourHand", K::WasCastFromZone, static_cast<uint8_t>(ZoneKind::Hand), false, false, 1);
+        sub("wasCastFromYourHandByYou", K::WasCastFromZone, static_cast<uint8_t>(ZoneKind::Hand), false, false, 1);
+        sub("!wasCastFromYourHand", K::WasCastFromZone, static_cast<uint8_t>(ZoneKind::Hand), true, true, 1);
+        sub("wasCastFromExile", K::WasCastFromZone, static_cast<uint8_t>(ZoneKind::Exile), false, false, 0);
+        sub("wasCastFromGraveyard", K::WasCastFromZone, static_cast<uint8_t>(ZoneKind::Grave), false, false, 0);
+        sub("wasCastFromYourGraveyard", K::WasCastFromZone, static_cast<uint8_t>(ZoneKind::Grave), false, false, 1);
+        sub("wasCastFromYourGraveyardByYou", K::WasCastFromZone, static_cast<uint8_t>(ZoneKind::Grave), false, false,
+            1);
+        sub("wasCastFromGraveyardByYou", K::WasCastFromZone, static_cast<uint8_t>(ZoneKind::Grave), false, false, 1);
+        sub("wasCastFromYourLibrary", K::WasCastFromZone, static_cast<uint8_t>(ZoneKind::Deck), false, false, 1);
+        sub("wasCastFromCommand", K::WasCastFromZone, static_cast<uint8_t>(ZoneKind::Command), false, false, 0);
+        simple("wasCast", K::WasCast);
+        simple("wasCastByYou", K::WasCastByYou);
+        simple("hasXCost", K::HasXCost);
+
+        // Type/group predicates
+        simple("Historic", K::Historic);
+        simple("Outlaw", K::Outlaw);
+        simple("nonOutlaw", K::Outlaw, true);
+        simple("Permanent", K::Permanent);
+        simple("nonPermanent", K::Permanent, true);
+        simple("Party", K::Party);
+        simple("hasABasicLandType", K::HasABasicLandType);
+        simple("hasANonBasicLandType", K::HasANonBasicLandType);
+
+        // Power vs toughness exact forms
+        pvt("equalPT", C::EQ);
+        pvt("powerGEtoughness", C::GE);
+        pvt("powerLEtoughness", C::LE);
+        pvt("powerEQtoughness", C::EQ);
+        pvt("powerLTtoughness", C::LT);
+        pvt("powerGTtoughness", C::GT);
+
+        // Alt cost shorthand flags
+        add("prowled", {K::AltCostKind, 0, C::EQ, 0, 0, 0, 0});
+        add("sneaked", {K::AltCostKind, 0, C::EQ, 0, 0, 0, 0});
+        add("spectacle", {K::AltCostKind, 0, C::EQ, 0, 0, 0, 0});
+        return t;
+    }();
+    return table;
+}
+
+detail::CompiledProp compileProp(const QString &rawProp,
+                                 QHash<QString, std::shared_ptr<const ValidSelector>> *nestedCache)
+{
+    using K = detail::CompiledProp::Kind;
+    using CmpOp = detail::CompiledProp::CmpOp;
+    detail::CompiledProp out;
+    bool outerNegated = false;
+    bool hadBang = false;
+    int bangCount = 0;
+    QString current = rawProp;
+
+    auto finish = [&](detail::CompiledProp cp) {
+        cp.negated = static_cast<uint8_t>((cp.negated != 0) != outerNegated);
+        cp.hadLeadingBang = static_cast<uint8_t>((cp.hadLeadingBang != 0) || hadBang);
+        return cp;
     };
-    for (const QString &raw : props) {
-        QList<PrecompiledNested> list;
-        QString prop = expandPlayerRefProp(raw);
-        for (;;) {
-            QString nested;
-            QString keyword;
-            QString who;
-            bool negated = false;
-            QString damagedSel;
-            int count = 0;
-            SharesKind sharesKind = SharesKind::None;
-            QString sharesRef;
-            if (parseIsTargetingProp(prop, nested)) {
-                add(list, isTargetingNestedText(nested));
+
+    for (int depth = 0; depth < 16; ++depth) {
+        const QString prop = expandPlayerRefProp(current);
+        if (const auto it = exactPropTable().constFind(prop); it != exactPropTable().constEnd()) {
+            const ExactPropSpec &spec = it.value();
+            out.kind = spec.kind;
+            out.subKind = spec.subKind;
+            out.cmpOp = spec.cmpOp;
+            out.negated = spec.negated;
+            out.hadLeadingBang = spec.hadLeadingBang;
+            out.greatest = spec.greatest;
+            out.value = spec.value;
+            if (spec.kind == K::AltCostKind) {
+                out.text = prop == QLatin1String("prowled")   ? QStringLiteral("Prowl")
+                           : prop == QLatin1String("sneaked") ? QStringLiteral("Sneak")
+                                                              : QStringLiteral("Spectacle");
             }
-            if (parseDamagedByProp(prop, nested)) {
-                add(list, damagedByNested(nested));
-            }
-            if (parseAttachmentProp(prop, keyword, nested)) {
-                add(list, nested);
-            }
-            if (splitControlledByProp(prop, who, negated) && splitDamagedController(who, damagedSel, count)) {
-                add(list, damagedSel);
-            }
-            if (parseSharesProp(prop, sharesKind, sharesRef, nullptr, nestedCache) &&
-                (sharesRef.startsWith(QLatin1String("Valid ")) || sharesRef.startsWith(QLatin1String("ValidExile ")))) {
-                add(list, sharesRef.section(QLatin1Char(' '), 1));
-            }
-            if (QString partner; parseCombatValidProp(prop, partner) && !isDefinedReference(partner)) {
-                add(list, partner);
-            }
-            if (prop.size() <= 1 || !prop.startsWith(QLatin1Char('!'))) {
-                break;
-            }
-            prop = expandPlayerRefProp(prop.mid(1));
+            return finish(out);
         }
-        out.append(list);
+
+        QString manaColor;
+        if (parseCanProduceManaColorProp(prop, manaColor)) {
+            out.kind = K::CanProduceManaColor;
+            const QChar letter = wubrgLetter(manaColor);
+            out.subKind = static_cast<uint8_t>((letter.isNull() ? QChar(QLatin1Char('C')) : letter).toLatin1());
+            return finish(out);
+        }
+        if (QString abilitySpec; parseHasAbilityProp(prop, abilitySpec)) {
+            out.kind = K::HasAbility;
+            const HasAbilitySpec spec = abilitySpec == QLatin1String("Activated.otherAbility")
+                                            ? HasAbilitySpec::OtherAbility
+                                        : abilitySpec == QLatin1String("Activated.Exhaust") ? HasAbilitySpec::Exhaust
+                                        : abilitySpec == QLatin1String("Activated")         ? HasAbilitySpec::Activated
+                                        : abilitySpec == QLatin1String("Activated.!hasTapCost") ? HasAbilitySpec::NonTap
+                                                                                                : HasAbilitySpec::Tap;
+            out.subKind = static_cast<uint8_t>(spec);
+            return finish(out);
+        }
+        if (QString nested; parseIsTargetingProp(prop, nested)) {
+            out.kind = K::IsTargeting;
+            if (isTargetingPlayerForm(nested)) {
+                out.isPlayerForm = 1;
+                out.subKind = static_cast<uint8_t>(PlayerSpec::parse(nested).kind);
+            } else {
+                auto extra = std::make_shared<detail::CompiledPropExtra>();
+                extra->nestedText = isTargetingNestedText(nested);
+                extra->nested = getOrParseNested(extra->nestedText, nestedCache);
+                out.extra = std::move(extra);
+            }
+            return finish(out);
+        }
+        if (QString damagedNested; parseDamagedByProp(prop, damagedNested)) {
+            out.kind = K::DamagedBy;
+            auto extra = std::make_shared<detail::CompiledPropExtra>();
+            extra->nestedText = damagedByNested(damagedNested);
+            extra->nested = getOrParseNested(extra->nestedText, nestedCache);
+            out.extra = std::move(extra);
+            return finish(out);
+        }
+        if (QString prominentType; parseMostProminentCreatureTypeProp(prop, prominentType)) {
+            out.kind = K::MostProminentCreatureType;
+            out.text = prominentType;
+            return finish(out);
+        }
+        if (QString prominentColor; parseMostProminentColorProp(prop, prominentColor)) {
+            out.kind = K::MostProminentColor;
+            out.text = prominentColor;
+            return finish(out);
+        }
+        if (prop.startsWith(QLatin1String("OwnedBy ")) || prop.startsWith(QLatin1String("!OwnedBy "))) {
+            const bool neg = prop.startsWith(QLatin1Char('!'));
+            out.kind = K::OwnedByPlayerSpec;
+            out.negated = static_cast<uint8_t>(neg);
+            auto extra = std::make_shared<detail::CompiledPropExtra>();
+            extra->playerSpec = ownerSpec(prop.mid(neg ? 9 : 8));
+            out.extra = std::move(extra);
+            return finish(out);
+        }
+        {
+            QString controlledWho;
+            bool controlledNegated = false;
+            if (parseControlledByProp(prop, controlledWho, controlledNegated, nestedCache)) {
+                out.negated = static_cast<uint8_t>(controlledNegated);
+                QString damagedSel;
+                int damagedCount = 0;
+                if (parseDamagedController(controlledWho, damagedSel, damagedCount, nestedCache)) {
+                    out.kind = K::ControlledByDamagers;
+                    out.value = damagedCount;
+                    auto extra = std::make_shared<detail::CompiledPropExtra>();
+                    extra->nestedText = damagedSel;
+                    extra->nested = getOrParseNested(damagedSel, nestedCache);
+                    out.extra = std::move(extra);
+                } else if (controlledWho == QLatin1String("Player.wasDealtCombatDamageThisTurnBySource")) {
+                    out.kind = K::ControlledByDamagedBySource;
+                } else {
+                    out.kind = K::ControlledByPlayerSpec;
+                    auto extra = std::make_shared<detail::CompiledPropExtra>();
+                    extra->playerSpec = controllerSpec(controlledWho);
+                    out.extra = std::move(extra);
+                }
+                return finish(out);
+            }
+        }
+        if (QString ccSel, ccOp; parseControllerControlsProp(prop, ccSel, ccOp, out.value)) {
+            out.kind = K::ControllerControls;
+            out.text = ccSel;
+            out.cmpOp = ccOp.isEmpty() ? CmpOp::GE : cmpOpFromString(ccOp);
+            return finish(out);
+        }
+        {
+            QString enteredUnderWho;
+            bool enteredUnderNegated = false;
+            if (parseEnteredUnderProp(prop, enteredUnderWho, enteredUnderNegated)) {
+                out.kind = K::EnteredUnderPlayerSpec;
+                out.negated = static_cast<uint8_t>(enteredUnderNegated);
+                auto extra = std::make_shared<detail::CompiledPropExtra>();
+                extra->playerSpec = PlayerSpec::parse(enteredUnderWho);
+                out.extra = std::move(extra);
+                return finish(out);
+            }
+        }
+        {
+            QString from;
+            bool enteredNegated = false;
+            if (parseEnteredProp(prop, from, enteredNegated)) {
+                out.kind = K::EnteredThisTurn;
+                out.text = from;
+                out.negated = static_cast<uint8_t>(enteredNegated);
+                return finish(out);
+            }
+        }
+        if (prop.startsWith(QLatin1String("countersReceivedThisTurn_"))) {
+            QString op;
+            QString kind;
+            int number = 0;
+            if (parseCountersReceivedProp(prop, op, number, kind)) {
+                out.kind = K::CountersReceived;
+                out.cmpOp = cmpOpFromString(op);
+                out.value = number;
+                out.text = kind;
+            } else {
+                out.kind = K::Unknown;
+            }
+            return finish(out);
+        }
+        if (QString chosenMode; parseChosenModeProp(prop, chosenMode)) {
+            out.kind = K::ChosenMode;
+            out.text = chosenMode;
+            return finish(out);
+        }
+        if (const QString hostWord = attachedToWord(prop); !hostWord.isEmpty()) {
+            out.kind = K::AttachedToType;
+            if (hostWord == QLatin1String("Permanent") || hostWord == QLatin1String("Card")) {
+                out.value = 1;
+            } else {
+                out.text = hostWord;
+            }
+            return finish(out);
+        }
+        if (QString attachKeyword, attachNested; parseAttachmentProp(prop, attachKeyword, attachNested)) {
+            if (attachKeyword == QLatin1String("AttachedTo")) {
+                out.kind = K::AttachedToSelector;
+                const PlayerHostKind hostKind = playerHostKindOf(attachNested);
+                if (hostKind != PlayerHostKind::None) {
+                    out.subKind = static_cast<uint8_t>(hostKind);
+                } else {
+                    auto extra = std::make_shared<detail::CompiledPropExtra>();
+                    extra->nestedText = attachNested;
+                    extra->nested = getOrParseNested(attachNested, nestedCache);
+                    out.extra = std::move(extra);
+                }
+            } else {
+                out.kind = K::AttachedCards;
+                const AttachKind kind = attachKeyword == QLatin1String("EnchantedBy")           ? AttachKind::Aura
+                                        : attachKeyword.startsWith(QLatin1String("EquippedBy")) ? AttachKind::Equipment
+                                        : attachKeyword == QLatin1String("FortifiedBy") ? AttachKind::Fortification
+                                                                                        : AttachKind::Any;
+                out.subKind = static_cast<uint8_t>(kind);
+                auto extra = std::make_shared<detail::CompiledPropExtra>();
+                extra->nestedText = attachNested;
+                extra->nested = getOrParseNested(attachNested, nestedCache);
+                out.extra = std::move(extra);
+            }
+            return finish(out);
+        }
+        if (QString op; parseAttackedThisCombatCount(prop, op, out.value)) {
+            out.kind = K::AttackedThisCombatCount;
+            out.cmpOp = cmpOpFromString(op);
+            return finish(out);
+        }
+        {
+            QString attackingWho;
+            bool attackingNegated = false;
+            if (parseAttackingPlayerProp(prop, attackingWho, attackingNegated)) {
+                out.kind = K::AttackingPlayer;
+                out.negated = static_cast<uint8_t>(attackingNegated);
+                auto extra = std::make_shared<detail::CompiledPropExtra>();
+                extra->playerSpec = PlayerSpec::parse(attackingWho);
+                out.extra = std::move(extra);
+                return finish(out);
+            }
+        }
+        if (QString partner; parseCombatValidProp(prop, partner)) {
+            out.kind = K::BlockPartners;
+            const BlockPartnerKind kind =
+                prop.startsWith(QLatin1String("blockingValid"))          ? BlockPartnerKind::BlockingNow
+                : prop.startsWith(QLatin1String("blockedValidThisTurn")) ? BlockPartnerKind::BlockedValidThisTurn
+                                                                         : BlockPartnerKind::BlockedByValidThisTurn;
+            out.subKind = static_cast<uint8_t>(kind);
+            if (isDefinedReference(partner)) {
+                out.value = partner == QLatin1String("ParentTarget") ? BlockPartnerRefParentTarget
+                            : partner == QLatin1String("Targeted")   ? BlockPartnerRefTargeted
+                                                                     : BlockPartnerRefOtherDefined;
+            } else {
+                out.value = BlockPartnerRefSelector;
+                auto extra = std::make_shared<detail::CompiledPropExtra>();
+                extra->nestedText = partner;
+                extra->nested = getOrParseNested(partner, nestedCache);
+                out.extra = std::move(extra);
+            }
+            return finish(out);
+        }
+        {
+            int fact = 0;
+            int atLeast = 0;
+            if (parseManaFromProp(prop, fact, atLeast)) {
+                out.kind = K::ManaFrom;
+                out.subKind = static_cast<uint8_t>(fact);
+                out.value = atLeast;
+                return finish(out);
+            }
+        }
+        if (const QString altKind = altCostKindWord(prop); !altKind.isEmpty()) {
+            out.kind = K::AltCostKind;
+            out.text = altKind;
+            return finish(out);
+        }
+        if (parseTopGraveyardDepthProp(prop, out.value)) {
+            out.kind = K::TopGraveyardDepth;
+            return finish(out);
+        }
+        if (QString edgeZone, edgeType; parseEdgeTypeProp(prop, edgeZone, edgeType)) {
+            out.kind = K::ZoneEdgeType;
+            out.isLibrary = static_cast<uint8_t>(edgeZone.endsWith(QLatin1String("Library")));
+            out.isTop = static_cast<uint8_t>(edgeZone.startsWith(QLatin1String("Top")));
+            out.text = edgeType;
+            return finish(out);
+        }
+        if (parseKickedCountProp(prop, out.value)) {
+            out.kind = K::KickedCount;
+            return finish(out);
+        }
+        if (parseManaCostProp(prop, out.value)) {
+            out.kind = K::ManaCostExactGeneric;
+            return finish(out);
+        }
+        if (QString manaOp; parseManaSpentProp(prop, manaOp, out.value)) {
+            out.kind = K::ManaSpent;
+            out.cmpOp = cmpOpFromString(manaOp);
+            return finish(out);
+        }
+        {
+            ColorKind colorKind = ColorKind::HasColor;
+            QString colorName;
+            if (compileColorProp(prop, colorKind, colorName)) {
+                out.kind = K::Color;
+                out.subKind = static_cast<uint8_t>(colorKind);
+                out.text = colorName;
+                return finish(out);
+            }
+        }
+        {
+            QString stat;
+            QString numOp;
+            QString rhsStat;
+            bool isX = false;
+            int number = 0;
+            if (parseNumeric(prop, stat, numOp, number, isX, true, true, true, nullptr, &rhsStat)) {
+                out.kind = K::Numeric;
+                out.stat = statKindFromString(stat);
+                out.rhsStat = rhsStat.isEmpty() ? detail::CompiledProp::StatKind::None : statKindFromString(rhsStat);
+                int modulus = 0;
+                int remainder = 0;
+                out.cmpOp = cmpOpFromString(numOp, &modulus, &remainder);
+                out.isX = static_cast<uint8_t>(isX);
+                out.value = out.cmpOp == CmpOp::Modulo ? modulus : number;
+                out.value2 = remainder;
+                return finish(out);
+            }
+        }
+        {
+            QString keyword;
+            bool flag = false;
+            if (parseKeywordProp(prop, keyword, flag)) {
+                out.kind = K::Keyword;
+                out.text = keyword;
+                out.negated = static_cast<uint8_t>(flag);
+                return finish(out);
+            }
+        }
+        {
+            QString op;
+            QString kind;
+            QString counterVar;
+            int number = 0;
+            if (parseCounterProp(prop, op, number, kind, true, true, &counterVar)) {
+                out.kind = K::Counter;
+                out.cmpOp = cmpOpFromString(op);
+                out.value = number;
+                out.text = kind;
+                out.isX = static_cast<uint8_t>(!counterVar.isEmpty());
+                return finish(out);
+            }
+        }
+        if (typeProps().contains(prop) || subtypeProps().contains(prop)) {
+            out.kind = K::TypeWord;
+            out.text = prop;
+            return finish(out);
+        }
+        if (prop.startsWith(QLatin1String("non")) &&
+            (typeProps().contains(prop.mid(3)) || subtypeProps().contains(prop.mid(3)))) {
+            out.kind = K::TypeWord;
+            out.text = prop.mid(3);
+            out.negated = 1;
+            return finish(out);
+        }
+        if (QString name; parseNamedProp(prop, name)) {
+            out.kind = K::Named;
+            out.text = name;
+            return finish(out);
+        }
+        if (const TriggerObject object = triggerObjectOf(prop); object != TriggerObject::None) {
+            out.kind = K::TriggerObject;
+            out.subKind = static_cast<uint8_t>(object);
+            return finish(out);
+        }
+        {
+            SharesKind sk = SharesKind::None;
+            QString sref;
+            if (parseSharesProp(prop, sk, sref, nestedCache)) {
+                out.kind = K::Shares;
+                out.subKind = static_cast<uint8_t>(sk);
+                const SharesRefKind refKind = sharesRefKindFromString(sref);
+                out.value = static_cast<int>(refKind);
+                out.text = sref;
+                if (refKind == SharesRefKind::ValidSelector) {
+                    out.isValidShareRef = static_cast<uint8_t>(bangCount <= 1);
+                    auto extra = std::make_shared<detail::CompiledPropExtra>();
+                    extra->nestedText = sref.section(QLatin1Char(' '), 1);
+                    extra->nested = getOrParseNested(extra->nestedText, nestedCache);
+                    out.extra = std::move(extra);
+                }
+                return finish(out);
+            }
+        }
+        if (prop.size() > 1 && prop.startsWith(QLatin1Char('!'))) {
+            outerNegated = !outerNegated;
+            hadBang = true;
+            ++bangCount;
+            current = prop.mid(1);
+            continue;
+        }
+        out.kind = K::Unknown;
+        return finish(out);
+    }
+    out.kind = K::Unknown;
+    return finish(out);
+}
+
+QList<detail::CompiledProp> compileTermProps(const QStringList &props,
+                                             QHash<QString, std::shared_ptr<const ValidSelector>> *nestedCache)
+{
+    QList<detail::CompiledProp> out;
+    out.reserve(props.size());
+    for (const QString &raw : props) {
+        out.append(compileProp(raw, nestedCache));
     }
     return out;
 }
+
 } // namespace
 
 QStringList ValidSelector::precompiledNestedTexts() const
 {
     QStringList out;
     for (const Term &term : alternatives) {
-        for (const QList<PrecompiledNested> &list : term.nested) {
-            for (const PrecompiledNested &n : list) {
-                out.append(n.text);
+        for (const detail::CompiledProp &prop : term.compiledProps) {
+            if (prop.extra && prop.extra->nested) {
+                out.append(prop.extra->nestedText);
             }
         }
     }
@@ -3145,7 +4053,13 @@ ValidSelector ValidSelector::withoutPrecompiledNested() const
 {
     ValidSelector copy = *this;
     for (Term &term : copy.alternatives) {
-        term.nested.clear();
+        for (detail::CompiledProp &prop : term.compiledProps) {
+            if (prop.extra && prop.extra->nested) {
+                auto stripped = std::make_shared<detail::CompiledPropExtra>(*prop.extra);
+                stripped->nested.reset();
+                prop.extra = std::move(stripped);
+            }
+        }
     }
     return copy;
 }
@@ -3223,6 +4137,30 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
     };
     ValidSelector selector;
     selector.source = text.trimmed();
+    bool firstRequired = true;
+    auto updateRequired = [&](const QString &base, const QStringList &termProps) {
+        QStringList words;
+        const auto add = [&words](const QString &word) {
+            // `!Wall` and `nonWall` exclude a type, `Any` requires nothing; neither is a requirement.
+            if (word.isEmpty() || word.startsWith(QLatin1Char('!')) || word.startsWith(QLatin1String("non")) ||
+                word == QLatin1String("Any")) {
+                return;
+            }
+            if (!words.contains(word)) {
+                words.append(word);
+            }
+        };
+        add(base);
+        for (const QString &word : termProps) {
+            add(word);
+        }
+        if (firstRequired) {
+            selector.required = words;
+            firstRequired = false;
+        } else {
+            selector.required.removeIf([&words](const QString &word) { return !words.contains(word); });
+        }
+    };
     // `\,` is a comma inside a card name (`namedToothy\, Imaginary Friend`); it is kept as kEscapedComma until the
     // name is read, so it does not split the alternatives.
     QString unsplit = text.trimmed().replace(QStringLiteral("\\,"), QString(kEscapedComma));
@@ -3232,6 +4170,7 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
     for (const QString &alternative : unsplit.split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
         Term term;
+        QStringList termProps;
         // An attachment property with no base reads as `Card.<prop>`: it implies a card, and its nested selector
         // may itself contain dots (`EnchantedBy Aura.YouCtrl`), so it is taken whole before the base split.
         QString who;
@@ -3294,11 +4233,11 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
         if (wholeProp) {
             // `OwnedBy <spec>` / `ControlledBy <spec>` / `EnteredUnder <spec>` / `named<name>` / `attacking <spec>`
             // or a bare keyword test with no base reads as `Card.<prop>`.
-            term.props = {part};
+            termProps = {part};
         } else if (!plusParts.isEmpty()) {
-            term.props = plusParts.mid(1);
+            termProps = plusParts.mid(1);
         } else if (dot >= 0) {
-            term.props = splitPropsKeepingValidRefs(part.mid(dot + 1));
+            termProps = splitPropsKeepingValidRefs(part.mid(dot + 1));
         }
         // Forge's `<reference>.<attr>` words compare the candidate with the reference card:
         // `Remembered.sameName` is "shares a name with a remembered card", `Triggered.sameName` is "shares a name with
@@ -3306,24 +4245,24 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
         // reference, not the candidate, so it is dropped. Other properties stay on the candidate.
         // Tectonic Instability: `TriggeredCard.sharesControllerWith` is "controlled by the trigger card's controller".
         if (!term.stackAbility && term.base == QLatin1String("TriggeredCard") &&
-            term.props.contains(QStringLiteral("sharesControllerWith"))) {
+            termProps.contains(QStringLiteral("sharesControllerWith"))) {
             QStringList props;
-            for (const QString &prop : std::as_const(term.props)) {
+            for (const QString &prop : std::as_const(termProps)) {
                 props.append(prop == QLatin1String("sharesControllerWith")
                                  ? QStringLiteral("ControlledBy TriggeredCardController")
                                  : prop);
             }
             term.base = QStringLiteral("Card");
-            term.props = props;
+            termProps = props;
         }
         if (!term.stackAbility &&
             (term.base == QLatin1String("Remembered") || term.base == QLatin1String("Triggered")) &&
-            !term.props.isEmpty()) {
+            !termProps.isEmpty()) {
             const QString ref = term.base == QLatin1String("Remembered") ? QStringLiteral("Remembered")
                                                                          : QStringLiteral("TriggeredCard");
             QStringList props;
             bool rewritten = false;
-            for (const QString &prop : std::as_const(term.props)) {
+            for (const QString &prop : std::as_const(termProps)) {
                 if (prop == QLatin1String("sameName")) {
                     props.append(QStringLiteral("sharesNameWith ") + ref);
                     rewritten = true;
@@ -3344,16 +4283,16 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
             }
             if (rewritten) {
                 term.base = QStringLiteral("Card");
-                term.props = props;
+                termProps = props;
             }
         }
         // `TargetedCard.sameName` / `Targeted.sameName` compare the candidate's name with the effect's target.
         if (!term.stackAbility &&
             (term.base == QLatin1String("Targeted") || term.base == QLatin1String("TargetedCard")) &&
-            !term.props.isEmpty()) {
+            !termProps.isEmpty()) {
             QStringList props;
             bool rewritten = false;
-            for (const QString &prop : std::as_const(term.props)) {
+            for (const QString &prop : std::as_const(termProps)) {
                 if (prop == QLatin1String("sameName")) {
                     props.append(QStringLiteral("sharesNameWith Targeted"));
                     rewritten = true;
@@ -3363,7 +4302,7 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
             }
             if (rewritten) {
                 term.base = QStringLiteral("Card");
-                term.props = props;
+                termProps = props;
             }
         }
         // A `Remembered` base is the remembered cards of this resolve, narrowed by its properties
@@ -3375,7 +4314,8 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
         // once, so the reason says which property was meant and not only the base.
         if (isPlayerBase(term.base)) {
             selector.unsupported.append(part);
-            term.nested = compileNestedProps(term.props, &nestedCache);
+            term.compiledProps = compileTermProps(termProps, &nestedCache);
+            updateRequired(term.base, termProps);
             selector.alternatives.append(term);
             continue;
         }
@@ -3446,21 +4386,20 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
                    parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||
                    parseCanProduceManaColorProp(p, manaColor) || parseHasAbilityProp(p, abilitySpec) ||
                    p == QLatin1String("hasManaAbility") || p == QLatin1String("canProduceSameManaTypeWith") ||
-                   parseEnteredProp(p, ef, f) || parseNamedProp(p, named) ||
-                   parseSharesProp(p, sk, sref, nullptr, &nestedCache);
+                   parseEnteredProp(p, ef, f) || parseNamedProp(p, named) || parseSharesProp(p, sk, sref, &nestedCache);
         };
         // `CastSa Spell.<prop>`: the card was cast as a spell; its properties are the cast record's, read as Card's.
-        if (term.base == QLatin1String("CastSa Spell") && !term.props.isEmpty()) {
+        if (term.base == QLatin1String("CastSa Spell") && !termProps.isEmpty()) {
             term.base = QStringLiteral("Card");
         }
         // A bare property with no base is a property of the card itself (`harnessed`, `!ChosenCard`): read it as
-        // `Card.<prop>` so the generic `!` reader and matchProp handle it. A type word of the type table keeps its
-        // base meaning; a shape-only word (`FullyUnlocked`) is a property when the lists above know it.
-        if (term.props.isEmpty() && term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) &&
+        // `Card.<prop>` so the generic `!` reader and matchCompiledProp handle it. A type word of the type table
+        // keeps its base meaning; a shape-only word (`FullyUnlocked`) is a property when the lists above know it.
+        if (termProps.isEmpty() && term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) &&
             !isAnyBase(term.base) && !term.stackAbility && !isSpellBase(term.base) && !memoryBase &&
             !typeProps().contains(term.base) && !subtypeProps().contains(term.base) &&
             (known(term.base, true) || (term.base.startsWith(QLatin1Char('!')) && known(term.base.mid(1), true)))) {
-            term.props = {term.base};
+            termProps = {term.base};
             term.base = QStringLiteral("Card");
         }
         if (term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) && !isAnyBase(term.base) &&
@@ -3472,7 +4411,7 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
         // itself, so it is never split.
         {
             QStringList expanded;
-            for (const QString &raw : std::as_const(term.props)) {
+            for (const QString &raw : std::as_const(termProps)) {
                 // `CastSa Spell.<prop>`: a property of the spell the card was cast as (`Card.CastSa Spell.Mayhem`).
                 // The cast record keeps the same facts on the card, so the inner property is read as itself.
                 QString prop = raw;
@@ -3493,9 +4432,9 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
                 }
                 expanded.append(prop);
             }
-            term.props = expanded;
+            termProps = expanded;
         }
-        for (const QString &prop : term.props) {
+        for (const QString &prop : std::as_const(termProps)) {
             QString stat;
             bool isX = false;
             int number = 0;
@@ -3595,7 +4534,8 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
                 selector.unsupported.append(prop);
             }
         }
-        term.nested = compileNestedProps(term.props, &nestedCache);
+        term.compiledProps = compileTermProps(termProps, &nestedCache);
+        updateRequired(term.base, termProps);
         selector.alternatives.append(term);
     }
     return selector;
@@ -3627,43 +4567,29 @@ QStringList ValidSelector::keywordsRead() const
 {
     QStringList names;
     for (const Term &term : alternatives) {
-        for (const QString &prop : term.props) {
-            QString keyword;
-            bool negated = false;
-            if (parseKeywordProp(prop, keyword, negated) && !names.contains(keyword)) {
-                names.append(keyword);
+        for (const detail::CompiledProp &prop : term.compiledProps) {
+            if (prop.kind == detail::CompiledProp::Kind::Keyword && !prop.hadLeadingBang &&
+                !names.contains(prop.text)) {
+                names.append(prop.text);
             }
         }
     }
     return names;
 }
 
-static Match matchProp(const QString &prop,
-                       const CardFacts &card,
-                       const std::optional<int> &boundX,
-                       const QList<PrecompiledNested> *pre = nullptr);
-// The rest of matchProp's chain, split off so MSVC's block-nesting limit (C1061) stays clear.
-static Match matchPropRest(const QString &prop,
-                           const CardFacts &card,
-                           const std::optional<int> &boundX,
-                           const QList<PrecompiledNested> *pre);
+static Match
+matchCompiledProp(const detail::CompiledProp &prop, const CardFacts &card, const std::optional<int> &boundX);
 
 /// greatestPower[ControlledBy<Who>] / leastPower[ControlledBy<Who>]: the card's power is the greatest (least) of
 /// the compared set. The set is the board's creatures (Forge filters CREATURES); a ControlledBy qualifier keeps
 /// those of the named players and, like Forge, requires the card itself to be one of them. Ties all match: only a
 /// strictly greater (smaller) power fails.
-Match powerExtremeProp(const QString &prop, const CardFacts &card, bool greatest)
+Match powerExtremeProp(ExtremeQualifier qualifier, const CardFacts &card, bool greatest)
 {
-    const QString prefix = greatest ? QStringLiteral("greatestPower") : QStringLiteral("leastPower");
-    static const QString by = QStringLiteral("ControlledBy");
-    const QString qualifier = prop.mid(prefix.size());
-    if (!qualifier.isEmpty() && !qualifier.startsWith(by)) {
-        return Match::Unknown; // not a form this reader knows
-    }
     if (!card.powerKnown) {
         return Match::Unknown;
     }
-    if (qualifier.isEmpty()) {
+    if (qualifier == ExtremeQualifier::None) {
         const int extreme = greatest ? card.powerExtremes.allMax : card.powerExtremes.allMin;
         if (greatest ? card.power < extreme : card.power > extreme) {
             return Match::No; // a greater (smaller) creature was read, whatever else is unknown
@@ -3681,59 +4607,68 @@ Match powerExtremeProp(const QString &prop, const CardFacts &card, bool greatest
         card.onStackZone) {
         return Match::No; // the compared set holds creatures on the battlefield
     }
-    const QString who = qualifier.mid(by.size());
     int controller = card.controllerId;
-    if (who == QLatin1String("You")) {
-        const int you =
-            card.sourceControllerId >= 0 ? card.sourceControllerId : (card.youControl ? card.controllerId : -1);
-        if (you < 0 || controller != you) {
-            return Match::No;
+    switch (qualifier) {
+        case ExtremeQualifier::You: {
+            const int you =
+                card.sourceControllerId >= 0 ? card.sourceControllerId : (card.youControl ? card.controllerId : -1);
+            if (you < 0 || controller != you) {
+                return Match::No;
+            }
+            controller = you;
+            break;
         }
-        controller = you;
-    } else if (who == QLatin1String("CardController")) {
-        if (controller < 0 || card.sourceControllerId < 0) {
+        case ExtremeQualifier::CardController:
+            if (controller < 0 || card.sourceControllerId < 0) {
+                return Match::Unknown;
+            }
+            if (controller != card.sourceControllerId) {
+                return Match::No;
+            }
+            break;
+        case ExtremeQualifier::Targeted:
+            if (!card.targetPlayerKnown) {
+                return Match::Unknown;
+            }
+            if (!card.controlledByTarget) {
+                return Match::No;
+            }
+            break;
+        case ExtremeQualifier::Remembered:
+            if (!card.rememberedPlayerKnown) {
+                return Match::Unknown;
+            }
+            if (!card.controlledByRememberedPlayer) {
+                return Match::No;
+            }
+            break;
+        case ExtremeQualifier::TriggeredPlayer:
+            if (!card.triggeredPlayerKnown) {
+                return Match::Unknown;
+            }
+            if (!card.controlledByTriggeredPlayer) {
+                return Match::No;
+            }
+            break;
+        case ExtremeQualifier::TriggeredTarget:
+            if (!card.triggeredTargetKnown) {
+                return Match::Unknown;
+            }
+            if (!card.controlledByTriggeredTarget) {
+                return Match::No;
+            }
+            break;
+        case ExtremeQualifier::TriggeredDefendingPlayer:
+            if (!card.triggeredDefenderKnown) {
+                return Match::Unknown;
+            }
+            if (!card.controlledByTriggeredDefender) {
+                return Match::No;
+            }
+            break;
+        case ExtremeQualifier::None:
+        case ExtremeQualifier::Opponent:
             return Match::Unknown;
-        }
-        if (controller != card.sourceControllerId) {
-            return Match::No;
-        }
-    } else if (who == QLatin1String("Targeted")) {
-        if (!card.targetPlayerKnown) {
-            return Match::Unknown;
-        }
-        if (!card.controlledByTarget) {
-            return Match::No;
-        }
-    } else if (who == QLatin1String("Remembered")) {
-        if (!card.rememberedPlayerKnown) {
-            return Match::Unknown;
-        }
-        if (!card.controlledByRememberedPlayer) {
-            return Match::No;
-        }
-    } else if (who == QLatin1String("TriggeredPlayer")) {
-        if (!card.triggeredPlayerKnown) {
-            return Match::Unknown;
-        }
-        if (!card.controlledByTriggeredPlayer) {
-            return Match::No;
-        }
-    } else if (who == QLatin1String("TriggeredTarget")) {
-        if (!card.triggeredTargetKnown) {
-            return Match::Unknown;
-        }
-        if (!card.controlledByTriggeredTarget) {
-            return Match::No;
-        }
-    } else if (who == QLatin1String("TriggeredDefendingPlayer")) {
-        if (!card.triggeredDefenderKnown) {
-            return Match::Unknown;
-        }
-        if (!card.controlledByTriggeredDefender) {
-            return Match::No;
-        }
-    } else {
-        return Match::Unknown;
     }
     if (controller < 0) {
         return Match::Unknown;
@@ -3812,18 +4747,12 @@ Match mostProminentCreatureTypeMatch(const QString &type, const CardFacts &card)
 
 /// leastToughness[ControlledBy<Who>] / greatestToughness[ControlledBy<Who>]: the toughness twin of
 /// powerExtremeProp over the same board read (a card's P/T is read together).
-Match toughnessExtremeProp(const QString &prop, const CardFacts &card, bool greatest)
+Match toughnessExtremeProp(ExtremeQualifier qualifier, const CardFacts &card, bool greatest)
 {
-    const QString prefix = greatest ? QStringLiteral("greatestToughness") : QStringLiteral("leastToughness");
-    static const QString by = QStringLiteral("ControlledBy");
-    const QString qualifier = prop.mid(prefix.size());
-    if (!qualifier.isEmpty() && !qualifier.startsWith(by)) {
-        return Match::Unknown; // not a form this reader knows
-    }
     if (!card.powerKnown) {
         return Match::Unknown;
     }
-    if (qualifier.isEmpty()) {
+    if (qualifier == ExtremeQualifier::None) {
         const int extreme = greatest ? card.powerExtremes.allMaxToughness : card.powerExtremes.allMinToughness;
         if (greatest ? card.toughness < extreme : card.toughness > extreme) {
             return Match::No; // a greater (smaller) creature was read, whatever else is unknown
@@ -3840,59 +4769,68 @@ Match toughnessExtremeProp(const QString &prop, const CardFacts &card, bool grea
         card.onStackZone) {
         return Match::No; // the compared set holds creatures on the battlefield
     }
-    const QString who = qualifier.mid(by.size());
     int controller = card.controllerId;
-    if (who == QLatin1String("You")) {
-        const int you =
-            card.sourceControllerId >= 0 ? card.sourceControllerId : (card.youControl ? card.controllerId : -1);
-        if (you < 0 || controller != you) {
-            return Match::No;
+    switch (qualifier) {
+        case ExtremeQualifier::You: {
+            const int you =
+                card.sourceControllerId >= 0 ? card.sourceControllerId : (card.youControl ? card.controllerId : -1);
+            if (you < 0 || controller != you) {
+                return Match::No;
+            }
+            controller = you;
+            break;
         }
-        controller = you;
-    } else if (who == QLatin1String("Opponent")) {
-        if (!card.youControlKnown) {
+        case ExtremeQualifier::Opponent:
+            if (!card.youControlKnown) {
+                return Match::Unknown;
+            }
+            if (card.youControl) {
+                return Match::No;
+            }
+            break;
+        case ExtremeQualifier::CardController:
+            if (controller < 0 || card.sourceControllerId < 0) {
+                return Match::Unknown;
+            }
+            if (controller != card.sourceControllerId) {
+                return Match::No;
+            }
+            break;
+        case ExtremeQualifier::Targeted:
+            if (!card.targetPlayerKnown) {
+                return Match::Unknown;
+            }
+            if (!card.controlledByTarget) {
+                return Match::No;
+            }
+            break;
+        case ExtremeQualifier::Remembered:
+            if (!card.rememberedPlayerKnown) {
+                return Match::Unknown;
+            }
+            if (!card.controlledByRememberedPlayer) {
+                return Match::No;
+            }
+            break;
+        case ExtremeQualifier::TriggeredPlayer:
+            if (!card.triggeredPlayerKnown) {
+                return Match::Unknown;
+            }
+            if (!card.controlledByTriggeredPlayer) {
+                return Match::No;
+            }
+            break;
+        case ExtremeQualifier::TriggeredDefendingPlayer:
+            if (!card.triggeredDefenderKnown) {
+                return Match::Unknown;
+            }
+            if (!card.controlledByTriggeredDefender) {
+                return Match::No;
+            }
+            break;
+        case ExtremeQualifier::None:
+        case ExtremeQualifier::TriggeredTarget:
             return Match::Unknown;
-        }
-        if (card.youControl) {
-            return Match::No;
-        }
-    } else if (who == QLatin1String("CardController")) {
-        if (controller < 0 || card.sourceControllerId < 0) {
-            return Match::Unknown;
-        }
-        if (controller != card.sourceControllerId) {
-            return Match::No;
-        }
-    } else if (who == QLatin1String("Targeted")) {
-        if (!card.targetPlayerKnown) {
-            return Match::Unknown;
-        }
-        if (!card.controlledByTarget) {
-            return Match::No;
-        }
-    } else if (who == QLatin1String("Remembered")) {
-        if (!card.rememberedPlayerKnown) {
-            return Match::Unknown;
-        }
-        if (!card.controlledByRememberedPlayer) {
-            return Match::No;
-        }
-    } else if (who == QLatin1String("TriggeredPlayer")) {
-        if (!card.triggeredPlayerKnown) {
-            return Match::Unknown;
-        }
-        if (!card.controlledByTriggeredPlayer) {
-            return Match::No;
-        }
-    } else if (who == QLatin1String("TriggeredDefendingPlayer")) {
-        if (!card.triggeredDefenderKnown) {
-            return Match::Unknown;
-        }
-        if (!card.controlledByTriggeredDefender) {
-            return Match::No;
-        }
-    } else {
-        return Match::Unknown;
     }
     if (controller < 0) {
         return Match::Unknown;
@@ -4002,12 +4940,11 @@ Match greatestRememberedCMCMatch(const CardFacts &card)
 /// `attacking <player spec>`: the attacker is attacking a player (or a permanent a player controls) the
 /// spec names. The defender and the players OwnedBy knows are the ids read; a player the facts don't name is
 /// Unknown, never No.
-Match attackingPlayerMatch(const QString &who, const CardFacts &card)
+Match attackingPlayerMatch(const PlayerSpec &spec, const CardFacts &card)
 {
     if (!card.attacking) {
         return Match::No; // no attack, no defender
     }
-    const PlayerSpec spec = PlayerSpec::parse(who);
     auto single = [&card](int id) -> Match {
         if (!card.combat.attackingDefenderKnown || id < 0) {
             return Match::Unknown;
@@ -4109,40 +5046,34 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
                  : term.base == QLatin1String("Permanent") ? hasPermanentType(card)
                                                            : hasType(card, term.base);
     }
-    for (qsizetype i = 0; i < term.props.size(); ++i) {
-        const QList<PrecompiledNested> *pre =
-            i < term.nested.size() && !term.nested.at(i).isEmpty() ? &term.nested.at(i) : nullptr;
-        result = both(result, matchProp(term.props.at(i), card, boundX, pre));
+    for (const detail::CompiledProp &prop : term.compiledProps) {
+        // Keep evaluating every property so boardReadMissCount() stays accurate for KeepableRead.
+        result = both(result, matchCompiledProp(prop, card, boundX));
     }
     return result;
 }
 
-/// The letter a colour word stands for in CardFacts::producedMana (WUBRGC order; C is
-/// colourless).
-QChar manaLetter(const QString &color)
-{
-    const QChar letter = wubrgLetter(color);
-    return letter.isNull() ? QChar(QLatin1Char('C')) : letter;
-}
-
 /// `hasAbility Activated[.hasTapCost]` from the card's facts. A found ability is
 /// certain; a No needs the whole list.
-Match matchHasAbility(const QString &spec, const CardFacts &card)
+Match matchHasAbility(HasAbilitySpec spec, const CardFacts &card)
 {
-    if (spec == QLatin1String("Activated.otherAbility")) {
-        return card.hasOtherActivatedAbility ? Match::Yes : card.activatedAbilitiesKnown ? Match::No : Match::Unknown;
+    switch (spec) {
+        case HasAbilitySpec::OtherAbility:
+            return card.hasOtherActivatedAbility  ? Match::Yes
+                   : card.activatedAbilitiesKnown ? Match::No
+                                                  : Match::Unknown;
+        case HasAbilitySpec::Exhaust:
+            return card.hasExhaustAbility ? Match::Yes : card.activatedAbilitiesKnown ? Match::No : Match::Unknown;
+        case HasAbilitySpec::Activated:
+            return card.hasActivatedAbility ? Match::Yes : card.activatedAbilitiesKnown ? Match::No : Match::Unknown;
+        case HasAbilitySpec::NonTap:
+            return card.hasNonTapActivatedAbility ? Match::Yes
+                   : card.activatedAbilitiesKnown ? Match::No
+                                                  : Match::Unknown;
+        case HasAbilitySpec::Tap:
+            return card.hasTapAbility ? Match::Yes : card.activatedAbilitiesKnown ? Match::No : Match::Unknown;
     }
-    if (spec == QLatin1String("Activated.Exhaust")) {
-        return card.hasExhaustAbility ? Match::Yes : card.activatedAbilitiesKnown ? Match::No : Match::Unknown;
-    }
-    if (spec == QLatin1String("Activated")) {
-        return card.hasActivatedAbility ? Match::Yes : card.activatedAbilitiesKnown ? Match::No : Match::Unknown;
-    }
-    // hasTapCost / !hasTapCost each ask for one kind of activated ability: a card with both kinds answers Yes to
-    // both, and a card with no activated ability answers No to both.
-    const bool holds =
-        spec == QLatin1String("Activated.!hasTapCost") ? card.hasNonTapActivatedAbility : card.hasTapAbility;
-    return holds ? Match::Yes : card.activatedAbilitiesKnown ? Match::No : Match::Unknown;
+    return Match::Unknown;
 }
 
 /// `canProduceSameManaTypeWith`: the card can produce one of the mana types the source card can (Forge's
@@ -4160,87 +5091,194 @@ Match matchCanProduceSameManaTypeWith(const CardFacts &card)
     return card.producedManaKnown && card.sourceProducedManaKnown ? Match::No : Match::Unknown;
 }
 
-/// The mana-ability predicates (hasManaAbility, canProduceManaColor <colour>,
-/// hasAbility Activated[.hasTapCost], canProduceSameManaTypeWith), or nothing when @p prop is another property.
-/// Kept out of the main chain: MSVC's block-nesting limit is already reached there.
-std::optional<Match> matchManaAbilityProp(const QString &prop, const CardFacts &card)
+bool readNumericStat(detail::CompiledProp::StatKind kind, const CardFacts &card, int &out)
 {
-    if (prop == QLatin1String("hasManaAbility")) {
-        // A printed mana ability is certain; a No needs the whole picture.
-        return card.hasManaAbility ? Match::Yes : card.manaFactsKnown ? Match::No : Match::Unknown;
+    using StatKind = detail::CompiledProp::StatKind;
+    switch (kind) {
+        case StatKind::Cmc:
+            out = card.cmc;
+            return card.cmcKnown;
+        case StatKind::Power:
+            out = card.power;
+            return card.powerKnown;
+        case StatKind::Toughness:
+            out = card.toughness;
+            return card.powerKnown;
+        case StatKind::BasePower:
+            out = card.basePower;
+            return card.basePowerKnown;
+        case StatKind::BaseToughness:
+            out = card.baseToughness;
+            return card.basePowerKnown;
+        case StatKind::BaseLoyalty:
+            out = card.baseLoyalty;
+            return card.baseLoyaltyKnown;
+        case StatKind::TotalPT:
+            out = card.power + card.toughness;
+            return card.powerKnown;
+        case StatKind::NumColors:
+            out = static_cast<int>(card.colors.size());
+            return card.colorsKnown;
+        case StatKind::NumTypes:
+            out = countCardTypes(card.types);
+            return card.typesKnown;
+        case StatKind::None:
+            break;
     }
-    if (QString manaColor; parseCanProduceManaColorProp(prop, manaColor)) {
-        // A listed type is certain even when the list may be short; an absent one needs the full picture.
-        return card.producedMana.contains(manaLetter(manaColor)) ? Match::Yes
-               : !card.producedManaKnown                         ? Match::Unknown
-                                                                 : Match::No;
-    }
-    if (QString abilitySpec; parseHasAbilityProp(prop, abilitySpec)) {
-        return matchHasAbility(abilitySpec, card);
-    }
-    if (prop == QLatin1String("canProduceSameManaTypeWith")) {
-        return matchCanProduceSameManaTypeWith(card);
-    }
-    return std::nullopt;
+    out = 0;
+    return false;
 }
 
-static Match matchProp(const QString &rawProp,
-                       const CardFacts &card,
-                       const std::optional<int> &boundX,
-                       const QList<PrecompiledNested> *pre)
+static Match
+matchCompiledProp(const detail::CompiledProp &prop, const CardFacts &card, const std::optional<int> &boundX)
 {
-    // Read the `XPlayerCtrl` / `XPlayerOwn` shorthands as the generic property they spell out.
-    const QString prop = expandPlayerRefProp(rawProp);
-    // An early return keeps the main chain below at its old nesting depth.
-    if (const std::optional<Match> mana = matchManaAbilityProp(prop, card)) {
-        return *mana;
-    }
-    {
-        Match m = Match::Yes;
-        bool enteredNegated = false;
-        QString chosenMode;
-        QString attackingWho;
-        bool attackingNegated = false;
-        QString attackedCombatOp;
-        int attackedCombatCount = 0;
-        QString controlledWho;
-        bool controlledNegated = false;
-        QString controllerControlsSel;
-        QString controllerControlsOp;
-        int controllerControlsAmount = 0;
-        QString enteredUnderWho;
-        bool enteredUnderNegated = false;
-        QString damagedNested;
-        // Games here have no teams: your team is you (Forge's `YourTeamCtrl`).
-        QString isTargetingNested;
-        if (parseIsTargetingProp(prop, isTargetingNested)) {
-            // IsTargeting <sel>: the stack object's own targets, read from the arrows drawn from it.
-            m = matchIsTargeting(isTargetingNested, card, pre);
-        } else if (parseDamagedByProp(prop, damagedNested)) {
-            // This turn's damage history, filled on the facts by the caller.
-            m = matchDamagedBy(damagedNested, card, pre);
-        } else if (prop.startsWith(QLatin1String("greatestPower"))) {
-            m = powerExtremeProp(prop, card, true);
-        } else if (prop.startsWith(QLatin1String("leastPower"))) {
-            m = powerExtremeProp(prop, card, false);
-        } else if (prop.startsWith(QLatin1String("greatestToughness"))) {
-            m = toughnessExtremeProp(prop, card, true);
-        } else if (prop.startsWith(QLatin1String("leastToughness"))) {
-            m = toughnessExtremeProp(prop, card, false);
-        } else if (prop == QLatin1String("lowestCMC")) {
+    using K = detail::CompiledProp::Kind;
+    using CmpOp = detail::CompiledProp::CmpOp;
+    Match m = Match::Unknown;
+    switch (prop.kind) {
+        case K::Unknown:
+            m = Match::Unknown;
+            break;
+        case K::HasManaAbility:
+            m = card.hasManaAbility ? Match::Yes : card.manaFactsKnown ? Match::No : Match::Unknown;
+            break;
+        case K::CanProduceManaColor:
+            m = card.producedMana.contains(QChar(static_cast<char>(prop.subKind))) ? Match::Yes
+                : !card.producedManaKnown                                          ? Match::Unknown
+                                                                                   : Match::No;
+            break;
+        case K::HasAbility:
+            m = matchHasAbility(static_cast<HasAbilitySpec>(prop.subKind), card);
+            break;
+        case K::CanProduceSameManaType:
+            m = matchCanProduceSameManaTypeWith(card);
+            break;
+        case K::IsTargeting:
+            m = matchIsTargeting(prop, card);
+            break;
+        case K::DamagedBy:
+            m = matchDamagedBy(prop, card);
+            break;
+        case K::AttachedToSelector:
+            m = matchAttachedTo(prop, card);
+            break;
+        case K::AttachedCards:
+            m = matchAttachedCards(prop, card);
+            break;
+        case K::ControlledByDamagers:
+            if (card.controllerDamagersKnown) {
+                const std::shared_ptr<const ValidSelector> attackerSel = resolveNested(prop);
+                int hits = 0;
+                bool unknown = false;
+                for (const CardFacts &attacker : card.controllerDamagers) {
+                    const Match am = attackerSel->matches(attacker);
+                    unknown = unknown || am == Match::Unknown;
+                    hits += am == Match::Yes ? 1 : 0;
+                }
+                m = hits >= prop.value ? Match::Yes : unknown ? Match::Unknown : Match::No;
+            }
+            break;
+        case K::ControlledByDamagedBySource:
+            m = flagMatch(card.controllerDamagedBySourceKnown, card.controllerDamagedBySource);
+            break;
+        case K::ControlledByPlayerSpec:
+            m = prop.extra ? controllerMatch(prop.extra->playerSpec, card) : Match::Unknown;
+            break;
+        case K::OwnedByPlayerSpec:
+            m = prop.extra ? ownedByMatch(prop.extra->playerSpec, card) : Match::Unknown;
+            break;
+        case K::EnteredUnderPlayerSpec:
+            m = prop.extra ? enteredUnderMatch(prop.extra->playerSpec, card) : Match::Unknown;
+            break;
+        case K::AttackingPlayer:
+            m = prop.extra ? attackingPlayerMatch(prop.extra->playerSpec, card) : Match::Unknown;
+            break;
+        case K::BlockPartners:
+            m = matchBlockPartners(prop, card);
+            break;
+        case K::Shares: {
+            const auto sk = static_cast<SharesKind>(prop.subKind);
+            const auto refKind = static_cast<SharesRefKind>(prop.value);
+            if (refKind == SharesRefKind::ValidSelector && !(prop.extra && prop.extra->nested)) {
+                if (!ValidSelector::parse(prop.extra ? prop.extra->nestedText : QString()).isSupported()) {
+                    m = Match::Unknown;
+                    break;
+                }
+            }
+            switch (sk) {
+                case SharesKind::SharesName:
+                    m = matchSharesName(card, refKind, prop.text);
+                    break;
+                case SharesKind::DoesNotShareName:
+                    m = detail::negateMatch(matchSharesName(card, refKind, prop.text));
+                    break;
+                case SharesKind::SharesCardType:
+                    m = matchSharesTypeOf(card, refKind, prop.text, sharedCardTypeWords());
+                    break;
+                case SharesKind::SharesPermanentType:
+                    m = matchSharesTypeOf(card, refKind, prop.text, permanentTypeWords());
+                    break;
+                case SharesKind::SharesColor:
+                    m = matchSharesColor(card, refKind, prop.text);
+                    break;
+                case SharesKind::SharesLandType:
+                    m = matchSharesLandType(card, refKind, prop.text);
+                    break;
+                case SharesKind::SharesCMC:
+                    m = matchSharesCMC(card, refKind, prop.text);
+                    break;
+                case SharesKind::SharesOwner:
+                    m = matchSharesOwner(card);
+                    break;
+                case SharesKind::SharesCreatureType:
+                    m = matchSharesCreatureType(card, refKind, prop.text);
+                    break;
+                case SharesKind::None:
+                    m = Match::Unknown;
+                    break;
+            }
+            break;
+        }
+        case K::PowerExtreme:
+            m = powerExtremeProp(static_cast<ExtremeQualifier>(prop.subKind), card, prop.greatest != 0);
+            break;
+        case K::ToughnessExtreme:
+            m = toughnessExtremeProp(static_cast<ExtremeQualifier>(prop.subKind), card, prop.greatest != 0);
+            break;
+        case K::LowestCMC:
             m = lowestCMCMatch(card);
-        } else if (prop == QLatin1String("greatestCMC_Creature")) {
+            break;
+        case K::GreatestCreatureCMC:
             m = greatestCreatureCMCMatch(card);
-        } else if (prop == QLatin1String("yardGreatestPower")) {
+            break;
+        case K::YardGreatestPower:
             m = yardGreatestPowerMatch(card);
-        } else if (QString prominentType; parseMostProminentCreatureTypeProp(prop, prominentType)) {
-            m = mostProminentCreatureTypeMatch(prominentType, card);
-        } else if (prop == QLatin1String("greatestRememberedCMC")) {
+            break;
+        case K::GreatestRememberedCMC:
             m = greatestRememberedCMCMatch(card);
-        } else if (QString prominentColor; parseMostProminentColorProp(prop, prominentColor)) {
-            m = mostProminentColorMatch(prominentColor, card);
-        } else if (prop == QLatin1String("AllColors")) {
-            // Every one of the five colours: a colourless or partly coloured card is not.
+            break;
+        case K::MostProminentCreatureType:
+            m = mostProminentCreatureTypeMatch(prop.text, card);
+            break;
+        case K::MostProminentColor:
+            m = mostProminentColorMatch(prop.text, card);
+            break;
+        case K::MostProminentCreatureTypeInLibrary:
+            if (!card.libraryCreatureTypesKnown || !card.typesKnown) {
+                m = Match::Unknown;
+            } else if (card.changeling) {
+                m = card.libraryProminentCreatureTypes.isEmpty() ? Match::No : Match::Yes;
+            } else {
+                m = Match::No;
+                for (const QString &word : card.types) {
+                    if (card.libraryProminentCreatureTypes.contains(word, Qt::CaseInsensitive)) {
+                        m = Match::Yes;
+                        break;
+                    }
+                }
+            }
+            break;
+        case K::AllColors:
             if (!card.colorsKnown) {
                 m = Match::Unknown;
             } else {
@@ -4250,493 +5288,210 @@ static Match matchProp(const QString &rawProp,
                 }
                 m = every ? Match::Yes : Match::No;
             }
-        } else if (prop == QLatin1String("YouCtrl") || prop == QLatin1String("YourTeamCtrl")) {
-            m = !card.youControlKnown ? Match::Unknown : card.youControl ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("ActivePlayerCtrl")) {
-            // Controlled by the player whose turn it is; the server reads the active player for permanents only.
-            m = !card.activePlayerKnown ? Match::Unknown : card.controlledByActivePlayer ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("ControlledBy TriggeredDefendingPlayer")) {
-            // Controlled by the player (or planeswalker controller) the trigger's attacker is attacking.
-            m = !card.triggeredDefenderKnown         ? Match::Unknown
-                : card.controlledByTriggeredDefender ? Match::Yes
-                                                     : Match::No;
-        } else if (prop == QLatin1String("modified") || prop == QLatin1String("!modified")) {
-            m = !card.modifiedKnown                                      ? Match::Unknown
-                : (card.modified == (prop == QLatin1String("modified"))) ? Match::Yes
-                                                                         : Match::No;
-        } else if (prop == QLatin1String("OppCtrl") || prop == QLatin1String("YouDontCtrl")) {
-            m = !card.youControlKnown ? Match::Unknown : card.youControl ? Match::No : Match::Yes;
-        } else if (prop == QLatin1String("YouOwn")) {
-            m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("YouDontOwn")) {
-            // Owned by someone else; unanswerable where the server doesn't know the owner (a battlefield permanent
-            // can have changed hands, and its owner is not tracked there).
-            m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
-        } else if (prop == QLatin1String("OwnerDoesntControl")) {
-            // The permanent is controlled by a player other than its owner (it changed hands). Both ids must be read.
+            break;
+        case K::YouCtrl:
+            m = flagMatch(card.youControlKnown, card.youControl);
+            break;
+        case K::OppCtrl:
+            m = flagMatch(card.youControlKnown, !card.youControl);
+            break;
+        case K::ActivePlayerCtrl:
+            m = flagMatch(card.activePlayerKnown, card.controlledByActivePlayer);
+            break;
+        case K::TriggeredDefenderCtrlOnly:
+            m = flagMatch(card.triggeredDefenderKnown, card.controlledByTriggeredDefender);
+            break;
+        case K::Modified:
+            m = flagMatch(card.modifiedKnown, card.modified);
+            break;
+        case K::YouOwn:
+            m = flagMatch(card.ownerKnown, card.youOwn);
+            break;
+        case K::OppOwn:
+            m = flagMatch(card.ownerKnown, !card.youOwn);
+            break;
+        case K::OwnerDoesntControl:
             m = (!card.ownerKnown || card.controllerId < 0) ? Match::Unknown
                 : card.ownerId != card.controllerId         ? Match::Yes
                                                             : Match::No;
-        } else if (prop == QLatin1String("NotDefinedTargeted")) {
-            m = !card.targetedCardKnown ? Match::Unknown : card.isTargetedCard ? Match::No : Match::Yes;
-        } else if (prop == QLatin1String("targetedBy")) {
-            m = !card.targetedCardKnown ? Match::Unknown : card.isTargetedCard ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("OppOwn")) {
-            m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
-        } else if (prop.startsWith(QLatin1String("OwnedBy ")) || prop.startsWith(QLatin1String("!OwnedBy "))) {
-            // The owner is one of the players the spec names; parse() accepted only the forms facts carry.
-            const bool negated = prop.startsWith(QLatin1Char('!'));
-            const Match owned = ownedByMatch(ownerSpec(prop.mid(negated ? 9 : 8)), card);
-            m = negated ? detail::negateMatch(owned) : owned;
-        } else if (parseControlledByProp(prop, controlledWho, controlledNegated, pre)) {
-            // The controller is one of the players the spec names.
-            QString damagedSel;
-            int damagedCount = 0;
-            Match controlled = Match::Unknown;
-            if (parseDamagedController(controlledWho, damagedSel, damagedCount, pre)) {
-                // Enough matching sources dealt combat damage to the controller this turn (the damage record).
-                if (card.controllerDamagersKnown) {
-                    const std::shared_ptr<const ValidSelector> attackerSel = nestedSelector(pre, damagedSel);
-                    int hits = 0;
-                    bool unknown = false;
-                    for (const CardFacts &attacker : card.controllerDamagers) {
-                        const Match am = attackerSel->matches(attacker);
-                        unknown = unknown || am == Match::Unknown;
-                        hits += am == Match::Yes ? 1 : 0;
-                    }
-                    controlled = hits >= damagedCount ? Match::Yes : unknown ? Match::Unknown : Match::No;
-                }
-            } else if (controlledWho == QLatin1String("Player.wasDealtCombatDamageThisTurnBySource")) {
-                // The ability's source dealt combat damage to the controller this turn (Steel Hellkite).
-                controlled = card.controllerDamagedBySourceKnown
-                                 ? (card.controllerDamagedBySource ? Match::Yes : Match::No)
-                                 : Match::Unknown;
-            } else {
-                controlled = controllerMatch(controllerSpec(controlledWho), card);
-            }
-            m = controlledNegated ? detail::negateMatch(controlled) : controlled;
-        } else if (parseControllerControlsProp(prop, controllerControlsSel, controllerControlsOp,
-                                               controllerControlsAmount)) {
-            // ControllerControls<sel>: how many permanents of that type the card's controller controls, counted by
-            // the board pass that built the facts. Without a count for the selector the answer is Unknown.
-            if (card.controllerId < 0 || !card.controllerPermanentCountsKnown) {
-                m = Match::Unknown;
-            } else {
-                // A type the controller has none of is simply absent from the counts.
-                const int n = card.controllerPermanentCounts.value(controllerControlsSel, 0);
-                const bool holds = controllerControlsOp == QLatin1String("GE")   ? n >= controllerControlsAmount
-                                   : controllerControlsOp == QLatin1String("LE") ? n <= controllerControlsAmount
-                                   : controllerControlsOp == QLatin1String("EQ") ? n == controllerControlsAmount
-                                   : controllerControlsOp == QLatin1String("LT") ? n < controllerControlsAmount
-                                   : controllerControlsOp == QLatin1String("GT") ? n > controllerControlsAmount
-                                   : controllerControlsOp == QLatin1String("NE") ? n != controllerControlsAmount
-                                                                                 : n >= 1;
-                m = holds ? Match::Yes : Match::No;
-            }
-        } else if (parseEnteredUnderProp(prop, enteredUnderWho, enteredUnderNegated)) {
-            // The player it entered under is one of the players the spec names.
-            const Match enteredUnder = enteredUnderMatch(PlayerSpec::parse(enteredUnderWho), card);
-            m = enteredUnderNegated ? detail::negateMatch(enteredUnder) : enteredUnder;
-        } else if (prop == QLatin1String("Other") || prop == QLatin1String("StrictlyOther")) {
-            m = card.isSource ? Match::No : Match::Yes;
-        } else if (prop == QLatin1String("Above")) {
-            // The card is above the source in the same ordered zone (a graveyard): unknown without a source there.
-            m = !card.aboveSourceKnown ? Match::Unknown : card.aboveSource ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("DirectlyAbove")) {
-            // The card is the one right above the source in the same ordered zone: unknown without a source there.
-            m = !card.aboveSourceKnown ? Match::Unknown : card.directlyAboveSource ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("otherAbility")) {
-            // Another ability than the one resolving.
-            m = card.isSource ? Match::No : Match::Yes;
-        } else if (prop == QLatin1String("inZoneStack")) {
-            m = card.onStackZone ? Match::Yes : Match::No;
-        } else if (isSourceProp(prop)) {
-            // EffectSource is Forge's name for the card whose effect is resolving, the same card Self reads.
+            break;
+        case K::TargetedCard:
+            m = flagMatch(card.targetedCardKnown, card.isTargetedCard);
+            break;
+        case K::IsSource:
             m = card.isSource ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("EquippedBy") || prop == QLatin1String("EnchantedBy") ||
-                   prop == QLatin1String("AttachedBy")) {
+            break;
+        case K::Other:
+            m = card.isSource ? Match::No : Match::Yes;
+            break;
+        case K::Above:
+            m = flagMatch(card.aboveSourceKnown, card.aboveSource);
+            break;
+        case K::DirectlyAbove:
+            m = flagMatch(card.aboveSourceKnown, card.directlyAboveSource);
+            break;
+        case K::InZoneStack:
+            m = card.onStackZone ? Match::Yes : Match::No;
+            break;
+        case K::SourceAttachedTo:
             m = card.sourceAttachedTo ? Match::Yes : Match::No;
-        } else if (QString from; parseEnteredProp(prop, from, enteredNegated)) {
-            // It entered its current zone this turn (from @p from when named).
-            const bool held = card.enteredThisTurn && (from.isEmpty() || card.enteredFromZone == from);
-            m = !card.enteredKnown ? Match::Unknown : (held != enteredNegated) ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("firstTurnControlled") ||
-                   prop == QLatin1String("cameUnderControlSinceLastUpkeep")) {
-            // Forge's word means the permanent came under its controller's control this turn (Erg Raiders: "unless
-            // it came under your control this turn"), i.e. it has not been controlled since that player's most
-            // recent turn began (CR 302.6, summoning sickness). Unknown where the server does not read the flag.
-            // ECHO: `cameUnderControlSinceLastUpkeep` reads the controller's upkeep marks instead; only a recorded
-            // stamp answers, an unknown fact is never "no echo due".
-            if (prop != QLatin1String("firstTurnControlled")) {
-                m = !card.cameUnderControlKnown        ? Match::Unknown
-                    : card.cameUnderControlSinceUpkeep ? Match::Yes
-                                                       : Match::No;
-            } else {
-                m = !card.controlledSinceTurnKnown  ? Match::Unknown
-                    : card.controlledSinceTurnStart ? Match::No
-                                                    : Match::Yes;
-            }
-        } else if (prop == QLatin1String("CastSaSource") || prop == QLatin1String("CastSaSource$CardManaCost")) {
-            // The card is the resolving source itself, or (the `$CardManaCost` form) costs what it costs. Only
-            // a caller that compared the card with the source can answer; elsewhere it is Unknown, never "every".
-            const bool byCost = prop.endsWith(QLatin1String("$CardManaCost"));
-            const bool known = byCost ? card.castSaSourceManaCostKnown : card.castSaSourceKnown;
-            const bool holds = byCost ? card.castSaSourceManaCost : card.castSaSource;
-            m = !known ? Match::Unknown : holds ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("attackedThisTurn") || prop == QLatin1String("!attackedThisTurn")) {
-            m = !card.attackedKnown                                                      ? Match::Unknown
-                : (card.attackedThisTurn == (prop == QLatin1String("attackedThisTurn"))) ? Match::Yes
-                                                                                         : Match::No;
-        } else if (prop == QLatin1String("attackedLastTurn") || prop == QLatin1String("!attackedLastTurn")) {
-            // It attacked during its controller's own last turn, as the turn history kept it.
-            m = !card.attackedLastTurnKnown                                              ? Match::Unknown
-                : (card.attackedLastTurn == (prop == QLatin1String("attackedLastTurn"))) ? Match::Yes
-                                                                                         : Match::No;
-        } else if (prop.startsWith(QLatin1String("countersReceivedThisTurn_"))) {
-            // The counters put on it this turn by the player the facts speak for.
-            QString counterOp;
-            QString counterKind;
-            int counterNumber = 0;
-            m = parseCountersReceivedProp(prop, counterOp, counterNumber, counterKind)
-                    ? matchCountersReceived(card, counterOp, counterNumber, counterKind)
-                    : Match::Unknown;
-        } else if (prop == QLatin1String("faceDown") || prop == QLatin1String("!faceDown")) {
-            // The permanent (or last-known card) is face down; unknown where the server didn't read
-            // it.
-            m = !card.faceDownKnown                                      ? Match::Unknown
-                : (card.faceDown == (prop == QLatin1String("faceDown"))) ? Match::Yes
-                                                                         : Match::No;
-        } else if (prop == QLatin1String("faceUp") || prop == QLatin1String("!faceUp")) {
-            // The same fact read the other way round: a card is face up when it is not face down.
-            m = !card.faceDownKnown                                     ? Match::Unknown
-                : (card.faceDown == (prop == QLatin1String("!faceUp"))) ? Match::Yes
-                                                                        : Match::No;
-        } else if (prop == QLatin1String("IsRingbearer") || prop == QLatin1String("!IsRingbearer")) {
-            m = !card.ringbearerKnown                                            ? Match::Unknown
-                : (card.isRingbearer == (prop == QLatin1String("IsRingbearer"))) ? Match::Yes
-                                                                                 : Match::No;
-        } else if (prop == QLatin1String("isDamaged") || prop == QLatin1String("!isDamaged")) {
-            // Damage currently marked on it (the server fills dealtDamage from card->getDamage() > 0, so removed or
-            // healed damage no longer counts; the same fact wasDealtDamageThisTurn reads).
-            m = !card.dealtDamageKnown                                       ? Match::Unknown
-                : (card.dealtDamage == (prop == QLatin1String("isDamaged"))) ? Match::Yes
-                                                                             : Match::No;
-        } else if (prop == QLatin1String("Damaged")) {
-            // Forge's `Damaged`: damage is marked on the card (the same fact as `isDamaged`).
-            m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("dealtDamagetoAny")) {
-            // Damage the card dealt to any target since it became this object (the turn history's per-object record).
-            m = card.dealtDamageEarlier || (card.dealtDamageByKnown && card.dealtDamageByThisTurn) ? Match::Yes
-                : !card.dealtDamageByKnown || card.dealtDamageEarlierUnknown                       ? Match::Unknown
-                                                                                                   : Match::No;
-        } else if (prop == QLatin1String("Party")) {
-            // A party card is a Cleric, Rogue, Warrior or Wizard (CR 700.5's party classes).
-            m = Match::No;
-            for (const char *partyClass : {"Cleric", "Rogue", "Warrior", "Wizard"}) {
-                const Match t = hasType(card, QLatin1String(partyClass));
-                if (t == Match::Yes) {
-                    m = Match::Yes;
-                    break;
-                }
-                if (t == Match::Unknown) {
-                    m = Match::Unknown;
-                }
-            }
-        } else if (prop == QLatin1String("IsSaddled")) {
-            // Saddled is a designation that lasts until end of turn, the same turn-epoch record SaddledThisTurn reads.
-            m = !card.saddledThisTurnKnown ? Match::Unknown : card.saddledThisTurn ? Match::Yes : Match::No;
-        } else if (QString cmpOp; parsePowerVsToughness(prop, cmpOp)) {
-            if (!card.powerKnown) { // powerKnown covers both power and toughness
-                m = Match::Unknown;
-            } else {
-                const bool holds = cmpOp == QLatin1String("GE")   ? card.power >= card.toughness
-                                   : cmpOp == QLatin1String("LE") ? card.power <= card.toughness
-                                   : cmpOp == QLatin1String("LT") ? card.power < card.toughness
-                                   : cmpOp == QLatin1String("GT") ? card.power > card.toughness
-                                                                  : card.power == card.toughness;
-                m = holds ? Match::Yes : Match::No;
-            }
-        } else if (prop == QLatin1String("equalPT")) {
-            m = !card.powerKnown ? Match::Unknown : card.power == card.toughness ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("wasDealtNonCombatDamageThisTurn")) {
-            // Noncombat damage dealt to it this turn, from the turn history's damage events (not marked damage).
-            m = !card.wasDealtNonCombatDamageKnown ? Match::Unknown
-                : card.wasDealtNonCombatDamage     ? Match::Yes
-                                                   : Match::No;
-        } else if (prop == QLatin1String("wasDealtDamageThisTurn")) {
-            m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("dealtDamageThisTurn") || prop == QLatin1String("dealtDamageToYouThisTurn") ||
-                   prop == QLatin1String("dealtDamageToOppThisTurn")) {
-            // Damage the card dealt (not received), from the turn history's per-object record; the ToYou form narrows
-            // it to damage dealt to the resolving player (a separate fact: a nested else-if here overflowed the
-            // compiler's block depth).
-            const bool toYou = prop == QLatin1String("dealtDamageToYouThisTurn");
-            const bool toOpp = prop == QLatin1String("dealtDamageToOppThisTurn");
-            const bool known = toYou   ? card.dealtDamageToYouKnown
-                               : toOpp ? card.dealtDamageToOppKnown
-                                       : card.dealtDamageByKnown;
-            const bool dealt = toYou   ? card.dealtDamageToYou
-                               : toOpp ? card.dealtDamageToOpp
-                                       : card.dealtDamageByThisTurn;
-            m = !known ? Match::Unknown : dealt ? Match::Yes : Match::No;
-        } else if (bool toCreature = false, toPlayer = false, toYou = false;
-                   parseDealtCombatDamageProp(prop, toCreature, toPlayer, toYou)) {
-            // The combat part of the same record; the ` Creature` form asks whether it hit a creature,
-            // ` Player` whether it hit any player and ` You` whether it hit the resolving player.
-            const bool recordKnown = toCreature ? card.dealtCombatDamageToCreatureKnown
-                                     : toPlayer ? card.dealtCombatDamageToPlayerKnown
-                                     : toYou    ? card.dealtCombatDamageToYouKnown
-                                                : card.dealtCombatDamageByKnown;
-            const bool dealt = toCreature ? card.dealtCombatDamageToCreatureThisTurn
-                               : toPlayer ? card.dealtCombatDamageToPlayerThisTurn
-                               : toYou    ? card.dealtCombatDamageToYouThisTurn
-                                          : card.dealtCombatDamageByThisTurn;
-            m = !recordKnown ? Match::Unknown : dealt ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("dealtCombatDamagetoAny")) {
-            m = card.dealtCombatDamageEarlier || (card.dealtCombatDamageByKnown && card.dealtCombatDamageByThisTurn)
-                    ? Match::Yes
-                : !card.dealtCombatDamageByKnown || card.dealtDamageEarlierUnknown ? Match::Unknown
-                                                                                   : Match::No;
-        } else if (prop == QLatin1String("equipped") || prop == QLatin1String("!equipped")) {
-            m = !card.equippedKnown                                      ? Match::Unknown
-                : (card.equipped == (prop == QLatin1String("equipped"))) ? Match::Yes
-                                                                         : Match::No;
-        } else if (prop == QLatin1String("enchanted") || prop == QLatin1String("!enchanted")) {
-            m = !card.enchantedKnown                                       ? Match::Unknown
-                : (card.enchanted == (prop == QLatin1String("enchanted"))) ? Match::Yes
-                                                                           : Match::No;
-        } else if (prop == QLatin1String("HasCounters") || prop == QLatin1String("!HasCounters")) {
-            // Any counter of any kind: one counter the server tracks by name is certain; none is certain only when
-            // every counter on the card is named.
-            const bool any = !card.counters.isEmpty();
-            const bool want = prop == QLatin1String("HasCounters");
-            m = any                  ? (want ? Match::Yes : Match::No)
-                : card.countersKnown ? (want ? Match::No : Match::Yes)
-                                     : Match::Unknown;
-        } else if (prop == QLatin1String("Paired")) {
-            // Soulbond: the card is paired with another creature. Only a recorded pair is certain.
-            m = card.paired ? Match::Yes : Match::Unknown;
-        } else if (prop == QLatin1String("PairedWith")) {
-            // The card is paired with the selector's source (its partner).
-            m = card.pairedWithSource ? Match::Yes : Match::Unknown;
-        } else if (parseChosenModeProp(prop, chosenMode)) {
-            m = !card.sourceChosenModeKnown           ? Match::Unknown
-                : card.sourceChosenMode.isEmpty()     ? Match::No
-                : card.sourceChosenMode == chosenMode ? Match::Yes
-                                                      : Match::No;
-        } else if (prop == QLatin1String("IsMonstrous")) {
-            m = !card.monstrousKnown ? Match::Unknown : card.monstrous ? Match::Yes : Match::No;
-        } else if (!attachedToWord(prop).isEmpty()) {
-            // Not attached (or attached to a player) is a firm No; the host is read from its own facts, never
-            // recursively.
-            const QString word = attachedToWord(prop);
-            if (!card.attachedKnown) {
-                m = Match::Unknown;
-            } else if (!card.attached) {
-                m = Match::No;
-            } else if (word == QLatin1String("Permanent") || word == QLatin1String("Card")) {
-                m = Match::Yes; // a card attached to a permanent: the host is on the battlefield
-            } else if (!card.attachedToTypesKnown) {
-                m = Match::Unknown;
-            } else {
-                CardFacts host;
-                host.typesKnown = true;
-                host.types = card.attachedToTypes;
-                host.changeling = card.attachedToChangeling;
-                host.typesMutable = card.typesMutable;
-                m = hasType(host, word);
-            }
-        } else if (prop == QLatin1String("Attached") || prop == QLatin1String("!Attached") ||
-                   prop == QLatin1String("AttachedHere")) {
-            // `AttachedHere` is written only by a per-affected `AffectedX` count (pt_static): attached to the card
-            // counted for. One branch for all three: MSVC limits how long this chain may get.
-            const bool here = prop == QLatin1String("AttachedHere");
-            m = here                  ? (card.attachedToSource ? Match::Yes : Match::No)
-                : !card.attachedKnown ? Match::Unknown
-                : (card.attached == (prop == QLatin1String("Attached"))) ? Match::Yes
-                                                                         : Match::No;
-        } else if (prop == QLatin1String("FortifiedBy") || prop == QLatin1String("!FortifiedBy")) {
+            break;
+        case K::AttachedHere:
+            m = card.attachedToSource ? Match::Yes : Match::No;
+            break;
+        case K::Attached:
+            m = flagMatch(card.attachedKnown, card.attached);
+            break;
+        case K::FortifiedBy:
             m = matchFortifiedBy(card);
-            if (prop.startsWith(QLatin1Char('!')) && m != Match::Unknown) {
-                m = m == Match::Yes ? Match::No : Match::Yes;
-            }
-        } else if (prop == QLatin1String("CanEnchantSource")) {
-            // An Aura/Equipment that may be attached to the source: its Enchant/Equip restriction against the
-            // source's facts.
+            break;
+        case K::CanEnchantSource:
             m = card.sourceFacts ? canAttach(card, *card.sourceFacts) : Match::Unknown;
-        } else if (prop == QLatin1String("CanBeEnchantedBy")) {
-            // The source may be attached to this card: the source's Enchant/Equip restriction against these facts.
+            break;
+        case K::CanBeEnchantedBy:
             m = card.sourceFacts ? canAttach(*card.sourceFacts, card) : Match::Unknown;
-        } else if (prop == QLatin1String("CanEnchantEquippedBy")) {
-            // The source is attached to this card's host: the restriction against the source's host.
+            break;
+        case K::CanEnchantEquippedBy:
             m = card.sourceFacts && card.sourceFacts->attachedToFacts
                     ? canAttach(card, *card.sourceFacts->attachedToFacts)
                     : Match::Unknown;
-        } else if (prop == QLatin1String("EquippedByEnchanted")) {
+            break;
+        case K::EquippedByEnchanted:
             m = matchEquippedByEnchanted(card);
-        } else if (QString attachKeyword, attachNested; parseAttachmentProp(prop, attachKeyword, attachNested)) {
-            m = attachKeyword == QLatin1String("AttachedTo")
-                    ? matchAttachedTo(attachNested, card, pre)
-                    : matchAttachedCards(attachKeyword, attachNested, card, pre);
-        } else if (prop == QLatin1String("!EquippedBy") || prop == QLatin1String("!EnchantedBy") ||
-                   prop == QLatin1String("!AttachedBy")) {
-            m = card.sourceAttachedTo ? Match::No : Match::Yes;
-        } else if (prop == QLatin1String("tapped")) {
+            break;
+        case K::Tapped:
             m = card.tapped ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("untapped")) {
-            m = card.tapped ? Match::No : Match::Yes;
-        } else if (prop == QLatin1String("DefenderCtrl")) {
-            m = !card.defenderKnown ? Match::Unknown : card.defenderCtrl ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("attacking")) {
+            break;
+        case K::DefenderCtrl:
+            m = flagMatch(card.defenderKnown, card.defenderCtrl);
+            break;
+        case K::Attacking:
             m = card.attacking ? Match::Yes : Match::No;
-        } else if (parseAttackedThisCombatCount(prop, attackedCombatOp, attackedCombatCount)) {
-            // A card that is not attacking is not part of the combat; without the history the
-            // count is unknown, never zero.
-            m = !card.attacking                       ? Match::No
-                : card.combat.attackersThisCombat < 0 ? Match::Unknown
-                : compareNumbers(attackedCombatOp, card.combat.attackersThisCombat, attackedCombatCount) ? Match::Yes
-                                                                                                         : Match::No;
-        } else if (prop == QLatin1String("attackedThisCombat")) {
-            // The combat state still lists the attacker through the end of combat step (before it is reset).
-            m = card.attacking ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blockedThisCombat")) {
-            m = !card.blockingKnown ? Match::Unknown : card.blocking ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("unblocked")) {
-            m = !card.unblockedKnown ? Match::Unknown : card.unblocked ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blocked")) {
-            m = !card.blockedKnown ? Match::Unknown : card.blocked ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blockingSource") || prop == QLatin1String("blockingSelf")) {
-            // blockingSelf is the same reference with the source as the blocked card.
-            m = !card.blockingSourceKnown ? Match::Unknown : card.blockingSource ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blockedBySource") || prop == QLatin1String("blockedBySourceLKI")) {
-            // The LKI form reads the same combat entry; a source that left the battlefield leaves it unknown.
-            m = !card.blockedBySourceKnown ? Match::Unknown : card.blockedBySource ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blockedThisTurn") || prop == QLatin1String("turnedFaceUpThisTurn")) {
-            // turnedFaceUpThisTurn: the turn history's face-up record, the same shape as the block record.
-            const bool faceUp = prop == QLatin1String("turnedFaceUpThisTurn");
-            const bool known = faceUp ? card.turnedFaceUpKnown : card.blockedThisTurnKnown;
-            const bool holds = faceUp ? card.turnedFaceUp : card.blockedThisTurn;
-            m = !known ? Match::Unknown : holds ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blockedOrBeenBlockedSinceYourLastUpkeep")) {
-            m = !card.blockedSinceUpkeepKnown          ? Match::Unknown
-                : card.blockedOrBeenBlockedSinceUpkeep ? Match::Yes
-                                                       : Match::No;
-        } else if (prop == QLatin1String("blockingRemembered")) {
-            m = !card.blockingRememberedKnown ? Match::Unknown : card.blockingRemembered ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blockedRemembered")) {
-            m = !card.blockedRememberedKnown ? Match::Unknown : card.blockedRemembered ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blockedByRemembered") || prop == QLatin1String("isBlockedByRemembered") ||
-                   prop == QLatin1String("DefenderCtrlForRemembered")) {
-            // DefenderCtrlForRemembered is the same shape: a remembered card relation. It is Yes when the
-            // remembered attacker attacks the player controlling this card, read from the attack's defender.
-            const bool defender = prop == QLatin1String("DefenderCtrlForRemembered");
-            const bool known = defender ? card.combat.rememberedDefenderCtrlKnown : card.blockedByRememberedKnown;
-            const bool value = defender ? card.combat.rememberedDefenderCtrl : card.blockedByRemembered;
-            m = !known ? Match::Unknown : value ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blockingTriggeredAttacker")) {
-            m = !card.blockingTriggeredAttackerKnown ? Match::Unknown
-                : card.blockingTriggeredAttacker     ? Match::Yes
-                                                     : Match::No;
-        } else if (prop == QLatin1String("attackingYou") || prop == QLatin1String("!attackingYou")) {
+            break;
+        case K::BlockedThisCombat:
+            m = flagMatch(card.blockingKnown, card.blocking);
+            break;
+        case K::Unblocked:
+            m = flagMatch(card.unblockedKnown, card.unblocked);
+            break;
+        case K::Blocked:
+            m = flagMatch(card.blockedKnown, card.blocked);
+            break;
+        case K::BlockingSource:
+            m = flagMatch(card.blockingSourceKnown, card.blockingSource);
+            break;
+        case K::BlockedBySource:
+            m = flagMatch(card.blockedBySourceKnown, card.blockedBySource);
+            break;
+        case K::BlockedThisTurn:
+            m = flagMatch(card.blockedThisTurnKnown, card.blockedThisTurn);
+            break;
+        case K::TurnedFaceUpThisTurn:
+            m = flagMatch(card.turnedFaceUpKnown, card.turnedFaceUp);
+            break;
+        case K::BlockedSinceUpkeep:
+            m = flagMatch(card.blockedSinceUpkeepKnown, card.blockedOrBeenBlockedSinceUpkeep);
+            break;
+        case K::BlockingRemembered:
+            m = flagMatch(card.blockingRememberedKnown, card.blockingRemembered);
+            break;
+        case K::BlockedRemembered:
+            m = flagMatch(card.blockedRememberedKnown, card.blockedRemembered);
+            break;
+        case K::BlockedByRemembered:
+            m = flagMatch(card.blockedByRememberedKnown, card.blockedByRemembered);
+            break;
+        case K::DefenderCtrlForRemembered:
+            m = flagMatch(card.combat.rememberedDefenderCtrlKnown, card.combat.rememberedDefenderCtrl);
+            break;
+        case K::BlockingTriggeredAttacker:
+            m = flagMatch(card.blockingTriggeredAttackerKnown, card.blockingTriggeredAttacker);
+            break;
+        case K::AttackingYou: {
             const bool at = card.attackingYou && !(card.attackingYouIsDirect && card.attackingYourPermanent);
-            m = !card.attackingYouKnown                    ? Match::Unknown
-                : at == !prop.startsWith(QLatin1Char('!')) ? Match::Yes
-                                                           : Match::No;
-        } else if (prop == QLatin1String("!attacking")) {
-            // The negation of the plain property: a card that is not attacking, never "everything" when unread.
-            m = card.attacking ? Match::No : Match::Yes;
-        } else if (parseAttackingPlayerProp(prop, attackingWho, attackingNegated)) {
-            // `attacking <player spec>` (the plain form above); parse() accepted only the forms facts
-            // name.
-            const Match attack = attackingPlayerMatch(attackingWho, card);
-            m = attackingNegated ? detail::negateMatch(attack) : attack;
-        } else if (prop == QLatin1String("attackingYouOrYourPW")) {
-            // The attack on you or on a planeswalker/battle you control: the live fact.
-            m = !card.attackingYouKnown ? Match::Unknown : card.attackingYou ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("attackingYouOrYourPWLKI")) {
-            // The LKI spelling: remembers an attack even after the creature left combat.
-            m = !card.attackingYouLkiKnown ? Match::Unknown : card.attackingYouLki ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blockingCreatureYouCtrl")) {
-            m = !card.combat.blockingYouCtrlKnown ? Match::Unknown
-                : card.combat.blockingYouCtrl     ? Match::Yes
-                                                  : Match::No;
-        } else if (prop == QLatin1String("blockingEnchanted") || prop == QLatin1String("blockingEquipped")) {
-            m = !card.combat.blockingAttachedSourceKnown ? Match::Unknown
-                : card.combat.blockingAttachedSource     ? Match::Yes
-                                                         : Match::No;
-        } else if (prop == QLatin1String("IsGoaded")) {
-            m = !card.combat.goadedKnown ? Match::Unknown : card.combat.goaded ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("enlisted") || prop == QLatin1String("enlistedThisCombat")) {
-            m = !card.combat.enlistedKnown ? Match::Unknown : card.combat.enlistedThisCombat ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("attackersBandedWith")) {
-            m = !card.combat.bandedWithSourceKnown ? Match::Unknown
-                : card.combat.bandedWithSource     ? Match::Yes
-                                                   : Match::No;
-        } else if (prop == QLatin1String("hadToAttackThisCombat")) {
-            m = !card.combat.hadToAttackKnown       ? Match::Unknown
-                : card.combat.hadToAttackThisCombat ? Match::Yes
+            m = flagMatch(card.attackingYouKnown, at);
+            break;
+        }
+        case K::AttackingYouOrYourPW:
+            m = flagMatch(card.attackingYouKnown, card.attackingYou);
+            break;
+        case K::AttackingYouOrYourPWLKI:
+            m = flagMatch(card.attackingYouLkiKnown, card.attackingYouLki);
+            break;
+        case K::BlockingYouCtrl:
+            m = flagMatch(card.combat.blockingYouCtrlKnown, card.combat.blockingYouCtrl);
+            break;
+        case K::BlockingAttachedSource:
+            m = flagMatch(card.combat.blockingAttachedSourceKnown, card.combat.blockingAttachedSource);
+            break;
+        case K::IsGoaded:
+            m = flagMatch(card.combat.goadedKnown, card.combat.goaded);
+            break;
+        case K::Enlisted:
+            m = flagMatch(card.combat.enlistedKnown, card.combat.enlistedThisCombat);
+            break;
+        case K::AttackersBandedWith:
+            m = flagMatch(card.combat.bandedWithSourceKnown, card.combat.bandedWithSource);
+            break;
+        case K::HadToAttackThisCombat:
+            m = flagMatch(card.combat.hadToAttackKnown, card.combat.hadToAttackThisCombat);
+            break;
+        case K::TriggeredAttackers:
+            m = flagMatch(card.combat.triggeredAttackersKnown, card.combat.isTriggeredAttacker);
+            break;
+        case K::AttackedYouThisTurn:
+            m = flagMatch(card.combat.attackedYouThisTurnKnown, card.combat.attackedYouThisTurn);
+            break;
+        case K::AttackingSame:
+            m = flagMatch(card.combat.attackingSameKnown, card.combat.attackingSame);
+            break;
+        case K::AttackedBattleThisTurn:
+            m = flagMatch(card.attackedBattleKnown, card.attackedBattleThisTurn);
+            break;
+        case K::AttackingBattle:
+            m = !card.attacking                     ? Match::No
+                : !card.combat.attackingBattleKnown ? Match::Unknown
+                : card.combat.attackingBattle       ? Match::Yes
                                                     : Match::No;
-        } else if (prop == QLatin1String("TriggeredAttackers")) {
-            m = !card.combat.triggeredAttackersKnown ? Match::Unknown
-                : card.combat.isTriggeredAttacker    ? Match::Yes
-                                                     : Match::No;
-        } else if (prop == QLatin1String("NotDefinedTriggeredAttackers")) {
-            m = !card.combat.triggeredAttackersKnown ? Match::Unknown
-                : card.combat.isTriggeredAttacker    ? Match::No
-                                                     : Match::Yes;
-        } else if (prop == QLatin1String("attackedYouThisTurn")) {
-            m = !card.combat.attackedYouThisTurnKnown ? Match::Unknown
-                : card.combat.attackedYouThisTurn     ? Match::Yes
-                                                      : Match::No;
-        } else if (prop == QLatin1String("blockedBySourceThisTurn")) {
-            // The same source-relative block as blockedBySource; the turn-long form keeps no other record.
-            m = !card.blockedBySourceKnown ? Match::Unknown : card.blockedBySource ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blockedByThisTurn")) {
-            m = !card.blockedThisTurnKnown ? Match::Unknown : card.blockedThisTurn ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("gotBlockedThisTurn")) {
-            // An attacker blockers were declared for (blocked stays set when they leave, CR 509.1h).
-            m = !card.blockedKnown ? Match::Unknown : card.blocked ? Match::Yes : Match::No;
-        } else if (QString nested; parseCombatValidProp(prop, nested)) {
-            m = matchBlockPartners(prop, nested, card, pre);
-        } else if (prop == QLatin1String("attackingSame") || prop == QLatin1String("attackedBattleThisTurn") ||
-                   prop == QLatin1String("attackingBattle")) {
-            m = matchAttackRecord(prop, card);
-        } else if (prop == QLatin1String("blocking")) {
-            m = !card.blockingKnown ? Match::Unknown : card.blocking ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("IsCommander")) {
-            m = !card.commanderKnown ? Match::Unknown : card.isCommander ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("IsNotCommander")) {
-            m = !card.commanderKnown ? Match::Unknown : card.isCommander ? Match::No : Match::Yes;
-        } else if (prop == QLatin1String("ChosenType")) {
-            // The card has the type its source chose; with nothing chosen it matches nothing.
+            break;
+        case K::Blocking:
+            m = flagMatch(card.blockingKnown, card.blocking);
+            break;
+        case K::AttackingAlone:
+            m = flagMatch(card.combat.attackingAloneKnown, card.combat.attackingAlone);
+            break;
+        case K::BlockingAlone:
+            m = flagMatch(card.combat.blockingAloneKnown, card.combat.blockingAlone);
+            break;
+        case K::IsCommander:
+            m = flagMatch(card.commanderKnown, card.isCommander);
+            break;
+        case K::ChosenType:
             m = !card.sourceChosenKnown           ? Match::Unknown
                 : card.sourceChosenType.isEmpty() ? Match::No
                                                   : hasType(card, card.sourceChosenType);
-        } else if (prop == QLatin1String("IsNotChosenType")) {
-            // The card lacks the type its source chose. With nothing chosen (or no source to read) it is unknown, not
-            // a match: "not the chosen type" must never read as "every creature" when the choice was never made.
+            break;
+        case K::IsNotChosenType:
             if (!card.sourceChosenKnown || card.sourceChosenType.isEmpty()) {
                 m = Match::Unknown;
             } else {
                 const Match has = hasType(card, card.sourceChosenType);
-                m = has == Match::Unknown ? Match::Unknown : has == Match::Yes ? Match::No : Match::Yes;
+                m = detail::negateMatch(has);
             }
-        } else if (prop == QLatin1String("ChosenColor")) {
-            // The card is of the colour its source chose; with nothing chosen it matches nothing.
+            break;
+        case K::ChosenColor:
             m = !card.sourceChosenKnown                                             ? Match::Unknown
                 : card.sourceChosenColor.isEmpty()                                  ? Match::No
                 : !card.colorsKnown                                                 ? Match::Unknown
                 : card.colors.contains(card.sourceChosenColor, Qt::CaseInsensitive) ? Match::Yes
                                                                                     : Match::No;
-        } else if (prop == QLatin1String("NamedCard")) {
-            // The card bears the name its source stored; with nothing named it matches nothing, and with no source
-            // to read it stays Unknown (never "every card").
+            break;
+        case K::NamedCard:
             if (!card.sourceChosenKnown) {
                 m = Match::Unknown;
             } else if (card.sourceChosenName.isEmpty()) {
                 m = Match::No;
             } else {
-                // Double agenda: the card bears any one of the stored names.
                 m = namedMatch(card, card.sourceChosenName);
                 for (const QString &other : card.sourceChosenNames) {
                     if (m == Match::Yes) {
@@ -4748,400 +5503,506 @@ static Match matchProp(const QString &rawProp,
                     }
                 }
             }
-        } else if (prop == QLatin1String("ChosenCard") || prop == QLatin1String("ChosenCardStrict")) {
-            // `ChosenCardStrict` is the identity test: the card itself, not another card with its name.
-            m = !card.chosenCardKnown ? Match::Unknown : card.isChosenCard ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("!ChosenCard") || prop == QLatin1String("nonChosenCard")) {
-            m = !card.chosenCardKnown ? Match::Unknown : card.isChosenCard ? Match::No : Match::Yes;
-        } else if (prop == QLatin1String("ChosenCtrl")) {
-            // Controlled by the player an earlier ChoosePlayer picked (the same fact as `ControlledBy
-            // ChosenPlayer`).
-            m = !card.chosenPlayerKnown ? Match::Unknown : card.controlledByChosenPlayer ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("DrawnThisTurn")) {
-            m = !card.drawnKnown ? Match::Unknown : card.drawnThisTurn ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("suspended")) {
-            // Face up in exile with a time counter (the server's representation of suspend).
-            m = !card.suspendedKnown ? Match::Unknown : card.suspended ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("AdventureCard")) {
-            m = !card.adventureCardKnown ? Match::Unknown : card.adventureCard ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("ThisTurnEnteredYourHand")) {
-            m = !card.enteredYourHandKnown ? Match::Unknown : card.enteredYourHand ? Match::Yes : Match::No;
-        } else {
-            m = matchPropRest(prop, card, boundX, pre);
+            break;
+        case K::ChosenCard:
+            m = flagMatch(card.chosenCardKnown, card.isChosenCard);
+            break;
+        case K::ChosenCtrl:
+            m = flagMatch(card.chosenPlayerKnown, card.controlledByChosenPlayer);
+            break;
+        case K::DrawnThisTurn:
+            m = flagMatch(card.drawnKnown, card.drawnThisTurn);
+            break;
+        case K::Suspended:
+            m = flagMatch(card.suspendedKnown, card.suspended);
+            break;
+        case K::AdventureCard:
+            m = flagMatch(card.adventureCardKnown, card.adventureCard);
+            break;
+        case K::ThisTurnEnteredYourHand:
+            m = flagMatch(card.enteredYourHandKnown, card.enteredYourHand);
+            break;
+        case K::FirstTurnControlled:
+            m = flagMatch(card.controlledSinceTurnKnown, !card.controlledSinceTurnStart);
+            break;
+        case K::CameUnderControlSinceLastUpkeep:
+            m = flagMatch(card.cameUnderControlKnown, card.cameUnderControlSinceUpkeep);
+            break;
+        case K::CastSaSource:
+            m = flagMatch(card.castSaSourceKnown, card.castSaSource);
+            break;
+        case K::CastSaSourceManaCost:
+            m = flagMatch(card.castSaSourceManaCostKnown, card.castSaSourceManaCost);
+            break;
+        case K::AttackedThisTurn:
+            m = flagMatch(card.attackedKnown, card.attackedThisTurn);
+            break;
+        case K::AttackedLastTurn:
+            m = flagMatch(card.attackedLastTurnKnown, card.attackedLastTurn);
+            break;
+        case K::FaceDown:
+            m = flagMatch(card.faceDownKnown, card.faceDown);
+            break;
+        case K::IsRingbearer:
+            m = flagMatch(card.ringbearerKnown, card.isRingbearer);
+            break;
+        case K::DealtDamageMarked:
+            m = flagMatch(card.dealtDamageKnown, card.dealtDamage);
+            break;
+        case K::DealtDamageToAny:
+            m = card.dealtDamageEarlier || (card.dealtDamageByKnown && card.dealtDamageByThisTurn) ? Match::Yes
+                : !card.dealtDamageByKnown || card.dealtDamageEarlierUnknown                       ? Match::Unknown
+                                                                                                   : Match::No;
+            break;
+        case K::WasDealtNonCombatDamage:
+            m = flagMatch(card.wasDealtNonCombatDamageKnown, card.wasDealtNonCombatDamage);
+            break;
+        case K::DealtDamageByThisTurn:
+            m = flagMatch(card.dealtDamageByKnown, card.dealtDamageByThisTurn);
+            break;
+        case K::DealtDamageToYouThisTurn:
+            m = flagMatch(card.dealtDamageToYouKnown, card.dealtDamageToYou);
+            break;
+        case K::DealtDamageToOppThisTurn:
+            m = flagMatch(card.dealtDamageToOppKnown, card.dealtDamageToOpp);
+            break;
+        case K::DealtCombatDamageByThisTurn:
+            m = flagMatch(card.dealtCombatDamageByKnown, card.dealtCombatDamageByThisTurn);
+            break;
+        case K::DealtCombatDamageToCreature:
+            m = flagMatch(card.dealtCombatDamageToCreatureKnown, card.dealtCombatDamageToCreatureThisTurn);
+            break;
+        case K::DealtCombatDamageToPlayer:
+            m = flagMatch(card.dealtCombatDamageToPlayerKnown, card.dealtCombatDamageToPlayerThisTurn);
+            break;
+        case K::DealtCombatDamageToYou:
+            m = flagMatch(card.dealtCombatDamageToYouKnown, card.dealtCombatDamageToYouThisTurn);
+            break;
+        case K::DealtCombatDamageToAny:
+            m = card.dealtCombatDamageEarlier || (card.dealtCombatDamageByKnown && card.dealtCombatDamageByThisTurn)
+                    ? Match::Yes
+                : !card.dealtCombatDamageByKnown || card.dealtDamageEarlierUnknown ? Match::Unknown
+                                                                                   : Match::No;
+            break;
+        case K::Equipped:
+            m = flagMatch(card.equippedKnown, card.equipped);
+            break;
+        case K::Enchanted:
+            m = flagMatch(card.enchantedKnown, card.enchanted);
+            break;
+        case K::HasCounters: {
+            const bool any = !card.counters.isEmpty();
+            m = any ? Match::Yes : card.countersKnown ? Match::No : Match::Unknown;
+            break;
         }
-        return m;
-    }
-}
-
-static Match matchPropRest(const QString &prop,
-                           const CardFacts &card,
-                           const std::optional<int> &boundX,
-                           const QList<PrecompiledNested> *pre)
-{
-    // Combat-alone properties handled here to avoid exceeding MSVC's nesting depth in matchProp.
-    if (prop == QLatin1String("MostProminentCreatureTypeInLibrary")) {
-        // The card has one of the creature subtypes tied for the most creature cards in the library searched.
-        if (!card.libraryCreatureTypesKnown || !card.typesKnown) {
-            return Match::Unknown;
+        case K::Paired:
+            m = card.paired ? Match::Yes : Match::Unknown;
+            break;
+        case K::PairedWith:
+            m = card.pairedWithSource ? Match::Yes : Match::Unknown;
+            break;
+        case K::IsMonstrous:
+            m = flagMatch(card.monstrousKnown, card.monstrous);
+            break;
+        case K::Teamwork:
+            m = flagMatch(card.teamworkKnown, card.teamwork);
+            break;
+        case K::Bargained:
+            m = flagMatch(card.bargainedKnown, card.bargained);
+            break;
+        case K::Escaped:
+            m = flagMatch(card.escapedKnown, card.escaped);
+            break;
+        case K::Surged:
+            m = flagMatch(card.surgedKnown, card.surged);
+            break;
+        case K::IsSolved:
+            m = flagMatch(card.solvedKnown, card.solved);
+            break;
+        case K::ExertedThisTurn:
+            m = flagMatch(card.exertedKnown, card.exerted);
+            break;
+        case K::SecondSpellCastThisTurn:
+            m = !card.castNumberThisTurnKnown ? Match::Unknown : card.castNumberThisTurn == 2 ? Match::Yes : Match::No;
+            break;
+        case K::CrewedThisTurn:
+            m = flagMatch(card.crewedThisTurnKnown, card.crewedThisTurn);
+            break;
+        case K::SaddledThisTurn:
+            m = flagMatch(card.saddledThisTurnKnown, card.saddledThisTurn);
+            break;
+        case K::Harnessed:
+            m = flagMatch(card.harnessedKnown, card.harnessed);
+            break;
+        case K::TributeDeclined:
+            m = flagMatch(card.tributeDeclinedKnown, card.tributeDeclined);
+            break;
+        case K::HasDevoured:
+            m = flagMatch(card.hasDevouredKnown, card.hasDevoured);
+            break;
+        case K::FullyUnlocked:
+            m = flagMatch(card.fullyUnlockedKnown, card.fullyUnlocked);
+            break;
+        case K::IsSuspected:
+            m = flagMatch(card.suspectedKnown, card.isSuspected);
+            break;
+        case K::Foretold:
+            m = flagMatch(card.foretoldKnown, card.foretold);
+            break;
+        case K::Prepared:
+            m = flagMatch(card.preparedKnown, card.prepared);
+            break;
+        case K::TopLibrary:
+            m = card.zoneName.isEmpty()                           ? Match::Unknown
+                : card.zoneName != QLatin1String(ZoneNames::DECK) ? Match::No
+                : !card.topOfZoneKnown                            ? Match::Unknown
+                : card.isTopOfZone                                ? Match::Yes
+                                                                  : Match::No;
+            break;
+        case K::TopGraveyard:
+            m = card.zoneName.isEmpty()                            ? Match::Unknown
+                : card.zoneName != QLatin1String(ZoneNames::GRAVE) ? Match::No
+                : !card.topOfZoneKnown                             ? Match::Unknown
+                : card.isTopOfZone                                 ? Match::Yes
+                                                                   : Match::No;
+            break;
+        case K::TopGraveyardCreature:
+            m = card.zoneName.isEmpty()                            ? Match::Unknown
+                : card.zoneName != QLatin1String(ZoneNames::GRAVE) ? Match::No
+                : !card.topCreatureKnown                           ? Match::Unknown
+                : card.isTopCreatureOfZone                         ? hasType(card, QStringLiteral("Creature"))
+                                                                   : Match::No;
+            break;
+        case K::BottomLibrary:
+            m = card.zoneName.isEmpty()                           ? Match::Unknown
+                : card.zoneName != QLatin1String(ZoneNames::DECK) ? Match::No
+                : !card.bottomOfZoneKnown                         ? Match::Unknown
+                : card.isBottomOfZone                             ? Match::Yes
+                                                                  : Match::No;
+            break;
+        case K::BottomGraveyard:
+            m = card.zoneName.isEmpty()                            ? Match::Unknown
+                : card.zoneName != QLatin1String(ZoneNames::GRAVE) ? Match::No
+                : !card.bottomOfZoneKnown                          ? Match::Unknown
+                : card.isBottomOfZone                              ? Match::Yes
+                                                                   : Match::No;
+            break;
+        case K::EquippedByTargeted:
+            m = flagMatch(card.equippedByTargetedKnown, card.equippedByTargeted);
+            break;
+        case K::InZone: {
+            const char *want = zoneNameForKind(static_cast<ZoneKind>(prop.subKind));
+            m = card.zoneName.isEmpty()                ? Match::Unknown
+                : card.zoneName == QLatin1String(want) ? Match::Yes
+                                                       : Match::No;
+            break;
         }
-        if (card.changeling) {
-            // Every creature type (CR 702.73a): it has a prominent type whenever the library has one.
-            return card.libraryProminentCreatureTypes.isEmpty() ? Match::No : Match::Yes;
-        }
-        for (const QString &word : card.types) {
-            if (card.libraryProminentCreatureTypes.contains(word, Qt::CaseInsensitive)) {
-                return Match::Yes;
-            }
-        }
-        return Match::No;
-    }
-    if (prop == QLatin1String("attackingAlone")) {
-        return !card.combat.attackingAloneKnown ? Match::Unknown : card.combat.attackingAlone ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("blockingAlone")) {
-        return !card.combat.blockingAloneKnown ? Match::Unknown : card.combat.blockingAlone ? Match::Yes : Match::No;
-    }
-
-    Match m = Match::Unknown;
-    int manaFromFact = 0;
-    int manaFromAtLeast = 0;
-    if (parseManaFromProp(prop, manaFromFact, manaFromAtLeast)) {
-        m = manaFromMatch(manaFromFact, manaFromAtLeast, card);
-    } else if (const QString kind = altCostKindWord(prop); !kind.isEmpty()) {
-        m = altCostKindMatch(kind, card);
-    } else if (prop == QLatin1String("prowled") || prop == QLatin1String("sneaked") ||
-               prop == QLatin1String("spectacle")) {
-        m = altCostKindMatch(prop == QLatin1String("prowled")   ? QStringLiteral("Prowl")
-                             : prop == QLatin1String("sneaked") ? QStringLiteral("Sneak")
-                                                                : QStringLiteral("Spectacle"),
-                             card);
-    } else if (prop == QLatin1String("Teamwork")) {
-        // Whether the teamwork additional cost was paid. The server never offers it, so a cast it
-        // saw was not cast that way; a manual cast leaves no record.
-        m = flagMatch(card.teamworkKnown, card.teamwork);
-    } else if (prop == QLatin1String("bargained")) {
-        m = flagMatch(card.bargainedKnown, card.bargained);
-    } else if (prop == QLatin1String("escaped")) {
-        // CR 702.138b: cast from a graveyard with an escape ability.
-        m = flagMatch(card.escapedKnown, card.escaped);
-    } else if (prop == QLatin1String("surged")) {
-        m = flagMatch(card.surgedKnown, card.surged);
-    } else if (prop == QLatin1String("IsSolved")) {
-        m = flagMatch(card.solvedKnown, card.solved);
-    } else if (prop == QLatin1String("exertedThisTurn") || prop == QLatin1String("notExertedThisTurn")) {
-        // Forge writes the negative form on Combat Celebrant; the mark is spent at the next untap.
-        m = flagMatch(card.exertedKnown, prop == QLatin1String("exertedThisTurn") ? card.exerted : !card.exerted);
-    } else if (prop == QLatin1String("SecondSpellCastThisTurn")) {
-        m = !card.castNumberThisTurnKnown ? Match::Unknown : card.castNumberThisTurn == 2 ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("CrewedThisTurn")) {
-        m = !card.crewedThisTurnKnown ? Match::Unknown : card.crewedThisTurn ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("SaddledThisTurn")) {
-        m = !card.saddledThisTurnKnown ? Match::Unknown : card.saddledThisTurn ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("harnessed")) {
-        m = !card.harnessedKnown ? Match::Unknown : card.harnessed ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("tributeDeclined")) {
-        m = !card.tributeDeclinedKnown ? Match::Unknown : card.tributeDeclined ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("HasDevoured")) {
-        // The permanent devoured at least one creature as it entered (Devour, CR 702.82); a manual devour is unknown.
-        m = !card.hasDevouredKnown ? Match::Unknown : card.hasDevoured ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("FullyUnlocked")) {
-        m = !card.fullyUnlockedKnown ? Match::Unknown : card.fullyUnlocked ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("IsSuspected")) {
-        m = !card.suspectedKnown ? Match::Unknown : card.isSuspected ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("foretold")) {
-        m = !card.foretoldKnown ? Match::Unknown : card.foretold ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("prepared") || prop == QLatin1String("IsPrepared")) {
-        m = !card.preparedKnown ? Match::Unknown : card.prepared ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("TopLibrary")) {
-        // The top card of its library (the first card the server keeps there); elsewhere a firm No.
-        m = card.zoneName.isEmpty()                           ? Match::Unknown
-            : card.zoneName != QLatin1String(ZoneNames::DECK) ? Match::No
-            : !card.topOfZoneKnown                            ? Match::Unknown
-            : card.isTopOfZone                                ? Match::Yes
+        case K::InZoneBattlefield:
+            m = (!card.onStackZone && !card.offBattlefield) ? Match::Yes : Match::No;
+            break;
+        case K::InRealZoneBattlefield:
+            m = !card.zoneName.isEmpty() ? (card.zoneName == QLatin1String(ZoneNames::TABLE) ? Match::Yes : Match::No)
+                : (!card.onStackZone && !card.offBattlefield) ? Match::Yes
                                                               : Match::No;
-    } else if (prop == QLatin1String("TopGraveyard")) {
-        // The top card of its graveyard (the last card the server keeps there).
-        m = card.zoneName.isEmpty()                            ? Match::Unknown
-            : card.zoneName != QLatin1String(ZoneNames::GRAVE) ? Match::No
-            : !card.topOfZoneKnown                             ? Match::Unknown
-            : card.isTopOfZone                                 ? Match::Yes
-                                                               : Match::No;
-    } else if (int depth = 0; parseTopGraveyardDepthProp(prop, depth)) {
-        // One of the top N cards of its graveyard; elsewhere a firm No.
-        m = card.zoneName.isEmpty()                            ? Match::Unknown
-            : card.zoneName != QLatin1String(ZoneNames::GRAVE) ? Match::No
-            : card.graveyardDepth < 0                          ? Match::Unknown
-            : card.graveyardDepth < depth                      ? Match::Yes
-                                                               : Match::No;
-    } else if (prop == QLatin1String("EquippedByTargeted")) {
-        m = !card.equippedByTargetedKnown ? Match::Unknown : card.equippedByTargeted ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("TopGraveyardCreature")) {
-        // The topmost creature card of its graveyard (the first one the server keeps there; noncreature cards above
-        // it do not count).
-        m = card.zoneName.isEmpty()                            ? Match::Unknown
-            : card.zoneName != QLatin1String(ZoneNames::GRAVE) ? Match::No
-            : !card.topCreatureKnown                           ? Match::Unknown
-            : card.isTopCreatureOfZone                         ? hasType(card, QStringLiteral("Creature"))
-                                                               : Match::No;
-    } else if (prop == QLatin1String("BottomLibrary") || prop == QLatin1String("BottomGraveyard")) {
-        // The last card of its library / graveyard (the server keeps a library top first, and inserts into a
-        // graveyard at the front, so the bottom is the last card of both); elsewhere a firm No.
-        const QString want = prop == QLatin1String("BottomLibrary") ? QString::fromLatin1(ZoneNames::DECK)
-                                                                    : QString::fromLatin1(ZoneNames::GRAVE);
-        m = card.zoneName.isEmpty()   ? Match::Unknown
-            : card.zoneName != want   ? Match::No
-            : !card.bottomOfZoneKnown ? Match::Unknown
-            : card.isBottomOfZone     ? Match::Yes
-                                      : Match::No;
-    } else if (QString edgeZone, edgeType; parseEdgeTypeProp(prop, edgeZone, edgeType)) {
-        // `TopLibrary_Creature` / `BottomLibrary_Creature`: that card of the zone edge, if it is a creature.
-        const QString want = edgeZone.endsWith(QLatin1String("Library")) ? QString::fromLatin1(ZoneNames::DECK)
-                                                                         : QString::fromLatin1(ZoneNames::GRAVE);
-        const bool atTop = edgeZone.startsWith(QLatin1String("Top"));
-        const bool known = atTop ? card.topOfZoneKnown : card.bottomOfZoneKnown;
-        const bool atEdge = atTop ? card.isTopOfZone : card.isBottomOfZone;
-        const Match onEdge = card.zoneName.isEmpty() ? Match::Unknown
-                             : card.zoneName != want ? Match::No
-                             : !known                ? Match::Unknown
-                             : atEdge                ? Match::Yes
-                                                     : Match::No;
-        m = both(onEdge, hasType(card, edgeType));
-    } else if (prop == QLatin1String("inZoneHand") || prop == QLatin1String("inZoneGraveyard") ||
-               prop == QLatin1String("inZoneExile") || prop == QLatin1String("inZoneLibrary") ||
-               // `inRealZoneHand` / `inRealZoneExile`: the same zone tests (the "real zone" wording only tells a
-               // spell on the stack from the card it becomes, which neither hand nor exile has here).
-               prop == QLatin1String("inRealZoneHand") || prop == QLatin1String("inRealZoneExile")) {
-        // The zone the caller read for the card (`hand`, `grave`, `rfg`, `deck`); unknown where it was not read.
-        const QString want = prop == QLatin1String("inZoneHand") || prop == QLatin1String("inRealZoneHand")
-                                 ? QString::fromLatin1(ZoneNames::HAND)
-                             : prop == QLatin1String("inZoneGraveyard") ? QString::fromLatin1(ZoneNames::GRAVE)
-                             : prop == QLatin1String("inZoneLibrary")   ? QString::fromLatin1(ZoneNames::DECK)
-                                                                        : QString::fromLatin1(ZoneNames::EXILE);
-        m = card.zoneName.isEmpty() ? Match::Unknown : card.zoneName == want ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("inZoneBattlefield")) {
-        // On the battlefield: neither on the stack nor counted from a graveyard / hand (see `Permanent`).
-        m = (!card.onStackZone && !card.offBattlefield) ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("IsRemembered") || prop == QLatin1String("Remembered") ||
-               prop == QLatin1String("IsTriggerRemembered")) {
-        m = !card.rememberedKnown ? Match::Unknown : card.isRemembered ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("!IsRemembered")) {
-        m = !card.rememberedKnown ? Match::Unknown : card.isRemembered ? Match::No : Match::Yes;
-    } else if (prop == QLatin1String("TriggeredCards")) {
-        // One of the ChangesZoneAll batch cards the trigger matched; unanswerable outside such a trigger.
-        m = !card.triggeredCardsKnown ? Match::Unknown : card.isTriggeredCardsMember ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("NotDefinedTriggeredCard")) {
-        // `NotDefined$ TriggeredCard`: any card but the trigger's card; unanswerable outside a trigger.
-        m = detail::negateMatch(matchTriggerObject(card, TriggerObject::Card));
-    } else if (prop == QLatin1String("NotDefinedTriggeredTarget")) {
-        m = detail::negateMatch(matchTriggerObject(card, TriggerObject::Target));
-    } else if (prop == QLatin1String("NotDefinedTriggeredAttacker")) {
-        m = detail::negateMatch(matchTriggerObject(card, TriggerObject::Attacker));
-    } else if (prop == QLatin1String("IsImprinted")) {
-        m = !card.imprintedKnown ? Match::Unknown : card.isImprinted ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("!IsImprinted")) {
-        m = !card.imprintedKnown ? Match::Unknown : card.isImprinted ? Match::No : Match::Yes;
-    } else if (prop == QLatin1String("ExiledWithSource") || prop == QLatin1String("ExiledWithSourceLKI") ||
-               prop == QLatin1String("ExiledWithEffectSource")) {
-        // The LKI and effect-source spellings read the same record as the plain form.
-        m = !card.exiledWithSourceKnown ? Match::Unknown : card.exiledWithSource ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("!ExiledWithSource") || prop == QLatin1String("!ExiledWithSourceLKI") ||
-               prop == QLatin1String("!ExiledWithEffectSource")) {
-        m = !card.exiledWithSourceKnown ? Match::Unknown : card.exiledWithSource ? Match::No : Match::Yes;
-    } else if (prop == QLatin1String("HauntedBy")) {
-        // The card is haunted by the source (the exiled card watching it).
-        m = !card.hauntedBySourceKnown ? Match::Unknown : card.hauntedBySource ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("!HauntedBy")) {
-        m = !card.hauntedBySourceKnown ? Match::Unknown : card.hauntedBySource ? Match::No : Match::Yes;
-    } else if (prop == QLatin1String("ExiledByYou")) {
-        m = !card.exiledByYouKnown ? Match::Unknown : card.exiledByYou ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("surveilledThisTurn")) {
-        m = !card.surveilledKnown ? Match::Unknown : card.surveilledThisTurn ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("DoubleFaced")) {
-        m = !card.doubleFacedKnown ? Match::Unknown : card.doubleFaced ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("Transformed")) {
-        m = !card.transformedKnown ? Match::Unknown : card.transformed ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("NoAbilities")) {
-        m = !card.noAbilitiesKnown ? Match::Unknown : card.noAbilities ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("IsRenowned")) {
-        m = !card.renownedKnown ? Match::Unknown : card.renowned ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("milledThisTurn")) {
-        m = !card.milledThisTurnKnown ? Match::Unknown : card.milledThisTurn ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("DiscardedThisTurn")) {
-        // Read from the turn history's discard record, like DrawnThisTurn.
-        m = !card.discardedThisTurnKnown ? Match::Unknown : card.discardedThisTurn ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("inRealZoneBattlefield")) {
-        // The card is really on the battlefield now, not a last-known copy or a card counted from another zone. The
-        // zone the card is in settles it; without one, the stack/off-battlefield flags stand in.
-        m = !card.zoneName.isEmpty() ? (card.zoneName == QLatin1String(ZoneNames::TABLE) ? Match::Yes : Match::No)
-            : (!card.onStackZone && !card.offBattlefield) ? Match::Yes
-                                                          : Match::No;
-    } else if (prop == QLatin1String("inRealZoneGraveyard")) {
-        // The card is really in a graveyard now (not a last-known copy counted from another zone).
-        m = card.zoneName.isEmpty()                            ? Match::Unknown
-            : card.zoneName == QLatin1String(ZoneNames::GRAVE) ? Match::Yes
-                                                               : Match::No;
-    } else if (prop == QLatin1String("nonToken") || prop == QLatin1String("!token")) {
-        m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
-    } else if (prop == QLatin1String("copiedSpell")) {
-        m = !card.copiedSpellKnown ? Match::Unknown : card.copiedSpell ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("nonCopiedSpell")) {
-        m = !card.copiedSpellKnown ? Match::Unknown : card.copiedSpell ? Match::No : Match::Yes;
-    } else if (prop == QLatin1String("kicked") || prop == QLatin1String("Kicked")) {
-        // Forge spells the same cast flag `Card.kicked` and `Spell.Kicked`.
-        m = !card.kickedKnown ? Match::Unknown : card.kicked ? Match::Yes : Match::No;
-    } else if (int kickCount = 0; parseKickedCountProp(prop, kickCount)) {
-        // Forge's `kicked <n>` asks whether the n-th kicker was paid; the server records only how
-        // many were, so it reads the count as "at least n" (what multikicker means) and says No below that.
-        m = !card.kickedKnown ? Match::Unknown : card.timesKicked >= kickCount ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("madness")) {
-        m = !card.madnessKnown ? Match::Unknown : card.madness ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("PromisedGift")) {
-        m = !card.promisedGiftKnown ? Match::Unknown : card.promisedGift ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("IsUnearthed")) {
-        m = !card.unearthedKnown ? Match::Unknown : card.unearthed ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("ThisTurnCast")) {
-        m = !card.castThisTurnKnown ? Match::Unknown : card.castThisTurn ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("activated")) {
-        m = !card.activatedKnown ? Match::Unknown : card.activatedThisTurn ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("blitzed")) {
-        m = !card.blitzedKnown ? Match::Unknown : card.blitzed ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("impended")) {
-        m = !card.impendedKnown ? Match::Unknown : card.impended ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("dashed")) {
-        m = !card.dashedKnown ? Match::Unknown : card.dashed ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("warped")) {
-        m = !card.warpedKnown ? Match::Unknown : card.warped ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("webSlinged")) {
-        m = !card.webSlingedKnown ? Match::Unknown : card.webSlinged ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("extraCostRepeated")) {
-        m = !card.extraCostRepeatedKnown ? Match::Unknown : card.extraCostRepeated ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("evoked")) {
-        m = !card.evokedKnown ? Match::Unknown : card.evoked ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("wasCastFromHand")) {
-        m = !card.castFromKnown                                   ? Match::Unknown
-            : card.castFromZone == QLatin1String(ZoneNames::HAND) ? Match::Yes
-                                                                  : Match::No;
-    } else if (prop == QLatin1String("wasCastFromYourHand") || prop == QLatin1String("wasCastFromYourHandByYou")) {
-        // A spell comes out of the caster's own hand, so "your hand" and "by you" are the one test: you cast it
-        // from hand.
-        m = !card.castFromKnown                                                      ? Match::Unknown
-            : card.castFromZone == QLatin1String(ZoneNames::HAND) && card.youControl ? Match::Yes
-                                                                                     : Match::No;
-    } else if (prop == QLatin1String("!wasCastFromYourHand")) {
-        // Not cast from your hand. A card the server never saw cast (castFromKnown false) is Unknown, not "not cast
-        // from hand": the same rule as the positive form.
-        m = !card.castFromKnown                                                      ? Match::Unknown
-            : card.castFromZone == QLatin1String(ZoneNames::HAND) && card.youControl ? Match::No
-                                                                                     : Match::Yes;
-    } else if (prop == QLatin1String("wasCastFromExile")) {
-        m = !card.castFromKnown                                    ? Match::Unknown
-            : card.castFromZone == QLatin1String(ZoneNames::EXILE) ? Match::Yes
-                                                                   : Match::No;
-    } else if (prop == QLatin1String("wasCastFromGraveyard")) {
-        m = !card.castFromKnown                                    ? Match::Unknown
-            : card.castFromZone == QLatin1String(ZoneNames::GRAVE) ? Match::Yes
-                                                                   : Match::No;
-    } else if (prop == QLatin1String("wasCast")) {
-        // The spell was cast from anywhere. Unknown for a card the server never saw cast: it
-        // might be a permanent put onto the battlefield, so "not cast" cannot be said.
-        m = card.castFromKnown ? Match::Yes : Match::Unknown;
-    } else if (prop == QLatin1String("wasCastByYou")) {
-        // The caster is the spell's controller (as for wasCastFromYourHandByYou).
-        m = !card.castFromKnown ? Match::Unknown : card.youControl ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("wasCastFromYourGraveyard") ||
-               prop == QLatin1String("wasCastFromYourGraveyardByYou")) {
-        m = !card.castFromKnown                                                       ? Match::Unknown
-            : card.castFromZone == QLatin1String(ZoneNames::GRAVE) && card.youControl ? Match::Yes
-                                                                                      : Match::No;
-    } else if (prop == QLatin1String("wasCastFromGraveyardByYou")) {
-        // From any graveyard, cast by the source's controller (the spell's controller is its caster).
-        m = !card.castFromKnown                                                       ? Match::Unknown
-            : card.castFromZone == QLatin1String(ZoneNames::GRAVE) && card.youControl ? Match::Yes
-                                                                                      : Match::No;
-    } else if (prop == QLatin1String("wasCastFromTheirHand")) {
-        // Cast from the caster's own hand. A spell leaves its caster's hand (or another player's, which the
-        // cast record does not tell apart), so this is the hand test without the "you" half.
-        m = !card.castFromKnown                                   ? Match::Unknown
-            : card.castFromZone == QLatin1String(ZoneNames::HAND) ? Match::Yes
-                                                                  : Match::No;
-    } else if (prop == QLatin1String("wasCastFromYourLibrary")) {
-        m = !card.castFromKnown                                                      ? Match::Unknown
-            : card.castFromZone == QLatin1String(ZoneNames::DECK) && card.youControl ? Match::Yes
-                                                                                     : Match::No;
-    } else if (prop == QLatin1String("wasCastFromCommand")) {
-        m = !card.castFromKnown                                      ? Match::Unknown
-            : card.castFromZone == QLatin1String(ZoneNames::COMMAND) ? Match::Yes
-                                                                     : Match::No;
-    } else if (prop == QLatin1String("hasXCost")) {
-        // An X shard in the printed mana cost; Unknown when the server can't say what the cost is.
-        m = !card.manaCostKnown ? Match::Unknown : ManaCost::parse(card.manaCost).xCount() > 0 ? Match::Yes : Match::No;
-    } else if (int generic = 0; parseManaCostProp(prop, generic)) {
-        // The printed mana cost is exactly {N}; Unknown when the server can't say what the cost is.
-        m = !card.manaCostKnown ? Match::Unknown : manaCostIsExactly(card.manaCost, generic) ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("token")) {
-        m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("Historic")) {
-        // Legendary, an artifact, or a Saga (CR 700.6).
-        m = Match::No;
-        for (const char *word : {"Legendary", "Artifact", "Saga"}) {
-            const Match t = hasType(card, QLatin1String(word));
-            if (t == Match::Yes) {
-                m = Match::Yes;
-                break;
-            }
-            if (t == Match::Unknown) {
-                m = Match::Unknown;
-            }
+            break;
+        case K::IsRemembered:
+            m = flagMatch(card.rememberedKnown, card.isRemembered);
+            break;
+        case K::TriggeredCards:
+            m = flagMatch(card.triggeredCardsKnown, card.isTriggeredCardsMember);
+            break;
+        case K::TriggerObject:
+            m = matchTriggerObject(card, static_cast<TriggerObject>(prop.subKind));
+            break;
+        case K::IsImprinted:
+            m = flagMatch(card.imprintedKnown, card.isImprinted);
+            break;
+        case K::ExiledWithSource:
+            m = flagMatch(card.exiledWithSourceKnown, card.exiledWithSource);
+            break;
+        case K::HauntedBy:
+            m = flagMatch(card.hauntedBySourceKnown, card.hauntedBySource);
+            break;
+        case K::ExiledByYou:
+            m = flagMatch(card.exiledByYouKnown, card.exiledByYou);
+            break;
+        case K::SurveilledThisTurn:
+            m = flagMatch(card.surveilledKnown, card.surveilledThisTurn);
+            break;
+        case K::DoubleFaced:
+            m = flagMatch(card.doubleFacedKnown, card.doubleFaced);
+            break;
+        case K::Transformed:
+            m = flagMatch(card.transformedKnown, card.transformed);
+            break;
+        case K::NoAbilities:
+            m = flagMatch(card.noAbilitiesKnown, card.noAbilities);
+            break;
+        case K::IsRenowned:
+            m = flagMatch(card.renownedKnown, card.renowned);
+            break;
+        case K::MilledThisTurn:
+            m = flagMatch(card.milledThisTurnKnown, card.milledThisTurn);
+            break;
+        case K::DiscardedThisTurn:
+            m = flagMatch(card.discardedThisTurnKnown, card.discardedThisTurn);
+            break;
+        case K::Token:
+            m = flagMatch(card.tokenKnown, card.isToken);
+            break;
+        case K::CopiedSpell:
+            m = flagMatch(card.copiedSpellKnown, card.copiedSpell);
+            break;
+        case K::Kicked:
+            m = flagMatch(card.kickedKnown, card.kicked);
+            break;
+        case K::KickedCount:
+            m = !card.kickedKnown ? Match::Unknown : card.timesKicked >= prop.value ? Match::Yes : Match::No;
+            break;
+        case K::Madness:
+            m = flagMatch(card.madnessKnown, card.madness);
+            break;
+        case K::PromisedGift:
+            m = flagMatch(card.promisedGiftKnown, card.promisedGift);
+            break;
+        case K::IsUnearthed:
+            m = flagMatch(card.unearthedKnown, card.unearthed);
+            break;
+        case K::ThisTurnCast:
+            m = flagMatch(card.castThisTurnKnown, card.castThisTurn);
+            break;
+        case K::Activated:
+            m = flagMatch(card.activatedKnown, card.activatedThisTurn);
+            break;
+        case K::Blitzed:
+            m = flagMatch(card.blitzedKnown, card.blitzed);
+            break;
+        case K::Impended:
+            m = flagMatch(card.impendedKnown, card.impended);
+            break;
+        case K::Dashed:
+            m = flagMatch(card.dashedKnown, card.dashed);
+            break;
+        case K::Warped:
+            m = flagMatch(card.warpedKnown, card.warped);
+            break;
+        case K::WebSlinged:
+            m = flagMatch(card.webSlingedKnown, card.webSlinged);
+            break;
+        case K::ExtraCostRepeated:
+            m = flagMatch(card.extraCostRepeatedKnown, card.extraCostRepeated);
+            break;
+        case K::Evoked:
+            m = flagMatch(card.evokedKnown, card.evoked);
+            break;
+        case K::WasCastFromZone: {
+            const char *want = zoneNameForKind(static_cast<ZoneKind>(prop.subKind));
+            const bool holds = card.castFromZone == QLatin1String(want) && (prop.value == 0 || card.youControl);
+            m = flagMatch(card.castFromKnown, holds);
+            break;
         }
-    } else if (prop == QLatin1String("Outlaw")) {
-        m = outlawMatch(card);
-    } else if (prop == QLatin1String("nonOutlaw")) {
-        m = detail::negateMatch(outlawMatch(card));
-    } else if (prop == QLatin1String("Permanent")) {
-        m = permanentPropMatch(card);
-    } else if (prop == QLatin1String("nonPermanent")) {
-        m = detail::negateMatch(permanentPropMatch(card));
-    } else if (prop == QLatin1String("hasABasicLandType")) {
-        // Has at least one basic land type (Plains, Island, Swamp, Mountain or Forest), whatever its card types.
-        m = Match::No;
-        for (const char *basic : {"Plains", "Island", "Swamp", "Mountain", "Forest"}) {
-            const Match t = hasType(card, QLatin1String(basic));
-            if (t == Match::Yes) {
-                m = Match::Yes;
-                break;
-            }
-            if (t == Match::Unknown) {
-                m = Match::Unknown;
-            }
-        }
-    } else if (prop == QLatin1String("hasANonBasicLandType")) {
-        // Has at least one land type that is not a basic one (Gate, Desert, Urza's, ...), whatever its card types.
-        // A static may have added or removed land types (typesMutable), so the type line can't be trusted then - the
-        // same rule hasType follows for hasABasicLandType.
-        if (card.typesMutable) {
-            m = Match::Unknown;
-        } else {
+        case K::WasCast:
+            m = card.castFromKnown ? Match::Yes : Match::Unknown;
+            break;
+        case K::WasCastByYou:
+            m = flagMatch(card.castFromKnown, card.youControl);
+            break;
+        case K::HasXCost:
+            m = !card.manaCostKnown                           ? Match::Unknown
+                : ManaCost::parse(card.manaCost).xCount() > 0 ? Match::Yes
+                                                              : Match::No;
+            break;
+        case K::ManaCostExactGeneric:
+            m = !card.manaCostKnown                            ? Match::Unknown
+                : manaCostIsExactly(card.manaCost, prop.value) ? Match::Yes
+                                                               : Match::No;
+            break;
+        case K::Historic:
             m = Match::No;
-            for (const QString &type : card.types) {
-                if (subtypeOwner(type) == QLatin1String("Land") && type != QLatin1String("Plains") &&
-                    type != QLatin1String("Island") && type != QLatin1String("Swamp") &&
-                    type != QLatin1String("Mountain") && type != QLatin1String("Forest")) {
+            for (const char *word : {"Legendary", "Artifact", "Saga"}) {
+                const Match t = hasType(card, QLatin1String(word));
+                if (t == Match::Yes) {
                     m = Match::Yes;
                     break;
                 }
+                if (t == Match::Unknown) {
+                    m = Match::Unknown;
+                }
             }
-            if (m == Match::No && !card.typesKnown) {
-                m = Match::Unknown; // the type line is unreadable: a land type may be hidden
+            break;
+        case K::Outlaw:
+            m = outlawMatch(card);
+            break;
+        case K::Permanent:
+            m = permanentPropMatch(card);
+            break;
+        case K::Party:
+            m = Match::No;
+            for (const char *partyClass : {"Cleric", "Rogue", "Warrior", "Wizard"}) {
+                const Match t = hasType(card, QLatin1String(partyClass));
+                if (t == Match::Yes) {
+                    m = Match::Yes;
+                    break;
+                }
+                if (t == Match::Unknown) {
+                    m = Match::Unknown;
+                }
             }
+            break;
+        case K::HasABasicLandType:
+            m = Match::No;
+            for (const char *basic : {"Plains", "Island", "Swamp", "Mountain", "Forest"}) {
+                const Match t = hasType(card, QLatin1String(basic));
+                if (t == Match::Yes) {
+                    m = Match::Yes;
+                    break;
+                }
+                if (t == Match::Unknown) {
+                    m = Match::Unknown;
+                }
+            }
+            break;
+        case K::HasANonBasicLandType:
+            if (card.typesMutable) {
+                m = Match::Unknown;
+            } else {
+                m = Match::No;
+                for (const QString &type : card.types) {
+                    if (subtypeOwner(type) == QLatin1String("Land") && type != QLatin1String("Plains") &&
+                        type != QLatin1String("Island") && type != QLatin1String("Swamp") &&
+                        type != QLatin1String("Mountain") && type != QLatin1String("Forest")) {
+                        m = Match::Yes;
+                        break;
+                    }
+                }
+                if (m == Match::No && !card.typesKnown) {
+                    m = Match::Unknown;
+                }
+            }
+            break;
+        case K::CostsHybridMana:
+            if (!card.manaCostKnown) {
+                m = Match::Unknown;
+            } else {
+                const ManaCost cost = ManaCost::parse(card.manaCost);
+                m = !cost.valid                                                          ? Match::Unknown
+                    : cost.count(ManaShard::Hybrid) + cost.count(ManaShard::TwoBrid) > 0 ? Match::Yes
+                                                                                         : Match::No;
+            }
+            break;
+        case K::CostsPhyrexianMana:
+            if (!card.manaCostKnown) {
+                m = Match::Unknown;
+            } else {
+                const ManaCost cost = ManaCost::parse(card.manaCost);
+                m = !cost.valid ? Match::Unknown : cost.count(ManaShard::Phyrexian) > 0 ? Match::Yes : Match::No;
+            }
+            break;
+        case K::ManaCostPartialBlue:
+            if (!card.manaCostKnown) {
+                m = Match::Unknown;
+            } else {
+                const ManaCost cost = ManaCost::parse(card.manaCost);
+                if (!cost.valid) {
+                    m = Match::Unknown;
+                } else {
+                    m = Match::No;
+                    for (const ManaShard &shard : cost.shards) {
+                        if (shard.colors.contains(QLatin1Char('U'))) {
+                            m = Match::Yes;
+                            break;
+                        }
+                    }
+                }
+            }
+            break;
+        case K::Adventure:
+            m = flagMatch(card.adventureSpellKnown, card.adventureSpell);
+            break;
+        case K::ControllerControls:
+            if (card.controllerId < 0 || !card.controllerPermanentCountsKnown) {
+                m = Match::Unknown;
+            } else {
+                const int n = card.controllerPermanentCounts.value(prop.text, 0);
+                m = compareCompiledNumbers(prop.cmpOp, n, prop.value) ? Match::Yes : Match::No;
+            }
+            break;
+        case K::EnteredThisTurn: {
+            const bool held = card.enteredThisTurn && (prop.text.isEmpty() || card.enteredFromZone == prop.text);
+            m = flagMatch(card.enteredKnown, held);
+            break;
         }
-    } else if (QString stat, keyword; true) {
-        bool flag = false;
-        bool isX = false;
-        int number = 0;
-        QString numOp;
-        QString rhsStat;
-        if (QString manaOp; parseManaSpentProp(prop, manaOp, number)) {
-            // The mana spent to cast the card, summed over the per-colour counts; unknown where no payment was
-            // recorded.
+        case K::CountersReceived: {
+            const QString op = prop.cmpOp == CmpOp::GE   ? QStringLiteral("GE")
+                               : prop.cmpOp == CmpOp::GT ? QStringLiteral("GT")
+                               : prop.cmpOp == CmpOp::EQ ? QStringLiteral("EQ")
+                               : prop.cmpOp == CmpOp::NE ? QStringLiteral("NE")
+                               : prop.cmpOp == CmpOp::LE ? QStringLiteral("LE")
+                                                         : QStringLiteral("LT");
+            m = matchCountersReceived(card, op, prop.value, prop.text);
+            break;
+        }
+        case K::PowerVsToughness:
+            m = !card.powerKnown                                                 ? Match::Unknown
+                : compareCompiledNumbers(prop.cmpOp, card.power, card.toughness) ? Match::Yes
+                                                                                 : Match::No;
+            break;
+        case K::ChosenMode:
+            m = !card.sourceChosenModeKnown          ? Match::Unknown
+                : card.sourceChosenMode.isEmpty()    ? Match::No
+                : card.sourceChosenMode == prop.text ? Match::Yes
+                                                     : Match::No;
+            break;
+        case K::AttachedToType:
+            if (!card.attachedKnown) {
+                m = Match::Unknown;
+            } else if (!card.attached) {
+                m = Match::No;
+            } else if (prop.value != 0) {
+                m = Match::Yes;
+            } else if (!card.attachedToTypesKnown) {
+                m = Match::Unknown;
+            } else {
+                CardFacts host;
+                host.typesKnown = true;
+                host.types = card.attachedToTypes;
+                host.changeling = card.attachedToChangeling;
+                host.typesMutable = card.typesMutable;
+                m = hasType(host, prop.text);
+            }
+            break;
+        case K::AttackedThisCombatCount:
+            m = !card.attacking                                                                   ? Match::No
+                : card.combat.attackersThisCombat < 0                                             ? Match::Unknown
+                : compareCompiledNumbers(prop.cmpOp, card.combat.attackersThisCombat, prop.value) ? Match::Yes
+                                                                                                  : Match::No;
+            break;
+        case K::ManaFrom:
+            m = manaFromMatch(prop.subKind, prop.value, card);
+            break;
+        case K::AltCostKind:
+            m = altCostKindMatch(prop.text, card);
+            break;
+        case K::TopGraveyardDepth:
+            m = card.zoneName.isEmpty()                            ? Match::Unknown
+                : card.zoneName != QLatin1String(ZoneNames::GRAVE) ? Match::No
+                : card.graveyardDepth < 0                          ? Match::Unknown
+                : card.graveyardDepth < prop.value                 ? Match::Yes
+                                                                   : Match::No;
+            break;
+        case K::ZoneEdgeType: {
+            const char *want = prop.isLibrary ? ZoneNames::DECK : ZoneNames::GRAVE;
+            const bool known = prop.isTop ? card.topOfZoneKnown : card.bottomOfZoneKnown;
+            const bool atEdge = prop.isTop ? card.isTopOfZone : card.isBottomOfZone;
+            const Match onEdge = card.zoneName.isEmpty()                ? Match::Unknown
+                                 : card.zoneName != QLatin1String(want) ? Match::No
+                                 : !known                               ? Match::Unknown
+                                 : atEdge                               ? Match::Yes
+                                                                        : Match::No;
+            m = both(onEdge, hasType(card, prop.text));
+            break;
+        }
+        case K::ManaSpent:
             if (card.manaSpent.isEmpty()) {
                 m = Match::Unknown;
             } else {
@@ -5149,140 +6010,60 @@ static Match matchPropRest(const QString &prop,
                 for (const int amount : card.manaSpent) {
                     spent += amount;
                 }
-                m = compareNumbers(manaOp, spent, number) ? Match::Yes : Match::No;
+                m = compareCompiledNumbers(prop.cmpOp, spent, prop.value) ? Match::Yes : Match::No;
             }
-        } else if (isManaCostShapeProp(prop)) {
-            m = manaCostShapeMatch(prop, card);
-        } else if (isColorProp(prop)) {
-            m = colorPropMatch(prop, card);
-        } else if (parseNumeric(prop, stat, numOp, number, isX, true, true, true, nullptr, &rhsStat)) {
-            const std::optional<int> xValue = card.xValue ? card.xValue : boundX;
-            // `basePower` / `baseToughness` are the printed P/T (no counters or pumps); `numColors` counts the
-            // card's colours; `totalPT` is power plus toughness and `numTypes` the card types of the type line.
-            bool statKnown = card.powerKnown;
-            int have = card.toughness;
-            if (stat == QLatin1String("cmc")) {
-                statKnown = card.cmcKnown;
-                have = card.cmc;
-            } else if (stat == QLatin1String("power")) {
-                have = card.power;
-            } else if (stat == QLatin1String("basePower") || stat == QLatin1String("baseToughness")) {
-                statKnown = card.basePowerKnown;
-                have = stat == QLatin1String("basePower") ? card.basePower : card.baseToughness;
-            } else if (stat == QLatin1String("baseLoyalty")) {
-                // The printed loyalty (0 on a card without one); unknown until the facts carry it.
-                statKnown = card.baseLoyaltyKnown;
-                have = card.baseLoyalty;
-            } else if (stat == QLatin1String("totalPT")) {
-                // `totalPT_EQX`: power plus toughness, as Forge reads it for Wild Pair and kin.
-                statKnown = card.powerKnown;
-                have = card.power + card.toughness;
-            } else if (stat == QLatin1String("numColors")) {
-                statKnown = card.colorsKnown;
-                have = static_cast<int>(card.colors.size());
-            } else if (stat == QLatin1String("totalPT")) {
-                have = card.power + card.toughness;
-            } else if (stat == QLatin1String("numTypes")) {
-                statKnown = card.typesKnown;
-                have = countCardTypes(card.types);
-            }
-            if (!rhsStat.isEmpty()) {
-                // The property compares two stats of the card (`powerGTbasePower`).
-                bool rhsKnown = card.powerKnown;
-                int rhs = 0;
-                if (rhsStat == QLatin1String("power")) {
-                    rhs = card.power;
-                } else if (rhsStat == QLatin1String("toughness")) {
-                    rhs = card.toughness;
-                } else if (rhsStat == QLatin1String("cmc")) {
-                    rhsKnown = card.cmcKnown;
-                    rhs = card.cmc;
-                } else if (rhsStat == QLatin1String("basePower") || rhsStat == QLatin1String("baseToughness")) {
-                    rhsKnown = card.basePowerKnown;
-                    rhs = rhsStat == QLatin1String("basePower") ? card.basePower : card.baseToughness;
-                } else if (rhsStat == QLatin1String("numColors")) {
-                    rhsKnown = card.colorsKnown;
-                    rhs = static_cast<int>(card.colors.size());
-                } else if (rhsStat == QLatin1String("totalPT")) {
-                    rhs = card.power + card.toughness;
-                } else if (rhsStat == QLatin1String("numTypes")) {
-                    rhsKnown = card.typesKnown;
-                    rhs = countCardTypes(card.types);
-                }
+            break;
+        case K::Color:
+            m = colorPropMatch(static_cast<ColorKind>(prop.subKind), prop.text, card);
+            break;
+        case K::Numeric: {
+            int have = 0;
+            bool statKnown = readNumericStat(prop.stat, card, have);
+            int rhs = prop.value;
+            bool isX = prop.isX != 0;
+            if (prop.rhsStat != detail::CompiledProp::StatKind::None) {
+                const bool rhsKnown = readNumericStat(prop.rhsStat, card, rhs);
                 statKnown = statKnown && rhsKnown;
-                number = rhs;
                 isX = false;
             }
-            if (numOp == QLatin1String("ChosenEvenOdd")) {
-                // `cmcChosenEvenOdd`: even or odd, as the player chose; unknown until a caller records the choice.
-                if (!statKnown || !card.chosenEvenOdd) {
+            if (prop.cmpOp == CmpOp::ChosenEvenOdd) {
+                m = (!statKnown || !card.chosenEvenOdd)      ? Match::Unknown
+                    : (have % 2 == 0) == *card.chosenEvenOdd ? Match::Yes
+                                                             : Match::No;
+            } else {
+                const std::optional<int> xValue = isX ? (card.xValue ? card.xValue : boundX) : std::nullopt;
+                if (!statKnown || (isX && !xValue.has_value())) {
                     m = Match::Unknown;
                 } else {
-                    m = (have % 2 == 0) == *card.chosenEvenOdd ? Match::Yes : Match::No;
-                }
-            } else {
-                const bool known = statKnown && (!isX || xValue.has_value());
-                if (!known) {
-                    m = Match::Unknown;
-                } else {
-                    const int rhs = isX ? *xValue : number;
-                    m = compareNumbers(numOp, have, rhs) ? Match::Yes : Match::No;
+                    const int cmpRhs = isX ? *xValue : rhs;
+                    m = compareCompiledNumbers(prop.cmpOp, have, cmpRhs, prop.value2) ? Match::Yes : Match::No;
                 }
             }
-        } else if (parseKeywordProp(prop, keyword, flag)) {
-            m = flag ? detail::negateMatch(hasKeywordFact(card, keyword)) : hasKeywordFact(card, keyword);
-        } else if (QString op, kind, counterVar; parseCounterProp(prop, op, number, kind, true, true, &counterVar)) {
-            const std::optional<int> xValue = card.xValue ? card.xValue : boundX;
-            const int have = card.counters.value(kind, 0);
-            const bool valueKnown = counterVar.isEmpty() || xValue.has_value();
-            const int rhs = counterVar.isEmpty() ? number : xValue.value_or(0);
-            const bool holds = !valueKnown                 ? false
-                               : op == QLatin1String("GE") ? have >= rhs
-                               : op == QLatin1String("LE") ? have <= rhs
-                               : op == QLatin1String("LT") ? have < rhs
-                               : op == QLatin1String("GT") ? have > rhs
-                               : op == QLatin1String("NE") ? have != rhs
-                                                           : have == rhs;
-            // A counter the server does not track by name may be on the card: without the full picture only a
-            // "has at least" that already holds is certain.
-            m = !valueKnown                            ? Match::Unknown
-                : (holds && op == QLatin1String("GE")) ? Match::Yes
-                : card.countersKnown                   ? (holds ? Match::Yes : Match::No)
-                                                       : Match::Unknown;
-        } else if (prop == QLatin1String("Adventure")) {
-            // `Card.Adventure`: the spell is the Adventure half of an adventurer card (never a permanent). Not a
-            // subtype test: the word is only ever on the Adventure face's type line.
-            m = !card.adventureSpellKnown ? Match::Unknown : card.adventureSpell ? Match::Yes : Match::No;
-        } else if (typeProps().contains(prop) || subtypeProps().contains(prop)) {
-            m = hasType(card, prop);
-        } else if (prop.startsWith(QLatin1String("non")) &&
-                   (typeProps().contains(prop.mid(3)) || subtypeProps().contains(prop.mid(3)))) {
-            m = detail::negateMatch(hasType(card, prop.mid(3)));
-        } else if (QString name; parseNamedProp(prop, name)) {
-            m = namedMatch(card, name);
-        } else if (const TriggerObject object = triggerObjectOf(prop); object != TriggerObject::None) {
-            // The card is that object of the offered trigger; `!` negates it generically below.
-            m = matchTriggerObject(card, object);
-        } else if (SharesKind sk = SharesKind::None; true) {
-            if (QString sref; parseSharesProp(prop, sk, sref, pre)) {
-                m = sk == SharesKind::SharesName            ? matchSharesName(card, sref)
-                    : sk == SharesKind::DoesNotShareName    ? detail::negateMatch(matchSharesName(card, sref))
-                    : sk == SharesKind::SharesCardType      ? matchSharesTypeOf(card, sref, sharedCardTypeWords())
-                    : sk == SharesKind::SharesPermanentType ? matchSharesTypeOf(card, sref, permanentTypeWords())
-                    : sk == SharesKind::SharesColor         ? matchSharesColor(card, sref)
-                    : sk == SharesKind::SharesLandType      ? matchSharesLandType(card, sref)
-                    : sk == SharesKind::SharesCMC           ? matchSharesCMC(card, sref)
-                    : sk == SharesKind::SharesOwner         ? matchSharesOwner(card)
-                                                            : matchSharesCreatureType(card, sref);
-            } else if (prop.size() > 1 && prop.startsWith(QLatin1Char('!'))) {
-                m = detail::negateMatch(
-                    matchProp(prop.mid(1), card, boundX, pre)); // generic negation: Unknown stays Unknown
-            } else {
-                m = Match::Unknown; // a property the server does not know can't be answered
-            }
+            break;
         }
+        case K::Keyword:
+            m = hasKeywordFact(card, prop.text);
+            break;
+        case K::Counter: {
+            const std::optional<int> xValue = prop.isX ? (card.xValue ? card.xValue : boundX) : std::nullopt;
+            const int have = card.counters.value(prop.text, 0);
+            const bool valueKnown = !prop.isX || xValue.has_value();
+            const int rhs = prop.isX ? xValue.value_or(0) : prop.value;
+            const bool holds = valueKnown && compareCompiledNumbers(prop.cmpOp, have, rhs);
+            m = !valueKnown                          ? Match::Unknown
+                : (holds && prop.cmpOp == CmpOp::GE) ? Match::Yes
+                : card.countersKnown                 ? (holds ? Match::Yes : Match::No)
+                                                     : Match::Unknown;
+            break;
+        }
+        case K::TypeWord:
+            m = hasType(card, prop.text);
+            break;
+        case K::Named:
+            m = namedMatch(card, prop.text);
+            break;
     }
-    return m;
+    return prop.negated ? detail::negateMatch(m) : m;
 }
 
 Match ValidSelector::matches(const CardFacts &card) const
@@ -5307,12 +6088,9 @@ QStringList ValidSelector::shareValidRefs() const
 {
     QStringList refs;
     for (const Term &term : alternatives) {
-        for (const QString &raw : term.props) {
-            const QString prop = raw.startsWith(QLatin1Char('!')) ? raw.mid(1) : raw;
-            SharesKind kind = SharesKind::None;
-            QString ref;
-            if (parseSharesProp(prop, kind, ref) && validShareRef(ref) && !refs.contains(ref)) {
-                refs.append(ref);
+        for (const detail::CompiledProp &prop : term.compiledProps) {
+            if (prop.kind == detail::CompiledProp::Kind::Shares && prop.isValidShareRef && !refs.contains(prop.text)) {
+                refs.append(prop.text);
             }
         }
     }
@@ -5322,47 +6100,24 @@ QStringList ValidSelector::shareValidRefs() const
 bool ValidSelector::namesOnlySource() const
 {
     return !alternatives.isEmpty() && std::all_of(alternatives.cbegin(), alternatives.cend(), [](const Term &term) {
-        return std::any_of(term.props.cbegin(), term.props.cend(), isSourceProp);
+        return std::any_of(term.compiledProps.cbegin(), term.compiledProps.cend(), [](const detail::CompiledProp &p) {
+            return p.kind == detail::CompiledProp::Kind::IsSource && !p.negated && !p.hadLeadingBang;
+        });
     });
 }
 
 bool ValidSelector::ruledOutByChosenMode(const QString &mode) const
 {
     return !alternatives.isEmpty() && std::all_of(alternatives.cbegin(), alternatives.cend(), [&](const Term &term) {
-        return std::any_of(term.props.cbegin(), term.props.cend(), [&](const QString &prop) {
-            QString asked;
-            return parseChosenModeProp(prop, asked) && asked != mode;
+        return std::any_of(term.compiledProps.cbegin(), term.compiledProps.cend(), [&](const detail::CompiledProp &p) {
+            return p.kind == detail::CompiledProp::Kind::ChosenMode && !p.negated && !p.hadLeadingBang &&
+                   p.text != mode;
         });
     });
 }
 
 QStringList ValidSelector::requiredWords() const
 {
-    QStringList required;
-    bool first = true;
-    for (const Term &term : alternatives) {
-        QStringList words;
-        const auto add = [&words](const QString &word) {
-            // `!Wall` and `nonWall` exclude a type, `Any` requires nothing; neither is a requirement.
-            if (word.isEmpty() || word.startsWith(QLatin1Char('!')) || word.startsWith(QLatin1String("non")) ||
-                word == QLatin1String("Any")) {
-                return;
-            }
-            if (!words.contains(word)) {
-                words.append(word);
-            }
-        };
-        add(term.base);
-        for (const QString &prop : term.props) {
-            add(prop);
-        }
-        if (first) {
-            required = words;
-            first = false;
-        } else {
-            required.removeIf([&words](const QString &word) { return !words.contains(word); });
-        }
-    }
     return required;
 }
 

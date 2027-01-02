@@ -20,6 +20,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <utility>
 
 class GameEventStorage;
 class Response_ValidTargets;
@@ -315,11 +316,32 @@ struct EffectPlanContext
     /// Counters of a player kind (lower-case name) that earlier links of this resolve plan to put on (or, as a
     /// payment, take from) a player, so a later `Count$YourCountersEnergy` bound or a Subtract payment sees them.
     std::function<int(const Server_Player *, const QString &kind)> plannedPlayerCounters;
-    std::function<bool(const Server_Card *)> isLeaving; ///< a card an earlier link sends off the battlefield
-    /// isLeaving, false when the context was built without one (a replacement body's), so a bare call can't throw.
+    /// Safe query for whether an earlier link sends @p c off the battlefield; false when the context was built without
+    /// a predicate (a replacement body's), so a bare call cannot throw std::bad_function_call.
     bool leaving(const Server_Card *c) const
     {
-        return isLeaving && isLeaving(c);
+        return leavingPredicate && leavingPredicate(c);
+    }
+    /// True when this context carries a leaving predicate (lets callers skip scanning the board when none is set).
+    bool hasLeaving() const
+    {
+        return static_cast<bool>(leavingPredicate);
+    }
+    /// Installs (or, with an empty function, clears) the predicate naming cards an earlier link sends off the
+    /// battlefield.
+    void setLeaving(std::function<bool(const Server_Card *)> predicate)
+    {
+        leavingPredicate = std::move(predicate);
+    }
+    /// Clears any leaving predicate on a derived context that reads objects regardless of battlefield-leaving marks.
+    void clearLeaving()
+    {
+        leavingPredicate = {};
+    }
+    /// Copies the leaving predicate from @p other without exposing the raw std::function to unguarded calls.
+    void copyLeavingFrom(const EffectPlanContext &other)
+    {
+        leavingPredicate = other.leavingPredicate;
     }
     /// A card that is on the battlefield now and no earlier link of this resolve sends away (null-safe).
     bool staysOnBattlefield(const Server_Card *c) const
@@ -343,7 +365,7 @@ struct EffectPlanContext
     }
     std::function<void(const Server_Card *, const QString &destination)>
         markLeaving; ///< records that this link does so
-    /// A card an earlier link of this resolve exiles from a graveyard. Kept apart from isLeaving: such a card may still
+    /// A card an earlier link of this resolve exiles from a graveyard. Kept apart from leaving(): such a card may still
     /// be named by a later link (Dimir Doppelganger copies it), it only can't be exiled again to collect evidence.
     std::function<bool(const Server_Card *)> isExiledFromGrave;
     std::function<void(const Server_Card *)> markExiledFromGrave; ///< records that this link does so
@@ -470,6 +492,9 @@ struct EffectPlanContext
     /// sourceLabel(), or @p fallback when that is empty (for text that must read as a sentence).
     QString sourceLabelOr(const QString &fallback) const;
     resolvearms::ArmLink *arm = nullptr; ///< set only while an arm handler plans a built-in link
+
+private:
+    std::function<bool(const Server_Card *)> leavingPredicate; ///< a card an earlier link sends off the battlefield
 };
 
 /// Who puts counters and with what, as the counter lines read it. @p placer: the player who puts them (null: the

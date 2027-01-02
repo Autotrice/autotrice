@@ -227,7 +227,7 @@ QString checkLifeUndo(Server_Game *game, const ResolveUndoStep &step)
 void undoLifeStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
 {
     Server_Player *p = findLivePlayer(game, step.playerId);
-    p->changeLife(-step.lifeDelta, ges, false, true);
+    p->changeLife(Server_Player::UndoBypass{}, -step.lifeDelta, ges);
 }
 
 } // namespace resolvearms

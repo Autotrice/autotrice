@@ -664,7 +664,7 @@ TEST_F(DurationEffectsTest, ClientsAreToldWhenAnEmblemArrivesAndLeaves)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
-    auto run = [this](GameCommand command, QList<QStringList> &sent) {
+    auto run = [this](GameCommand command, QList<QStringList> &sent, QList<QList<EffectStaticInfo>> &sentDetails) {
         ResponseContainer rc(0);
         GameEventStorage ges;
         asJudgeIfBuried(players[0], command, ges);
@@ -672,46 +672,64 @@ TEST_F(DurationEffectsTest, ClientsAreToldWhenAnEmblemArrivesAndLeaves)
         for (const auto *item : ges.getGameEventList()) {
             const GameEvent &event = item->getGameEvent();
             if (event.HasExtension(Event_EffectsChanged::ext)) {
+                const auto &changed = event.GetExtension(Event_EffectsChanged::ext);
                 QStringList lines;
-                for (const std::string &line : event.GetExtension(Event_EffectsChanged::ext).effects()) {
+                for (const std::string &line : changed.effects()) {
                     lines << QString::fromStdString(line);
                 }
+                QList<EffectStaticInfo> details;
+                for (const EffectStaticInfo &detail : changed.effect_static_details()) {
+                    details << detail;
+                }
                 sent << lines;
+                sentDetails << details;
             }
         }
         return code;
     };
     QList<QStringList> sent;
+    QList<QList<EffectStaticInfo>> sentDetails;
     GameCommand resolveCmd;
     resolveCmd.MutableExtension(Command_ResolveCard::ext)
         ->set_card_id(put(players[0], "Test Charter", ZoneNames::STACK)->getId());
-    ASSERT_EQ(run(resolveCmd, sent), Response::RespOk);
+    ASSERT_EQ(run(resolveCmd, sent, sentDetails), Response::RespOk);
     ASSERT_EQ(sent.size(), 1) << "one event for the new emblem";
     ASSERT_EQ(sent[0].size(), 1);
     EXPECT_TRUE(sent[0][0].startsWith(QStringLiteral("Test Charter"))) << sent[0][0].toStdString();
+    ASSERT_EQ(sentDetails.size(), 1);
+    ASSERT_EQ(sentDetails[0].size(), sent[0].size());
+    EXPECT_EQ(sentDetails[0][0].kind(), EffectStaticInfo::STATIC);
+    EXPECT_EQ(sentDetails[0][0].source_card_name(), "Test Charter");
 
     QList<QStringList> quiet;
+    QList<QList<EffectStaticInfo>> quietDetails;
     GameCommand nothing; // a command that changes no effect sends none: tapping a real card
     auto *tap = nothing.MutableExtension(Command_SetCardAttr::ext);
     tap->set_zone(ZoneNames::TABLE);
     tap->set_card_id(bear->getId());
     tap->set_attribute(AttrTapped);
     tap->set_attr_value("1");
-    ASSERT_EQ(run(nothing, quiet), Response::RespOk);
+    ASSERT_EQ(run(nothing, quiet, quietDetails), Response::RespOk);
     ASSERT_TRUE(bear->getTapped());
     EXPECT_TRUE(quiet.isEmpty());
+    EXPECT_TRUE(quietDetails.isEmpty());
 
     QList<QStringList> undone;
+    QList<QList<EffectStaticInfo>> undoneDetails;
     GameCommand undoCmd;
     undoCmd.MutableExtension(Command_UndoResolve::ext);
     // The tap is an undo entry of its own; undoing it changes no effect, so it sends none.
     QList<QStringList> untapped;
-    ASSERT_EQ(run(undoCmd, untapped), Response::RespOk);
+    QList<QList<EffectStaticInfo>> untappedDetails;
+    ASSERT_EQ(run(undoCmd, untapped, untappedDetails), Response::RespOk);
     EXPECT_FALSE(bear->getTapped());
     EXPECT_TRUE(untapped.isEmpty());
-    ASSERT_EQ(run(undoCmd, undone), Response::RespOk);
+    EXPECT_TRUE(untappedDetails.isEmpty());
+    ASSERT_EQ(run(undoCmd, undone, undoneDetails), Response::RespOk);
     ASSERT_EQ(undone.size(), 1) << "undo takes the emblem back, and clients hear of it";
     EXPECT_TRUE(undone[0].isEmpty());
+    ASSERT_EQ(undoneDetails.size(), 1);
+    EXPECT_TRUE(undoneDetails[0].isEmpty());
 }
 
 // Animate with a source-tied duration is kept as a WhileSource-style buff past the turn's end.

@@ -24,6 +24,7 @@
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
 #include "../server_sba.h"
+#include "../server_trigger_event.h"
 #include "defined_choosers.h"
 #include "life_replace.h"
 #include "resolve_arms.h"

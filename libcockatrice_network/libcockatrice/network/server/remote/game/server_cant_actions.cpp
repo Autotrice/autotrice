@@ -15,7 +15,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/cant_action_static.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/link_specs/cant_actions_link_spec.h>
+#include <libcockatrice/rules/effects/cant_actions_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -119,17 +119,17 @@ int drawLimit(const Server_Player *player)
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *card, const EffectStaticSource *effect) {
-                  const rules::CantDrawStatic spec = rules::cachedCantDrawStatic(face, ability);
-                  if (!spec.isSupported() || !spec.affects(controller == player)) {
+                  const std::shared_ptr<const rules::CantDrawStatic> spec = rules::cachedCantDrawStatic(face, ability);
+                  if (!spec->isSupported() || !spec->affects(controller == player)) {
                       return false;
                   }
-                  if (spec.commandZone && !effect) {
+                  if (spec->commandZone && !effect) {
                       return false; // only an Effect's own static lives in the command zone
                   }
-                  if (!conditionHolds(game, *library, players, spec.condition, face, controller, card)) {
+                  if (!conditionHolds(game, *library, players, spec->condition, face, controller, card)) {
                       return false;
                   }
-                  limit = limit < 0 ? spec.drawLimit : qMin(limit, spec.drawLimit);
+                  limit = limit < 0 ? spec->drawLimit : qMin(limit, spec->drawLimit);
                   return limit == 0;
               });
     return limit;
@@ -150,11 +150,12 @@ bool drawsFromBottom(const Server_Player *player)
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *card, const EffectStaticSource *) {
-                  const rules::DrawFromBottomStatic spec = rules::cachedDrawFromBottomStatic(face, ability);
-                  if (!spec.isSupported() || !spec.affects(controller == player)) {
+                  const std::shared_ptr<const rules::DrawFromBottomStatic> spec =
+                      rules::cachedDrawFromBottomStatic(face, ability);
+                  if (!spec->isSupported() || !spec->affects(controller == player)) {
                       return false;
                   }
-                  if (!conditionHolds(game, *library, players, spec.condition, face, controller, card)) {
+                  if (!conditionHolds(game, *library, players, spec->condition, face, controller, card)) {
                       return false;
                   }
                   fromBottom = true;
@@ -204,27 +205,28 @@ bool canLeave(const Server_Card *card,
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *effect) {
-                  const rules::CantSacrificeStatic spec = rules::cachedCantSacrificeStatic(face, ability);
+                  const std::shared_ptr<const rules::CantSacrificeStatic> spec =
+                      rules::cachedCantSacrificeStatic(face, ability);
                   // `Mode$ CantSacrifice` stops a sacrifice, `Mode$ CantExile` an exile.
-                  if (!spec.isSupported() || spec.exile != exile) {
+                  if (!spec->isSupported() || spec->exile != exile) {
                       return false;
                   }
                   // `ValidCause$ Triggered.YouCtrl`: only a triggered ability its controller controls, never a cost.
-                  if (spec.causeTriggered &&
+                  if (spec->causeTriggered &&
                       (forCost || !triggeredByController(game, causeTriggered, causePlayer, controller))) {
                       return false;
                   }
-                  const bool causeMatches = spec.cause == rules::CantSacrificeStatic::Cause::Any ||
-                                            (forCost && spec.cause == rules::CantSacrificeStatic::Cause::ForCost) ||
-                                            (!forCost && spec.cause == rules::CantSacrificeStatic::Cause::NotCost);
+                  const bool causeMatches = spec->cause == rules::CantSacrificeStatic::Cause::Any ||
+                                            (forCost && spec->cause == rules::CantSacrificeStatic::Cause::ForCost) ||
+                                            (!forCost && spec->cause == rules::CantSacrificeStatic::Cause::NotCost);
                   if (!causeMatches ||
-                      (spec.hasCard && !selectorMatches(spec.card, *library, card, controller, source, effect)) ||
-                      !conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                      (spec->hasCard && !selectorMatches(spec->card, *library, card, controller, source, effect)) ||
+                      !conditionHolds(game, *library, players, spec->condition, face, controller, source)) {
                       return false;
                   }
                   // `ValidCause$ SpellAbility.OppCtrl`: only a spell or ability an opponent of the static's
                   // controller causes. A cause nobody recorded is refused, never treated as allowed.
-                  if (spec.causeOpponent) {
+                  if (spec->causeOpponent) {
                       if (!causePlayer) {
                           stopped = true;
                           return true;
@@ -252,19 +254,20 @@ bool canLeave(const Server_Card *card,
             if (line.uncertain || line.ability.api != QLatin1String("CantSacrifice")) {
                 continue;
             }
-            const rules::CantSacrificeStatic spec = line.face
-                                                        ? rules::cachedCantSacrificeStatic(*line.face, line.ability)
-                                                        : rules::CantSacrificeStatic::parse(line.ability);
+            const std::shared_ptr<const rules::CantSacrificeStatic> spec =
+                line.face ? rules::cachedCantSacrificeStatic(*line.face, line.ability)
+                          : std::make_shared<const rules::CantSacrificeStatic>(
+                                rules::CantSacrificeStatic::parse(line.ability));
             Server_Player *controller = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
-            const bool causeMatches = spec.cause == rules::CantSacrificeStatic::Cause::Any ||
-                                      (forCost && spec.cause == rules::CantSacrificeStatic::Cause::ForCost) ||
-                                      (!forCost && spec.cause == rules::CantSacrificeStatic::Cause::NotCost);
-            if (!spec.isSupported() || spec.exile || spec.causeTriggered || !causeMatches ||
-                (spec.hasCard && !selectorMatches(spec.card, *library, card, controller, card)) ||
-                !conditionHolds(game, *library, players, spec.condition, *line.face, controller, card)) {
+            const bool causeMatches = spec->cause == rules::CantSacrificeStatic::Cause::Any ||
+                                      (forCost && spec->cause == rules::CantSacrificeStatic::Cause::ForCost) ||
+                                      (!forCost && spec->cause == rules::CantSacrificeStatic::Cause::NotCost);
+            if (!spec->isSupported() || spec->exile || spec->causeTriggered || !causeMatches ||
+                (spec->hasCard && !selectorMatches(spec->card, *library, card, controller, card)) ||
+                !conditionHolds(game, *library, players, spec->condition, *line.face, controller, card)) {
                 continue;
             }
-            if (spec.causeOpponent && causePlayer && causePlayer == controller) {
+            if (spec->causeOpponent && causePlayer && causePlayer == controller) {
                 continue;
             }
             return false;
@@ -302,15 +305,16 @@ bool canCrew(const Server_Card *card)
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *effect) {
                   // Crew and Saddle share the payment: a `CantCrew` in a combined combat mode stops both.
-                  const rules::CantModeCardStatic spec = rules::cachedCantCrewStatic(face, ability);
-                  if (!spec.present) {
+                  const std::shared_ptr<const rules::CantModeCardStatic> spec =
+                      rules::cachedCantCrewStatic(face, ability);
+                  if (!spec->present) {
                       return false;
                   }
-                  if (!spec.card.unsupported.isEmpty() ||
-                      !selectorMatches(spec.card, *library, card, controller, source, effect)) {
+                  if (!spec->card.unsupported.isEmpty() ||
+                      !selectorMatches(spec->card, *library, card, controller, source, effect)) {
                       return false;
                   }
-                  if (!conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                  if (!conditionHolds(game, *library, players, spec->condition, face, controller, source)) {
                       return false;
                   }
                   stopped = true;
@@ -339,12 +343,13 @@ bool canPhase(const Server_Card *card, bool phaseOut)
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *effect) {
-                  const rules::CantPhaseStatic spec = rules::cachedCantPhaseStatic(face, ability);
-                  if (!spec.isSupported() || spec.phaseOut != phaseOut ||
-                      !selectorMatches(spec.card, *library, card, controller, source, effect)) {
+                  const std::shared_ptr<const rules::CantPhaseStatic> spec =
+                      rules::cachedCantPhaseStatic(face, ability);
+                  if (!spec->isSupported() || spec->phaseOut != phaseOut ||
+                      !selectorMatches(spec->card, *library, card, controller, source, effect)) {
                       return false;
                   }
-                  if (!conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                  if (!conditionHolds(game, *library, players, spec->condition, face, controller, source)) {
                       return false;
                   }
                   stopped = true;
@@ -382,15 +387,16 @@ bool canTransform(const Server_Card *card)
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *effect) {
-                  const rules::CantModeCardStatic spec = rules::cachedCantTransformStatic(face, ability);
-                  if (!spec.present) {
+                  const std::shared_ptr<const rules::CantModeCardStatic> spec =
+                      rules::cachedCantTransformStatic(face, ability);
+                  if (!spec->present) {
                       return false;
                   }
-                  if (!spec.card.unsupported.isEmpty() ||
-                      !selectorMatches(spec.card, *library, card, controller, source, effect)) {
+                  if (!spec->card.unsupported.isEmpty() ||
+                      !selectorMatches(spec->card, *library, card, controller, source, effect)) {
                       return false;
                   }
-                  if (!conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                  if (!conditionHolds(game, *library, players, spec->condition, face, controller, source)) {
                       return false;
                   }
                   stopped = true;
@@ -417,12 +423,13 @@ bool canPutCounter(const Server_Card *card, const QString &counterType)
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *effect) {
-                  const rules::CantPutCounterStatic spec = rules::cachedCantPutCounterStatic(face, ability);
-                  if (!spec.isSupported() || !spec.hasCard || !spec.stopsCounter(counterType)) {
+                  const std::shared_ptr<const rules::CantPutCounterStatic> spec =
+                      rules::cachedCantPutCounterStatic(face, ability);
+                  if (!spec->isSupported() || !spec->hasCard || !spec->stopsCounter(counterType)) {
                       return false;
                   }
-                  if (!selectorMatches(spec.card, *library, card, controller, source, effect) ||
-                      !conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                  if (!selectorMatches(spec->card, *library, card, controller, source, effect) ||
+                      !conditionHolds(game, *library, players, spec->condition, face, controller, source)) {
                       return false;
                   }
                   stopped = true;
@@ -446,18 +453,19 @@ bool canPutPlayerCounter(const Server_Player *player, const QString &counterName
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *effect) {
-                  const rules::CantPutCounterStatic spec = rules::cachedCantPutCounterStatic(face, ability);
-                  if (!spec.isSupported() || !spec.hasPlayer || !spec.stopsCounter(counterName)) {
+                  const std::shared_ptr<const rules::CantPutCounterStatic> spec =
+                      rules::cachedCantPutCounterStatic(face, ability);
+                  if (!spec->isSupported() || !spec->hasPlayer || !spec->stopsCounter(counterName)) {
                       return false;
                   }
                   const bool controllerIsTarget = controller == player;
                   using W = rules::ValidSelector::PlayerWord;
-                  const bool whoMatches = spec.rememberedPlayer
-                                              ? effect && effect->rememberedPlayers.contains(player->getPlayerId())
-                                              : (spec.who == W::Player || (spec.who == W::You && controllerIsTarget) ||
-                                                 (spec.who == W::Opponent && !controllerIsTarget));
+                  const bool whoMatches =
+                      spec->rememberedPlayer ? effect && effect->rememberedPlayers.contains(player->getPlayerId())
+                                             : (spec->who == W::Player || (spec->who == W::You && controllerIsTarget) ||
+                                                (spec->who == W::Opponent && !controllerIsTarget));
                   if (!whoMatches ||
-                      !conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                      !conditionHolds(game, *library, players, spec->condition, face, controller, source)) {
                       return false;
                   }
                   stopped = true;
@@ -481,9 +489,10 @@ bool canBecomeMonarch(const Server_Player *player)
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *) {
-                  const rules::CantBecomeMonarchStatic spec = rules::cachedCantBecomeMonarchStatic(face, ability);
-                  if (!spec.isSupported() || !spec.affects(controller == player) ||
-                      !conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                  const std::shared_ptr<const rules::CantBecomeMonarchStatic> spec =
+                      rules::cachedCantBecomeMonarchStatic(face, ability);
+                  if (!spec->isSupported() || !spec->affects(controller == player) ||
+                      !conditionHolds(game, *library, players, spec->condition, face, controller, source)) {
                       return false;
                   }
                   stopped = true;
@@ -515,7 +524,7 @@ bool offeredLineCantCopy(const rules::CardScriptLibrary &library, const Server_C
         line = sourceFace->triggers[card->getOfferedTrigger()];
         found = true;
     }
-    return found && rules::CantActionsLinkSpec(line).cantCopy().trimmed() == QLatin1String("True");
+    return found && rules::CantActionsSpec::cached(line)->cantCopy;
 }
 
 } // namespace
@@ -553,8 +562,8 @@ bool canBeCopied(const Server_Card *card)
     }
     const QList<Server_Player *> players = livePlayers(game);
     for (const rules::ScriptAbility &ability : face->statics) {
-        const rules::CantBeCopiedStatic spec = rules::cachedCantBeCopiedStatic(*face, ability);
-        if (spec.isSupported() && conditionHolds(game, *library, players, spec.condition, *face, controller, card)) {
+        const std::shared_ptr<const rules::CantBeCopiedStatic> spec = rules::cachedCantBeCopiedStatic(*face, ability);
+        if (spec->isSupported() && conditionHolds(game, *library, players, spec->condition, *face, controller, card)) {
             return false;
         }
     }
@@ -576,14 +585,15 @@ bool canDiscard(const Server_Player *player, const Server_Player *causePlayer)
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *) {
-                  const rules::CantDiscardStatic spec = rules::cachedCantDiscardStatic(face, ability);
-                  if (!spec.isSupported() || !spec.affects(controller == player) ||
-                      !conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                  const std::shared_ptr<const rules::CantDiscardStatic> spec =
+                      rules::cachedCantDiscardStatic(face, ability);
+                  if (!spec->isSupported() || !spec->affects(controller == player) ||
+                      !conditionHolds(game, *library, players, spec->condition, face, controller, source)) {
                       return false;
                   }
                   // `ValidCause$ SpellAbility.OppCtrl`: a cause the static's controller controls is allowed; an
                   // unrecorded cause is refused, never treated as allowed.
-                  if (spec.causeOpponent && causePlayer && causePlayer == controller) {
+                  if (spec->causeOpponent && causePlayer && causePlayer == controller) {
                       return false;
                   }
                   stopped = true;
@@ -610,14 +620,15 @@ bool legendRuleApplies(const Server_Card *card)
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *effect) {
-                  const rules::IgnoreLegendRuleStatic spec = rules::cachedIgnoreLegendRuleStatic(face, ability);
-                  if (!spec.isSupported()) {
+                  const std::shared_ptr<const rules::IgnoreLegendRuleStatic> spec =
+                      rules::cachedIgnoreLegendRuleStatic(face, ability);
+                  if (!spec->isSupported()) {
                       return false;
                   }
-                  if (spec.hasCard && !selectorMatches(spec.card, *library, card, controller, source, effect)) {
+                  if (spec->hasCard && !selectorMatches(spec->card, *library, card, controller, source, effect)) {
                       return false;
                   }
-                  if (!conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                  if (!conditionHolds(game, *library, players, spec->condition, face, controller, source)) {
                       return false;
                   }
                   exempt = true;

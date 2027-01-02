@@ -683,7 +683,7 @@ inline EffectPlanContext freshContext(const EffectPlanContext &planning)
     fresh.parentTargetController = planning.parentTargetController;
     fresh.parentTargets = planning.parentTargets;
     fresh.remembered = planning.remembered;
-    fresh.isLeaving = [](const Server_Card *) { return false; };
+    fresh.setLeaving([](const Server_Card *) { return false; });
     fresh.leavingDestination = [](const Server_Card *) { return QString(); };
     fresh.markLeaving = [](const Server_Card *, const QString &) {};
     fresh.isDamaged = [](const Server_Card *) { return false; };

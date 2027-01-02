@@ -49,9 +49,9 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effects/connive_spec.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/link_builder.h>
-#include <libcockatrice/rules/link_specs/connive_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -66,15 +66,6 @@ const QString kPlusCounter = QStringLiteral("P1P1");
 const QString kDrawKey = QStringLiteral("draw");
 const QString kRecruit = QStringLiteral("Recruit");
 const QString kSoldierScript = QStringLiteral("w_1_1_human_soldier");
-// The discard half of a connive whose draw a replacement body changed. The resolver inserts this link after the
-// draw's effects and pauses before it, so it reads the hand the draw really left. It crosses the pause as ids.
-const QString kStage = QStringLiteral("ConniveStage");
-const QString kStageCtrl = QStringLiteral("ConniveCtrl");
-const QString kStageSubject = QStringLiteral("ConniveSubject");
-// Several creatures connive (`Defined$ Convoked`): the ids of those after this one, in order. Each connives after the
-// one before has drawn, discarded and countered, so each asks its own discard against the hand the last one left.
-const QString kStageRest = QStringLiteral("ConniveRest");
-
 // The stage link: which half of one creature's connive runs next, and the creatures still to connive after it.
 rules::ConniveStageLink stageLink(const QString &stage, int controllerId, int subjectId, int num)
 {
@@ -94,12 +85,7 @@ rules::ScriptAbility withRest(rules::ConniveStageLink link, const QList<int> &re
 
 QList<int> restOf(const rules::ScriptAbility &link)
 {
-    const rules::ConniveLinkSpec linkSpec{link};
-    QList<int> rest;
-    for (const QString &part : linkSpec.named(kStageRest).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        rest.append(part.toInt());
-    }
-    return rest;
+    return rules::ConniveSpec::cached(link)->stageRest;
 }
 
 class ConniveEffect : public PlannedEffect
@@ -341,9 +327,9 @@ public:
     // The later draws of a connive N whose draw was replaced more than once, planned on the live library.
     QString planDrawStage(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        const rules::ConniveLinkSpec linkSpec{link};
+        const auto linkSpec = rules::ConniveSpec::cached(link);
         Server_Player *controller = nullptr;
-        const int controllerId = linkSpec.named(kStageCtrl).toInt();
+        const int controllerId = linkSpec->stageCtrl;
         for (Server_Player *p : ctx.players) {
             if (p->getPlayerId() == controllerId) {
                 controller = p;
@@ -357,9 +343,9 @@ public:
         if (!controller) {
             return refuse(QStringLiteral("the player who connives has left the game; resolve it by hand"), link.api);
         }
-        const int num = qMax(1, linkSpec.conniveNum(QStringLiteral("1")).toInt());
-        const int left = qMax(1, linkSpec.conniveLeft(QStringLiteral("1")).toInt());
-        const int subjectId = linkSpec.named(kStageSubject).toInt();
+        const int num = linkSpec->conniveNum;
+        const int left = linkSpec->conniveLeft;
+        const int subjectId = linkSpec->stageSubject;
         const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
             ctx.game, *ctx.library, controller, left,
             ctx.libraryPlan ? ctx.libraryPlan->checkFor(controller) : effectsupport::DrawCheckContext(),
@@ -382,7 +368,7 @@ public:
             out.continuationRefusal = QStringLiteral("this chain can't stop to ask the discard; resolve it by hand");
             return {};
         }
-        if (linkSpec.hasNamed(kStageRest)) {
+        if (linkSpec->hasStageRest) {
             return refuse(QStringLiteral("a draw replacement changes how several creatures connive; resolve it by "
                                          "hand"),
                           link.api);
@@ -404,9 +390,9 @@ public:
     // may have left since; the cards' types are still read from the discarded cards (CR 701.50b).
     QString planDiscardStage(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        const rules::ConniveLinkSpec linkSpec{link};
+        const auto linkSpec = rules::ConniveSpec::cached(link);
         Server_Player *controller = nullptr;
-        const int controllerId = linkSpec.named(kStageCtrl).toInt();
+        const int controllerId = linkSpec->stageCtrl;
         for (Server_Player *p : ctx.players) {
             if (p->getPlayerId() == controllerId) {
                 controller = p;
@@ -420,7 +406,7 @@ public:
                                    QStringLiteral("resolve"));
             return reason;
         }
-        const int num = qMax(1, linkSpec.conniveNum(QStringLiteral("1")).toInt());
+        const int num = linkSpec->conniveNum;
         // The next creature to connive starts with its own draw once this one has discarded.
         QList<int> rest = restOf(link);
         const auto chainNext = [&]() {
@@ -431,7 +417,7 @@ public:
             out.continuation = withRest(stageLink("Draw", controller->getPlayerId(), next, 1), rest);
             out.continuationRefusal = QStringLiteral("this chain can't stop to ask the discard; resolve it by hand");
         };
-        Server_Card *subject = table->getCard(linkSpec.named(kStageSubject).toInt());
+        Server_Card *subject = table->getCard(linkSpec->stageSubject);
         if (!serverrules::exists(subject)) {
             subject = nullptr;
         }
@@ -500,8 +486,9 @@ public:
         if (!ctx.library) {
             return QStringLiteral("Connive needs the card scripts; resolve it by hand");
         }
-        if (rules::ConniveLinkSpec(link).hasNamed(kStage)) {
-            if (rules::ConniveLinkSpec(link).named(kStage) == QLatin1String("Draw")) {
+        const auto linkSpec = rules::ConniveSpec::cached(link);
+        if (linkSpec->hasStage) {
+            if (linkSpec->stage == QLatin1String("Draw")) {
                 return planDrawStage(link, ctx, out);
             }
             return planDiscardStage(link, ctx, out);
@@ -515,7 +502,7 @@ public:
             if (!controller || ctx.targeted) {
                 return QStringLiteral("Recruit needs its controller; resolve it by hand");
             }
-        } else if (rules::ConniveLinkSpec(link).hasValidTgts()) {
+        } else if (linkSpec->hasValidTgts) {
             if (!ctx.targeted) {
                 return {}; // "up to one" target and none chosen: nothing connives
             }
@@ -525,8 +512,7 @@ public:
             subject = ctx.targetCard;
             controller = ctx.targetController;
         } else {
-            const QString defined = rules::ConniveLinkSpec(link).hasDefined() ? rules::ConniveLinkSpec(link).defined()
-                                                                              : QStringLiteral("Self");
+            const QString defined = linkSpec->definedOr(QStringLiteral("Self"));
             QList<EffectTarget> named;
             if (const QString reason =
                     definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, named);
@@ -557,7 +543,7 @@ public:
                 }
                 rest.append(named[i].card->getId());
             }
-            if (!rest.isEmpty() && (rules::ConniveLinkSpec(link).hasConniveNum() || !ctx.canPauseAfter)) {
+            if (!rest.isEmpty() && (linkSpec->hasConniveNum || !ctx.canPauseAfter)) {
                 const QString text =
                     QStringLiteral("several creatures connive and the chain can't stop for each discard; resolve it "
                                    "by hand");
@@ -583,7 +569,7 @@ public:
         }
         // ConniveNum$ (Connive N): draw N, discard N. Recruit and a plain connive are N = 1.
         int num = 1;
-        if (!recruit && rules::ConniveLinkSpec(link).hasConniveNum()) {
+        if (!recruit && linkSpec->hasConniveNum) {
             const auto read = effectsupport::readCount(link, QStringLiteral("ConniveNum"), ctx);
             if (!read) {
                 const QString reason =

@@ -40,6 +40,40 @@ void addSymbolPart(google::protobuf::RepeatedPtrField<ServerInfo_CostPart> *out,
     part->set_text(symbol);
 }
 
+bool isCardZoneKind(ServerInfo_CostPart::Kind kind)
+{
+    switch (kind) {
+        case ServerInfo_CostPart::DISCARD:
+        case ServerInfo_CostPart::EXILE_FROM_GRAVE:
+        case ServerInfo_CostPart::EXILE_FROM_HAND:
+        case ServerInfo_CostPart::REVEAL:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool hasCardSelector(ServerInfo_CostPart::Kind kind)
+{
+    switch (kind) {
+        case ServerInfo_CostPart::SACRIFICE:
+        case ServerInfo_CostPart::DISCARD:
+        case ServerInfo_CostPart::RETURN_TO_HAND:
+        case ServerInfo_CostPart::EXILE:
+        case ServerInfo_CostPart::EXILE_FROM_GRAVE:
+        case ServerInfo_CostPart::EXILE_FROM_HAND:
+        case ServerInfo_CostPart::TAP_TYPE:
+        case ServerInfo_CostPart::UNTAP_TYPE:
+        case ServerInfo_CostPart::REVEAL:
+        case ServerInfo_CostPart::BEHOLD:
+        case ServerInfo_CostPart::UNATTACH:
+        case ServerInfo_CostPart::EXERT:
+            return true;
+        default:
+            return false;
+    }
+}
+
 } // namespace
 
 void fillCostParts(const QString &costText,
@@ -81,6 +115,27 @@ void fillCostParts(const QString &costText,
         entry->set_description(bounded(part.description));
         entry->set_raw(bounded(part.raw));
         entry->set_text(bounded(text));
+        const ServerInfo_CostPart::Kind kind = entry->kind();
+        if (hasCardSelector(kind)) {
+            const QString nounSource = part.description.isEmpty() ? part.selector : part.description;
+            if (!nounSource.isEmpty() && nounSource != QLatin1String("*") &&
+                !(kind == ServerInfo_CostPart::DISCARD &&
+                  (nounSource == QLatin1String("Random") || nounSource == QLatin1String("Hand")))) {
+                QString selectorText;
+                if (isCardZoneKind(kind)) {
+                    static const QString cardPrefix = QStringLiteral("card to pick: ");
+                    selectorText = rules::costSelectorInWords(cardPrefix + nounSource, cardName);
+                    if (selectorText.startsWith(cardPrefix)) {
+                        selectorText.remove(0, cardPrefix.size());
+                    }
+                } else {
+                    selectorText = rules::costSelectorInWords(nounSource, cardName);
+                }
+                if (!selectorText.isEmpty()) {
+                    entry->set_selector_text(bounded(selectorText));
+                }
+            }
+        }
     }
 }
 

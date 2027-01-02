@@ -18,6 +18,7 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "../server_trigger_event.h"
 
 #include <QVariant>
 #include <algorithm>
@@ -230,7 +231,7 @@ public:
             // A duplicate of each card an earlier link of this resolve remembered (read where it sits now).
             // Only the names are read, so a card an earlier link sacrifices or moves (marked leaving) still counts.
             EffectPlanContext nameCtx = ctx;
-            nameCtx.isLeaving = {};
+            nameCtx.clearLeaving();
             QList<EffectTarget> picked;
             const QString why = definedresolver::resolveCardsAnywhere(
                 rules::DefinedSpec::parse(QStringLiteral("Remembered")), nameCtx, picked);

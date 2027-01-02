@@ -53,6 +53,7 @@
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "server_trigger_event.h"
 #include "server_unless_cost.h"
 
 #include <QHash>
@@ -1239,7 +1240,7 @@ std::optional<QString> preparePrintedTriggerEntry(ResolvePlan &plan, int index)
     // Rule 603.4: the intervening-if gate (the one the offer tested) is tested again as the trigger resolves;
     // when it has turned false the ability does nothing. Unknown (a condition the server can't read) runs on.
     // NoResolvingCheck$ True: the gate is a condition of triggering only, so it is not tested again.
-    const rules::TriggerSpec offeredSpec = rules::cachedTriggerSpec(face, face.triggers[index]);
+    const std::shared_ptr<const rules::TriggerSpec> offeredSpec = rules::cachedTriggerSpec(face, face.triggers[index]);
     // ResolvingCheck$ <key> named one expression: only that intervening "if" is judged again, not the whole
     // gate (the other expressions were conditions of triggering). Without a name the whole gate is judged,
     // unless NoResolvingCheck$ True.
@@ -1250,28 +1251,28 @@ std::optional<QString> preparePrintedTriggerEntry(ResolvePlan &plan, int index)
     }
     const std::optional<DepartedEventCard> departedCard = card->getOfferedEvent().departedCard;
     const DepartedEventCard *departed = departedCard ? &*departedCard : nullptr;
-    if (!offeredSpec.resolvingCheckKey.isEmpty() && offeredSpec.supported()) {
+    if (!offeredSpec->resolvingCheckKey.isEmpty() && offeredSpec->supported()) {
         const rules::Match gate =
-            serverrules::gateConditionHolds(game, library, offeredSpec.resolvingGate, face, caster,
+            serverrules::gateConditionHolds(game, library, offeredSpec->resolvingGate, face, caster,
                                             card->getOfferedTriggerSource(), triggeredCard, nullptr, departed);
         if (gate == rules::Match::No) {
             conditionLapsed = true;
         }
-    } else if (offeredSpec.gate.conditional && offeredSpec.supported() && !offeredSpec.noResolvingCheck) {
+    } else if (offeredSpec->gate.conditional && offeredSpec->supported() && !offeredSpec->noResolvingCheck) {
         // The attack declaration's facts are kept on the offer: who was attacked (a player, planeswalker or
         // battle) and which players the declaration attacked. Judge the gate with the board as it is now.
         const TriggerEventRecord &ev = card->getOfferedEvent();
         rules::TriggerContext attacked;
         bool hasAttacked = false;
-        if (offeredSpec.event == rules::TriggerSpec::Event::AttackersDeclared ||
-            offeredSpec.event == rules::TriggerSpec::Event::AttackersDeclaredOneTarget) {
+        if (offeredSpec->event == rules::TriggerSpec::Event::AttackersDeclared ||
+            offeredSpec->event == rules::TriggerSpec::Event::AttackersDeclaredOneTarget) {
             attacked.attackedPlayersKnown = true;
             attacked.attackedPlayerIds = ev.eventTargetPlayers;
             hasAttacked = true;
         }
-        if (offeredSpec.event == rules::TriggerSpec::Event::Attacks ||
-            offeredSpec.event == rules::TriggerSpec::Event::AttackersDeclared ||
-            offeredSpec.event == rules::TriggerSpec::Event::AttackersDeclaredOneTarget) {
+        if (offeredSpec->event == rules::TriggerSpec::Event::Attacks ||
+            offeredSpec->event == rules::TriggerSpec::Event::AttackersDeclared ||
+            offeredSpec->event == rules::TriggerSpec::Event::AttackersDeclaredOneTarget) {
             if (ev.defendingPlayer >= 0) {
                 const bool isBattle = ev.defendingCardId >= 0 && !ev.defendingIsPlaneswalker;
                 attacked.attackedKnown = !isBattle;
@@ -1292,7 +1293,7 @@ std::optional<QString> preparePrintedTriggerEntry(ResolvePlan &plan, int index)
             }
         }
         const rules::Match gate =
-            serverrules::phaseGateHolds(game, library, offeredSpec, face, caster, card->getOfferedTriggerSource(),
+            serverrules::phaseGateHolds(game, library, *offeredSpec, face, caster, card->getOfferedTriggerSource(),
                                         triggeredCard, hasAttacked ? &attacked : nullptr, departed);
         if (gate == rules::Match::No) {
             conditionLapsed = true;
@@ -1306,8 +1307,8 @@ std::optional<QString> preparePrintedTriggerEntry(ResolvePlan &plan, int index)
         Server_CardZone *watcherZone = watcher->getZone();
         Server_AbstractPlayer *watcherOwner = watcherZone ? watcherZone->getPlayer() : nullptr;
         const int key = rules::TriggerSpec::resolvedKey(rules::TriggerSpec::resolvedCountIndex(face.triggers, index));
-        if (offeredSpec.resolvedLimit > 0 &&
-            watcher->getActivationCount(key, game->getTurnEpoch()) >= offeredSpec.resolvedLimit) {
+        if (offeredSpec->resolvedLimit > 0 &&
+            watcher->getActivationCount(key, game->getTurnEpoch()) >= offeredSpec->resolvedLimit) {
             conditionLapsed = true;
         } else if (watcherZone && watcherOwner) {
             resolvedLimitPlayerId = watcherOwner->getPlayerId();
@@ -1381,7 +1382,7 @@ std::optional<QString> prepareOfferedTriggerEntry(ResolvePlan &plan)
     if (!sourcePermanent && firstLink.api == QLatin1String("Bookkeeping")) {
         const int offered = card->getOfferedTrigger();
         if (offered >= 0 && offered < face.triggers.size() &&
-            rules::cachedTriggerSpec(face, face.triggers[offered]).event == rules::TriggerSpec::Event::SpellCast &&
+            rules::cachedTriggerSpec(face, face.triggers[offered])->event == rules::TriggerSpec::Event::SpellCast &&
             rules::CardEffectsLinkSpec(face.triggers[offered]).validCard().trimmed() == QLatin1String("Card.Self")) {
             sourcePermanent = card->getOfferedEventSpell();
         }

@@ -32,6 +32,7 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "../server_trigger_event.h"
 #include "exiled_with.h"
 #include "notice_only_effect.h"
 #include "resolve_arms.h"
@@ -44,7 +45,7 @@
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/cost.h>
-#include <libcockatrice/rules/link_specs/copy_permanent_link_spec.h>
+#include <libcockatrice/rules/effects/copy_permanent_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
@@ -60,18 +61,8 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("Copy");
-const QString kBeforeCopy = QStringLiteral("beforeCopy");
-const QString kBeforeNote = QStringLiteral("beforeNote");
 const QString kAfterCopy = QStringLiteral("afterCopy");
-const QString kTempCopy = QStringLiteral("tempCopy");
-const QString kKeptTempCopy = QStringLiteral("keptTempCopy");       ///< an earlier temporary copy was still running
-const QString kRestoreTempCopy = QStringLiteral("restoreTempCopy"); ///< a temporary copy that ended during a resolve
-const QString kTempDuration = QStringLiteral("tempDuration");
-const QString kTempBeforeCopy = QStringLiteral("tempBeforeCopy");
-const QString kTempBeforeNote = QStringLiteral("tempBeforeNote");
-const QString kTempBeforeMods = QStringLiteral("tempBeforeMods");
 const QString kNotePrefix = QStringLiteral("Copy of: ");
-const QString kBeforeMods = QStringLiteral("beforeMods");
 
 /// "Name (also Artifact; has Haste; 7/7)": what the copy exceptions say, for the note clients see.
 QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
@@ -121,17 +112,6 @@ QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
                       (mods.setsToughness ? QString::number(mods.toughness) : QStringLiteral("*")));
     }
     return extras.isEmpty() ? name : QStringLiteral("%1 (%2)").arg(name, extras.join(QStringLiteral("; ")));
-}
-
-/// Stores @p mods as the undo step's "before" values.
-void saveMods(ResolveUndoStep &step, const CardRulesState::CopyMods &mods)
-{
-    step.data.insert(kBeforeMods, QVariant::fromValue(mods));
-}
-
-CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
-{
-    return step.data.value(kBeforeMods).value<CardRulesState::CopyMods>();
 }
 
 /// `Defined$ Targeted` with no `ValidTgts$` of its own copies what an earlier link targeted.
@@ -778,7 +758,8 @@ private:
 
 /// Applies a copy (CR 707.2) to @p card: @p copyOf is stored as its copyOf, @p noteName is the base face name shown in
 /// the "Copy of:" annotation (with @p mods' exceptions), and @p mods is the copy's full copiable state (base token
-/// script reference and exceptions). The undo step restores the previous copyOf, mods and annotation.
+/// script reference and exceptions). The resolve's state delta restores the previous copyOf, mods and annotation on
+/// undo.
 void applyCopyToCard(Server_Card *card,
                      Server_Player *controller,
                      const QString &copyOf,
@@ -789,9 +770,6 @@ void applyCopyToCard(Server_Card *card,
 {
     const QString beforeNote = card->getAnnotation();
     ResolveUndoStep step = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
-    step.data.insert(kBeforeCopy, card->getCopyOf());
-    step.data.insert(kBeforeNote, beforeNote);
-    saveMods(step, card->getCopyMods());
     card->setCopyOf(copyOf);
     card->setCopyMods(mods);
     serverrules::invalidateActiveEvalCache(controller->getGame());
@@ -857,14 +835,8 @@ public:
             duration.sourceAttached = spec.duration == rules::CopySpec::Duration::UntilUnattached;
             tempDuration = duration;
         }
-        if (tempDuration && !undoSteps.isEmpty()) {
-            if (!whileSource && card->isTempCopy() && card->getTempCopyDuration() == *tempDuration) {
-                // Already a copy that ends at the same time: what it was before that one is what it goes back to.
-                undoSteps.last().data.insert(kKeptTempCopy, true);
-            } else {
-                card->setTempCopy(beforeCopy, beforeMods, beforeNote, *tempDuration);
-            }
-            undoSteps.last().data.insert(kTempCopy, true);
+        if (tempDuration && !(!whileSource && card->isTempCopy() && card->getTempCopyDuration() == *tempDuration)) {
+            card->setTempCopy(beforeCopy, beforeMods, beforeNote, *tempDuration);
         }
     }
 
@@ -1112,8 +1084,8 @@ QString becomeCopyBlock(const Server_Card *card, const rules::CopySpec &spec, co
         return QStringLiteral("the permanent that becomes a copy is not on the battlefield; copy it by hand");
     }
     // A copy may become a copy again: the later copy effect applies over the earlier one (CR 707.2, 613.2a), and
-    // applyCopyToCard replaces copyOf, the copy mods and the "Copy of:" note, with undo restoring all three.
-    // A token (a For Mirrodin! Rebel) may become a copy: its copyOf then wins over its token script.
+    // applyCopyToCard replaces copyOf, the copy mods and the "Copy of:" note, with the state delta restoring all three
+    // on undo. A token (a For Mirrodin! Rebel) may become a copy: its copyOf then wins over its token script.
     if (card->getFaceDown()) {
         return QStringLiteral("%1 can't become a copy by the server; copy by hand").arg(nameOf(card));
     }
@@ -1214,15 +1186,7 @@ void effecthandlers::applyCloneCopy(Server_Card *card,
 ResolveUndoStep effecthandlers::makeTempCopyEndedStep(const Server_Card *card, int playerId)
 {
     ResolveUndoStep step = effecthandlers::handlerStep(kFamily, playerId, card->getId());
-    step.data.insert(kRestoreTempCopy, true);
-    step.data.insert(kBeforeCopy, card->getCopyOf());
-    step.data.insert(kBeforeNote, card->getAnnotation());
-    saveMods(step, card->getCopyMods());
     step.data.insert(kAfterCopy, card->getTempBeforeCopyOf());
-    step.data.insert(kTempBeforeCopy, card->getTempBeforeCopyOf());
-    step.data.insert(kTempBeforeNote, card->getTempBeforeNote());
-    step.data.insert(kTempBeforeMods, QVariant::fromValue(card->getTempBeforeMods()));
-    step.data.insert(kTempDuration, serverrules::toVariant(card->getTempCopyDuration()));
     return step;
 }
 
@@ -2433,10 +2397,9 @@ public:
         if (reason.isEmpty()) {
             reason = tieSourceCopies(ctx, out, before);
         }
-        const bool rememberTokens =
-            rules::CopyPermanentLinkSpec(link).rememberTokens().trimmed() == QLatin1String("True");
-        const bool imprintTokens =
-            rules::CopyPermanentLinkSpec(link).imprintTokens().trimmed() == QLatin1String("True");
+        const auto linkSpec = rules::CopyPermanentSpec::cached(link);
+        const bool rememberTokens = linkSpec->rememberTokens;
+        const bool imprintTokens = linkSpec->imprintTokens;
         if (!reason.isEmpty() || (!rememberTokens && !imprintTokens) || !ctx.remembered || !ctx.nextTokenGroup) {
             return reason;
         }
@@ -2577,13 +2540,13 @@ public:
                     return line.kind + QStringLiteral("$ ") + line.api + text;
                 };
                 for (const rules::ScriptAbility &trigger : host->triggers) {
-                    if (rules::CopyPermanentLinkSpec(trigger).execute().trimmed() == spec.grantedSelfSvar) {
+                    if (rules::CopyPermanentSpec::cached(trigger)->execute == spec.grantedSelfSvar) {
                         triggers.append(QStringLiteral("T:") + textOf(trigger));
                     }
                 }
                 // The line is the sub-ability of one of the host's activated abilities (Dimir Doppelganger).
                 for (const rules::ScriptAbility &ability : host->abilities) {
-                    if (rules::CopyPermanentLinkSpec(ability).subAbility().trimmed() == spec.grantedSelfSvar) {
+                    if (rules::CopyPermanentSpec::cached(ability)->subAbility == spec.grantedSelfSvar) {
                         triggers.append(textOf(ability));
                     }
                 }
@@ -3023,35 +2986,6 @@ public:
             return QStringLiteral("%1 has become something else since").arg(nameOf(card));
         }
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_Card *card = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
-        if (step.data.value(kRestoreTempCopy).toBool()) {
-            card->setCopyOf(step.data.value(kBeforeCopy).toString());
-            card->setCopyMods(loadMods(step));
-            card->setTempCopy(step.data.value(kTempBeforeCopy).toString(),
-                              step.data.value(kTempBeforeMods).value<CardRulesState::CopyMods>(),
-                              step.data.value(kTempBeforeNote).toString(),
-                              serverrules::durationFrom(step.data.value(kTempDuration)));
-            p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
-                                 step.data.value(kBeforeNote).toString());
-            return;
-        }
-        card->setCopyOf(step.data.value(kBeforeCopy).toString());
-        card->setCopyMods(loadMods(step));
-        if (!step.data.value(kKeptTempCopy).toBool()) {
-            card->clearTempCopy();
-        }
-        card->setEtbReplacementApplied(false); // an enters-as-a-copy taken back is a by-hand case again
-        p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
-                             step.data.value(kBeforeNote).toString());
-        if (step.data.contains(QStringLiteral("beforePt"))) { // a form that wrote the permanent's P/T
-            p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrPT,
-                                 step.data.value(QStringLiteral("beforePt")).toString());
-        }
     }
 };
 

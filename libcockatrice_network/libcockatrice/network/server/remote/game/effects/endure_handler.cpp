@@ -25,8 +25,8 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effects/endure_spec.h>
 #include <libcockatrice/rules/link_builder.h>
-#include <libcockatrice/rules/link_specs/endure_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -104,8 +104,7 @@ public:
         if (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &amount, QStringLiteral("1"))) {
             return QStringLiteral("Endure with a computed amount is not resolved by the server yet");
         }
-        const QString defined =
-            rules::EndureLinkSpec(link).hasDefined() ? rules::EndureLinkSpec(link).defined() : QStringLiteral("Self");
+        const QString defined = rules::EndureSpec::cached(link)->definedOr(QStringLiteral("Self"));
         QList<EffectTarget> named;
         if (const QString reason =
                 definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, named);

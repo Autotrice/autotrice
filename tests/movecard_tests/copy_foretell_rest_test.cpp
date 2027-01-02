@@ -6,6 +6,7 @@
 #include "game/effect_duration.h"
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
@@ -208,13 +209,16 @@ TEST_F(CopyForetellRestTest, UndoingAnEndOfTurnCloneClearsTheTimer)
     ASSERT_NE(put(players[0], "Test Bear"), nullptr);
     Server_Card *shell = put(players[0], "Test Shell");
     ASSERT_NE(shell, nullptr);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     const auto steps = runClone(game, server.library, players[0], players[1], shell,
                                 "DB$ Clone | Choices$ Creature.Other | Duration$ UntilEndOfTurn");
     ASSERT_EQ(steps.size(), 1);
     const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
-    GameEventStorage ges;
     EXPECT_TRUE(handler->checkUndo(game, steps.first()).isEmpty());
-    handler->undo(game, steps.first(), ges);
+    QString reason;
+    ASSERT_TRUE(
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game)).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_TRUE(shell->getCopyOf().isEmpty());
     EXPECT_FALSE(shell->isTempCopy());
     // A later cleanup leaves the card alone.

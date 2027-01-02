@@ -36,6 +36,7 @@
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "server_trigger_event.h"
 
 #include <QRegularExpression>
 #include <QScopeGuard>
@@ -645,7 +646,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
     QHash<const Server_Player *, QHash<QString, QList<const Server_Card *>>> arriving;
     QSet<const Server_Card *> departed;
     QSet<const Server_Card *> blank; // placed, but nothing about it is trusted
-    if (ctx.isLeaving) {
+    if (ctx.hasLeaving()) {
         for (Server_Player *player : ctx.players) {
             for (const Server_Card *card : serverrules::permanentsOf(player)) {
                 if (!ctx.leaving(card)) {
@@ -1158,7 +1159,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             const rules::CardFace *face = choice ? &choice.script->faces[choice.face] : nullptr;
             const int offered = ctx.spell->getOfferedTrigger();
             if (face && offered >= 0 && offered < face->triggers.size() &&
-                rules::cachedTriggerSpec(*face, face->triggers[offered]).event ==
+                rules::cachedTriggerSpec(*face, face->triggers[offered])->event ==
                     rules::TriggerSpec::Event::SpellCast &&
                 rules::EffectSupportBoardEvalLinkSpec(face->triggers[offered]).validCard().trimmed() ==
                     QLatin1String("Card.Self")) {

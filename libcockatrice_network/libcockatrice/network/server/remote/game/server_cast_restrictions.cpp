@@ -14,6 +14,7 @@
 #include "server_play_permissions.h"
 #include "server_player.h"
 #include "server_rules_support.h"
+#include "server_trigger_event.h"
 
 #include <functional>
 #include <libcockatrice/rules/ability_facts.h>
@@ -23,7 +24,7 @@
 #include <libcockatrice/rules/cast_restriction.h>
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/cost_modifier.h>
-#include <libcockatrice/rules/link_specs/cast_restrictions_link_spec.h>
+#include <libcockatrice/rules/effects/cast_restrictions_spec.h>
 #include <libcockatrice/rules/spell_ability_selector.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/turn_history.h>
@@ -460,12 +461,11 @@ QString activationRefusal(Server_Game *game,
     static const rules::CardFace noFace;
     const bool isMana = !ability || rules::isManaAbility(face ? *face : noFace, *ability);
     const bool isLoyalty = ability && rules::isLoyaltyAbility(*ability);
-    const bool isPowerUp = ability && rules::CastRestrictionsLinkSpec(*ability).powerUp().trimmed().compare(
-                                          QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    const auto abilitySpec = ability ? rules::CastRestrictionsSpec::cached(*ability) : nullptr;
+    const bool isPowerUp = abilitySpec && abilitySpec->powerUp;
     // `Activated.hasTapCost`: the cost has the {T} symbol; an activation whose ability is unknown can't be told apart.
     // A mana ability reached through Command_TapForMana has no ScriptAbility; the caller says whether it taps.
-    const bool hasTapCost =
-        ability ? rules::Cost::parse(rules::CastRestrictionsLinkSpec(*ability).cost()).tap : manaAbilityTaps;
+    const bool hasTapCost = abilitySpec ? rules::Cost::parse(abilitySpec->costRaw).tap : manaAbilityTaps;
     const QString zone = zoneWord(source->getZone()->getName());
     const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
     QString reason;
@@ -843,12 +843,9 @@ QString castTimingRefusal(Server_Game *game,
             continue;
         }
         const bool ownTurn = game->turn().getActivePlayer() == casterId;
-        const auto saysTrue = [](const QString &value) {
-            return value.trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
-        };
-        const rules::CastRestrictionsLinkSpec spec(line);
-        const bool mine = saysTrue(spec.playerTurn());
-        const bool theirs = saysTrue(spec.opponentTurn());
+        const auto spec = rules::CastRestrictionsSpec::cached(line);
+        const bool mine = spec->playerTurn;
+        const bool theirs = spec->opponentTurn;
         // Both on one line is not a form the support check reads, so it refuses nothing here.
         if (mine != theirs && ownTurn != mine) {
             return mine ? QStringLiteral("%1 can be cast only during your turn").arg(spell->getName())

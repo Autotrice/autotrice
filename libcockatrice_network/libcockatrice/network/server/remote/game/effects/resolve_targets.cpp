@@ -1,6 +1,7 @@
 #include "../effect_support_board_eval.h"
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_offer_lifecycle.h"
+#include "../server_trigger_event.h"
 #include "resolve_internal.h"
 
 #include <libcockatrice/rules/link_builder.h>

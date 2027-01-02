@@ -16,6 +16,7 @@
 #include "server_gap_recorder.h"
 #include "server_player.h"
 #include "server_rules_support.h"
+#include "server_trigger_event.h"
 
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
@@ -112,9 +113,9 @@ std::optional<Server_Card::DepartedView> departedMemoryOf(const EffectPlanContex
         return std::nullopt;
     }
     const rules::CardFace &face = choice.script->faces[choice.face];
-    const rules::TriggerSpec trigger = rules::cachedTriggerSpec(face, face.triggers[index]);
-    if (!trigger.selfOnly ||
-        (trigger.event != rules::TriggerSpec::Event::Dies && trigger.event != rules::TriggerSpec::Event::ZoneChanged)) {
+    const std::shared_ptr<const rules::TriggerSpec> trigger = rules::cachedTriggerSpec(face, face.triggers[index]);
+    if (!trigger->selfOnly || (trigger->event != rules::TriggerSpec::Event::Dies &&
+                               trigger->event != rules::TriggerSpec::Event::ZoneChanged)) {
         return std::nullopt;
     }
     // The record keeps the card as it was one zone change after the event: the leaving was the one
@@ -418,7 +419,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 // match the selector. The host need not stay: a link after a destroy reads what was attached when
                 // the chain was planned.
                 EffectPlanContext hostCtx = ctx;
-                hostCtx.isLeaving = {};
+                hostCtx.clearLeaving();
                 QList<EffectTarget> hosts;
                 if (const QString reason =
                         resolveCardsIn(spec.parts.first(), hostCtx, zoneName, anywhere, hosts, includePhasedOut);

@@ -21,8 +21,8 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/empower_spec.h>
 #include <libcockatrice/rules/link_builder.h>
-#include <libcockatrice/rules/link_specs/empower_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -97,7 +97,7 @@ public:
         if (ctx.targeted || !ctx.library || !ctx.caster) {
             return QStringLiteral("Empower with a target is not resolved by the server yet");
         }
-        const QString type = rules::EmpowerLinkSpec(link).type().trimmed();
+        const QString type = rules::EmpowerSpec::cached(link)->type;
         if (type.isEmpty()) {
             return QStringLiteral("this Empower names no planeswalker type; empower by hand");
         }

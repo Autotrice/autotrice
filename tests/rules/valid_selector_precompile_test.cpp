@@ -2,6 +2,8 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <memory>
 #include <set>
+#include <thread>
+#include <vector>
 
 using namespace rules;
 
@@ -208,4 +210,130 @@ TEST(ValidSelectorPrecompile, PrecompiledPathMatchesTheUnprecompiledPath)
         }
     }
     EXPECT_TRUE(seen.count(Match::Yes) && seen.count(Match::No) && seen.count(Match::Unknown));
+}
+
+TEST(ValidSelectorPrecompile, CompiledPropEdgeCasesAndMetadata)
+{
+    // Positive ControlledBy TriggeredDefendingPlayer does not fall back to defenderKnown/defenderCtrl,
+    // while negated !ControlledBy TriggeredDefendingPlayer does.
+    CardFacts def;
+    def.typesKnown = true;
+    def.types = {"Creature"};
+    def.triggeredDefenderKnown = false;
+    def.defenderKnown = true;
+    def.defenderCtrl = true;
+    EXPECT_EQ(ValidSelector::parse("Creature.ControlledBy TriggeredDefendingPlayer").matches(def), Match::Unknown);
+    EXPECT_EQ(ValidSelector::parse("Creature.DefendingPlayerCtrl").matches(def), Match::Unknown);
+    EXPECT_EQ(ValidSelector::parse("Creature.!ControlledBy TriggeredDefendingPlayer").matches(def), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Creature.!DefendingPlayerCtrl").matches(def), Match::No);
+
+    // keywordsRead() excludes leading-bang negations but keeps with*/without*.
+    const ValidSelector kwSel = ValidSelector::parse("Creature.withFlying+withoutHaste+!withTrample+!withoutReach");
+    EXPECT_EQ(kwSel.keywordsRead(), (QStringList{QStringLiteral("Flying"), QStringLiteral("Haste")}));
+
+    // shareValidRefs() includes single-negated Valid refs and preserves the full ref text.
+    const ValidSelector shSel = ValidSelector::parse(
+        "Creature.sharesNameWith Valid Creature.powerGE3,Creature.!sharesColorWith ValidExile Artifact.YouCtrl");
+    EXPECT_EQ(shSel.shareValidRefs(),
+              (QStringList{QStringLiteral("Valid Creature.powerGE3"), QStringLiteral("ValidExile Artifact.YouCtrl")}));
+
+    // requiredWords(), namesOnlySource(), and ruledOutByChosenMode().
+    const ValidSelector reqSel = ValidSelector::parse("Creature.YouCtrl+nonToken,Creature.YouCtrl+!tapped");
+    EXPECT_EQ(reqSel.requiredWords(), (QStringList{QStringLiteral("Creature"), QStringLiteral("YouCtrl")}));
+    EXPECT_TRUE(ValidSelector::parse("Card.Self,Creature.EffectSource").namesOnlySource());
+    EXPECT_FALSE(ValidSelector::parse("Card.!Self").namesOnlySource());
+    EXPECT_TRUE(ValidSelector::parse("Card.ChosenModeTemur,Card.ChosenModeJeskai").ruledOutByChosenMode("Abzan"));
+    EXPECT_FALSE(ValidSelector::parse("Card.ChosenModeTemur").ruledOutByChosenMode("Temur"));
+    EXPECT_FALSE(ValidSelector::parse("Card.!ChosenModeTemur").ruledOutByChosenMode("Abzan"));
+
+    // Numeric, color-source, counter, and modulo properties.
+    CardFacts rich = creature(3, 4);
+    rich.colorsKnown = true;
+    rich.colors = {"Red"};
+    rich.basePowerKnown = true;
+    rich.basePower = 2;
+    rich.baseToughness = 2;
+    rich.chosenEvenOdd = true;
+    rich.countersKnown = true;
+    rich.counters.insert(QStringLiteral("CHARGE"), 3);
+    rich.xValue = 5;
+    EXPECT_EQ(ValidSelector::parse("Card.RedSource").matches(rich), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Card.ColorlessSource").matches(rich), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Creature.totalPT_EQX", {.allowX = true}).matches(rich), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Card.cmcM20").matches(rich), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Card.cmcM21").matches(rich), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Card.cmcChosenEvenOdd").matches(rich), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.powerGTbasePower").matches(rich), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Card.numTypesGE1").matches(rich), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Card.numColorsEQ1").matches(rich), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Card.counters_GEX_CHARGE", {.allowX = true}).matches(rich), Match::No);
+    rich.xValue = 3;
+    EXPECT_EQ(ValidSelector::parse("Card.counters_GEX_CHARGE", {.allowX = true}).matches(rich), Match::Yes);
+
+    // boardReadMissCount() must still increment when an earlier property in the term returns Match::No.
+    CardFacts land;
+    land.typesKnown = true;
+    land.types = {"Land"};
+    land.powerKnown = true;
+    land.power = 0;
+    const quint64 beforeMiss = boardReadMissCount();
+    EXPECT_EQ(ValidSelector::parse("Creature.greatestPower").matches(land), Match::No);
+    EXPECT_EQ(boardReadMissCount(), beforeMiss + 1);
+
+    // Extra nested-selector forms remain identical with and without precompiled nested selectors.
+    const ValidSelector attachSel = ValidSelector::parse("Card.AttachedTo Player.EnchantedBy");
+    EXPECT_TRUE(attachSel.precompiledNestedTexts().isEmpty());
+    const ValidSelector blockSel =
+        ValidSelector::parse("Creature.blockingValid Creature.Goblin", {.allowCombatRefs = true});
+    EXPECT_TRUE(blockSel.precompiledNestedTexts().contains(QStringLiteral("Creature.Goblin")));
+    CardFacts blocker = creature(2, 2);
+    blocker.blockPartnersKnown = true;
+    CardFacts goblin = creature(1, 1);
+    goblin.types.append(QStringLiteral("Goblin"));
+    blocker.blockingNow = {shared(goblin)};
+    EXPECT_EQ(blockSel.matches(blocker), Match::Yes);
+    EXPECT_EQ(blockSel.withoutPrecompiledNested().matches(blocker), Match::Yes);
+}
+
+TEST(ValidSelectorPrecompile, CopySafetyAndConcurrentMatches)
+{
+    ValidSelector original = ValidSelector::parse("Creature.powerLEX+EnchantedBy Aura.cmcGE2", {.allowX = true});
+    ValidSelector stripped = original.withoutPrecompiledNested();
+    original.bindX(3);
+    stripped.bindX(1);
+
+    // Mutating stripped/bound copies must not affect the original.
+    EXPECT_EQ(original.precompiledNestedTexts(), (QStringList{QStringLiteral("Aura.cmcGE2")}));
+    EXPECT_TRUE(stripped.precompiledNestedTexts().isEmpty());
+
+    CardFacts card = creature(2, 2);
+    card.attachedCardsKnown = true;
+    auto aura = std::make_shared<CardFacts>();
+    aura->typesKnown = true;
+    aura->types = {"Enchantment", "Aura"};
+    aura->cmcKnown = true;
+    aura->cmc = 3;
+    card.attachedCardFacts = {aura};
+
+    EXPECT_EQ(original.matches(card), Match::Yes);
+    EXPECT_EQ(stripped.matches(card), Match::No);
+
+    // Concurrent const matches() across threads must agree cleanly.
+    std::vector<std::thread> threads;
+    std::vector<bool> ok(4, false);
+    for (size_t i = 0; i < ok.size(); ++i) {
+        threads.emplace_back([&original, &stripped, &card, &ok, i]() {
+            bool allGood = true;
+            for (int r = 0; r < 200; ++r) {
+                allGood = allGood && original.matches(card) == Match::Yes && stripped.matches(card) == Match::No;
+            }
+            ok[i] = allGood;
+        });
+    }
+    for (std::thread &t : threads) {
+        t.join();
+    }
+    for (bool result : ok) {
+        EXPECT_TRUE(result);
+    }
 }

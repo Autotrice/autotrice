@@ -34,8 +34,9 @@ message ServerInfo_CostPart {
     optional bool amount_is_x = 3;
     // MANA only: the mana symbols in order ("2", "G", "WU", "2W", "WP", "X").
     repeated string mana_shards = 4;
-    optional string selector = 5;    // what the part takes, as the script writes it
-    optional string description = 6; // the script's own words for it, may be empty
-    optional string raw = 7;         // the part as written
-    optional string text = 8;        // English words for this part, for fallback display
+    optional string selector = 5;      // what the part takes, as the script writes it
+    optional string description = 6;   // the script's own words for it, may be empty
+    optional string raw = 7;           // the part as written
+    optional string text = 8;          // English words for this part, for fallback display
+    optional string selector_text = 9; // Noun phrase for `selector`/`description` in English (web#856)
 }

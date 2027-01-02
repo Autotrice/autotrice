@@ -24,7 +24,7 @@ TEST(LiveCards, KeepsOrderAndDropsOnlyTheLeavingCards)
     Server_Card *b = fakeCard(0x20);
     Server_Card *c = fakeCard(0x30);
     EffectPlanContext ctx;
-    ctx.isLeaving = [b](const Server_Card *card) { return card == b; };
+    ctx.setLeaving([b](const Server_Card *card) { return card == b; });
     const QList<Server_Card *> live = effectsupport::liveCards(ctx, {a, b, c});
     ASSERT_EQ(live.size(), 2);
     EXPECT_EQ(live[0], a);
@@ -53,7 +53,7 @@ TEST(LiveSubjects, SkipKeepsCardlessEntriesAndDropsLeavingOnes)
     EffectTarget live;
     live.card = stays;
     EffectPlanContext ctx;
-    ctx.isLeaving = [gone](const Server_Card *card) { return card == gone; };
+    ctx.setLeaving([gone](const Server_Card *card) { return card == gone; });
     QList<EffectTarget> kept;
     EXPECT_TRUE(
         effectsupport::liveSubjects(ctx, {leaving, playerOnly, live}, effectsupport::LeavingPolicy::Skip, "x", kept)

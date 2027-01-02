@@ -2,6 +2,7 @@
 
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_cast_preview.h"
 #include "server_combat.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
@@ -595,11 +596,11 @@ GrantedManaSet readGrantedMana(Server_Game *game, const rules::CardScriptLibrary
     const AbilityLoss loss = abilityLossOf(game, library, card);
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
-        const rules::AbilityGrant grant = rules::cachedAbilityGrant(*line.face, *line.ability);
-        if (!grant.present || grant.hintOnly) {
+        const std::shared_ptr<const rules::AbilityGrant> grant = rules::cachedAbilityGrant(*line.face, *line.ability);
+        if (!grant->present || grant->hintOnly) {
             return; // AI-hint SVars add no mana ability
         }
-        if (!grant.supported() || !(grant.manaOnly || grant.runs)) {
+        if (!grant->supported() || !(grant->manaOnly || grant->runs)) {
             result.unknown = true;
             return;
         }
@@ -607,12 +608,12 @@ GrantedManaSet readGrantedMana(Server_Game *game, const rules::CardScriptLibrary
         if (survival == GrantedSurvival::Lost) {
             return;
         }
-        const rules::Match match = walk.affects(line, grant.affected);
+        const rules::Match match = walk.affects(line, grant->affected);
         if (match == rules::Match::No) {
             return;
         }
-        if (grant.condition.conditional) {
-            const rules::Match gate = walk.gate(line, grant.condition);
+        if (grant->condition.conditional) {
+            const rules::Match gate = walk.gate(line, grant->condition);
             if (gate == rules::Match::Unknown) {
                 result.unknown = true;
             }
@@ -628,7 +629,7 @@ GrantedManaSet readGrantedMana(Server_Game *game, const rules::CardScriptLibrary
             result.unknown = true;
             return;
         }
-        for (const QString &name : grant.manaAbilities) {
+        for (const QString &name : grant->manaAbilities) {
             rules::GrantedManaLine granted;
             granted.key = grantKey(line, name);
             granted.line = rules::grantedAbilityLine(*line.face, name);
@@ -706,8 +707,9 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
     }
     serverrules::BoardEvalScope evalScope(game, library);
     // A read inside a walk or a resolving ability's objects can judge the grants differently, so it is never kept.
-    serverrules::BoardEvalCache *cache =
-        serverrules::factsWalkFlags() == 0 ? serverrules::activeEvalCache(game, library) : nullptr;
+    serverrules::BoardEvalCache *cache = (serverrules::factsWalkFlags() == 0 && !CastPreviewOverlay::isOverlaid(card))
+                                             ? serverrules::activeEvalCache(game, library)
+                                             : nullptr;
     if (!cache) {
         return readGrantedMana(game, library, card);
     }

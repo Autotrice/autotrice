@@ -8,6 +8,7 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -346,6 +347,7 @@ TEST_F(CopyExceptionsTest, CloneNewNameIsAnExceptionAndUndoRestoresTheOldCopySta
             .toStdString(),
         std::string());
     ASSERT_EQ(plan.effects.size(), 1);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     GameEventStorage ges;
     QList<ResolveUndoStep> steps;
     plan.effects.first()->execute(ges, steps);
@@ -358,7 +360,10 @@ TEST_F(CopyExceptionsTest, CloneNewNameIsAnExceptionAndUndoRestoresTheOldCopySta
     // The copy has its stated name as a copiable exception, and no more of the copied card's name than that.
     const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
     EXPECT_TRUE(handler->checkUndo(game, steps.first()).isEmpty());
-    handler->undo(game, steps.first(), ges);
+    QString reason;
+    ASSERT_TRUE(
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game)).reconcile(game, &reason))
+        << reason.toStdString();
     EXPECT_TRUE(shell->getCopyOf().isEmpty());
     EXPECT_TRUE(shell->getCopyMods().newName.isEmpty());
     EXPECT_TRUE(shell->getCopyMods().isEmpty());

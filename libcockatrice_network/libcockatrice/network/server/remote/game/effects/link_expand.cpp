@@ -4,6 +4,7 @@
 #include "../effect_support_replacement_gates.h"
 #include "../effect_support_token_planner.h"
 #include "../effect_support_utils.h"
+#include "../server_trigger_event.h"
 #include "resolve_internal.h"
 
 #include <libcockatrice/rules/effect_limits.h>
@@ -1224,8 +1225,13 @@ bool expandRepeat(ExpansionState &state, const rules::ScriptAbility &link, int d
 {
     const qsizetype passStart = state.chain.size();
     bool lazy = false;
-    EffectPlanContext repeatContext{state.game, state.caster,         &state.library,
-                                    state.card, &state.expandedSvars, state.sourcePermanent};
+    EffectPlanContext repeatContext;
+    repeatContext.game = state.game;
+    repeatContext.caster = state.caster;
+    repeatContext.library = &state.library;
+    repeatContext.spell = state.card;
+    repeatContext.svars = &state.expandedSvars;
+    repeatContext.sourcePermanent = state.sourcePermanent;
     repeatContext.plannedAscend = state.spellAscends;
     if (state.lateRepeatGate) {
         repeatContext.remembered = &state.expansionRemembered; // the number an earlier ChooseNumber picked

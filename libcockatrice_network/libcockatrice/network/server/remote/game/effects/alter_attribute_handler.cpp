@@ -327,7 +327,7 @@ public:
                 // A plotted card waits in exile: the battlefield-leaving mark of an earlier link of this resolve
                 // says nothing about it.
                 EffectPlanContext plotCtx = ctx;
-                plotCtx.isLeaving = {};
+                plotCtx.clearLeaving();
                 reason = definedresolver::resolveCardsAnywhere(spec, plotCtx, subjects);
             } else {
                 reason = definedresolver::resolveCards(spec, ctx, ZoneNames::TABLE, subjects);

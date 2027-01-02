@@ -36,6 +36,7 @@
 #include "../server_play_permissions.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "../server_trigger_event.h"
 #include "defined_choosers.h"
 #include "exiled_with.h"
 #include "library_moves.h"
@@ -1761,7 +1762,7 @@ QString planPreMoveBatch(const EffectPlanContext &ctx,
         return {};
     }
     QSet<const Server_Card *> excludedFromBoard;
-    if (ctx.isLeaving) {
+    if (ctx.hasLeaving()) {
         for (Server_Player *p : ctx.players) {
             Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
             for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {

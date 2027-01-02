@@ -1482,7 +1482,7 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     ctx.askRevealingDraw = outer.askRevealingDraw;
     ctx.tokensPlanned = outer.tokensPlanned;
     ctx.plannedTokenFacts = outer.plannedTokenFacts;
-    ctx.isLeaving = outer.isLeaving;
+    ctx.copyLeavingFrom(outer);
     ctx.leavingDestination = outer.leavingDestination;
     ctx.markLeaving = outer.markLeaving;
     ctx.isDamaged = outer.isDamaged;

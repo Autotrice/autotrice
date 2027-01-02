@@ -19,6 +19,7 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "../server_trigger_event.h"
 
 #include <QMap>
 #include <algorithm>

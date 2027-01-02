@@ -3,6 +3,7 @@
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_cast_preview.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
@@ -165,7 +166,7 @@ BoardEvalCache *activeEvalCache(Server_Game *game, const rules::CardScriptLibrar
 
 BoardEvalCache *activeEvalCache(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
-    if (!t_evalCache || t_evalCache->library != &library || !card) {
+    if (!t_evalCache || t_evalCache->library != &library || !card || CastPreviewOverlay::isOverlaid(card)) {
         return nullptr;
     }
     const Server_CardZone *zone = card->getZone();
@@ -183,9 +184,11 @@ void invalidateActiveEvalCache(Server_Game *game)
     }
     if (t_evalCache && t_evalCache->game == game) {
         const rules::CardScriptLibrary *lib = t_evalCache->library;
+        const quint64 nextGeneration = t_evalCache->generation + 1;
         *t_evalCache = BoardEvalCache{};
         t_evalCache->game = game;
         t_evalCache->library = lib;
+        t_evalCache->generation = nextGeneration;
     }
 }
 

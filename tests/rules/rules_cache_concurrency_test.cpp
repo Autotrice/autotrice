@@ -61,6 +61,29 @@ TEST(RulesCacheConcurrencyTest, ParsedSpecsSnapshotOutlivesARebuild)
     EXPECT_EQ(firstTriggers(), 1) << "the specs read before the rebuild must still be readable";
 }
 
+// cachedTriggerSpec() and sparse cached*Static() return aliasing shared_ptrs that pin the backing ParsedSpecs across
+// rebuilds, and return non-null immortal pointers for empty sparse tables (#4650, #4654).
+TEST(RulesCacheConcurrencyTest, CachedSpecHandlesOutliveARebuild)
+{
+    CardFace face = faceOf(kTriggerFace + QStringLiteral("S:Mode$ CantAttack | ValidCard$ Creature.YouCtrl\n"));
+    const std::shared_ptr<const TriggerSpec> trigger = cachedTriggerSpec(face, face.triggers.first());
+    const std::shared_ptr<const CombatRestriction> restriction = cachedCombatRestriction(face, face.statics.first());
+    const std::shared_ptr<const NameStatic> emptyName = cachedNameStatic(face, face.statics.first());
+    ASSERT_EQ(trigger->event, TriggerSpec::Event::Entered);
+    ASSERT_EQ(restriction->kind, CombatRestriction::CantAttack);
+    ASSERT_NE(emptyName, nullptr);
+    EXPECT_FALSE(emptyName->present);
+
+    face.triggers[0] = ScriptAbility::parse(QStringLiteral("Mode$ Phase | Phase$ Upkeep | Execute$ TrigDraw"));
+    face.statics[0] = ScriptAbility::parse(QStringLiteral("Mode$ CantBlock | ValidCard$ Creature.YouCtrl"));
+    EXPECT_EQ(cachedTriggerSpec(face, face.triggers.first())->event, TriggerSpec::Event::Phase);
+    EXPECT_EQ(cachedCombatRestriction(face, face.statics.first())->kind, CombatRestriction::CantBlock);
+    EXPECT_EQ(trigger->event, TriggerSpec::Event::Entered)
+        << "the trigger handle read before the rebuild must stay valid";
+    EXPECT_EQ(restriction->kind, CombatRestriction::CantAttack)
+        << "the sparse static handle read before the rebuild must stay valid";
+}
+
 // The pointer find() returns used to point into the hash itself, so a later add() that grew the hash moved the entry
 // and left the pointer dangling.
 TEST(RulesCacheConcurrencyTest, EffectRegistryFindSurvivesGrowth)
@@ -139,7 +162,9 @@ TEST(RulesCacheConcurrencyTest, CachesHoldUpUnderSeveralThreads)
                     }
                     checkSupport(face);
                     memoryUseOf(face);
-                    cachedTriggerSpec(face, face.triggers.first());
+                    if (cachedTriggerSpec(face, face.triggers.first())->event == TriggerSpec::Event::None) {
+                        ++wrong;
+                    }
                 }
                 // A face of this thread only, so the caches keep taking new entries.
                 const CardFace own = faceOf(kTriggerFace, QStringLiteral("Own %1 %2").arg(t).arg(round));

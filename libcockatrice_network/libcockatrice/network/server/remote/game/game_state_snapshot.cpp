@@ -6,6 +6,7 @@
 #include "server_counter.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "server_trigger_event.h"
 
 #include <QDebug>
 #include <algorithm>
@@ -43,8 +44,7 @@ Server_CardState Server_Card::captureAll() const
     return state;
 }
 
-void Server_Card::restoreAll(const Server_CardState &state)
-{
+void Server_Card::restoreAll(const Server_CardState &state){
 #define SERVER_CARD_STATE_RESTORE(type, name) restoreField(name, state.name);
     SERVER_CARD_STATE_FIELDS(SERVER_CARD_STATE_RESTORE)
 #undef SERVER_CARD_STATE_RESTORE
@@ -2086,6 +2086,109 @@ GameStateDelta GameStateDelta::withoutGone(const Server_Game *game) const
     return out;
 }
 
+QSet<const Server_Card *> GameStateDelta::movedCards() const
+{
+    QSet<const Server_Card *> moved;
+    for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
+        const auto after = cardsAfter.constFind(it.key());
+        // Check zoneChanges (CR 400.7), not the zone pointer, so a battlefield-to-battlefield controller change keeps
+        // the same object in the paused resolve's delta.
+        if (after == cardsAfter.constEnd() || !same(it.value().rules.zoneChanges, after.value().rules.zoneChanges)) {
+            moved.insert(it.key());
+        }
+    }
+    return moved;
+}
+
+GameStateDelta GameStateDelta::withoutMoved(const QSet<const Server_Card *> &moved) const
+{
+    GameStateDelta out = *this;
+    if (moved.isEmpty()) {
+        return out;
+    }
+    const auto isMoved = [&moved](const Server_Card *card) { return card && moved.contains(card); };
+    const auto isMovedTarget = [&isMoved](const Server_ArrowTarget *target) {
+        const auto *card = dynamic_cast<const Server_Card *>(target);
+        return card && isMoved(card);
+    };
+    for (const Server_Card *card : moved) {
+        auto *mutableCard = const_cast<Server_Card *>(card);
+        out.cards.remove(mutableCard);
+        out.cardsAfter.remove(card);
+        out.places.remove(card);
+        out.placesAfter.remove(card);
+    }
+    out.added.removeIf([&isMoved](const QPointer<Server_Card> &card) { return isMoved(card.data()); });
+    for (auto it = out.players.begin(); it != out.players.end(); ++it) {
+        PlayerDelta &player = it.value();
+        if (!player.arrows) {
+            continue;
+        }
+        QList<ArrowValue> kept;
+        for (const ArrowValue &arrow : std::as_const(*player.arrows)) {
+            if (!isMoved(arrow.startCard) && !isMoved(arrow.targetCard)) {
+                kept.append(arrow);
+            }
+        }
+        player.arrows = kept;
+    }
+    const auto cleanLinks = [&isMoved, &isMovedTarget](Server_CardState &state) {
+        if (isMoved(state.parentCard)) {
+            state.parentCard = nullptr;
+        }
+        state.attachedCards.removeIf(isMoved);
+        if (isMoved(state.stashedCard)) {
+            state.stashedCard = nullptr;
+        }
+        state.mergedCards.removeIf(isMoved);
+        if (state.offer_) {
+            CardOfferState &offer = *state.offer_;
+            if (offer.offeredTriggerSource && isMovedTarget(offer.offeredTriggerSource.data())) {
+                offer.offeredTriggerSource = nullptr;
+            }
+            if (offer.originalHost && isMovedTarget(offer.originalHost.data())) {
+                offer.originalHost = nullptr;
+            }
+        }
+    };
+    for (auto it = out.cards.begin(); it != out.cards.end(); ++it) {
+        cleanLinks(it.value());
+    }
+    for (auto it = out.cardsAfter.begin(); it != out.cardsAfter.end(); ++it) {
+        cleanLinks(it.value());
+    }
+    return out;
+}
+
+QHash<const Server_Card *, ZoneKey> GameStateDelta::relocatedCards() const
+{
+    QHash<const Server_Card *, ZoneKey> relocated;
+    for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
+        const auto after = cardsAfter.constFind(it.key());
+        if (after == cardsAfter.constEnd() || !same(it.value().rules.zoneChanges, after.value().rules.zoneChanges)) {
+            continue;
+        }
+        if (!same(it.value().zone, after.value().zone)) {
+            const auto place = placesAfter.constFind(it.key());
+            if (place != placesAfter.constEnd()) {
+                relocated.insert(it.key(), place.value());
+            }
+        }
+    }
+    return relocated;
+}
+
+GameStateDelta GameStateDelta::withRelocatedPlaces(const QHash<const Server_Card *, ZoneKey> &relocated) const
+{
+    GameStateDelta out = *this;
+    for (auto it = relocated.constBegin(); it != relocated.constEnd(); ++it) {
+        if (out.places.contains(it.key())) {
+            out.places.insert(it.key(), it.value());
+        }
+    }
+    return out;
+}
+
 bool GameStateDelta::apply(Server_Game *game, QString *why) const
 {
     const QSet<Server_Card *> live = liveCards(game);
@@ -2664,6 +2767,13 @@ bool GameStateDelta::reconcile(Server_Game *game,
         if (it.value().basePT.isEmpty() && !cur.value().basePT.isEmpty()) {
             target.basePT = cur.value().basePT;
         }
+        // A card kept on a different zone (e.g. a controller change during a paused resolve) keeps that zone's coords.
+        if (target.zone != it.value().zone && target.zone == cur.value().zone) {
+            target.coord_x = cur.value().coord_x;
+            target.coord_y = cur.value().coord_y;
+            target.freeX = cur.value().freeX;
+            target.freeY = cur.value().freeY;
+        }
         if (!sameCard(target, cur.value())) {
             remaining.cards.insert(it.key(), target);
         }
@@ -2693,16 +2803,24 @@ bool GameStateDelta::reconcile(Server_Game *game,
             continue;
         }
         CardZoneState target = it.value();
+        const Server_AbstractPlayer *zoneOwner = game->getPlayers().value(it.key().first, nullptr);
+        const Server_CardZone *liveZone = zoneOwner ? zoneOwner->getZones().value(it.key().second, nullptr) : nullptr;
+        const auto goesInThisZone = [&](Server_Card *card) {
+            const auto rem = remaining.cards.constFind(card);
+            return rem != remaining.cards.cend() && liveZone && rem.value().zone == liveZone;
+        };
         QList<Server_Card *> cards;
         QList<const Server_CardState *> restoredMissing;
         QSet<quintptr> missingTokenSerials;
         for (Server_Card *card : target.cards) {
             Server_Card *resolved = resolveMadeAgain(card);
             if (cur.value().cards.contains(resolved)) {
-                if (!cards.contains(resolved)) {
-                    cards.append(resolved);
+                if (!remaining.cards.contains(resolved) || goesInThisZone(resolved)) {
+                    if (!cards.contains(resolved)) {
+                        cards.append(resolved);
+                    }
                 }
-            } else if (remaining.cards.contains(card)) {
+            } else if (goesInThisZone(card)) {
                 if (!cards.contains(card)) {
                     cards.append(card);
                 }
@@ -2713,7 +2831,7 @@ bool GameStateDelta::reconcile(Server_Game *game,
             }
         }
         for (Server_Card *card : cur.value().cards) {
-            if (cards.contains(card) || remaining.cards.contains(card)) {
+            if (cards.contains(card) || (remaining.cards.contains(card) && !goesInThisZone(card))) {
                 continue;
             }
             const auto curState = now.cards.constFind(card);

@@ -309,15 +309,20 @@ public:
     QList<QPair<int, int>> takeDrawOffers(int cardId);
     /// Drops every kept draw offer: another command made them stale.
     void clearDrawOffers();
+    /// Tag authorizing a direct Server_Player::changeLife revert that bypasses mutators::changeLife (no life locks,
+    /// no replacements, no LifeLost/LifeGained events or turn history; the resolve record restores turn history).
+    struct UndoBypass
+    {
+        explicit constexpr UndoBypass() = default;
+    };
     /// Adds @p delta to the life counter, with the same events and loss checks as a manual change.
     /// `recordGainHistory` false: the caller notes the gain itself (a LifeGained event records the turn history).
-    /// `undo` true: this reverts an earlier change, so it notes no LifeLost/LifeGained event and no history (the
-    /// resolve record restores the turn history).
-    void changeLife(int delta,
-                    GameEventStorage &ges,
-                    bool recordGainHistory = true,
-                    bool undo = false,
-                    int *applied = nullptr);
+    /// Forward effect changes must call mutators::changeLife so life locks, replacements, triggers, and undo apply.
+    /// Undo reverts must call the UndoBypass overload instead of this one.
+    void changeLife(int delta, GameEventStorage &ges, bool recordGainHistory = true, int *applied = nullptr);
+    /// Reverts an earlier life change under @p UndoBypass: never locked and records no LifeLost/LifeGained event or
+    /// turn history (the resolve record restores turn history).
+    void changeLife(UndoBypass, int delta, GameEventStorage &ges);
     /// Adds @p delta to the counter with the same events and checks as a manual change (commander damage
     /// counters mirror onto life unless @p mirrorLife is false: infect damage from a commander changes the counter
     /// but not the life total). Returns false when the counter doesn't exist.
@@ -551,6 +556,9 @@ public:
                  Server_AbstractParticipant *playerWhosAsking,
                  bool omniscient,
                  bool withUserInfo) override;
+
+private:
+    void changeLifeImpl(int delta, GameEventStorage &ges, bool recordGainHistory, bool undo, int *applied);
 };
 
 #endif
