@@ -1,5 +1,5 @@
 /** @file repeat_each_imprinted_test.cpp
- *  @brief Q4: RepeatEach over RepeatCards with UseImprinted$ True. The card each pass is on stands in for Imprinted,
+ *  @brief RepeatEach over RepeatCards with UseImprinted$ True. The card each pass is on stands in for Imprinted,
  *         so ImprintedController is that card's controller, and a link's condition can read it (IsImprinted,
  *         SharesCMCWith Imprinted). Forms that read the source's own imprinted cards stay manual. Uses made-up scripts
  *         only.

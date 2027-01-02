@@ -1,5 +1,5 @@
 /** @file t8_188_changex_and_drainmana_handlers_two_single_rule_test.cpp
- *  @brief t8-188: the ChangeX and DrainMana handlers. ChangeX rewrites the X of the spell a trigger is about (Glava);
+ *  @brief The ChangeX and DrainMana handlers. ChangeX rewrites the X of the spell a trigger is about (Glava);
  *         DrainMana empties the named players' mana pools and gives it all back on one undo (Mana Short drains and
  *         taps, and one undo restores both). Made-up scripts only.
  *  @ingroup Tests

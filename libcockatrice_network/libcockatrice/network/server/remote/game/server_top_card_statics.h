@@ -16,7 +16,7 @@ namespace serverrules
 {
 
 /**
- * MAYLOOKAT-TOPLIB: derives each library's static top-card properties from the MayLookAt statics in play
+ * Derives each library's static top-card properties from the MayLookAt statics in play
  * (rules::LookTopStatic) and tells the table when the effective "always reveal / always look at top card" changes.
  *
  * Nothing is stored beyond the derived flags on Server_CardZone, which are recomputed from the board after every
@@ -29,7 +29,7 @@ namespace serverrules
 void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend = false);
 
 /**
- * TOP-CARD-GATE: whether the top card of @p player's library matches @p selector (TopCardOfLibraryIs$). No when the
+ * Whether the top card of @p player's library matches @p selector (TopCardOfLibraryIs$). No when the
  * library is empty (there is no top card), Unknown when the top card is face down (its types are hidden) or the
  * selector can't be decided.
  */

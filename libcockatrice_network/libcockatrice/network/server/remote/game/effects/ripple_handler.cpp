@@ -88,7 +88,7 @@ public:
             effecthandlers::makeNotice(Event_GameLogNotice::DIG_UNTIL, spellName, {}, std::nullopt,
                                        effecthandlers::kNoticeCardIdUnset, ZoneNames::DECK);
         if (!deck || !stack || libraryIds(deck).mid(0, result.revealed.size()) != result.revealed) {
-            rules::reportGap(QStringLiteral("manual:library-changed"), spellName); // GAP-LOG-2
+            rules::reportGap(QStringLiteral("manual:library-changed"), spellName);
             notice.set_value(0);
             notice.set_card_id(-1);
             notice.set_reason(
@@ -120,7 +120,7 @@ public:
             }
             cast.append(card->getId());
             castNames.append(result.castNames.value(i));
-            // CS3: the free cast pays nothing, so the paid event fires now with zero mana spent.
+            // The free cast pays nothing, so the paid event fires now with zero mana spent.
             card->setManaSpent(QList<int>(6, 0));
             card->setConvoked(0);
             if (Server_Game *game = player->getGame()) {

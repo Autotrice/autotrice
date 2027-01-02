@@ -1,5 +1,5 @@
 /** @file t8_638_zone_move_untap_and_phase_replacements_test.cpp
- *  @brief t8-638: "as this enters, pay any amount of life" (replacement:Moved.StoreSVar).
+ *  @brief "as this enters, pay any amount of life" (replacement:Moved.StoreSVar).
  *         Game tests use made-up scripts in the Forge shape; one support test reads the real scripts from
  *         FORGE_CARDSFOLDER.
  *  @ingroup Tests

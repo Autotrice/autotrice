@@ -1,5 +1,5 @@
 /** @file t8_529_evolve_job_select_and_for_mirrodin_test.cpp
- *  @brief KW-EVOLVE / KW-JOB-SELECT / KW-FOR-MIRRODIN: the keyword expansions and what the server plays of them.
+ *  @brief The keyword expansions and what the server plays of them.
  *         Evolve is an enters trigger gated on `Condition$ Evolve` (the entering creature against the source);
  *         Job select and For Mirrodin are the Living-Weapon shape (make a token, attach the Equipment to it) with
  *         their own token script and SVars. Scripts are inline; Forge token shapes.

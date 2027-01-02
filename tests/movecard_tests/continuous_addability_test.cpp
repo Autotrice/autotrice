@@ -1,5 +1,5 @@
 /** @file continuous_addability_test.cpp
- *  @brief D2: Continuous AddAbility and grants:staticAbilities: D2: Continuous AddAbility and grants:staticAbilities
+ *  @brief Continuous AddAbility and grants:staticAbilities
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -80,7 +80,7 @@ const char *kScripts4[][2] = {
      "| Planeswalker$ True | Defined$ Self | NumAtt$ 1\n"},
     {"loyaltywalker", "Name:Test LoyaltyWalker\nManaCost:2 U\nTypes:Planeswalker Test\nLoyalty:4\n"
                       "A:AB$ Pump | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Defined$ Self | NumAtt$ 1\n"},
-    // #3026: granted abilities whose cost moves counters, which the activation path doesn't pay.
+    // Granted abilities whose cost moves counters, which the activation path doesn't pay.
     {"removegrant", "Name:Test RemoveGrant\nManaCost:2\nTypes:Artifact\nS:Mode$ Continuous | "
                     "Affected$ Creature.YouCtrl | AddAbility$ Gain\nSVar:Gain:AB$ GainLife | "
                     "Cost$ SubCounter<2/CHARGE> | LifeAmount$ 1\n"},
@@ -310,7 +310,7 @@ TEST_F(ContinuousAddabilityTest, AutomationOffChangesNothing)
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
-// R2c1: a loyalty ability handed to a planeswalker.
+// A loyalty ability handed to a planeswalker.
 namespace
 {
 int loyaltyOf(const Server_Card *card)
@@ -389,7 +389,7 @@ TEST_F(ContinuousAddabilityTest, GrantedLoyaltyAbilityWithTooFewCountersIsRefuse
     EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
 }
 
-/// #3026: the ability must not reach the stack unpaid. A removal is paid on activation, putting counters is refused.
+/// The ability must not reach the stack unpaid. A removal is paid on activation, putting counters is refused.
 TEST_F(ContinuousAddabilityTest, GrantedAbilityWithACounterCostIsNotActivatedUnpaid)
 {
     startGame();

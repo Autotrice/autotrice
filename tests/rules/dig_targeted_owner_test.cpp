@@ -1,4 +1,4 @@
-// DIG-TARGETED-OWNER: "its owner exiles the top card of their library" reads the owner of an earlier link's target.
+// "its owner exiles the top card of their library" reads the owner of an earlier link's target.
 // Made-up Forge-syntax cards; no card names are special-cased.
 
 #include <gtest/gtest.h>

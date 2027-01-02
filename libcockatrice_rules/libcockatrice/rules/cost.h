@@ -36,6 +36,8 @@ struct ManaShard
     int generic = 0; ///< Generic: the amount. TwoBrid: 2.
     QString colors;  ///< Colored, Hybrid, TwoBrid, Phyrexian: the colour letters in `WUBRGC`, in order
     QString text;    ///< As written
+    /// A mana of an `XColor$` X: its colour is fixed, but it is still generic for a cost reduction.
+    bool fromRestrictedX = false;
 
     /// Mana value contribution (X counts 0, twobrid 2, hybrid and Phyrexian 1).
     [[nodiscard]] int manaValue() const;
@@ -61,7 +63,7 @@ struct ManaCost
     void addGeneric(int n);
     /// Folds every Generic shard into one leading shard ("2 G", not "1 G 1"); none is left when the total is 0.
     void foldGeneric();
-    [[nodiscard]] int xCount() const;        ///< number of X shards
+    [[nodiscard]] int xCount() const; ///< number of X shards
     [[nodiscard]] int count(ManaShard::Kind kind) const;
     /// How many shards of exactly this colour letter (Colored shards only).
     [[nodiscard]] int coloredCount(QChar color) const;
@@ -89,10 +91,10 @@ struct CostPart
     QString description; ///< third argument, human readable
     QString raw;         ///< the whole token
 
-    /// PW-LOYALTY: `AddCounter<N/LOYALTY>` is +N, `SubCounter<N/LOYALTY>` is -N (N a plain integer); anything else
+    /// `AddCounter<N/LOYALTY>` is +N, `SubCounter<N/LOYALTY>` is -N (N a plain integer); anything else
     /// (an X amount, another counter) is not a loyalty cost.
     [[nodiscard]] std::optional<int> loyaltyDelta() const;
-    /// LOYALTY-X: `SubCounter<X/LOYALTY>`, the player announces X and pays that many loyalty counters.
+    /// `SubCounter<X/LOYALTY>`, the player announces X and pays that many loyalty counters.
     [[nodiscard]] bool isLoyaltyX() const;
     /// `SubCounter<All/TYPE>` on the source (a counter type other than loyalty): the activation removes every counter
     /// of the type, and `SVar$CostCountersRemoved` reads how many.
@@ -177,6 +179,9 @@ struct Cost
     /// Generic mana already paid (Delve, Improvise) that `mana` has no generic shard for: only a reading that owes this
     /// much generic mana, such as `{2/B}` paid with two or `{R/P}` paid with life under a minimum, can be picked.
     int genericPaid = 0;
+    /// `XColor$`: the only colours the mana of each `X` may be (one or two of `WUBRG`); empty = any mana. The payer
+    /// sets it before withX().
+    QString xColors;
 
     /// Parses a `Cost$` value.
     static Cost parse(const QString &text);
@@ -188,20 +193,21 @@ struct Cost
     static Cost forSpell(const CardFace &face, const ScriptAbility &ability);
 
     [[nodiscard]] const CostPart *part(const QString &kind) const;
-    /// PW-LOYALTY: the net loyalty change this cost makes (one loyalty part), or nothing when it has none.
+    /// The net loyalty change this cost makes (one loyalty part), or nothing when it has none.
     [[nodiscard]] std::optional<int> loyaltyDelta() const;
     /// Whether a part adds or removes the source's own loyalty counters (a loyalty symbol in the cost, CR 606.1).
     [[nodiscard]] bool hasLoyaltyCost() const;
-    /// LOYALTY-X: the one loyalty part is `SubCounter<X/LOYALTY>` and there is no other loyalty part.
+    /// The one loyalty part is `SubCounter<X/LOYALTY>` and there is no other loyalty part.
     [[nodiscard]] bool hasLoyaltyX() const;
-    /// GRANTED-COST: this cost without what the activation of a granted ability pays on its source itself: `Q`, and
+    /// This cost without what the activation of a granted ability pays on its source itself: `Q`, and
     /// the one `SubCounter<N/TYPE>` part (two such parts are left in, and stay unsupported).
     [[nodiscard]] Cost withoutGrantPaid() const;
     /// True when the cost has a `Q` or own-counter part: only a granted ability activated on the battlefield pays it.
     [[nodiscard]] bool hasGrantPaidPart() const;
     /// How many `PayLife<X>` parts the cost has (the announced X is paid as life).
     [[nodiscard]] int lifeXCount() const;
-    /// This cost with every `X` in it fixed to @p x (X >= 0): each `X` mana shard as @p x generic mana, each
+    /// This cost with every `X` in it fixed to @p x (X >= 0): each `X` mana shard as @p x generic mana (with xColors,
+    /// as @p x shards of that colour, or two-colour hybrid ones), each
     /// `PayLife<X>` as @p x life, and each `Sac<X/...>`, `Discard<X/...>`, `Exile...<X/...>`, `SubCounter<X/TYPE>`,
     /// `tapXType<X/...>` and other `<X/...>` cost part as that many cards, counters or permanents. The same cost when
     /// it has none.
@@ -221,6 +227,10 @@ struct Cost
         return unsupportedReasons().isEmpty();
     }
 };
+
+/// The colour letters (in `WUBRG` order) an `XColor$` value names: `Black`, `R`, `Black,Red`. Empty when the value is
+/// not one or two colours, so the server can't hold the X to it.
+[[nodiscard]] QString xColorLetters(const QString &value);
 
 /// Whether @p line is a loyalty ability: `Planeswalker$ True`, or the source's loyalty counters in its `Cost$`. It is
 /// counted as one and is never a mana ability (CR 605.1a).

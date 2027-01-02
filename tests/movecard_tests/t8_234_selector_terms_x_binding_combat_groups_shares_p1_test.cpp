@@ -1,5 +1,5 @@
 /** @file t8_234_selector_terms_x_binding_combat_groups_shares_p1_test.cpp
- *  @brief t8-234 part 1: shares-with references to a nested `Valid <selector>` (Dig, ChangeZone) and
+ *  @brief Shares-with references to a nested `Valid <selector>` (Dig, ChangeZone) and
  *  `ExiledWithSource` in `GainsAbilitiesOf$` statics. Made-up cards.
  *  @ingroup Tests
  */

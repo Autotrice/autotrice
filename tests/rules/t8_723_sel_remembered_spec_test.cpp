@@ -1,4 +1,4 @@
-// t8-723: selector words the Remembered/Targeted leftovers need: TopGraveyard<N> and EquippedByTargeted.
+// Selector words the Remembered/Targeted leftovers need: TopGraveyard<N> and EquippedByTargeted.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>

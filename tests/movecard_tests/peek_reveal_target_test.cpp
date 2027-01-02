@@ -122,13 +122,13 @@ TEST_F(PeekRevealTargetTest, SupportCheck)
               QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Creature | NoPeek$ True")).isEmpty());
-    // #2977: Defined$ beside a target names whose libraries are read (Keen Duelist); "each player" stays manual.
+    // Defined$ beside a target names whose libraries are read (Keen Duelist); "each player" stays manual.
     EXPECT_EQ(
         checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Opponent | Defined$ TargetedAndYou")),
         QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Opponent | Defined$ Player")).isEmpty());
-    // t8-474: each target player's library is read, so two targets are fine.
+    // Each target player's library is read, so two targets are fine.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Player | TargetMin$ 2 | "
                                                     "TargetMax$ 2")),
               QStringList{});
@@ -136,7 +136,7 @@ TEST_F(PeekRevealTargetTest, SupportCheck)
         checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Opponent | RevealOptional$ True"))
             .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ImprintRevealed$ Maybe")).isEmpty());
-    // A spell keeps the imprinted cards in the resolve's memory (automated by #1953).
+    // A spell keeps the imprinted cards in the resolve's memory.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | NoPeek$ True | ImprintRevealed$ True")),
               QStringList{});
 }
@@ -228,7 +228,7 @@ TEST_F(PeekRevealTargetTest, TargetedRevealNamesTheTargetsTopCardAndMovesNothing
     EXPECT_EQ(library(players[1]), before);
 }
 
-// DR2f: the reveal family reads the player an earlier targeting link chose (the shared player-API table).
+// The reveal family reads the player an earlier targeting link chose (the shared player-API table).
 struct Revealed
 {
     bool sawNotice = false;

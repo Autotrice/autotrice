@@ -1,4 +1,4 @@
-// T8-964: a random Sacrifice inside a Repeat asks nobody (the server draws the permanent with its RNG), so it is
+// A random Sacrifice inside a Repeat asks nobody (the server draws the permanent with its RNG), so it is
 // not an unprompted pick that must stay manual behind an earlier Sacrifice in the same chain (Tyrant of Discord).
 
 #include <gtest/gtest.h>

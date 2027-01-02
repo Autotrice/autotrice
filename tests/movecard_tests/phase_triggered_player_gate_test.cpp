@@ -1,5 +1,5 @@
 /** @file phase_triggered_player_gate_test.cpp
- *  @brief W15-PHASE-CHECKSVAR: gates and amounts that count the permanents of the player whose phase began. Scripts
+ *  @brief Gates and amounts that count the permanents of the player whose phase began. Scripts
  *         are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -287,7 +287,7 @@ TEST_F(PhaseTriggeredPlayerGateTest, MoreLandsThanEachOtherPlayerThenDomainGain)
     EXPECT_EQ(life(players[0]), before + 1) << "one basic land type";
 }
 
-// DR2e: GenericChoice Defined$ TriggeredPlayer asks the player whose upkeep began, not the controller.
+// GenericChoice Defined$ TriggeredPlayer asks the player whose upkeep began, not the controller.
 TEST_F(PhaseTriggeredPlayerGateTest, GenericChoiceIsAskedOfTheTriggeredPlayerAndUndoRestoresIt)
 {
     startGame();

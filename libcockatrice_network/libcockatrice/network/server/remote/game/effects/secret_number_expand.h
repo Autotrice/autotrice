@@ -1,7 +1,7 @@
 #ifndef COCKATRICE_EFFECTS_SECRET_NUMBER_EXPAND_H
 #define COCKATRICE_EFFECTS_SECRET_NUMBER_EXPAND_H
 
-// SECRET-NUMBERS: "each player secretly chooses a number, then those numbers are revealed" (`ChooseNumber |
+// "each player secretly chooses a number, then those numbers are revealed" (`ChooseNumber |
 // Defined$ Player | Secretly$ True` with a result sub-ability: Wheel of Misfortune, Menacing Ogre, Expert-Level Safe,
 // Goblin Game). Expanded while the resolver plans the chain, like Vote (vote_expand.h): each player answers their own
 // private prompt, so nobody sees another's number before all are in, and planning again replays the same answers. The

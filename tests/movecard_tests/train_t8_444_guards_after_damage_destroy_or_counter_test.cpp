@@ -1,5 +1,5 @@
 /** @file train_t8_444_guards_after_damage_destroy_or_counter_test.cpp
- *  @brief t8-444: a gated link after damage, destroy or counter is planned with a guard that is measured when the
+ *  @brief A gated link after damage, destroy or counter is planned with a guard that is measured when the
  *         step runs. Made-up scripts only: the card scripts are the same shape as the blocked cards
  *         (`DB$ DealDamage | Defined$ ParentTargetedController | NumDmg$ 3 | ConditionPresent$ Artifact.YouCtrl`).
  *  @ingroup Tests

@@ -1,5 +1,5 @@
 /** @file condition_check_svar_rest_test.cpp
- *  @brief H4a: ConditionCheckSVar (123 cards): H4a: ConditionCheckSVar (123 cards)
+ *  @brief ConditionCheckSVar (123 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -234,7 +234,7 @@ TEST(ConditionCheckSvarRestSupport, UnreadableConditionsStayRefused)
 
 TEST(ConditionCheckSvarRestSupport, OptionalBesideTheConditionStaysRefused)
 {
-    // A Dig's "may" is its own pick, asked after the gate (automated by #1871).
+    // A Dig's "may" is its own pick, asked after the gate.
     QString text = scriptFor(kForms[5], true); // Dig
     text.replace(QStringLiteral("| ConditionCheckSVar$"), QStringLiteral("| Optional$ True | ConditionCheckSVar$"));
     EXPECT_TRUE(supported(text)) << reasonsOf(text).join(",").toStdString();
@@ -255,7 +255,7 @@ TEST(ConditionCheckSvarRestSupport, SplicersReadTheBoardOnly)
 
 TEST(ConditionCheckSvarRestSupport, ACastFixedCountStandsAfterAnEarlierLink)
 {
-    // P6a: the paid X and an optional additional cost's answer are fixed when the spell was cast, so no link of the
+    // The paid X and an optional additional cost's answer are fixed when the spell was cast, so no link of the
     // resolve can change them (an earlier Draw writes the hand and the library, not these).
     for (const char *count : {"Count$xPaid", "Count$OptionalGenericCostPaid.1.0"}) {
         rules::CardFace face;

@@ -1,4 +1,4 @@
-// t5b-effect-static-combat: Effect-hosted combat statics that need a stored player (Plan 5 long tail). The forms
+// Effect-hosted combat statics that need a stored player. The forms
 // are the ones real cards use: `Target$ Player.IsRemembered`, `MustAttack$ ChosenPlayer`, an announced-X cost and
 // `AssignNoCombatDamage`. Scripts are made-up cards.
 
@@ -109,7 +109,7 @@ TEST(T5EffectStaticCombatSpec, ComputedTargetBoundsReadPaidX)
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 
-// A player word this slice does not read stays manual with a reason.
+// A player word that is not read stays manual with a reason.
 TEST(T5EffectStaticCombatSpec, UnreadPlayerWordsStayManual)
 {
     for (const char *line : {"Mode$ MustAttack | ValidCreature$ Card.Self | MustAttack$ Opponent.lifeEQX"}) {

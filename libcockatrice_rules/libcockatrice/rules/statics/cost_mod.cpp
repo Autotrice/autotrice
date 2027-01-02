@@ -8,10 +8,10 @@ namespace rules
 namespace statics
 {
 
-/// ReduceCost / RaiseCost (COST-S1).
+/// ReduceCost / RaiseCost.
 bool checkCostModifier(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
 {
-    // COST-S1: ReduceCost / RaiseCost are priced by the server when it plans a payment (CostPayer); one it can
+    // ReduceCost / RaiseCost are priced by the server when it plans a payment (CostPayer); one it can
     // read is supported, one it can't stays manual with the part that is unreadable.
     if (CostModifier::isCostModifier(ability)) {
         const QStringList why = CostModifier::staticReasons(ability, face.svars);

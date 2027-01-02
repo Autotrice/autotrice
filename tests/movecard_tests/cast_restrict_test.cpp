@@ -1,5 +1,5 @@
 /** @file cast_restrict_test.cpp
- *  @brief CAST-RESTRICT: CantBeCast, CantBeActivated and CastWithFlash statics.
+ *  @brief CantBeCast, CantBeActivated and CastWithFlash statics.
  *         Made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -453,7 +453,7 @@ TEST(CastRestrictParser, ReadsTheThreeModesAndKeepsUnreadableLinesManual)
     EXPECT_FALSE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Activated | Caster$ You").isEmpty());
     EXPECT_FALSE(
         reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | OnlySorcerySpeed$ False | Caster$ Opponent").isEmpty());
-    // W23-1: a selector on a cast limit is read (only matching spells count); a limit on activations is not.
+    // A selector on a cast limit is read (only matching spells count); a limit on activations is not.
     EXPECT_TRUE(
         reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card.nonCreature | Caster$ You | NumLimitEachTurn$ 1").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeActivated | ValidCard$ Card | NumLimitEachTurn$ 1").isEmpty());
@@ -496,7 +496,7 @@ TEST_F(CastRestrictTest, AnUnmeasurableConditionLeavesTheCastAllowed)
 
 TEST_F(CastRestrictTest, AFaceDownCastsAdvisoryKeepsItsNameHidden)
 {
-    // #1986: a face-down (morph, disguise) cast under a cast limit posts its advisory without the hidden name, to
+    // A face-down (morph, disguise) cast under a cast limit posts its advisory without the hidden name, to
     // anyone.
     startGame();
     Server_Player *p = activePlayer();
@@ -518,7 +518,7 @@ TEST_F(CastRestrictTest, AFaceDownCastsAdvisoryKeepsItsNameHidden)
 
 TEST_F(CastRestrictTest, AFaceDownSpellIsNamelessInTheRestrictionsReasonAndThePayRefusal)
 {
-    // #1986: a face-down spell is a creature spell (CR 708.2), so "can't cast creature spells" catches it; the advisory
+    // A face-down spell is a creature spell (CR 708.2), so "can't cast creature spells" catches it; the advisory
     // and the pay-step refusal call it "a face-down spell", never by its hidden name, for every player.
     startGame();
     Server_Player *p = activePlayer();
@@ -588,7 +588,7 @@ TEST_F(CastRestrictTest, EffectHostedCantBeCastBarsTheNamedCasterAndNonCreatureS
     EXPECT_TRUE(reason(p, bear).isEmpty());
 }
 
-/// FLASH-TIMING: the automated cast step (pay cost) refuses a non-instant spell outside the caster's main phase or with
+/// The automated cast step (pay cost) refuses a non-instant spell outside the caster's main phase or with
 /// something on the stack, unless a CastWithFlash static matches. Manual moves are never refused.
 class FlashTimingTest : public CastRestrictTest
 {
@@ -922,7 +922,7 @@ TEST_F(CastRestrictTest, OriginGraveyardRestrictionAdvisesOnMoveAndRefusesPayCos
     EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
 }
 
-/// #2594: Mana Maze compares a spell with the one cast before it, never with itself, though the turn's cast history
+/// Mana Maze compares a spell with the one cast before it, never with itself, though the turn's cast history
 /// already holds it when it is paid for.
 TEST_F(CastRestrictTest, SharesColorWithLastCastComparesWithTheSpellCastBeforeIt)
 {
@@ -960,7 +960,7 @@ TEST_F(CastRestrictTest, SharesColorWithLastCastComparesWithTheSpellCastBeforeIt
     EXPECT_EQ(payFor(blueAgain), Response::RespContextError);
 }
 
-/// #2594: a spell cast in response, before the first one is paid for, is not the spell cast before it.
+/// A spell cast in response, before the first one is paid for, is not the spell cast before it.
 TEST_F(CastRestrictTest, SharesColorWithLastCastIgnoresASpellCastInResponseBeforePayment)
 {
     startGame();
@@ -1013,7 +1013,7 @@ TEST_F(CastRestrictTest, NumLimitCountsHandCastAgainstSecondCastFromGraveyard)
 
 TEST(CastRestrictParser, CantActionStaticsAreReadAndUnreadableFormsStayManual)
 {
-    // CANT-ACTION: the non-combat Cant* statics and IgnoreLegendRule.
+    // The non-combat Cant* statics and IgnoreLegendRule.
     EXPECT_TRUE(reasonsOf("S:Mode$ CantDraw | ValidPlayer$ Player").isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ CantDraw | ValidPlayer$ Opponent | DrawLimit$ 1").isEmpty());
     // Only an Effect's own static lives in the command zone.

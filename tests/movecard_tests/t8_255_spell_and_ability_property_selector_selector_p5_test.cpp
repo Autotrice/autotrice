@@ -1,5 +1,5 @@
 /** @file t8_255_spell_and_ability_property_selector_selector_p5_test.cpp
- *  @brief t8-255: spell and ability property selector (part 5): the `Spell.Kicked` and `Spell.MayPlaySource` spell
+ *  @brief Spell and ability property selector (part 5): the `Spell.Kicked` and `Spell.MayPlaySource` spell
  *         properties the cost modifiers price (Vine Gecko, Urianger Augurelt). Uses made-up lines only.
  *  @ingroup Tests
  */

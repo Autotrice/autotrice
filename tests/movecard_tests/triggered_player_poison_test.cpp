@@ -1,5 +1,5 @@
 /** @file triggered_player_poison_test.cpp
- *  @brief TRIGGERED-PLAYER-DEFINED: combat damage gives the damaged player poison and reveals the damaged player's
+ *  @brief Combat damage gives the damaged player poison and reveals the damaged player's
  * hand. Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -377,7 +377,7 @@ TEST_F(TriggeredPlayerPoisonTest, CombatDamageRevealsTheDamagedPlayersHand)
         << qPrintable(uis[0]->reasons.join(" | "));
 }
 
-// DR2e: LosesGame names the damaged player; only that player is asked whether to concede.
+// LosesGame names the damaged player; only that player is asked whether to concede.
 TEST_F(TriggeredPlayerPoisonTest, CombatDamageMakesTheDamagedPlayerTheOneAskedToLose)
 {
     startGame();

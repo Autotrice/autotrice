@@ -1,4 +1,4 @@
-// Source guard for face-down permanents (#4853, CR 708.2a): a targeting reason or a state-based notice names a card
+// Source guard for face-down permanents (CR 708.2a): a targeting reason or a state-based notice names a card
 // with effecthandlers::nameOf, which hides a face-down one, and the hidden face is asked for Disguise in one place
 // only.
 #include "source_guard.h"

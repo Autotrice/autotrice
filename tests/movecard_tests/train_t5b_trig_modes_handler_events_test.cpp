@@ -1,6 +1,6 @@
 /**
  * @file train_t5b_trig_modes_handler_events_test.cpp
- * @brief Trigger modes whose event an existing handler already performs (T5b handler events): Exiled, PhaseIn /
+ * @brief Trigger modes whose event an existing handler already performs (handler events): Exiled, PhaseIn /
  *        PhaseOut, Unattached, Fight, Investigated. Made-up cards in Forge syntax.
  * @ingroup Tests
  */

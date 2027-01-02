@@ -1,5 +1,5 @@
 /** @file combat_test.cpp
- *  @brief Tests for combat slices S1 and S2: Command_DeclareAttacker, Command_DeclareBlocker, Command_ConfirmCombat,
+ *  @brief Tests for combat: Command_DeclareAttacker, Command_DeclareBlocker, Command_ConfirmCombat,
  * the combat state's pruning hooks and its snapshot on reconnect. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -72,7 +72,7 @@ const char *kScripts[][2] = {
     {"forestwalker", "Name:Test Forestwalker\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\nK:Landwalk:Forest\n"},
     {"ignoreforest", "Name:Test Ignore Forest\nManaCost:2\nTypes:Enchantment\nS:Mode$ IgnoreLandWalk | ValidKeyword$ "
                      "Landwalk:Forest\n"},
-    // Forge-syntax scripts: Saga Creatures (webatrice #133).
+    // Forge-syntax scripts: Saga Creatures.
     {"summon_bahamut",
      "Name:Test Saga Alpha\n"
      "ManaCost:9\n"
@@ -282,7 +282,7 @@ protected:
     }
 };
 
-/// webatrice #133: a Saga Creature (Enchantment Creature Saga) is a creature for attacking and blocking, and the
+/// A Saga Creature (Enchantment Creature Saga) is a creature for attacking and blocking, and the
 /// server records its script P/T when it enters the battlefield.
 TEST_F(CombatTest, SagaCreaturesAttackAndBlock)
 {
@@ -315,7 +315,7 @@ TEST_F(CombatTest, SagaCreaturesAttackAndBlock)
     EXPECT_TRUE(noticesOf(blockEges, Event_GameLogNotice::COMBAT_REFUSED).isEmpty());
 }
 
-/// I9: attacking and blocking read the current types, so a land another permanent made a creature may attack and
+/// Attacking and blocking read the current types, so a land another permanent made a creature may attack and
 /// block, and an ordinary land still may not.
 TEST_F(CombatTest, AnAnimatedLandMayAttackAndBlock)
 {
@@ -1037,7 +1037,7 @@ TEST_F(CombatTest, UncheckedEvasionAndStaticsAreIssuesThatNeverBlock)
     put(players[2], "Test Fog Bank");
     attackAndAdvance({shade});
     GameEventStorage ges;
-    // ILLEGAL-BLOCKS: both are certain now, so the block is refused unless forced (and then it is listed).
+    // Both are certain now, so the block is refused unless forced (and then it is listed).
     GameEventStorage refused;
     ASSERT_EQ(block(players[1], wall, 0, shade->getId(), refused), Response::RespContextError);
     ASSERT_EQ(block(players[1], wall, 0, shade->getId(), ges, true), Response::RespOk);
@@ -1047,7 +1047,7 @@ TEST_F(CombatTest, UncheckedEvasionAndStaticsAreIssuesThatNeverBlock)
     ASSERT_EQ(info.issue_size(), 2);
     EXPECT_EQ(info.issue(0).card_id(), shade->getId());
     EXPECT_NE(QString::fromStdString(info.issue(0).reason()).indexOf("Shadow"), -1);
-    // The CantBlock static now names the blocker it applies to (CR-S2b), not its own source.
+    // The CantBlock static now names the blocker it applies to, not its own source.
     EXPECT_EQ(info.issue(1).player_id(), 1);
     EXPECT_EQ(info.issue(1).card_id(), wall->getId());
     EXPECT_NE(QString::fromStdString(info.issue(1).reason()).indexOf("because of Test Fog Bank"), -1);
@@ -1079,7 +1079,7 @@ TEST_F(CombatTest, IgnoreLandWalkSuppressesForestwalkEvasionIssueInCombat)
 
     // Without IgnoreLandWalk, Forestwalk evasion issue is reported when Forest defends.
     GameEventStorage blockedWithWalk;
-    // ILLEGAL-BLOCKS: refused, so the walk's issue is read from a forced block.
+    // Refused, so the walk's issue is read from a forced block.
     GameEventStorage refusedWalk;
     ASSERT_EQ(block(players[1], wall, 0, walker->getId(), refusedWalk), Response::RespContextError);
     ASSERT_EQ(block(players[1], wall, 0, walker->getId(), blockedWithWalk, true), Response::RespOk);

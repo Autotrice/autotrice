@@ -1,7 +1,7 @@
 // MultiplyCounter ("double the number of each kind of counter on target permanent"): the resolve side. The support
 // side is libcockatrice/rules/effects/multiply_counter.cpp. The subject comes from the link's arrows or from Defined$
 // (Self when absent). Multiplier$ N (2 when absent) raises each kind (or only CounterType$) to N times its count, that
-// is, it puts (N - 1) times the current count on the permanent. The counters added go through the COUNTER-REPLACE
+// is, it puts (N - 1) times the current count on the permanent. The counters added go through the counter replacement
 // layer like any other placement ("one more", doubling, "one fewer" apply to the added amount). The counts are read
 // when the effect runs, so two links on one permanent agree. Each change is recorded as a resolver CardCounter undo
 // step. Generic over every card: it never reads a card name.
@@ -101,7 +101,7 @@ private:
     int multiplier;
     const rules::CardScriptLibrary *library;
     QList<Server_Player *> players;
-    const Server_Player *caster; ///< REPLACE-QW-2: who puts the counters (`ValidSource$ You`)
+    const Server_Player *caster; ///< Who puts the counters (`ValidSource$ You`)
 };
 
 class MultiplyCounterHandler : public EffectHandler

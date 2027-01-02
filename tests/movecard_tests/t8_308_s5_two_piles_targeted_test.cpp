@@ -1,5 +1,5 @@
 /** @file t8_308_s5_two_piles_targeted_test.cpp
- *  @brief T8-308-s5: a TwoPiles whose Separator$ is the player an earlier link targeted, and a library search bounded
+ *  @brief A TwoPiles whose Separator$ is the player an earlier link targeted, and a library search bounded
  *         by ChooseFromDefined$ Remembered (Phyrexian Portal shape). Uses made-up scripts only.
  *  @ingroup Tests
  */

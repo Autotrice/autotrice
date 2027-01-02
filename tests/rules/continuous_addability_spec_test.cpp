@@ -1,4 +1,4 @@
-// D2: Continuous AddAbility and grants:staticAbilities: D2: Continuous AddAbility and grants:staticAbilities
+// Continuous AddAbility and grants:staticAbilities
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -128,7 +128,7 @@ TEST(ContinuousAddabilitySpecTest, GrantedAbilityWithABadLimitOrAnUnreadGateStay
     }
 }
 
-// R2c1: a loyalty ability handed to a planeswalker (Planeswalker$ True, cost one loyalty part) runs on the activate
+// A loyalty ability handed to a planeswalker (Planeswalker$ True, cost one loyalty part) runs on the activate
 // path.
 TEST(ContinuousAddabilitySpecTest, GrantedLoyaltyAbilitiesRunForEachApi)
 {

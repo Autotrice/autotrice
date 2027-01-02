@@ -96,7 +96,7 @@ struct TokenEffect
     /// permanent chose (ChooseType / ChooseColor as it entered). The server reads the choice when the token is made.
     bool chosenType = false;
     bool chosenColor = false;
-    /// TOKEN-TAIL: a later link attaches the remembered token (Equipment/Aura to it, or it to this permanent).
+    /// A later link attaches the remembered token (Equipment/Aura to it, or it to this permanent).
     bool attachesRemembered = false;
     /// `TokenAttacking$`: the tokens enter attacking (rule 508.4) when made during combat.
     enum class Attacking
@@ -115,25 +115,25 @@ struct TokenEffect
     /// Non-empty when `TokenAmount$` is an expression the server computes at resolve time (the text as written);
     /// `amount` is then unused.
     QString amountExpr;
-    /// EXPR-COUNT-2: `TokenPower$` / `TokenToughness$` set the tokens' power and toughness (an X/X token script): an
+    /// `TokenPower$` / `TokenToughness$` set the tokens' power and toughness (an X/X token script): an
     /// integer or an amount CountExpr can read, worked out at resolve. Empty when the script's own P/T stands. Both are
     /// given together or the effect stays manual.
     QString powerExpr;
     QString toughnessExpr;
-    /// TOKEN-COUNTERS: `WithCountersType$` / `WithCountersAmount$`: the counters the tokens enter with, in Forge's
+    /// `WithCountersType$` / `WithCountersAmount$`: the counters the tokens enter with, in Forge's
     /// naming uppercased (`P1P1`, `CHARGE`). Without an amount the token gets one counter. `counterAmountExpr` is a
     /// `Count$...` or SVar amount the server works out at resolve; `counterAmount` is then unused.
     QString counterType;
     int counterAmount = 0;
     QString counterAmountExpr;
-    /// W11-TOKEN-PUMP: `PumpKeywords$` the new tokens gain, normalised as `pumpKeywords` names them. Without a
+    /// `PumpKeywords$` the new tokens gain, normalised as `pumpKeywords` names them. Without a
     /// `PumpDuration$` (or with `Permanent`) they keep them; `EOT` / `EndOfTurn` ends them with the turn.
     QStringList pumpKeywords;
     bool pumpUntilEndOfTurn = false;
-    /// TOKEN-ATTACHED: `AttachedTo$` as DefinedSpec reads it (`Self`, `Targeted`, `TriggeredCard...`, `ChosenCard`; the
+    /// `AttachedTo$` as DefinedSpec reads it (`Self`, `Targeted`, `TriggeredCard...`, `ChosenCard`; the
     /// `ThisTargetedCard` spelling is stored as `Targeted`). Empty when the token is not made attached.
     QString attachedTo;
-    /// t8-683: `attachedTo` names one player (a Curse enters enchanting that player), not a permanent.
+    /// `attachedTo` names one player (a Curse enters enchanting that player), not a permanent.
     bool attachedToPlayer = false;
     QStringList unsupported;
 

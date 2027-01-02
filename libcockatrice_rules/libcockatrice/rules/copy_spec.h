@@ -20,7 +20,7 @@ namespace rules
 inline constexpr const char *kTokensReadAfterLoop = "__TokensReadAfterLoop";
 
 /**
- * What a Forge copy effect asks for (COPY-S1a). Parsing only: nothing here makes a token or changes a
+ * What a Forge copy effect asks for. Parsing only: nothing here makes a token or changes a
  * card. It reads the `CopyPermanent` (create tokens that are copies), `Clone` (a card becomes a copy)
  * and `CopySpellAbility` (copy a spell or ability on the stack) APIs, as `SP$`, `AB$` or `DB$`.
  *
@@ -45,7 +45,7 @@ struct CopySpec
         /// Clone `UntilYourNextTurn`: the copy ends as its controller's next turn begins (restored at the turn-start
         /// sweep through the card's temp-copy record).
         UntilYourNextTurn,
-        /// T8-511: Clone `UntilFacedown`: the copy ends when the permanent is turned face down (Vesuvan
+        /// Clone `UntilFacedown`: the copy ends when the permanent is turned face down (Vesuvan
         /// Shapeshifter's turn-up copy). Only the turn-up path applies it.
         UntilFaceDown,
         /// Clone `UntilUnattached`: the copy lasts while the ability's source (an Aura or Equipment) stays attached to
@@ -78,7 +78,7 @@ struct CopySpec
     bool numCopiesIsExpr = false; ///< numCopiesText is an SVar name (or number) that CountExpr parsed
     QString numCopiesText;        ///< the value as written, empty when absent
     CountExpr numCopiesExpr;      ///< set only when numCopiesIsExpr
-    /// COPY-COUNT: true when the server can work out a `NumCopies$` that isn't an integer. A value of the trigger's
+    /// true when the server can work out a `NumCopies$` that isn't an integer. A value of the trigger's
     /// event or of an earlier link's target is refused: the support check doesn't see the trigger or the rest of the
     /// chain. A value of the target needs this link to target a permanent.
     [[nodiscard]] bool numCopiesComputable() const;
@@ -130,7 +130,7 @@ struct CopySpec
     /// has it too.
     QString newName;
     /// CopyPermanent `RememberTokens$ True`. Accepted when no later link of the chain reads the tokens, or when the
-    /// only links that do put counters on them (`tokensReadLater`; Q5b: the server files the new tokens under a token
+    /// only links that do put counters on them (`tokensReadLater`; the server files the new tokens under a token
     /// group those links find). Any other reader stays manual (`param:CopyPermanent.RememberTokens`).
     bool rememberTokens = false;
     /// CopyPermanent `ImprintTokens$ True` (Shredder, Shadow Master): the new tokens are imprinted on the source
@@ -138,7 +138,7 @@ struct CopySpec
     bool imprintTokens = false;
     bool tokensReadAfterLoop = false; ///< set by RepeatEach: a link after the loop reads the tokens
     bool tokensReadLater = false; ///< `rememberTokens` and a later `PutCounter | Defined$ Remembered` reads the tokens
-    /// t8-927: `rememberTokens` and a later link only gates on the tokens (`ConditionDefined$ Remembered |
+    /// `rememberTokens` and a later link only gates on the tokens (`ConditionDefined$ Remembered |
     /// ConditionPresent$ Card.<Type>`). The server reads the gate from the copied card's types (the tokens copy them),
     /// so only a plain targeted copy with no type exception is accepted.
     bool tokensGatedLater = false;
@@ -191,7 +191,7 @@ struct CopySpec
     bool rememberCopies = false;
 
     // Clone.
-    /// Q5a: a Clone whose `Defined$` names the card to copy (`Self`, `Remembered`, `Imprinted`, `ChosenCard`,
+    /// A Clone whose `Defined$` names the card to copy (`Self`, `Remembered`, `Imprinted`, `ChosenCard`,
     /// `TriggeredCard[LKICopy]`), with no target and no `Choices$` pick. The ability's own permanent becomes the
     /// copy; `CloneTarget$ Self` says the same.
     [[nodiscard]] bool clonesDefinedCard() const
@@ -240,7 +240,7 @@ struct CopySpec
     /// permanent that becomes it (`ParentTarget`, or the permanent a DamageDone trigger's damage went to), with no
     /// target or `Choices$` pick of this link's own.
     [[nodiscard]] bool clonesOntoNamedCard() const;
-    bool intoPlayTapped = false; ///< Clone `IntoPlayTapped$ True`: "enters tapped as a copy" (ETB-COPY)
+    bool intoPlayTapped = false; ///< Clone `IntoPlayTapped$ True`: "enters tapped as a copy"
     bool optional = false;       ///< `Optional$ True`: "you may"
     /// Clone `ImprintRememberedNoCleanup$ True`: the card this copy was made from stays imprinted on the source, and
     /// the remembered set it came from is not cleaned up after the resolve (Dermotaxi keeps its exiled card).
@@ -279,7 +279,7 @@ struct CopySpec
                duration == Duration::UntilYourNextTurn && !populate;
     }
 
-    /// COPY-POPULATE-HASTE: `Populate$ True` whose only pump is `Haste` and which also leaves the new token at the
+    /// `Populate$ True` whose only pump is `Haste` and which also leaves the new token at the
     /// next end step (`AtEOT$`). The Haste is not a copy exception there: it is applied as a buff on the token
     /// (copy_permanent_handler.cpp armHaste) instead of a copy mod, so the populate stays automated. Any other
     /// pump keyword, or a populate with no end-step duty, is still a copy exception (the token would keep the
@@ -307,7 +307,7 @@ struct CopySpec
     /// True for the three API names.
     static bool isCopyApi(const QString &api);
 
-    /// T5A-COPY-SUBJECT / T6-COPY-SUBJECT: true for a `Defined$` / `CloneTarget$` value that names the copy's
+    /// True for a `Defined$` / `CloneTarget$` value that names the copy's
     /// subject with a form the shared DefinedSpec reader knows and a copy can act on: the host of the source's
     /// attachment (`Enchanted`, `Equipped`), the cards it exiled (`Exiled` / `ExiledWith`), a card an earlier link
     /// chose, imprinted, remembered or sacrificed (`ChosenCard`, `Imprinted`, `Remembered[.<filter>]`,
@@ -317,7 +317,7 @@ struct CopySpec
     /// reads the live forms) or the triggering spell's targets (`TriggeredSpellAbilityTargets`). `Exiled` is
     /// Forge's other spelling of `ExiledWith`. CopySpec::parse reads it for every copy API;
     /// effects/copy_permanent.cpp's support check narrows it for CopyPermanent to the subjects that handler plans
-    /// (#2305) and keeps the whole list for Clone, so a form read here but not copied there stays manual with a defined
+    /// and keeps the whole list for Clone, so a form read here but not copied there stays manual with a defined
     /// reason.
     static bool isSubjectForm(const QString &value);
 };
@@ -336,9 +336,9 @@ struct CopyEndStepTrigger
 };
 
 /**
- * A card's own "enters as a copy" replacement (ETB-COPY): `K:ETBReplacement:Copy:<SVar>[:Optional]` where the SVar is a
+ * A card's own "enters as a copy" replacement: `K:ETBReplacement:Copy:<SVar>[:Optional]` where the SVar is a
  * plain `DB$ Clone | Choices$ <selector>` plus the exceptions AddTypes$, AddKeywords$, SetPower$/SetToughness$
- * (ETB-CLONE-MODS). Only that shape is readable: a mandatory variant with a zone or a condition
+ *. Only that shape is readable: a mandatory variant with a zone or a condition
  * (`Mandatory:Battlefield:...`), a Clone with Defined$, Duration$, a name or ability change and the like, or an SVar
  * that is not a Clone leaves a reason in `unsupported` and the copy stays manual.
  */

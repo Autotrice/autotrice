@@ -1,5 +1,5 @@
 /** @file continuous_addtrigger_condition_test.cpp
- *  @brief D1b: Continuous AddTrigger and Condition (Mendicant Core): D1b: Continuous AddTrigger and Condition
+ *  @brief Continuous AddTrigger and Condition
  * (Mendicant Core) Uses made-up scripts only.
  *  @ingroup Tests
  */

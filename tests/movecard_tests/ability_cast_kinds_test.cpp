@@ -1,5 +1,5 @@
 /** @file ability_cast_kinds_test.cpp
- *  @brief CS10: activation record for AbilityCast (33 cards): CS10: activation record for AbilityCast (33 cards)
+ *  @brief Activation record for AbilityCast (33 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file t8_183_copypermanent_subjects_enchanted_exiled_imprin_test.cpp
- *  @brief t8-183: CopyPermanent copies its `Defined$` subjects Enchanted (the host of the source's attachment) and
+ *  @brief CopyPermanent copies its `Defined$` subjects Enchanted (the host of the source's attachment) and
  *         Exiled (the card a cost exiled), with undo; Imprinted stays planned. Made-up cards.
  *  @ingroup Tests
  */

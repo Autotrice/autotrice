@@ -1,5 +1,5 @@
 /** @file t8_844_player_and_count_words_test.cpp
- *  @brief Player and count words (slice t8-844): `TriggeredActivator$SpellsCastThisTurn` (Rug of Smothering).
+ *  @brief Player and count words: `TriggeredActivator$SpellsCastThisTurn` (Rug of Smothering).
  *  @ingroup Tests
  */
 

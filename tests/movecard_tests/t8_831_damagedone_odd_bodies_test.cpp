@@ -1,5 +1,5 @@
 /** @file t8_831_damagedone_odd_bodies_test.cpp
- *  @brief t8-831: "if damage would be dealt to this, sacrifice that many permanents instead" (Dralnu, Lich Lord)
+ *  @brief "if damage would be dealt to this, sacrifice that many permanents instead" (Dralnu, Lich Lord)
  *         runs as a damage replacement body; the damaged creature takes no damage. Made-up scripts only.
  *  @ingroup Tests
  */

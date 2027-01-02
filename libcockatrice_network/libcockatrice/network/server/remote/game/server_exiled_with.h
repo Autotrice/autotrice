@@ -16,7 +16,7 @@ class CardScriptLibrary;
 struct CardFace;
 } // namespace rules
 
-/// EXILED-WITH (CR 607.2a): "exiled with this" means what the linked ability printed on the same card exiled. A record
+/// CR 607.2a: "exiled with this" means what the linked ability printed on the same card exiled. A record
 /// names that card (EffectStatic::exiledByCard) next to the permanent, and everything that reads the records asks here,
 /// so a permanent that is or was a copy keeps what each card's abilities exiled apart.
 ///

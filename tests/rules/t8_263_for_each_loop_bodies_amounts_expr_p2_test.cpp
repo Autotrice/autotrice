@@ -1,4 +1,4 @@
-// T8-263 (part 2): per-iteration amounts whose value comes through an SVar. A pass over players reads
+// Per-iteration amounts whose value comes through an SVar. A pass over players reads
 // PlayerCountRemembered$ stats (life, library), the condition gates, the remembered set its own links fill, and the
 // remembered/LKI amounts its effects consume. Scripts are made-up card shapes, not card names.
 

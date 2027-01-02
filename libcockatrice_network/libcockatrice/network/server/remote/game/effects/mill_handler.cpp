@@ -52,7 +52,7 @@ QString planMillArm(PlanArmContext &arm,
         return QStringLiteral("this spell has no mill amount the server can read");
     }
     const bool rememberMilled = linkSpec.rememberMilled().trimmed() == QLatin1String("True");
-    // CHOSEN-STATE: Imprint$ True keeps the milled cards on the source permanent, where a later link reads
+    // Imprint$ True keeps the milled cards on the source permanent, where a later link reads
     // them as Defined$ Imprinted. Only a permanent on the battlefield can hold them.
     const bool imprint = linkSpec.imprint().trimmed() == QLatin1String("True");
     if (imprint && (!sourcePermanent || !sourcePermanent->getZone() ||
@@ -71,14 +71,14 @@ QString planMillArm(PlanArmContext &arm,
             fetchesFromGraveyardLater || (rules::MillLinkSpec(next).origin().contains(QLatin1String("Graveyard")) &&
                                           rules::MillLinkSpec(next).destination().trimmed() != QLatin1String("Exile"));
     }
-    QList<Server_Card *> imprintCards; // CHOSEN-STATE: the milled cards Imprint$ True keeps on the source
+    QList<Server_Card *> imprintCards; // The milled cards Imprint$ True keeps on the source
     for (Server_Player *p : milling) {
         // The cards a Mill takes are the library's top ones as the plan sees it; one Mill link after another
         // continues below the cards the earlier ones take.
         Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
         const int already = deps.milledSoFar.value(p);
         const int size = deck ? int(deck->getCards().size()) : 0;
-        // MILL-REPLACE: Bruvac the Grandiloquent and The Water Crystal change how many cards an opponent
+        // Bruvac the Grandiloquent and The Water Crystal change how many cards an opponent
         // mills. A line the server can't apply leaves the mill to the player.
         const Server_Card *millReplacer = nullptr;
         const int millAmount = effectsupport::replacedMillCount(library, players, p, amount, &millReplacer);

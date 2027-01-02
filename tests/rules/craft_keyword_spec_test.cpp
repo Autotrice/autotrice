@@ -1,4 +1,4 @@
-// KW-CRAFT: `K:Craft` is read as the activated ability `AB$ Craft`: its mana cost, its
+// `K:Craft` is read as the activated ability `AB$ Craft`: its mana cost, its
 // `ExileCtrlOrGrave` materials and the least number to exile. Script lines are copied from Forge card
 // scripts as written; the cards are not copied.
 

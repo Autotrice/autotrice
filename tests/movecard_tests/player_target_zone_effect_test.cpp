@@ -1,5 +1,5 @@
 /** @file player_target_zone_effect_test.cpp
- *  @brief M2-1: player targets on ChangeZone and Effect (27 cards): M2-1: player targets on ChangeZone and Effect (27
+ *  @brief Player targets on ChangeZone and Effect (27
  * cards) Uses made-up scripts only.
  *  @ingroup Tests
  */

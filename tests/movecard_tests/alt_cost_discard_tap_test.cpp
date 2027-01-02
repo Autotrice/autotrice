@@ -1,5 +1,5 @@
 /** @file alt_cost_discard_tap_test.cpp
- *  @brief ALT-COST-PICK: an alternative cost that discards cards of a type or taps untapped permanents of a type is
+ *  @brief An alternative cost that discards cards of a type or taps untapped permanents of a type is
  *         asked for, paid and undone as one with the mana paid beside it.
  *  @ingroup Tests
  */
@@ -91,7 +91,7 @@ const char *kScripts[][2] = {
                  "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ "
                  "tapXType<1/Artifact;Creature/artifact or creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     {"mayhem", "Name:Test Mayhem\nManaCost:5 R\nTypes:Instant\nK:Mayhem:R\nA:SP$ Draw | NumCards$ 1\n"},
-    // #2289: discard a card that shares a colour with the spell (a bare SharesColorWith names the spell itself).
+    // Discard a card that shares a colour with the spell (a bare SharesColorWith names the spell itself).
     {"dischue",
      "Name:Test Discard Hue\nManaCost:5 U\nTypes:Instant\n"
      "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ "
@@ -163,7 +163,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -434,7 +434,7 @@ TEST_F(AltCostDiscardTapTest, DiscardAsksForACardOfTheTypeAndUndoReturnsIt)
     EXPECT_NE(zone(p, ZoneNames::STACK)->getCard(spell->getId()), nullptr);
 }
 
-// #2289: `Discard<1/Card.SharesColorWith>` offers the cards that share a colour with the spell being cast, and only
+// `Discard<1/Card.SharesColorWith>` offers the cards that share a colour with the spell being cast, and only
 // those: the spell is the filter's source.
 TEST_F(AltCostDiscardTapTest, ADiscardThatSharesAColorWithTheSpellIsOffered)
 {

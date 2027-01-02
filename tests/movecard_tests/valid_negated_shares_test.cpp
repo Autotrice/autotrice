@@ -1,5 +1,5 @@
 /** @file valid_negated_shares_test.cpp
- *  @brief Q1b: selector properties used negated and shares-with references (65 cards): Q1b: selector properties used
+ *  @brief Selector properties used
  * negated and shares-with references (65 cards) Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -55,37 +55,37 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"free_bear", "Name:Test Free Bear\nManaCost:no cost\nTypes:Creature Bear\nPT:2/2\n"},
     {"trinket", "Name:Test Trinket\nManaCost:1\nTypes:Artifact\n"},
-    // Q1b: `Remembered`: the milled card is remembered, and the next link destroys the creatures sharing a card
+    // `Remembered`: the milled card is remembered, and the next link destroys the creatures sharing a card
     // type with it.
     {"remember_smash", "Name:Test Remember Smash\nManaCost:1\nTypes:Sorcery\n"
                        "A:SP$ Mill | NumCards$ 1 | Defined$ You | RememberMilled$ True | SubAbility$ DBSmash\n"
                        "SVar:DBSmash:DB$ DestroyAll | ValidCards$ Creature.sharesCardTypeWith Remembered\n"},
-    // Q1b: `TriggeredCards`: the entering creature's types, so only creatures sharing a creature type with it die.
+    // `TriggeredCards`: the entering creature's types, so only creatures sharing a creature type with it die.
     {"type_shrine", "Name:Test Type Shrine\nManaCost:1\nTypes:Artifact\n"
                     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
                     "TriggerZones$ Battlefield | Execute$ TrigSmash\n"
                     "SVar:TrigSmash:DB$ DestroyAll | ValidCards$ Creature.sharesCreatureTypeWith TriggeredCards\n"},
-    // Q1b: `CastSaSource`: X counts this turn's other casts, i.e. all of them but the resolving spell itself.
+    // `CastSaSource`: X counts this turn's other casts, i.e. all of them but the resolving spell itself.
     {"cast_counter", "Name:Test Cast Counter\nManaCost:no cost\nTypes:Instant\n"
                      "A:SP$ Draw | NumCards$ X\nSVar:X:Count$ThisTurnCast_Card.!CastSaSource\n"},
-    // Q1b: `TriggeredCard` names the event's card, so only the entering bear is tapped.
+    // `TriggeredCard` names the event's card, so only the entering bear is tapped.
     {"trigger_tapper",
      "Name:Test Trigger Tapper\nManaCost:2\nTypes:Artifact\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other+YouCtrl | "
      "TriggerZones$ Battlefield | Execute$ TrigTap\n"
      "SVar:TrigTap:DB$ TapAll | ValidCards$ TriggeredCard\n"},
-    // Q1b: the generic `!` negation of the same property: every other creature is tapped instead.
+    // The generic `!` negation of the same property: every other creature is tapped instead.
     {"trigger_untapper",
      "Name:Test Trigger Untapper\nManaCost:2\nTypes:Artifact\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other+YouCtrl | "
      "TriggerZones$ Battlefield | Execute$ TrigTapRest\n"
      "SVar:TrigTapRest:DB$ TapAll | ValidCards$ Creature.!TriggeredCard\n"},
-    // Q1b: a DamageDone trigger aimed at a permanent (the record carries damagedCard, not damagedPlayer).
+    // A DamageDone trigger aimed at a permanent (the record carries damagedCard, not damagedPlayer).
     {"burn", "Name:Test Burn\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
     {"warden", "Name:Test Warden\nManaCost:2\nTypes:Creature Human\nPT:2/2\n"
                "T:Mode$ DamageDone | ValidTarget$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigTapRest\n"
                "SVar:TrigTapRest:DB$ TapAll | ValidCards$ Creature.!TriggeredTarget\n"},
-    // Q1b: the Geralf shape: X counts this turn's enters of a type, minus the trigger's own card.
+    // The Geralf shape: X counts this turn's enters of a type, minus the trigger's own card.
     {"zombie", "Name:Test Zombie\nManaCost:B\nTypes:Creature Zombie\nPT:2/2\n"},
     {"herder", "Name:Test Herder\nManaCost:2 B\nTypes:Creature Human\nPT:2/2\n"
                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | TriggerZones$ Battlefield | "

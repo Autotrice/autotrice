@@ -1,4 +1,4 @@
-// T5A-TOKEN-PARAMS: the Token params left in the long tail. A Token that remembers the tokens it makes
+// The Token params left in the long tail. A Token that remembers the tokens it makes
 // (RememberTokens$ / RememberOriginalTokens$) is read when every later link that reads them is one the resolve can
 // plan on the real tokens after the pause, a reflexive trigger included. Scripts are made-up cards.
 
@@ -58,7 +58,7 @@ TEST(T5TokenParams, RememberingStaysManualWhenALaterLinkCantBePlannedOnTheTokens
 
 TEST(T5TokenParams, RememberSourceIsReadAndAnUnknownValueStaysManual)
 {
-    // #2942: the token remembers the permanent that made it, so the token's own static can read its counters.
+    // The token remembers the permanent that made it, so the token's own static can read its counters.
     EXPECT_TRUE(supported("AB$ Token | Cost$ 1 | TokenScript$ g_x_x_saproling | RememberSource$ True"))
         << reasons("AB$ Token | Cost$ 1 | TokenScript$ g_x_x_saproling | RememberSource$ True").toStdString();
     EXPECT_TRUE(reasons("AB$ Token | Cost$ 1 | TokenScript$ g_x_x_saproling | RememberSource$ Maybe")

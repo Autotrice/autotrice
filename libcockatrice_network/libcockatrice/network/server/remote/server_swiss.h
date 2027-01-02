@@ -1,5 +1,5 @@
 /** @file server_swiss.h
- *  @brief Swiss pairing and standings for prerelease events (cockatrice-commander#720).
+ *  @brief Swiss pairing and standings for prerelease events.
  *  @ingroup Server
  */
 #ifndef SERVER_SWISS_H

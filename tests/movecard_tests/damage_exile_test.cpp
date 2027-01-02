@@ -1,5 +1,5 @@
 /** @file damage_exile_test.cpp
- *  @brief DAMAGE-PARAMS: `ReplaceDyingDefined$` on DealDamage / DamageAll (Agate Assault, Anger of the Gods,
+ *  @brief `ReplaceDyingDefined$` on DealDamage / DamageAll (Agate Assault, Anger of the Gods,
  *         Annihilating Fire). The mark is an EndOfTurnBuff::exileIfDies: server-only, undone with the resolve.
  *         Real Forge scripts are read from FORGE_CARDSFOLDER; those tests skip when it is unset.
  *  @ingroup Tests
@@ -342,7 +342,7 @@ TEST_F(ExileTest, RememberDamagedFillsTheRememberedList)
         }
         return reasons;
     };
-    // DR2g: RememberDamaged$ True fills the Remembered list, so it needs no ReplaceDyingDefined$ and a later link
+    // RememberDamaged$ True fills the Remembered list, so it needs no ReplaceDyingDefined$ and a later link
     // may read it.
     EXPECT_TRUE(reasonsFor("A:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 1 | RememberDamaged$ True\n").isEmpty());
     EXPECT_TRUE(reasonsFor("A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1 | RememberDamaged$ True | "

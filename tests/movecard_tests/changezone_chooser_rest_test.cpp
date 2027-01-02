@@ -1,5 +1,5 @@
 /** @file changezone_chooser_rest_test.cpp
- *  @brief J4b: ChangeZone Chooser leftovers (33 cards): J4b: ChangeZone Chooser leftovers (33 cards)
+ *  @brief ChangeZone Chooser leftovers (33 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -58,7 +58,7 @@ const char *kScripts[][2] = {
     {"tutor", "Name:Test Tutor\nManaCost:1 B\nTypes:Sorcery\n"
               "A:SP$ ChangeZone | ValidTgts$ Player | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | "
               "Mandatory$ True | ChangeType$ Land.Basic | ChangeNum$ 1 | Chooser$ Targeted\n"},
-    // J4c: "Each target player searches their library for a card, then shuffles and puts that card on top."
+    // "Each target player searches their library for a card, then shuffles and puts that card on top."
     {"dtutor", "Name:Test Dtutor\nManaCost:1 B\nTypes:Sorcery\n"
                "A:SP$ ChangeZone | DefinedPlayer$ Targeted | ValidTgts$ Player | TargetMin$ 1 | TargetMax$ 2 | "
                "Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Land.Basic | ChangeNum$ 1\n"},
@@ -270,7 +270,7 @@ TEST_F(ChangezoneChooserRestTest, TargetedPlayerPutsTheirPickOnTopOfTheirLibrary
     EXPECT_EQ(zone(players[2], ZoneNames::DECK)->getCards().first()->getName(), QString("Test Forest"));
 }
 
-// J4c: `DefinedPlayer$ Targeted` (no Chooser$): each targeted player searches their own library, in turn, and puts the
+// `DefinedPlayer$ Targeted` (no Chooser$): each targeted player searches their own library, in turn, and puts the
 // card on top; the caster is not asked and gets nothing.
 TEST_F(ChangezoneChooserRestTest, EachTargetedPlayerSearchesTheirOwnLibraryAndPutsItOnTop)
 {

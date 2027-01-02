@@ -1,5 +1,5 @@
 /** @file replacement_order_test.cpp
- *  @brief F2-1: the replacement-order search (effects/replacement_order.h) on a toy event, with no cards or server.
+ *  @brief The replacement-order search (effects/replacement_order.h) on a toy event, with no cards or server.
  *  @ingroup Tests
  */
 

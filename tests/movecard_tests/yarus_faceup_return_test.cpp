@@ -1,5 +1,5 @@
 /** @file yarus_faceup_return_test.cpp
- *  @brief Yarus dies-return chain end to end: Yarus dies-return chain end to end
+ *  @brief Yarus dies-return chain end to end
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

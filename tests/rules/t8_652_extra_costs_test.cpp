@@ -1,4 +1,4 @@
-// t8-652: extra costs on mana abilities. Scripts are made-up cards.
+// Extra costs on mana abilities. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

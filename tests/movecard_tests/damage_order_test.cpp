@@ -1,5 +1,5 @@
 /** @file damage_order_test.cpp
- *  @brief F2-2: the order replacement effects apply in (CR 616.1, the affected player chooses). A prevention shield
+ *  @brief The order replacement effects apply in (CR 616.1, the affected player chooses). A prevention shield
  *         comes off before any doubling, on effect and combat damage alike; -1/-1 counters take the fewest.
  *  @ingroup Tests
  */
@@ -417,7 +417,7 @@ TEST_F(DamageOrderTest, TwoExileRedirectsExile)
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 0);
 }
 
-// F2-5: the controller now picks between the lines (CR 616.1) instead of the server refusing; until they answer,
+// The controller now picks between the lines (CR 616.1) instead of the server refusing; until they answer,
 // nothing has moved.
 TEST_F(DamageOrderTest, ExileAndHandAskTheControllerAndMoveNothingYet)
 {

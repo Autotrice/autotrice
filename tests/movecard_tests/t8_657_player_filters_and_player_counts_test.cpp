@@ -1,5 +1,5 @@
 /** @file t8_657_player_filters_and_player_counts_test.cpp
- *  @brief T8-657: `EachExistingCounter$` aimed at a permanent-or-player target: a player target gets one more of
+ *  @brief `EachExistingCounter$` aimed at a permanent-or-player target: a player target gets one more of
  *         each player counter kind it holds, and the resolve undoes as one unit. Made-up scripts only.
  *  @ingroup Tests
  */

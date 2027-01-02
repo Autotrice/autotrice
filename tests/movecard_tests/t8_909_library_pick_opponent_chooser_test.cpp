@@ -1,5 +1,5 @@
 /** @file t8_909_library_pick_opponent_chooser_test.cpp
- *  @brief TRAIN-T8-909-CHANGEZONE-LIBRARY-PICK-OPPONENT-CHOOSER: Focused slice tests
+ *  @brief Focused tests
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

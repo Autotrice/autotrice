@@ -1,4 +1,4 @@
-// t8-800: ChangeZone Chooser$ / DefinedPlayer$ / AttachedTo$ / ExileFaceDown$ forms. Scripts are made-up cards.
+// ChangeZone Chooser$ / DefinedPlayer$ / AttachedTo$ / ExileFaceDown$ forms. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

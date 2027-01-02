@@ -1,4 +1,4 @@
-// t8-163: trigger event objects read by the small single-effect readers (TriggeredActivator, TriggeredCard,
+// Trigger event objects read by the small single-effect readers (TriggeredActivator, TriggeredCard,
 // TriggeredAttacker). Scripts are made-up cards that mirror the Forge shapes; no card names are branched on.
 
 #include <gtest/gtest.h>

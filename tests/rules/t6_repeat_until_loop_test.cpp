@@ -1,4 +1,4 @@
-// t6-repeat-until-loop: Repeat (until) second pass. A stop condition is measured at its marker, after the pass ran,
+// Repeat (until) second pass. A stop condition is measured at its marker, after the pass ran,
 // so it may read what the pass writes; counts of any zone are read; and the planned set of a pass is followed into
 // the per-player chain a RepeatEach runs.
 // Scripts are made-up cards.

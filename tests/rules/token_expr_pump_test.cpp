@@ -1,4 +1,4 @@
-// W11-TOKEN-EXPR-AND-PUMP: Token PumpKeywords/PumpDuration and more computed TokenAmount shapes.
+// Token PumpKeywords/PumpDuration and more computed TokenAmount shapes.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/token_effect.h>

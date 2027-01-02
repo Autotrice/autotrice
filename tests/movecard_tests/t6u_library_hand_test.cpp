@@ -1,5 +1,5 @@
 /** @file t6u_library_hand_test.cpp
- *  @brief u-library-hand: Dig / DigUntil parameters and amounts the server resolves.
+ *  @brief Dig / DigUntil parameters and amounts the server resolves.
  *
  *  Dig FromBottom$, DestZone2Optional$ and ExileWithCounters$, a DigNum$ read from an SVar, the Surveil default
  *  amount, and DigUntil MinTotalCMC$, MaxRevealed$, NoMoveFound$, NoneFound* and ShuffleCondition$. Made-up scripts

@@ -1,4 +1,4 @@
-// A5: Effects that refer to the player who started them: `ControlledBy Spawner>...` in a reflexive trigger's Execute.
+// Effects that refer to the player who started them: `ControlledBy Spawner>...` in a reflexive trigger's Execute.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

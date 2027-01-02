@@ -40,7 +40,7 @@ bool anyStatic(Server_Game *game,
         return false;
     }
     BoardEvalScope evalScope(game, library);
-    // The scope's static index lists every face-up permanent printing a static line (#4654), so a board of
+    // The scope's static index lists every face-up permanent printing a static line, so a board of
     // vanilla permanents costs nothing here.
     if (const BoardEvalCache *index = scopeStaticIndex(game, library)) {
         for (const BoardEvalCache::StaticCardRef &ref : index->cardsWithStatics) {

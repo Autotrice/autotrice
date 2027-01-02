@@ -1,5 +1,5 @@
 /** @file undo_dropped_remembered_test.cpp
- *  @brief #3541: an effect that remembers several cards drops the one that leaves and goes on for the others. Undoing
+ *  @brief An effect that remembers several cards drops the one that leaves and goes on for the others. Undoing
  *         the resolve that moved it puts the card back into the effect. Made-up cards.
  *  @ingroup Tests
  */

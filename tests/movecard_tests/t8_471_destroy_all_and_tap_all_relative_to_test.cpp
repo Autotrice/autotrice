@@ -272,7 +272,7 @@ TEST(DestroyAllRelativeToSupport, TapAllCardTargetStaysManual)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    // t8-471: Feint's TapAll would work, but its second Pump reads `Defined$ Valid Creature.blockingRemembered`
+    // Feint's TapAll would work, but its second Pump reads `Defined$ Valid Creature.blockingRemembered`
     // and the defined-card scan fills no remembered combat relations (defined_resolver.cpp, claimed elsewhere).
     // The whole chain stays manual rather than tapping only.
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ TapAll | ValidCards$ Creature.blockingRemembered | "

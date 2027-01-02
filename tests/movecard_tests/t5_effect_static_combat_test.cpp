@@ -1,5 +1,5 @@
 /** @file t5_effect_static_combat_test.cpp
- *  @brief t5b-effect-static-combat: Effect-hosted combat statics that need a stored player. The effect remembers,
+ *  @brief Effect-hosted combat statics that need a stored player. The effect remembers,
  *         targets or was made after choosing a player, and its combat static reads that player. Made-up cards.
  *  @ingroup Tests
  */

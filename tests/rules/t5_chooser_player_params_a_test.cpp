@@ -1,4 +1,4 @@
-// CHOOSER-PLAYER-PARAMS-A: who makes the pick.
+// Who makes the pick.
 // - Dig `Choser$`: the caster, the targeted player, one opponent, or the player the link already names.
 // - ChoosePlayer / GenericChoice `Secretly$ True`: the choice is hidden from the other players. The server's prompt
 //   is already private to the chooser, so a one-player choice changes nothing; several choosers stay manual.

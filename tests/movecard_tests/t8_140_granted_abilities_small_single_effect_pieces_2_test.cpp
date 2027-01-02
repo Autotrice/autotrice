@@ -1,4 +1,4 @@
-// t8-140: granted abilities, small single-effect pieces 2 of 2. Each line below is an example card's static; every
+// Granted abilities, small single-effect pieces 2 of 2. Each line below is an example card's static; every
 // key on it is owned by a reader, so checkSupport vetoes nothing. The shapes are the ones the example cards use.
 
 #include <gtest/gtest.h>

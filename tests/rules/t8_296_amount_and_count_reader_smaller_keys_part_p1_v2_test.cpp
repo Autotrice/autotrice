@@ -1,5 +1,5 @@
 /** @file t8_296_amount_and_count_reader_smaller_keys_part_p1_v2_test.cpp
- *  @brief T8-296 (part 1): the board-flag count heads `Count$Initiative.A.B` and `Count$UrzaLands.A.B` read through
+ *  @brief The board-flag count heads `Count$Initiative.A.B` and `Count$UrzaLands.A.B` read through
  *         CountExpr, so a mana ability whose `Amount$` is such an SVar (Sarevok's Tome, the Urza lands) is supported.
  *  @ingroup Tests
  */

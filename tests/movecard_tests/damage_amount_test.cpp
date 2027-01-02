@@ -1,5 +1,5 @@
 /** @file damage_amount_test.cpp
- *  @brief Tests for DAMAGE-AMOUNT: a permanent's `Event$ DamageDone | ReplaceWith$` line that doubles damage
+ *  @brief Tests for damage amounts: a permanent's `Event$ DamageDone | ReplaceWith$` line that doubles damage
  *         (Furnace of Rath, Charging Tuskodon) or prevents a literal N of it (Guardian Seraph), on effect and combat
  *         damage, and the lines refusing where the server doesn't apply them. Real Forge scripts via FORGE_CARDSFOLDER.
  *  @ingroup Tests

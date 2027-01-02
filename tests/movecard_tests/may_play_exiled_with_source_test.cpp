@@ -57,16 +57,16 @@ const char *kScripts[][2] = {
     {"costly", "Name:Test Costly Nonland\nManaCost:3 U U\nTypes:Artifact\n"},
     {"land", "Name:Test A Land\nTypes:Land\n"},
     {"filler", "Name:Test Filler\nManaCost:1\nTypes:Artifact\n"},
-    // MAYPLAY-LIVE: no remembered cards: every card the selector matches in the zone, now or later this turn.
+    // No remembered cards: every card the selector matches in the zone, now or later this turn.
     {"wills", "Name:Test Wills\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Effect | StaticAbilities$ STPlay\n"
               "SVar:STPlay:Mode$ Continuous | Affected$ Card.YouCtrl | MayPlay$ True | AffectedZone$ Graveyard\n"},
     {"limited", "Name:Test Limited Wills\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Effect | StaticAbilities$ STPlay\n"
                 "SVar:STPlay:Mode$ Continuous | Affected$ Card.YouCtrl | MayPlay$ True | MayPlayLimit$ 1 | "
                 "AffectedZone$ Graveyard\n"},
-    // MAYPLAY-FACEDOWN: a permission over exile reaches the cards put there face down (Gonti, Lord of Luxury).
+    // A permission over exile reaches the cards put there face down (Gonti, Lord of Luxury).
     {"peek", "Name:Test Peek\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Effect | StaticAbilities$ STPlay\n"
              "SVar:STPlay:Mode$ Continuous | Affected$ Card.nonLand | MayPlay$ True | AffectedZone$ Exile\n"},
-    // MAYPLAY-AFTERSTACK: lands stay playable, a spell must be cheap (mana value 2 or less).
+    // Lands stay playable, a spell must be cheap (mana value 2 or less).
     {"after", "Name:Test After Stack\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Effect | StaticAbilities$ STPlay\n"
               "SVar:STPlay:Mode$ Continuous | Affected$ Card.YouCtrl | ValidAfterStack$ Spell.cmcLE2 | MayPlay$ True | "
               "AffectedZone$ Graveyard\n"},

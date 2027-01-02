@@ -1,5 +1,5 @@
 /** @file t5_repl_etb_prompts_test.cpp
- *  @brief T5B: `R:Event$ Moved | Destination$ Battlefield | ReplaceWith$ <SVar>` enter questions: a devour-like
+ *  @brief `R:Event$ Moved | Destination$ Battlefield | ReplaceWith$ <SVar>` enter questions: a devour-like
  *         sacrifice that gives counters, a choice between self-Clone forms and an enters-as-a-copy gated by
  *         CheckSVar. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

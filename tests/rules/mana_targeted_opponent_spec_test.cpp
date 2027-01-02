@@ -1,4 +1,4 @@
-// Mana Defined$ You with ValidTgts$ Opponent: Mana Defined$ You with ValidTgts$ Opponent
+// Mana Defined$ You with ValidTgts$ Opponent
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

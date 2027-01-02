@@ -1,4 +1,4 @@
-// T8-136 zone-move options: Attacking. The shared ChangeZone reader accepts the Attacking$ forms the server
+// Attacking. The shared ChangeZone reader accepts the Attacking$ forms the server
 // resolves: a targeted / Defined$ Self return from a graveyard that enters attacking (GainControl$ included, the
 // taker is the attacker), and `Attacking$ TriggeredTarget` (the player the trigger's target was). Scripts are
 // made-up cards.

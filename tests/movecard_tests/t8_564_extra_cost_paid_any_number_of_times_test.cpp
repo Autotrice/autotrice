@@ -1,8 +1,8 @@
 /** @file t8_564_extra_cost_paid_any_number_of_times_test.cpp
- *  @brief T8-564 (block 19a): `K:Replicate:<cost>` is an optional additional cost paid any number of times. The payer
+ *  @brief `K:Replicate:<cost>` is an optional additional cost paid any number of times. The payer
  *         announces the count in Command_PayCost; the server charges the cost that many times, records the count on the
  *         spell apart from the kick count, and the cast trigger copies the spell that many times. Undo takes the
- *         payment and the count back. Conspire and a non-mana replicate cost stay manual (named in the PR).
+ *         payment and the count back. Conspire and a non-mana replicate cost stay manual.
  *         Made-up scripts only.
  *  @ingroup Tests
  */

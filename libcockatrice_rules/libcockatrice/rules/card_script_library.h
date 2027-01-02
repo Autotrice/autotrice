@@ -101,14 +101,14 @@ public:
     /// only the words that never appear as a subtype off a land line (Dryad Arbor's Dryad is not a land type).
     /// Empty when no such script was indexed (no cardsfolder).
     [[nodiscard]] QStringList landTypes() const;
-    /// Q3c: the type line and mana cost the index read for one card (its front face; a split card has none).
+    /// The type line and mana cost the index read for one card (its front face; a split card has none).
     struct FaceStub
     {
         QString name;
         QString types;
         QString manaCost;
     };
-    /// Q3c: the names, sorted, of the indexed cards whose front face @p keep accepts (a random card name).
+    /// The names, sorted, of the indexed cards whose front face @p keep accepts (a random card name).
     [[nodiscard]] QStringList namesWhere(const std::function<bool(const FaceStub &)> &keep) const;
     /// Every indexed file, for the coverage tool.
     [[nodiscard]] QStringList paths() const;
@@ -151,7 +151,7 @@ private:
     QHash<QString, QList<TokenIndexEntry>> tokensByFoldedName; ///< Token index entries keyed by normalized token name.
     QHash<QString, QString> inlineText;                        ///< Scripts added with addScript().
     QStringList allPaths;
-    QList<FaceStub> frontFaces; ///< Q3c: one per indexed card, read by namesWhere().
+    QList<FaceStub> frontFaces; ///< One per indexed card, read by namesWhere().
     QSet<QString> creatureTypeSet;
     QSet<QString> landTypeSet;
     QSet<QString> nonLandSubtypeSet; ///< subtypes seen on a type line without Land, to tell a land type from e.g. Dryad

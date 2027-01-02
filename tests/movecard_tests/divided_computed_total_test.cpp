@@ -214,7 +214,7 @@ TEST_F(DividedTotalTest, DamageZeroTotalResolvesAndChangesNothing)
     Server_Card *spell = put(players[0], "Test Zero Dmg", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
     GameEventStorage ges;
-    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString(); // #4493
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(life(players[1]), 40);
 }

@@ -1,4 +1,4 @@
-// U-MECH-MUTATE: the Mutates trigger (Mode$ Mutates) parses as a supported event trigger.
+// The Mutates trigger (Mode$ Mutates) parses as a supported event trigger.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -50,7 +50,7 @@ TEST(T6uMechMutateSpecTest, WatchedCreatureAndZonesAreRead)
 
 TEST(T6uMechMutateSpecTest, AnUnreadableZoneKeepsItsReason)
 {
-    // #2721 watches the library; the ante zone has no watcher.
+    // The library is watched; the ante zone has no watcher.
     const TriggerSpec library =
         triggerOf("Mode$ Mutates | ValidCard$ Card.Self | TriggerZones$ Library | Execute$ TrigGain");
     EXPECT_TRUE(library.supported()) << library.unsupported.join(QLatin1Char(',')).toStdString();

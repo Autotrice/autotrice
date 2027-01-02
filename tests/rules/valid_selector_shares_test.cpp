@@ -1,4 +1,4 @@
-// W20-7 sharesNameWith / sharesCreatureTypeWith: valid:sharesNameWith, valid:doesNotShareNameWith,
+// sharesNameWith / sharesCreatureTypeWith: valid:sharesNameWith, valid:doesNotShareNameWith,
 // valid:sharesCreatureTypeWith Scripts and CardFacts are made-up cards.
 
 #include "test_helpers.h"

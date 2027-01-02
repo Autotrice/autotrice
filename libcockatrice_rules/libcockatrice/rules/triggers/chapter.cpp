@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
-// Saga chapters, offered by the server when a lore counter reaches them (SAGA-S2). Rules half: which chapters a
+// Saga chapters, offered by the server when a lore counter reaches them. Rules half: which chapters a
 // lore total reaches, and what each offered token runs.
 
 #include "chapter.h"

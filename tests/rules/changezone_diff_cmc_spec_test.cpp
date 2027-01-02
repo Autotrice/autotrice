@@ -1,4 +1,4 @@
-// W23-5 ChangeZone TargetsWithDifferentCMC: Distinct mana value target enforcement on targeted ChangeZone
+// ChangeZone TargetsWithDifferentCMC: Distinct mana value target enforcement on targeted ChangeZone
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

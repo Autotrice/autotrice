@@ -1,5 +1,5 @@
 /** @file madness_test.cpp
- *  @brief MADNESS-MORE: several madness cards in one discard (or in several players' discards) are all exiled and
+ *  @brief Several madness cards in one discard (or in several players' discards) are all exiled and
  *         asked one at a time; one undo returns the waiting ones; a cycled madness card is exiled and asked too.
  *  @ingroup Tests
  */
@@ -433,7 +433,7 @@ TEST_F(MadnessMoreTest, EachCardFiresItsDiscardTriggerOnce)
     resolveSpell(spell);
     int offers = 0;
     for (const Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
-        offers += c->isOfferedTrigger() ? c->getOfferCount() : 0; // G1a: identical offers share a token
+        offers += c->isOfferedTrigger() ? c->getOfferCount() : 0; // Identical offers share a token
     }
     EXPECT_EQ(offers, 2);
 }
@@ -481,7 +481,7 @@ TEST_F(MadnessMoreTest, CyclingAMadnessCardCanBeCast)
     EXPECT_EQ(count(players[0], ZoneNames::STACK, QStringLiteral("Test Cycle Madman")), 1);
 }
 
-// F2-5 (was: the other permanent's line silently won). Madness's exile and the other permanent's exile are both
+// (Was: the other permanent's line silently won). Madness's exile and the other permanent's exile are both
 // replacement lines for the same discard (CR 614.12, 616.1): the card's owner chooses, so the owner is asked per card
 // before anything moves, and choosing the other permanent's line gives the old result (exiled, no madness).
 TEST_F(MadnessMoreTest, AnotherPermanentsReplacementIsAChoiceAndItsLineGivesTheOldResult)

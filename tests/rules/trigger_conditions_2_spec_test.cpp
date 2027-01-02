@@ -73,7 +73,7 @@ TEST(AbilityCastSpec, FormsTheEventCannotTellStayManual)
           "ValidSA$ Activated.Loyalty | ValidActivatingPlayer$ Player.EnchantedBy"}) {
         EXPECT_FALSE(parse(QStringLiteral("Mode$ AbilityCast | ") + line).unsupported.isEmpty()) << line;
     }
-    // The activation record (CS10, #1611) lets the event tell these forms apart.
+    // The activation record lets the event tell these forms apart.
     for (const char *line :
          {"ValidCard$ Elemental.inZoneBattlefield", "ValidSA$ SpellAbility.!ManaAbility",
           "ValidCard$ Artifact | ValidSA$ SpellAbility.!ManaAbility",

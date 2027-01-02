@@ -1,4 +1,4 @@
-// t6-choices-pick-params: the pick a RemoveCounter may carry (Choices$, ChoiceZone$, ChoiceAmount$,
+// The pick a RemoveCounter may carry (Choices$, ChoiceZone$, ChoiceAmount$,
 // MinChoiceAmount$, ChoiceOptional$) and the shapes that stay manual (a kind list, DividedAsYouChoose$, ChoiceNum$).
 // Scripts are made-up cards.
 

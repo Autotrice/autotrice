@@ -6,7 +6,7 @@
 
 #include <QList>
 
-/// #3563: what runs because of a permanent as it leaves the battlefield and ends or loses it with the move. Taken with
+/// What runs because of a permanent as it leaves the battlefield and ends or loses it with the move. Taken with
 /// its snapshot (effectsupport::snapshotCard); Server_Game::restoreLeftEffects gives it to the permanent an undo put
 /// back.
 struct LeftEffects

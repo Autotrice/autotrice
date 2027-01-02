@@ -19,7 +19,7 @@ TEST(DefinedSpecTest, ReadsTheCommonForms)
 
 TEST(DefinedSpecTest, UnreadableFormsNameThemselves)
 {
-    // ChosenCard and Imprinted are readable since CHOSEN-STATE (#232), so they left this list.
+    // ChosenCard and Imprinted are readable, so they left this list.
     for (const char *form : {"You", "ImprintedController"}) {
         const DefinedSpec spec = DefinedSpec::parse(form);
         EXPECT_FALSE(spec.isSupported()) << form;
@@ -52,7 +52,7 @@ TEST(DefinedSpecTest, ReadsTriggeredAndCombinedForms)
     EXPECT_TRUE(DefinedSpec::parse("Self & Valid Creature.YouCtrl").isSupported());
     EXPECT_FALSE(DefinedSpec::parse("Self & Valid Creature.YouCtrl").reasons("Fight", false).isEmpty());
     EXPECT_TRUE(DefinedSpec::parse("Self & Valid Creature.YouCtrl").reasons("Pump", true).isEmpty());
-    // Imprinted is readable since CHOSEN-STATE (#232), so the combination is too.
+    // Imprinted is readable, so the combination is too.
     EXPECT_TRUE(DefinedSpec::parse("Self & Imprinted").isSupported());
     // A player part (Dawn's Truce: `You & Valid Permanent.YouCtrl`) is read for Pump only.
     const DefinedSpec withPlayer = DefinedSpec::parse("You & Valid Permanent.YouCtrl");
@@ -90,14 +90,14 @@ bool supported(const char *ability, const char *extra = "")
 }
 } // namespace
 
-// H10a: a Draw naming the chain's targeted player reads the same target the life links do.
+// A Draw naming the chain's targeted player reads the same target the life links do.
 TEST(DefinedSpecTest, TargetedPlayerDrawFollowsAnEarlierTarget)
 {
     EXPECT_TRUE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ D",
                           "SVar:D:DB$ Draw | Defined$ Targeted | NumCards$ 1"));
     // Targeted-without-target stays refused: nothing supplies the player.
     EXPECT_FALSE(supported("Draw | Defined$ Targeted | NumCards$ 1"));
-    // A link's own ValidTgts$ supplies the player to a later Targeted (#1902).
+    // A link's own ValidTgts$ supplies the player to a later Targeted.
     EXPECT_TRUE(supported("Draw | Defined$ Targeted | ValidTgts$ Player | NumCards$ 1 | SubAbility$ D",
                           "SVar:D:DB$ Draw | Defined$ Targeted"));
 }
@@ -109,7 +109,7 @@ TEST(DefinedSpecTest, ParentTargetPlayerNeedsALoneTargetingParent)
         EXPECT_TRUE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ D", sub.constData())) << api;
         // No earlier target at all.
         EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ D", sub.constData())) << api;
-        // ParentTarget follows the latest targeted link across untargeted links (#1902).
+        // ParentTarget follows the latest targeted link across untargeted links.
         EXPECT_TRUE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ M",
                               (QByteArray("SVar:M:DB$ Draw | NumCards$ 1 | SubAbility$ D\n") + sub).constData()))
             << api;
@@ -119,7 +119,7 @@ TEST(DefinedSpecTest, ParentTargetPlayerNeedsALoneTargetingParent)
                     .contains(QStringLiteral("defined:LoseLife.ParentTarget")));
 }
 
-// H10a: DealDamage, Discard and Sacrifice read `ParentTarget` the same way, behind a lone targeting parent.
+// DealDamage, Discard and Sacrifice read `ParentTarget` the same way, behind a lone targeting parent.
 TEST(DefinedSpecTest, ParentTargetOnDealDamageDiscardSacrifice)
 {
     for (const char *api :
@@ -131,14 +131,14 @@ TEST(DefinedSpecTest, ParentTargetOnDealDamageDiscardSacrifice)
                    .join(",")
                    .toStdString();
         EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ D", sub.constData())) << api;
-        // ParentTarget follows the latest targeted link across untargeted links (#1902).
+        // ParentTarget follows the latest targeted link across untargeted links.
         EXPECT_TRUE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ M",
                               (QByteArray("SVar:M:DB$ Draw | NumCards$ 1 | SubAbility$ D\n") + sub).constData()))
             << api;
     }
 }
 
-// H10b DRAW-UPTO: `Upto$ True` on a Draw is read (the drawer picks 0..NumCards), also when it remembers the cards.
+// `Upto$ True` on a Draw is read (the drawer picks 0..NumCards), also when it remembers the cards.
 TEST(DefinedSpecTest, DrawUptoIsSupported)
 {
     EXPECT_TRUE(supported("Draw | Defined$ Player | NumCards$ 7 | Upto$ True | AILogic$ OptionalDraw"));
@@ -149,7 +149,7 @@ TEST(DefinedSpecTest, DrawUptoIsSupported)
         reasonsOf("Draw | Defined$ You | NumCards$ 4 | Upto$ Maybe").contains(QStringLiteral("param:Draw.Upto")));
 }
 
-// DR2a: TriggeredCard on a Discarded / Sacrificed trigger names the card in its new zone (the graveyard).
+// TriggeredCard on a Discarded / Sacrificed trigger names the card in its new zone (the graveyard).
 namespace
 {
 QStringList triggerReasons(const char *trigger, const char *svar)
@@ -169,7 +169,7 @@ TEST(DefinedSpecTest, DiscardedTriggerNamesTheCardInTheGraveyard)
     EXPECT_TRUE(triggerReasons("Mode$ Discarded | ValidCard$ Card.YouCtrl",
                                "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Graveyard | Destination$ Hand")
                     .isEmpty());
-    // Origin$ Hand is not where the discarded card is: since #2547 a named card's origin list is read, and the move
+    // Origin$ Hand is not where the discarded card is: a named card's origin list is read, and the move
     // finds nothing in the hand and does nothing (as in Forge), so the line runs.
     EXPECT_EQ(triggerReasons("Mode$ Discarded | ValidCard$ Card.YouCtrl",
                              "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Hand | Destination$ Exile"),
@@ -217,7 +217,7 @@ TEST(DefinedSpecTest, DiscardedAndSacrificedCardReadersBeyondExile)
                     .isEmpty());
 }
 
-// DR2c: the player APIs of playerDefinedApis read Targeted / ParentTarget / TargetedController the same way.
+// The player APIs of playerDefinedApis read Targeted / ParentTarget / TargetedController the same way.
 namespace
 {
 struct PlayerApi
@@ -267,7 +267,7 @@ TEST(DefinedSpecTest, TargetedAndParentTargetNameTheEarlierPlayerOnEveryPlayerAp
             // No earlier target: nothing supplies the player.
             EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ D", sub.constData())) << api.name << " " << form;
         }
-        // ParentTarget follows the latest targeted link across untargeted links (#1902).
+        // ParentTarget follows the latest targeted link across untargeted links.
         const QByteArray parent = subLink(api, "ParentTarget");
         EXPECT_TRUE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ M",
                               (QByteArray("SVar:M:DB$ Draw | NumCards$ 1 | SubAbility$ D\n") + parent).constData()))
@@ -287,7 +287,7 @@ TEST(DefinedSpecTest, TargetedControllerNamesTheEarlierCardsControllerOnEveryPla
 
 TEST(DefinedSpecTest, PlayerFormsOnOtherEffectsStayManualWithAReason)
 {
-    // Mana reads the chain's target as the player (#1902); DamageAll's Defined$ is still not a player API.
+    // Mana reads the chain's target as the player; DamageAll's Defined$ is still not a player API.
     EXPECT_TRUE(supported(kPlayerParent, "SVar:D:DB$ Mana | Produced$ C | Defined$ Targeted"));
     EXPECT_FALSE(
         supported(kPlayerParent, "SVar:D:DB$ DamageAll | NumDmg$ 2 | ValidCards$ Creature | Defined$ Targeted"));
@@ -297,7 +297,7 @@ TEST(DefinedSpecTest, PlayerFormsOnOtherEffectsStayManualWithAReason)
                     .contains(QStringLiteral("defined:Mana.Targeted")));
 }
 
-// DR2d: Defined$ TriggeredCard[LKICopy] on an Entered / TapsForMana trigger.
+// Defined$ TriggeredCard[LKICopy] on an Entered / TapsForMana trigger.
 namespace
 {
 const char *kEntered = "Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.YouCtrl";
@@ -344,7 +344,7 @@ TEST(DefinedSpecTest, TriggeredCardFormsNeedATriggerThatNamesACard)
         EXPECT_FALSE(triggerReasons("Mode$ LifeGained | ValidPlayer$ You", link.constData()).isEmpty()) << form.api;
     }
     // A spell trigger names the spell on the stack. Animate keeps its change on the spell, which carries it onto the
-    // battlefield (#3649); the other readers can't act on a spell.
+    // battlefield; the other readers can't act on a spell.
     for (const TriggeredForm &form : kTriggeredForms) {
         const QByteArray link = triggeredLink(form, "TriggeredCardLKICopy");
         const QStringList reasons = triggerReasons("Mode$ SpellCast | ValidCard$ Card", link.constData());
@@ -363,7 +363,7 @@ TEST(DefinedSpecTest, TriggeredCardReasonNamesTheForm)
     EXPECT_TRUE(reasons.join(",").contains(QStringLiteral("TriggeredCardLKICopy"))) << reasons.join(",").toStdString();
 }
 
-// DR2e: trigger player forms on GenericChoice, LosesGame and the reveal APIs.
+// Trigger player forms on GenericChoice, LosesGame and the reveal APIs.
 namespace
 {
 const char *kUpkeep = "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player";
@@ -431,7 +431,7 @@ TEST(DefinedSpecTest, RevealApisNameTheTriggeredPlayer)
     }
 }
 
-// DR2h: GenericChoice TempRemember$ Chooser hands the chooser to the picked branch as `Defined$ Remembered`, and
+// GenericChoice TempRemember$ Chooser hands the chooser to the picked branch as `Defined$ Remembered`, and
 // FallbackAbility$ runs when no branch can be paid.
 namespace
 {
@@ -486,7 +486,7 @@ TEST(DefinedSpecTest, FallbackAbilityNeedsARealSVarAndOnlyBindsAChooserWithTempR
                            "SVar:Fall:DB$ LoseLife | Defined$ Remembered | LifeAmount$ 3\n"));
 }
 
-// DR2j: the reflexive trigger of an ImmediateTrigger carries the objects RememberObjects$ names, so a chain that reads
+// The reflexive trigger of an ImmediateTrigger carries the objects RememberObjects$ names, so a chain that reads
 // them as Remembered is supported where those objects exist. Scripts are made-up cards.
 namespace
 {
@@ -515,7 +515,7 @@ TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheTriggeringAttacker)
     EXPECT_FALSE(reflexiveSupported("TriggeredAttackerLKICopy", kEnterTrigger, "DB$ ImmediateTrigger"));
 }
 
-// DR2j: the reflexive trigger also carries named players (TargetedPlayer, TriggeredPlayer, ChosenPlayer) and the
+// The reflexive trigger also carries named players (TargetedPlayer, TriggeredPlayer, ChosenPlayer) and the
 // card an earlier link chose (ChosenCard), read back as `Remembered` / `ChosenCard`.
 namespace
 {
@@ -600,7 +600,7 @@ TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheParentTargetOnlyAfterATargetingL
     EXPECT_FALSE(card("Pump | Defined$ Self | NumAtt$ 1")); // nothing was targeted: the chain reads nothing
 }
 
-// P4a: a branch spliced in after a link (GenericChoice choice, RollDice result, Clash arm) reads `Defined$ Targeted`
+// A branch spliced in after a link (GenericChoice choice, RollDice result, Clash arm) reads `Defined$ Targeted`
 // from the targeted link before the branching link. Made-up scripts.
 TEST(DefinedSpecTest, GenericChoiceBranchReadsTheEarlierTarget)
 {
@@ -636,7 +636,7 @@ TEST(DefinedSpecTest, ClashArmReadsTheEarlierTarget)
     EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ Clash", arms));
 }
 
-// P4b: `Defined$ ValidGraveyard <selector>` names every matching graveyard card; only ChangeZone from a graveyard reads
+// `Defined$ ValidGraveyard <selector>` names every matching graveyard card; only ChangeZone from a graveyard reads
 // it.
 TEST(DefinedSpecTest, ValidGraveyardParsesAndIsReadByChangeZoneOnly)
 {
@@ -667,25 +667,25 @@ TEST(DefinedSpecTest, ChangeZoneValidGraveyardSupportCheck)
     EXPECT_FALSE(supported("Destroy | Defined$ ValidGraveyard Creature"));
 }
 
-// P4b: CopyPermanent `Defined$ Valid <selector>` copies every battlefield permanent the selector names.
+// CopyPermanent `Defined$ Valid <selector>` copies every battlefield permanent the selector names.
 TEST(DefinedSpecTest, CopyPermanentValidSelectorSupportCheck)
 {
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl+token+ThisTurnEntered"));
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Artifact.YouCtrl | TokenTapped$ True"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.Bogus$Prop"));
-    // #2637: the selector's copies can enter attacking, but only for the caster.
+    // The selector's copies can enter attacking, but only for the caster.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True"));
     EXPECT_TRUE(
         reasonsOf("CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True | Controller$ Opponent")
             .contains("param:CopyPermanent.TokenAttacking"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | Controller$ Opponent"));
-    // #2508: the CopyPermanent handler copies the zone-scoped subjects too. Clone's Valid subject is read since #2222.
+    // The CopyPermanent handler copies the zone-scoped subjects too. Clone's Valid subject is read.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidExile Card.YouOwn"));
     EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidGraveyard Creature"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidSideboard Creature"));
-    // t8-183: the handler plans the host of the source's attachment.
+    // The handler plans the host of the source's attachment.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Enchanted"));
-    // #2415 made Defined$ Imprinted supported (the handler copies the imprinted cards), and #2508 Sacrificed.
+    // Defined$ Imprinted is supported (the handler copies the imprinted cards), and so is Sacrificed.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Imprinted"));
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Sacrificed"));
     EXPECT_TRUE(supported("Clone | Defined$ Valid Creature.YouCtrl"));

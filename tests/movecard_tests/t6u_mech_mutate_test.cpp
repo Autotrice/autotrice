@@ -1,5 +1,5 @@
 /** @file t6u_mech_mutate_test.cpp
- *  @brief U-MECH-MUTATE: merged permanents (the face, the SVar clash rule) and the Mutates trigger they raise.
+ *  @brief Merged permanents (the face, the SVar clash rule) and the Mutates trigger they raise.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -357,7 +357,7 @@ TEST_F(T6uMechMutateTest, TimesMutatedCountsTheMergedCards)
 }
 
 /// The merged face is cached by its components' script addresses. The cache watches those scripts without keeping
-/// them (#4651), so they go with their library, and a script that gets a freed one's address reads its own face.
+/// them, so they go with their library, and a script that gets a freed one's address reads its own face.
 TEST_F(T6uMechMutateTest, TheMergedFaceDoesNotKeepTheScriptsItWasMadeFrom)
 {
     Server_Card host({"Test Host", ""}, 1, 0, 0);

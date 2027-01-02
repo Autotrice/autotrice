@@ -1,5 +1,5 @@
 /** @file duration_sweep_test.cpp
- *  @brief D5 DURATION-SWEEP: several kinds of timed effects ending together, in a pinned order with pinned notices.
+ *  @brief Duration sweep: several kinds of timed effects ending together, in a pinned order with pinned notices.
  *  @ingroup Tests
  */
 

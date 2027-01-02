@@ -1,5 +1,4 @@
 // Card facts for the board, boardFor, and amount evaluation (evalAmount, amountOf), split out of effect_support.cpp
-// (#4657).
 
 #include "effect_support_board_eval.h"
 
@@ -251,7 +250,7 @@ void applyRememberedPlayers(rules::CardFacts &facts, const RememberedCards *reme
 
 namespace
 {
-/// T8-439: the chain's memory (a RepeatEach pass frame among others) as card facts. Every zone's facts go through
+/// The chain's memory (a RepeatEach pass frame among others) as card facts. Every zone's facts go through
 /// it, so a count that names the iteration's subject (`Remembered` / `IsRemembered`, `RememberedPlayerCtrl`) is
 /// judged wherever its cards are, not only on the battlefield.
 void applyRememberedFacts(rules::CardFacts &facts,
@@ -265,7 +264,7 @@ void applyRememberedFacts(rules::CardFacts &facts,
     if (remembered->produced) {
         facts.rememberedKnown = true;
         facts.isRemembered = remembered->cards.contains(const_cast<Server_Card *>(card));
-        // #2548: `Aura.AttachedTo Creature.IsRemembered` (Baki's Curse) asks it of the card's host.
+        // `Aura.AttachedTo Creature.IsRemembered` (Baki's Curse) asks it of the card's host.
         if (facts.attachedToFacts && card && card->getParentCard()) {
             auto host = std::make_shared<rules::CardFacts>(*facts.attachedToFacts);
             host->rememberedKnown = true;
@@ -359,6 +358,29 @@ void applyEffectTargetFacts(rules::CardFacts &facts, const EffectPlanContext &ct
     if (ctx.parentTargetCard && !targetCards.contains(const_cast<Server_Card *>(ctx.parentTargetCard))) {
         targetCards.append(const_cast<Server_Card *>(ctx.parentTargetCard));
     }
+    // `blockedByValidThisTurn ParentTarget|Targeted` compares the card's block partners with these objects.
+    const auto objectsOf = [](const QList<Server_Card *> &cards) {
+        QList<rules::CardFacts::ObjectRef> out;
+        for (const Server_Card *each : cards) {
+            out.append({each->getSerial(), each->getZoneChanges()});
+        }
+        return out;
+    };
+    QList<Server_Card *> parents;
+    if (ctx.parentTargetCard) {
+        parents.append(const_cast<Server_Card *>(ctx.parentTargetCard));
+    }
+    for (const EffectTarget &each : ctx.parentTargets) {
+        if (each.card && !parents.contains(each.card)) {
+            parents.append(each.card);
+        }
+    }
+    if (!parents.isEmpty()) {
+        facts.parentTargetObjects = objectsOf(parents);
+    }
+    if (!targetCards.isEmpty()) {
+        facts.targetedObjects = objectsOf(targetCards);
+    }
     if (targeted) {
         facts.targetedCardKnown = true;
         facts.isTargetedCard = true;
@@ -369,7 +391,7 @@ void applyEffectTargetFacts(rules::CardFacts &facts, const EffectPlanContext &ct
     if (ctx.library && !targetCards.isEmpty()) {
         facts.targetedNames = nameRefOf(*ctx.library, targetCards, true);
     }
-    // E1: `ControlledBy TargetedController` reads the targeted card's controller (a lone targeted player counts
+    // `ControlledBy TargetedController` reads the targeted card's controller (a lone targeted player counts
     // too); `ControlledBy TargetedOrController` reads the targeted player when there is one, else that controller.
     const Server_Player *targetedPlayer = ctx.targetPlayer;
     if (!targetedPlayer && ctx.targets.isEmpty() && ctx.parentTargets.size() == 1 && !ctx.parentTargets.first().card) {
@@ -536,7 +558,7 @@ std::optional<int> resolutionNumberOf(const EffectPlanContext &ctx)
     return source->getActivationCount(key, ctx.game->getTurnEpoch()) + 1;
 }
 
-/// The cards recorded as exiled with @p host (EXILED-WITH EffectStatic entries), as facts, for `ExiledWith$...`
+/// The cards recorded as exiled with @p host (EffectStatic entries), as facts, for `ExiledWith$...`
 /// counts. Unset when nothing is recorded: "none" and "not recorded" can't be told apart, so the count stays manual.
 static std::optional<QList<rules::CardFacts>> exiledWithFacts(const EffectPlanContext &ctx, const Server_Card *host)
 {
@@ -616,7 +638,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
 
     const Server_Card *triggerSource = effectsupport::triggerSourceFor(ctx.spell);
-    // #1909: a card an earlier link of this resolve sends off the battlefield is gone by the time a later link's
+    // A card an earlier link of this resolve sends off the battlefield is gone by the time a later link's
     // amount is read (Roiling Terrain counts the land it just destroyed), so it is counted in the zone it goes to,
     // under its owner. A token ceases to exist off the battlefield and arrives nowhere; a card that comes straight
     // back (a destination of the battlefield) stays where it is.
@@ -659,7 +681,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
         }
     }
-    // #3109: the cards earlier Draw links of this resolve take off @p player's library, which this link finds in the
+    // The cards earlier Draw links of this resolve take off @p player's library, which this link finds in the
     // hand. One that is no longer in the library has been drawn for real and is found where it is.
     const auto drawnBy = [&](const Server_Player *player) {
         QList<const Server_Card *> drawn;
@@ -755,7 +777,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
         }
     }
-    // C1-5: the highest life total among players still in the game, and how many share it.
+    // The highest life total among players still in the game, and how many share it.
     {
         int highest = 0;
         int tied = 0;
@@ -784,8 +806,8 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             board.battlefieldControllers.append(facts.controllerId);
         }
     }
-    // E1 (#1694): `ControlledBy TargetedController` with one targeted player counts that player's permanents. Only
-    // this selector reads the player; Defined$ TargetedController names a targeted card's controller alone (#2449).
+    // `ControlledBy TargetedController` with one targeted player counts that player's permanents. Only
+    // this selector reads the player; Defined$ TargetedController names a targeted card's controller alone.
     const Server_Player *controlledByTargeted = ctx.targetedController;
     // `Count$ValidExile Card.ExiledWithSource`: looked up once, when there is an exiled card to judge.
     std::optional<bool> exiledWithSourceKnown;
@@ -814,7 +836,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             facts.typesMutable = typesMutable;
             applySpellChosenType(facts, ctx.remembered);
-            // #1909: `Creature.ChosenCard` (Spry and Mighty): a ChooseCard link of this resolve keeps its picks
+            // `Creature.ChosenCard` (Spry and Mighty): a ChooseCard link of this resolve keeps its picks
             // on the plan until the resolve runs, so they are read from there, not from the source.
             if (ctx.remembered && ctx.remembered->chosenProduced) {
                 facts.chosenCardKnown = true;
@@ -827,7 +849,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
                     std::any_of(ctx.targets.begin(), ctx.targets.end(),
                                 [player](const EffectTarget &each) { return each.player == player; });
             }
-            // #2452: the targeted player's id, for the relations that name a player (`attacking TargetedPlayer`, the
+            // The targeted player's id, for the relations that name a player (`attacking TargetedPlayer`, the
             // rewrite of a RepeatEach count's `attacking RememberedPlayer`), as the zone and play handlers fill it.
             facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
             facts.targetedControllerKnown = controlledByTargeted != nullptr;
@@ -836,7 +858,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             facts.controlledByChosenPlayer = ctx.chosenPlayer == player;
             facts.parentTargetKnown = ctx.parentTargetController != nullptr;
             facts.controlledByParentTarget = ctx.parentTargetController == player;
-            // J5a: selectors relative to the effect's target. A target player wins for `TargetedOrController`;
+            // Selectors relative to the effect's target. A target player wins for `TargetedOrController`;
             // otherwise the targeted card's controller. Card ownership is not tracked on the battlefield, so
             // `TargetedPlayerOwn` stays unknown there.
             applyEffectTargetFacts(facts, ctx, card);
@@ -864,7 +886,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             for (const Server_Card *card : grave) {
                 // The card whose trigger this is, when it just died, is the source of its own graveyard count (CR
                 // 400.7).
-                // t8-933: the source rides along so `CanEnchantEquippedBy` reads the source's host.
+                // The source rides along so `CanEnchantEquippedBy` reads the source's host.
                 rules::CardFacts facts =
                     serverrules::factsOf(library, card, mine, card == triggerSource, false, source);
                 placeFacts(facts, card, player, ZoneNames::GRAVE);
@@ -918,8 +940,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
         const int handSize = handCards.size();
         if (mine) {
             board.yourHandSize = handSize;
-            QList<rules::CardFacts>
-                handFacts; // CHANGEZONE-NUM: the caster sees their own hand, so amounts may look inside it
+            QList<rules::CardFacts> handFacts; // The caster sees their own hand, so amounts may look inside it
             // `IsRemembered` over your own hand is exact only when the whole remembered set is here: otherwise a
             // remembered card elsewhere could make a No a guess.
             bool rememberedHere = true;
@@ -951,7 +972,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             board.yourSideboard = sideboardFacts;
             if (listLibrary) {
-                // CHANGEZONE-NUM: only the caster's own library, and only for an amount that looks inside it.
+                // Only the caster's own library, and only for an amount that looks inside it.
                 QList<rules::CardFacts> libraryFacts;
                 for (const Server_Card *card : cardsIn(player, ZoneNames::DECK)) {
                     rules::CardFacts facts = serverrules::factsOf(library, card, true);
@@ -993,7 +1014,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
         }
         if (listTargetHand) {
             QList<rules::CardFacts> targetFacts;
-            // PARENT-TARGET: the player the parent link's target belongs to (a card's controller, or the
+            // The player the parent link's target belongs to (a card's controller, or the
             // targeted player itself).
             const Server_Player *parentTargetPlayer = ctx.parentTargetController;
             for (const EffectTarget &each : ctx.parentTargets) {
@@ -1002,7 +1023,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
                 }
                 parentTargetPlayer = each.card ? each.controller : each.player;
             }
-            for (const Server_Card *card : handCards) { // PROMPT-AFTER: with the cards an earlier Draw link adds
+            for (const Server_Card *card : handCards) { // With the cards an earlier Draw link adds
                 rules::CardFacts facts = serverrules::factsOf(library, card, mine);
                 placeFacts(facts, card, player, ZoneNames::HAND);
                 facts.ownerKnown = true;
@@ -1013,7 +1034,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
                 facts.controlledByTarget = ctx.targetPlayer == player;
                 facts.targetedControllerKnown = ctx.targetedController != nullptr;
                 facts.controlledByTargetedController = ctx.targetedController == player;
-                // PARENT-TARGET: `Card.ControlledBy ParentTargetedController` names the parent link's target.
+                // `Card.ControlledBy ParentTargetedController` names the parent link's target.
                 facts.parentTargetKnown = parentTargetPlayer != nullptr;
                 facts.controlledByParentTarget = parentTargetPlayer == player;
                 targetFacts.append(facts);
@@ -1023,7 +1044,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     serverrules::fillPlayerNumbers(board, ctx.players, ctx.caster);
     if (ctx.plannedPlayerCounters) {
-        // t8-796b: counters an earlier link of this resolve plans to give a player read as already held.
+        // Counters an earlier link of this resolve plans to give a player read as already held.
         for (rules::PlayerStats &stats : board.playerStats) {
             for (const Server_Player *player : ctx.players) {
                 if (player->getPlayerId() != stats.id) {
@@ -1057,7 +1078,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.sourceKey = qMakePair(source->getSerial(), source->getZoneChanges());
     }
     if (source) {
-        board.sourceIdentity = source->getSerial(); // Q1b: `CastSaSource` in cast-history counts
+        board.sourceIdentity = source->getSerial(); // `CastSaSource` in cast-history counts
     }
     if (source) {
         const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
@@ -1159,7 +1180,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.costCountersRemoved = ctx.spell->getCostCountersRemoved(); // the server paid `SubCounter<All/TYPE>`
     }
     if (ctx.spell && ctx.spell->getAltCostPaid() >= 0) {
-        board.altCostPaid = ctx.spell->getAltCostPaid() > 0; // CS3: recorded by CostPayer; manual leaves it unknown
+        board.altCostPaid = ctx.spell->getAltCostPaid() > 0; // Recorded by CostPayer; manual leaves it unknown
     }
     if (ctx.spell && !ctx.spell->getManaSpent().isEmpty()) {
         board.manaSpent = ctx.spell->getManaSpent(); // recorded by CostPayer; a manual cast leaves it unknown
@@ -1185,7 +1206,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
         }
     }
     if (ctx.spell && ctx.spell->getSpentFrom().known) {
-        board.spentFrom = ctx.spell->getSpentFrom(); // CS8 ledger: read at resolve and on enter
+        board.spentFrom = ctx.spell->getSpentFrom(); // Spent-mana ledger: read at resolve and on enter
     } else if (castRecord && castRecord->getSpentFrom().known) {
         board.spentFrom = castRecord->getSpentFrom();
     } else if (board.manaSpent && ctx.spell && !ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() &&
@@ -1205,7 +1226,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.timesCostRepeated = castRecord->getTimesCostRepeated(); // Squad: kept on the permanent
     }
     if (ctx.sourcePermanent) {
-        // U-MECH-MUTATE: Count$TimesMutated is the cards merged into the source permanent (CR 702.140).
+        // Count$TimesMutated is the cards merged into the source permanent (CR 702.140).
         board.timesMutated = int(ctx.sourcePermanent->getMergedCards().size());
     }
     if (ctx.spell && ctx.spell->getOptionalCostPaid() >= 0) {
@@ -1218,12 +1239,12 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     if (ctx.spell && ctx.spell->getZone() && ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
         !ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility()) {
-        // KW-FORETELL: kept on the spell while it is cast, so on the stack it says whether it was cast after being
+        // Kept on the spell while it is cast, so on the stack it says whether it was cast after being
         // foretold (CR 702.143a); a card that was never foretold has -1.
         board.foretold = ctx.spell->getForetoldEpoch() >= 0;
     }
     if (ctx.spell && ctx.spell->getZone()) {
-        // KW-ETBCOUNTER: where the spell was cast from (on the stack) or the permanent it became was (on the
+        // Where the spell was cast from (on the stack) or the permanent it became was (on the
         // battlefield).
         const QString &zoneName = ctx.spell->getZone()->getName();
         if (zoneName == QLatin1String(ZoneNames::STACK) && !ctx.spell->getCastFromZone().isEmpty()) {
@@ -1251,7 +1272,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.madnessCast = ctx.spell->getMadness() == Server_Card::MadnessCast;
     }
     if (ctx.spell) {
-        // COST-PAID-LKI: what the ability's cost sacrificed, discarded or exiled from a graveyard, recorded by
+        // What the ability's cost sacrificed, discarded or exiled from a graveyard, recorded by
         // CostPayer; unset for a manual payment.
         board.paidSacrificed = ctx.spell->getPaidSacrificed();
         board.paidDiscarded = ctx.spell->getPaidDiscarded();
@@ -1315,7 +1336,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.devoured = imprintSource->getDevoured();
     }
     if (source) {
-        // ExiledWith$: the cards the source's ability exiled with it, from the EXILED-WITH records. Only gathered for
+        // ExiledWith$: the cards the source's ability exiled with it, from the records. Only gathered for
         // an expression that reads them, since it scans every effect static.
         if (listExiledWith) {
             const Server_Card *exileSource =
@@ -1407,7 +1428,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.triggerLifeAmount = ctx.spell->getOfferedEventAmount();
         board.triggerDamageAmount = ctx.spell->getOfferedEventAmount(); // gated by the trigger's TriggerScope
         board.triggerAmount = ctx.spell->getOfferedEventAmount();
-        board.triggerStormCount = ctx.spell->getOfferedEventAmount();    // SpellCast: spells cast before it (KW-STORM)
+        board.triggerStormCount = ctx.spell->getOfferedEventAmount();    // SpellCast: spells cast before it
         board.triggerAttackerCount = ctx.spell->getOfferedEventAmount(); // AttackersDeclared: matched attackers
     }
     if (ctx.spell && ctx.spell->isOfferedTrigger()) {
@@ -1433,7 +1454,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.triggerOpponentsAttackedCount = ctx.spell->getOfferedEventOpponentsAttacked();
     }
     board.resolvedThisTurn = ctx.resolutionNumber ? ctx.resolutionNumber : resolutionNumberOf(ctx);
-    // TRIG-CTX-b: the permanent that set an Entered trigger off, read live while it is still face-up on a battlefield.
+    // The permanent that set an Entered trigger off, read live while it is still face-up on a battlefield.
     if (ctx.spell) {
         const Server_Card *entered = ctx.spell->getOfferedEvent().cardPtr();
         if (entered) {
@@ -1443,7 +1464,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             const bool mine = entered->getZone()->getPlayer() == ctx.caster;
             board.triggeredCard = serverrules::factsOf(library, entered, mine);
         } else if (const auto &lki = ctx.spell->getOfferedEvent().cardLki) {
-            // EVENT-CARD-AMOUNTS: the card is gone or hidden, or the event never had a live card to read; use what it
+            // The card is gone or hidden, or the event never had a live card to read; use what it
             // was when the event happened.
             rules::CardFacts facts = *lki;
             facts.youControl =
@@ -1487,7 +1508,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             board.triggeredSpellBargained = cast->getBargained() > 0 ? 1 : 0;
         }
     }
-    // TRIG-CTX-c: the attacking creature, and the permanent an Aura or Equipment source is attached to, read live.
+    // The attacking creature, and the permanent an Aura or Equipment source is attached to, read live.
     const auto liveFacts = [&](const Server_Card *card) -> std::optional<rules::CardFacts> {
         if (!card || card->getFaceDown() || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
             return std::nullopt;
@@ -1515,7 +1536,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (source) {
         board.attachedHostCard = liveFacts(source->getParentCard());
     }
-    // R6a: `Count$OriginalHost$...` reads the card that granted the resolving ability; a printed ability's host is
+    // `Count$OriginalHost$...` reads the card that granted the resolving ability; a printed ability's host is
     // its own source (or the spell itself), as definedresolver reads `Defined$ OriginalHost`.
     if (ctx.spell) {
         Server_Card *host = ctx.spell->getOriginalHost();
@@ -1733,17 +1754,17 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (ctx.remembered && ctx.remembered->chosenNumber) {
         board.chosenNumber = ctx.remembered->chosenNumber;
     } else if (ctx.spell && ctx.spell->isOfferedTrigger()) {
-        // t8-742: the number its source named as it entered, as it was when the ability went on the stack (CR 608.2h
+        // The number its source named as it entered, as it was when the ability went on the stack (CR 608.2h
         // last-known information, CR 400.7: a flickered source is a new object). Unset: no faithful value, so unknown.
         board.chosenNumber = ctx.spell->getOfferedChosenNumber();
     } else if (ctx.sourcePermanent && ctx.sourcePermanent->getChosenNumber()) {
-        board.chosenNumber = ctx.sourcePermanent->getChosenNumber(); // t8-742: named as it entered (static/replacement)
+        board.chosenNumber = ctx.sourcePermanent->getChosenNumber(); // Named as it entered (static/replacement)
     } else if (ctx.spell && !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger() &&
                ctx.spell->getAnnouncedNumber() >= 0) {
-        board.chosenNumber = ctx.spell->getAnnouncedNumber(); // ANNOUNCED-NUMBER: chosen as it was cast
+        board.chosenNumber = ctx.spell->getAnnouncedNumber(); // Chosen as it was cast
     }
     if (ctx.spell && !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger()) {
-        board.announcedCounts = ctx.spell->getAnnouncedCounts(); // ANNOUNCED-COST: empty when never asked
+        board.announcedCounts = ctx.spell->getAnnouncedCounts(); // Empty when never asked
     }
     // The players "Remembered" names, for `PlayerCountRemembered$<prop>`: the ones an earlier Discard of this
     // resolve remembered, else the ones the source permanent stored.
@@ -1781,6 +1802,25 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             board.rememberedControllerIds = controllers;
         }
     }
+    if (ctx.remembered && ctx.remembered->produced) {
+        QList<int> ownerIds;
+        bool readable = true;
+        for (Server_Card *card : ctx.remembered->cards) {
+            Server_CardZone *zone = card ? card->getZone() : nullptr;
+            auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+            const Server_Player *owner = holder ? cardOwner(ctx.game, card, holder) : nullptr;
+            if (!owner) {
+                readable = false;
+                break;
+            }
+            if (!ownerIds.contains(owner->getPlayerId())) {
+                ownerIds.append(owner->getPlayerId());
+            }
+        }
+        if (readable) {
+            board.rememberedOwnerIds = ownerIds;
+        }
+    }
     if (ctx.remembered && ctx.remembered->highestDiscarded >= 0) {
         board.highestDiscarded = ctx.remembered->highestDiscarded;
     }
@@ -1800,7 +1840,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             list.append(facts);
         }
         board.remembered = list;
-        QList<int> handOwners; // T8-610
+        QList<int> handOwners;
         for (const Server_Card *card : ctx.remembered->cards) {
             const Server_CardZone *zone = card ? card->getZone() : nullptr;
             if (zone && zone->getName() == QLatin1String(ZoneNames::HAND) && zone->getPlayer()) {
@@ -1815,7 +1855,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             ctx.remembered->playersProduced ? static_cast<int>(ctx.remembered->players.size()) : 0;
     } else if (ctx.sourcePermanent && source == ctx.sourcePermanent && source->isRememberedKnown() &&
                source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-        // F3-5: no earlier link of this resolve remembered: the source permanent's stored cards stand for them,
+        // No earlier link of this resolve remembered: the source permanent's stored cards stand for them,
         // the same fallback the ConditionPresent gate reads (link_condition_gate.cpp, Kind::Remembered). Without
         // known stored memory the list stays unset, so a count over it is manual, never zero.
         QList<rules::CardFacts> list;
@@ -1990,11 +2030,11 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out, 
     const QMap<QString, QString> *svars = svarsOf(ctx);
     if (!svars || !ctx.library) {
         if (!gaplog::QuietProbe::active()) {
-            rules::reportGap(QStringLiteral("amount:no-script"), text); // GAP-LOG-2
+            rules::reportGap(QStringLiteral("amount:no-script"), text);
         }
         return false;
     }
-    // COST-ROLL-X: the die the ability's `RollDice<1/SIDES/NAME>` cost rolled is the SVar NAME while it resolves.
+    // The die the ability's `RollDice<1/SIDES/NAME>` cost rolled is the SVar NAME while it resolves.
     QMap<QString, QString> withCostRoll;
     if (ctx.spell && ctx.spell->getCostRollResult() >= 0 &&
         svars->contains(rules::rollResultKey(ctx.spell->getCostRollName()))) {
@@ -2007,7 +2047,7 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out, 
     if (!expr.isSupported()) {
         if (!gaplog::QuietProbe::active()) {
             rules::reportGap(QStringLiteral("amount:unsupported"),
-                             text); // GAP-LOG-2: the amount is left to the players
+                             text); // The amount is left to the players
         }
         return false;
     }
@@ -2018,7 +2058,7 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out, 
         return false;
     }
     const bool listLibrary = expr.usesLibraryCards();
-    // #3109: a hand counted card by card may hold cards an earlier Draw link of this plan takes: still library cards.
+    // A hand counted card by card may hold cards an earlier Draw link of this plan takes: still library cards.
     const bool countsDrawn =
         expr.usesOwnHandCards() && ctx.plannedDrawn && !ctx.plannedDrawn->value(ctx.caster).isEmpty();
     if ((listLibrary || countsDrawn) && ctx.readLibraryCards) {
@@ -2030,7 +2070,7 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out, 
     if (unsure > 1) {
         computed.reset();
     } else if (computed && unsure) {
-        // #1909: a card an earlier link moves can't be placed faithfully; the number holds only when it doesn't
+        // A card an earlier link moves can't be placed faithfully; the number holds only when it doesn't
         // depend on that card (counted or not, the same).
         int ignored = 0;
         if (expr.evaluate(boardFor(ctx, listLibrary, expr.usesExiledWith(), &ignored, true, readableHand)) !=
@@ -2040,7 +2080,7 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out, 
     }
     if (!computed) {
         if (!gaplog::QuietProbe::active()) {
-            rules::reportGap(QStringLiteral("amount:uncomputable"), text); // GAP-LOG-2
+            rules::reportGap(QStringLiteral("amount:uncomputable"), text);
         }
         return false;
     }
@@ -2059,7 +2099,7 @@ QString bindSelectorX(rules::ValidSelector &selector,
         return {};
     }
     int value = 0;
-    // D4: the SVar the selector names (`cmcLEFoo` reads Foo); a selector parsed without allowNamedVar only names X.
+    // The SVar the selector names (`cmcLEFoo` reads Foo); a selector parsed without allowNamedVar only names X.
     const QString var = selector.xVar.isEmpty() ? QStringLiteral("X") : selector.xVar;
     if (!evalAmount(var, ctx, &value, readableHand)) {
         return QStringLiteral("can't work out %1 for %2; resolve it by hand").arg(var, valid);
@@ -2082,7 +2122,7 @@ std::function<std::optional<int>(const QString &)> chosenColorAmount(const QStri
     int unsure = 0;
     rules::BoardView board = boardFor(ctx, false, false, &unsure);
     if (unsure) {
-        return {}; // a card an earlier link moves can't be placed faithfully (#1909)
+        return {}; // a card an earlier link moves can't be placed faithfully
     }
     return [expr, board = std::move(board)](const QString &letter) mutable {
         board.chosenColor = letter;
@@ -2097,7 +2137,7 @@ bool amountOf(const rules::ScriptAbility &link,
               const QString &fallback)
 {
     const rules::EffectSupportBoardEvalLinkSpec linkSpec{link};
-    // T8-599 SELF-COUNT-CAP: `ChangeZone | ChangeNum$ All` takes every card the pick offers. The zone handlers cap
+    // `ChangeZone | ChangeNum$ All` takes every card the pick offers. The zone handlers cap
     // the pick at this number, so a count larger than any pool means "no cap".
     if (link.api == QLatin1String("ChangeZone") && key == QLatin1String("ChangeNum") &&
         linkSpec.named(key).trimmed() == QLatin1String("All")) {

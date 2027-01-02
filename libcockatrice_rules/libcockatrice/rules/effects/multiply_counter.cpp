@@ -52,7 +52,7 @@ void registerMultiplyCounterChecks(EffectRegistry &registry)
     EffectCheck check;
     check.check = listCheck(checkMultiplyCounter);
     check.changesBoard = true;
-    // #2283: the handler reads card-valued Defined$ forms only (definedresolver::resolveCards); counters on a
+    // The handler reads card-valued Defined$ forms only (definedresolver::resolveCards); counters on a
     // Defined$ player stay manual.
     check.readsDefined = [](const ScriptAbility &, const QString &form) {
         return DefinedSpec::parse(form).isSupported();

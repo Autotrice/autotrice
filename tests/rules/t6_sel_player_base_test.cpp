@@ -1,4 +1,4 @@
-// t6-sel-player-base: a Player / You / Opponent base handed to a card selector.
+// A Player / You / Opponent base handed to a card selector.
 //
 // The tag of a reason (`valid:`, `trigger-valid:`) used to hide which parameter sent the selector. These tests pin
 // the parameter in the reason, and the player forms the readers can really judge:

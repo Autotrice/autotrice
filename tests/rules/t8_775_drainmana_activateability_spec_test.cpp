@@ -1,4 +1,4 @@
-// t8-775: ActivateAbility (a land's mana abilities, Type$ Land | ManaAbility$ True) and DrainMana$ True. Made-up cards.
+// ActivateAbility (a land's mana abilities, Type$ Land | ManaAbility$ True) and DrainMana$ True. Made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

@@ -1,4 +1,4 @@
-// T5b flow: a Prompt or Branch whose inputs come from an earlier link of the same resolve (changezone, discard,
+// Flow: a Prompt or Branch whose inputs come from an earlier link of the same resolve (changezone, discard,
 // token, sacrifice, draw ...). A pick that asks nobody, or one the resolver can ask when its step is reached, stands
 // after an earlier change; a Branch count no earlier link writes stands too. Made-up scripts only.
 
@@ -116,7 +116,7 @@ TEST(FlowPromptBranchAfter, PicksThatNeedAnAnswerStayManual)
     expectReason(
         afterEarlier(kHandChange, QStringLiteral("DB$ Discard | Defined$ You | Mode$ TgtChoose | AnyNumber$ True")),
         QStringLiteral("prompt:after-changezone"));
-    // Remembering what the pick took asks nothing more (#3294).
+    // Remembering what the pick took asks nothing more.
     expectEmptyReasons(afterEarlier(
         kHandChange, QStringLiteral("DB$ Discard | Defined$ You | Mode$ TgtChoose | RememberDiscarded$ True")));
     // A count the pick can't read when it is asked.
@@ -172,7 +172,7 @@ TEST(FlowPromptBranchAfter, BranchReadsThatEarlierLinksWriteStayManual)
     // A counter the earlier link just added is read when the Branch is planned, before it was added.
     QMap<QString, QString> counters = unguardableBranchSvars(QStringLiteral("Count$CardCounters.POINT"));
     counters.insert(QStringLiteral("Later"), kBranch);
-    // t8-1008: a plain Optional$ arm is now planned after a pause, so this arm also targets, which keeps it manual.
+    // A plain Optional$ arm is now planned after a pause, so this arm also targets, which keeps it manual.
     counters.insert(QStringLiteral("TrueArm"),
                     QStringLiteral("DB$ GainLife | Optional$ True | ValidTgts$ Player | LifeAmount$ 1"));
     expectReason(reasonsOf(QStringLiteral("SP$ PutCounter | Defined$ Self | CounterType$ POINT | CounterNum$ 1 | "

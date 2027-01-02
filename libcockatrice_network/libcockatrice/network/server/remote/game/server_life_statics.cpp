@@ -64,7 +64,7 @@ bool locked(const Server_Player *player, LifeLock lock, rules::LifePayment payme
         return spec.players == rules::LifeStatic::Everyone ||
                (spec.players == rules::LifeStatic::You) == (controller == player);
     };
-    // The scope's static index lists every face-up permanent printing a static line (#4654).
+    // The scope's static index lists every face-up permanent printing a static line.
     if (const BoardEvalCache *index = scopeStaticIndex(game, *library)) {
         for (const BoardEvalCache::StaticCardRef &ref : index->cardsWithStatics) {
             // The index only narrows which cards are looked at; each is rechecked as the full scan did.

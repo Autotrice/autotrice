@@ -1,4 +1,4 @@
-// t8-968: Mode$ Championed (Mistbind Clique) is a registered trigger mode. Scripts are made-up cards.
+// Mode$ Championed (Mistbind Clique) is a registered trigger mode. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

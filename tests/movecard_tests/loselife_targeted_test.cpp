@@ -1,5 +1,5 @@
 /** @file loselife_targeted_test.cpp
- *  @brief Tests for LOSELIFE-TARGETED: `Defined$ Targeted` on LoseLife, GainLife and DealDamage names what an
+ *  @brief Tests for targeted life loss: `Defined$ Targeted` on LoseLife, GainLife and DealDamage names what an
  *         earlier targeted link of the chain chose.
  *  @ingroup Tests
  */
@@ -184,7 +184,7 @@ TEST_F(LifeTargetedTest, SupportCheck)
     EXPECT_EQ(link("DB$ DealDamage | Defined$ Targeted | NumDmg$ 3", true), QStringList{});
     EXPECT_TRUE(link("DB$ LoseLife | Defined$ Targeted | LifeAmount$ 3", false).contains("defined:LoseLife.Targeted"));
     EXPECT_TRUE(link("DB$ DealDamage | Defined$ Targeted | NumDmg$ 3", false).contains("defined:DealDamage.Targeted"));
-    // H10a: Draw reads the chain's targeted player too; without a target it stays refused.
+    // Draw reads the chain's targeted player too; without a target it stays refused.
     EXPECT_EQ(link("DB$ Draw | Defined$ Targeted | NumCards$ 1", true), QStringList{});
     EXPECT_TRUE(link("DB$ Draw | Defined$ Targeted | NumCards$ 1", false).contains("defined:Draw.Targeted"));
 }

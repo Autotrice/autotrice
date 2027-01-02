@@ -1,4 +1,4 @@
-// W12-EXPR-PUMP-AND-TAP: a Tap's computed TargetMin$/TargetMax$ and `Card.named<Name>` counts.
+// A Tap's computed TargetMin$/TargetMax$ and `Card.named<Name>` counts.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/script_support.h>
@@ -62,7 +62,7 @@ TEST(PumpTapExpr, PumpAllZone)
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | PumpZone$ Hand"))
             .isEmpty());
-    // PumpZone$ Stack is read since #1786; a zone the checker names nowhere (Command) stays manual.
+    // PumpZone$ Stack is read; a zone the checker names nowhere (Command) stays manual.
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | PumpZone$ Stack"))
             .isEmpty());

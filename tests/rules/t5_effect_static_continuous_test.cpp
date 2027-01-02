@@ -1,5 +1,5 @@
 /** @file t5_effect_static_continuous_test.cpp
- *  @brief T5b Effect-hosted Continuous statics: the forms the server's own readers run (declares-combat, player
+ *  @brief Effect-hosted Continuous statics: the forms the server's own readers run (declares-combat, player
  *         protection, Set P/T, gated type grants, many statics) and the ones that stay manual. Made-up SVars.
  *  @ingroup Tests
  */
@@ -204,7 +204,7 @@ TEST(T5EffectStaticContinuous, RemoveAllAbilitiesFromAnEffectIsSupported)
 
 TEST(T5EffectStaticContinuous, RemoveAllAbilitiesTheServerCannotReadStaysManual)
 {
-    // #2151 reads a supported combat restriction beside the removal (Immovable Rod); a hidden keyword the combat
+    // A supported combat restriction beside the removal is read (Immovable Rod); a hidden keyword the combat
     // reader does not know is still not read with it, so that line stays manual.
     const EffectStaticSpec immovable = parse(
         QStringLiteral("DB$ Effect | RememberObjects$ Self | StaticAbilities$ ST"),
@@ -243,6 +243,6 @@ TEST(T5EffectStaticContinuous, ContinuousWithNoServerConsumerStaysManual)
     const EffectStaticSpec spec =
         parseOne(QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | GainControl$ You"));
     EXPECT_FALSE(spec.supported());
-    // Only the monarch-gated Effect form is run (#3763); every other GainControl line names itself.
+    // Only the monarch-gated Effect form is run; every other GainControl line names itself.
     EXPECT_TRUE(spec.reasons.contains(QStringLiteral("static:gain-control"))) << joined(spec).toStdString();
 }

@@ -11,7 +11,7 @@ namespace rules
 namespace statics
 {
 
-/// Mode$ CantTarget (CANT-TARGET), the life locks (CantChangeLife / CantGainLife / CantLoseLife)
+/// Mode$ CantTarget, the life locks (CantChangeLife / CantGainLife / CantLoseLife)
 /// and Mode$ CantPreventDamage.
 bool checkCantTarget(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
 {
@@ -35,7 +35,7 @@ bool checkCantTarget(const CardFace &face, const ScriptAbility &ability, QString
         }
         return true;
     }
-    // IGNORE-PROTECTION: the server reads a printed line from the face-up permanent carrying it
+    // The server reads a printed line from the face-up permanent carrying it
     // (ignoresTargetProtection). A remembered Activator$ needs an Effect's remembered players, so it stays manual.
     if (const IgnoreProtectionStatic ignore = IgnoreProtectionStatic::parse(ability); ignore.present) {
         if (ignore.isSupported() && !ignore.rememberedActivator) {
@@ -47,7 +47,7 @@ bool checkCantTarget(const CardFace &face, const ScriptAbility &ability, QString
         }
         return true;
     }
-    // MUST-TARGET: the server judges the targets of a spell or activated ability against the static
+    // The server judges the targets of a spell or activated ability against the static
     // (server_cant_target).
     if (const MustTargetStatic must = MustTargetStatic::parse(ability); must.present) {
         for (const QString &reason : must.reasons) {

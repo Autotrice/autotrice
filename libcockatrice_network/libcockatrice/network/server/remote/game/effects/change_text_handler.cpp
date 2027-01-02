@@ -1,4 +1,4 @@
-// ChangeText (CHANGE-TEXT): the resolve side. The support side is libcockatrice/rules/effects/change_text.cpp.
+// ChangeText: the resolve side. The support side is libcockatrice/rules/effects/change_text.cpp.
 //
 // "Change the text of target spell or permanent by replacing all instances of one colour word with another" (or one
 // basic land type, or one creature type), lasting indefinitely. The caster picks the word to replace, then the word

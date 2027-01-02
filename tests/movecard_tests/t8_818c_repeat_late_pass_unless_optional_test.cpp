@@ -1,5 +1,5 @@
 /** @file t8_818c_repeat_late_pass_unless_optional_test.cpp
- *  @brief t8-818c: Optional / UnlessCost links inside a late Repeat pass. Made-up scripts only.
+ *  @brief Optional / UnlessCost links inside a late Repeat pass. Made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -110,7 +110,7 @@ const char *kScripts[][2] = {
                   "UnlessResolveSubs$ WhenNotPaid | SubAbility$ DBEnd2\n"
                   "SVar:DBEnd2:DB$ StoreSVar | SVar$ Left | Type$ Number | Expression$ 0\n"
                   "SVar:DBEnd:DB$ StoreSVar | SVar$ Left | Type$ Number | Expression$ 0\n"},
-    // Lim-Dul's Vault's shape (#4002): look at two, then as often as you like pay 1 life, put them on the bottom and
+    // Lim-Dul's Vault's shape: look at two, then as often as you like pay 1 life, put them on the bottom and
     // look at the next two.
     {"vault", "Name:Test Vault\nManaCost:B\nTypes:Instant\n"
               "A:SP$ PeekAndReveal | PeekAmount$ 2 | NoReveal$ True | RememberPeeked$ True | SubAbility$ DBRepeat\n"
@@ -426,7 +426,7 @@ int optionsShown(const GameEventStorage &ges, bool toOthers)
     return -1;
 }
 
-// #4002: the payment was asked before the first look, and every later look showed the same cards. Now the first look
+// The payment was asked before the first look, and every later look showed the same cards. Now the first look
 // runs and the loop is left to the players: nothing is asked, paid or moved by it.
 TEST_F(T818cFixture, ALookBetweenPaymentsIsLeftToThePlayerAfterTheFirstLook)
 {

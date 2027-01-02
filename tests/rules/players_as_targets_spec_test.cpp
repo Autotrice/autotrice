@@ -1,5 +1,5 @@
-// E4: players as trigger subjects: Mode$ BecomesTarget with ValidTarget$ You / Opponent / Player. Made-up scripts.
-// ValidTgts$ with a player for PutCounter, RemoveCounter, Pump, Destroy and Counter stays manual (see the PR).
+// Players as trigger subjects: Mode$ BecomesTarget with ValidTarget$ You / Opponent / Player. Made-up scripts.
+// ValidTgts$ with a player for PutCounter, RemoveCounter, Pump, Destroy and Counter stays manual.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

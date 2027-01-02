@@ -1,5 +1,5 @@
 /** @file change_targets_test.cpp
- *  @brief CHANGE-TARGETS: ChangeTargets on the server. A spell's one target changes by a pick, undo restores it, "you
+ *  @brief ChangeTargets on the server. A spell's one target changes by a pick, undo restores it, "you
  * may" can keep it, and the unsupported variants stay manual. Made-up cards.
  *  @ingroup Tests
  */
@@ -566,7 +566,7 @@ TEST_F(ChangeTargetsTest, ChangeSingleTargetChangesOneOfSeveral)
     EXPECT_TRUE(targets.contains(third)) << "the new target";
 }
 
-// #729: Deflecting Swat on Pest Infestation ("up to X target artifacts and/or enchantments", no controller restriction)
+// Deflecting Swat on Pest Infestation ("up to X target artifacts and/or enchantments", no controller restriction)
 // must offer every player's artifacts, not only the caster's.
 TEST_F(ChangeTargetsTest, SwatOnAnUpToXSpellOffersEveryPlayersArtifacts)
 {
@@ -604,7 +604,7 @@ TEST_F(ChangeTargetsTest, SwatOnAnUpToXSpellOffersEveryPlayersArtifacts)
     const bool offersTheirs = offers(theirs);
     ASSERT_TRUE(offersTheirs) << "the other player's artifact is a legal target for the caster's Pest";
 
-    // Move it there, then the Pest resolves with X=1 (DanFLewis/webatrice#270: TargetMax$ X) and destroys it.
+    // Move it there, then the Pest resolves with X=1 (TargetMax$ X) and destroys it.
     unsigned theirsIndex = 0;
     const auto &options = game->getPendingResolve()->spec.options;
     for (int i = 0; i < options.size(); ++i) {
@@ -1001,7 +1001,7 @@ TEST_F(ChangeTargetsTest, SeveralArrowsAreEachChangedAndUndoRestoresEveryArrow)
     EXPECT_TRUE(restored.contains(second));
 }
 
-// t8-120: TargetType$ Spell.singleTarget+IsTargeting You redirects only a spell that targets the source's controller.
+// TargetType$ Spell.singleTarget+IsTargeting You redirects only a spell that targets the source's controller.
 TEST_F(ChangeTargetsTest, MirrorRedirectsOnlyASpellThatTargetsYou)
 {
     startGame();
@@ -1281,7 +1281,7 @@ TEST_F(ChangeTargetsTest, TargetRestrictionCardSelectorNarrowsTheNewTarget)
     EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), bear);
 }
 
-// #2906, CR 115.1: another player's pointer on the spell is not one of its targets: it is not changed, and what it
+// CR 115.1: another player's pointer on the spell is not one of its targets: it is not changed, and what it
 // points at is still a legal new target.
 TEST_F(ChangeTargetsTest, AnotherPlayersPointerIsNotAChangedTargetOrTaken)
 {

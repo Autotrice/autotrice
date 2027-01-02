@@ -1,4 +1,4 @@
-// t8-633: X binding in value comparisons. A Seek `Type$ Card.cmcEQY` where Y is the greatest mana value in the
+// X binding in value comparisons. A Seek `Type$ Card.cmcEQY` where Y is the greatest mana value in the
 // library at or under X (Runecarved Obelisk, Cerise, Slayer of Fear). Scripts are made-up copies of the Forge shapes.
 
 #include <gtest/gtest.h>

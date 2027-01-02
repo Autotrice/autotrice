@@ -1,5 +1,5 @@
 /** @file t8_kw_banding_p1_test.cpp
- *  @brief T8 Banding p2: the damage of a banded fight is divided by the banding side (CR 702.22j/k)
+ *  @brief Banding: the damage of a banded fight is divided by the banding side (CR 702.22j/k)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

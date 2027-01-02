@@ -1,4 +1,4 @@
-// t8-200 statics: counts, cast bans, command zone. The cast ban an Effect hosts for a remembered player:
+// Counts, cast bans, command zone. The cast ban an Effect hosts for a remembered player:
 // `RememberObjects$ TriggeredDefendingPlayer` (Xantid Swarm) and `TargetedController` (Render Silent).
 
 #include <gtest/gtest.h>

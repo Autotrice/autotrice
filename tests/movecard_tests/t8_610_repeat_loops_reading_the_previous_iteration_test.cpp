@@ -1,5 +1,5 @@
 /** @file t8_610_repeat_loops_reading_the_previous_iteration_test.cpp
- *  @brief T8-610: a later RepeatEach that counts the cards each player revealed in an earlier one. Real scripts.
+ *  @brief A later RepeatEach that counts the cards each player revealed in an earlier one. Real scripts.
  *  @ingroup Tests
  */
 

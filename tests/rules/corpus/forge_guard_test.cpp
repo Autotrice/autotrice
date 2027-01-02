@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
-// Guards over every card script in FORGE_CARDSFOLDER (#4656): each parses, the parser names what it synthesizes
+// Guards over every card script in FORGE_CARDSFOLDER: each parses, the parser names what it synthesizes
 // `__kw_`, and each API a script uses is owned by the EffectRegistry or listed here as not being so.
 #include "libcockatrice/rules/card_script_library.h"
 #include "libcockatrice/rules/effect_registry.h"

@@ -45,7 +45,7 @@ namespace
 const QString kFamily = QStringLiteral("Animate");
 
 /// Points @p one at @p card, held by @p holder (the zone's player: the controller on a battlefield, the owner in
-/// exile). A card kept outside the battlefield holds the buff until it next changes zones (t8-507), recorded as the
+/// exile). A card kept outside the battlefield holds the buff until it next changes zones, recorded as the
 /// zone-change count it has now; a face-down card there has no abilities, so it gets nothing.
 bool aimAtCard(EndOfTurnBuff &one, Server_Card *card, Server_AbstractPlayer *holder)
 {
@@ -176,7 +176,7 @@ public:
         followControlChanges();
         ResolveUndoStep &undoStep = effecthandlers::addBuffsWithUndo(game, buffs, kFamily, undoSteps);
         if (atEot != rules::TokenEffect::EndStep::None) {
-            // ANIMATE-ATEOT: one duty per animated permanent. A permanent that already has one (a second animation, a
+            // One duty per animated permanent. A permanent that already has one (a second animation, a
             // pump) keeps it, and undo leaves it alone: only the duties added here are recorded.
             QVariantList added;
             for (const EndOfTurnBuff &buff : buffs) {
@@ -256,7 +256,7 @@ public:
     {
         QList<EndOfTurnBuff> buffs;
         if (perpetual) {
-            // PERPETUAL-KEYWORD-LOSS: each remembered card (and the cards a conjure just made) holds the buff
+            // Each remembered card (and the cards a conjure just made) holds the buff
             // through every zone, so none needs to be on a battlefield.
             QList<Server_Card *> every = cards;
             for (Server_Card *card : made ? made->madeTokens() : QList<Server_Card *>()) {
@@ -282,7 +282,7 @@ public:
             }
             return;
         }
-        QStringList noted; // NOTED-CARD: {name, providerId, ...}
+        QStringList noted; // {name, providerId, ...}
         for (Server_Card *card : cards) {
             if (note && card && !noted.contains(card->getName())) {
                 noted << card->getName() << card->getProviderId();
@@ -298,7 +298,7 @@ public:
                     break;
                 }
             }
-            // KEPT-IN-EXILE (t8-507): a remembered card that stays in exile keeps the buff until it next changes
+            // A remembered card that stays in exile keeps the buff until it next changes
             // zones. A card arriving on the battlefield is handled above; a copied spell still on the stack takes
             // the buff too (aimAtCard keeps it by object identity when the spell becomes a permanent).
             const Server_CardZone *zone = card ? card->getZone() : nullptr;
@@ -370,7 +370,7 @@ public:
         return true;
     }
 
-    /// L6c: a link with `TgtZone$ Stack` may pick a spell on the stack ("target spell or permanent becomes red");
+    /// A link with `TgtZone$ Stack` may pick a spell on the stack ("target spell or permanent becomes red");
     /// every other Animate link targets permanents only.
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
@@ -418,7 +418,7 @@ public:
             if (!ctx.library) {
                 return QStringLiteral("this AnimateAll is applied by hand");
             }
-            // ANIMATE-ALL-PLAYER: `ValidTgts$ Player|Opponent` scopes the matching permanents to that player's
+            // `ValidTgts$ Player|Opponent` scopes the matching permanents to that player's
             // battlefield (Mass Diminish, Polymorphist's Jest), and the ValidCards$ may read it as
             // `TargetedPlayerCtrl` (Quick Draw). One arrow, to a player, is read; anything else stays manual.
             Server_Player *targetPlayer = nullptr;
@@ -436,7 +436,7 @@ public:
                 if (targetPlayer && p != targetPlayer) {
                     continue;
                 }
-                // ANIMATE-HAND-PERPETUAL: `Zone$ Hand` looks through each hand instead of the battlefield.
+                // `Zone$ Hand` looks through each hand instead of the battlefield.
                 Server_CardZone *table = p->getZones().value(spec.zoneHand ? ZoneNames::HAND : ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                     if (permanent->getFaceDown() || !serverrules::exists(permanent) || (ctx.leaving(permanent))) {
@@ -501,7 +501,7 @@ public:
                     subjects.append({nullptr, ctx.targetCard, ctx.targetController});
                 }
             } else if (spec.defineMemory) {
-                // MEMORY-DEFINED: the card the shared Defined reader names (Enchanted's host, or a card kept by an
+                // The card the shared Defined reader names (Enchanted's host, or a card kept by an
                 // earlier link / the source permanent). A buff names the card wherever it is, so no zone is required.
                 if (const QString reason = definedresolver::resolveCardsAnywhere(
                         rules::DefinedSpec::parse(spec.defineMemoryForm), ctx, subjects);
@@ -512,7 +512,7 @@ public:
                     return {}; // a filtered form (`Self.nonCreature`) matched nothing: nothing to animate
                 }
             } else if (spec.defineTriggered) {
-                // DR2d: the permanent whose entering or tap for mana set the trigger off, from the offer's record.
+                // The permanent whose entering or tap for mana set the trigger off, from the offer's record.
                 const QString form =
                     spec.defineTriggeredForm.isEmpty() ? QStringLiteral("TriggeredCard") : spec.defineTriggeredForm;
                 // A spell-cast trigger's card is the spell on the stack: the buff is kept on it and follows it onto
@@ -560,7 +560,7 @@ public:
             }
         }
         if (spec.remembersAffected) {
-            // MEMORY-PRODUCERS: `RememberAnimated$` / `RememberTargets$` hand the cards this link animates to the
+            // `RememberAnimated$` / `RememberTargets$` hand the cards this link animates to the
             // later links of the resolve as `Defined$ Remembered` (Rise and Shine's counters, Flourishing Grapple's
             // damage). The cards exist already (a battlefield permanent, or a card about to enter), so they are
             // remembered by pointer like a RememberChanged move's.
@@ -604,13 +604,13 @@ public:
         }
         buff.removeCardTypes = spec.removeCardTypes;
         buff.removeSubTypes = spec.removeSubTypes;
-        // M5c: RemoveEnchantmentTypes$ drops the enchantment subtypes; the animation's added ones come after it.
+        // RemoveEnchantmentTypes$ drops the enchantment subtypes; the animation's added ones come after it.
         buff.removeSubTypes = buff.removeSubTypes || spec.removeEnchantmentTypes;
         buff.removeCreatureTypes = spec.removeCreatureTypes;
         buff.removeLandTypes = spec.removeLandTypes;
         buff.removeTypes = spec.removeTypes;
         buff.allCreatureTypes = spec.addAllCreatureTypes;
-        // Q3a: an instant or sorcery keeps its choice for the resolve (RememberedCards), so the type and colour are
+        // An instant or sorcery keeps its choice for the resolve (RememberedCards), so the type and colour are
         // known while planned and go straight into the buff; a permanent's choice is read as the effect runs.
         const bool spellType =
             spec.chosenType && !ctx.sourcePermanent && ctx.remembered && ctx.remembered->spellChosenType;
@@ -666,7 +666,7 @@ public:
             Server_Player *own = effectsupport::cardOwner(ctx.game, host, ctx.caster);
             const int yourId = own ? own->getPlayerId() : ctx.caster->getPlayerId();
             if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextUpkeep) {
-                // "Your" is whoever controls the ability that makes this (t8-836), not the card's owner.
+                // "Your" is whoever controls the ability that makes this, not the card's owner.
                 buff.duration = serverrules::Duration::untilUpkeepEndOf(ctx.caster->getPlayerId(),
                                                                         ctx.game->turn().getTurnNumber());
             } else if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextTurn) {
@@ -698,7 +698,7 @@ public:
             }
         }
         if (spec.removeThisAbility) {
-            // M5c: the activated ability that made this animation stops being usable while it stands. Only an
+            // The activated ability that made this animation stops being usable while it stands. Only an
             // activated ability has an index to hide; a trigger has none.
             const int index = ctx.spell ? ctx.spell->getOfferedAbility() : -1;
             if (!ctx.sourcePermanent || !ctx.spell || index < 0) {
@@ -716,9 +716,9 @@ public:
                     "this Animate grants abilities from a card the server can't name; apply it by hand");
             }
             buff.addTriggers = spec.triggers;
-            buff.addAbilities = spec.abilities; // CONT-GRANTS-5: grantedAbilitiesOf derives them from the buff
-            buff.addStatics = spec.statics;     // AG2: StaticGrants::of reads the combat lines from the buff
-            buff.addDamageLines = spec.damageDrawReplacements; // t8-960: effectsupport::damageBody reads them
+            buff.addAbilities = spec.abilities;                // grantedAbilitiesOf derives them from the buff
+            buff.addStatics = spec.statics;                    // StaticGrants::of reads the combat lines from the buff
+            buff.addDamageLines = spec.damageDrawReplacements; // effectsupport::damageBody reads them
             buff.grantProviderId = ctx.spell->getProviderId();
         }
         if (spec.hasPower || spec.hasToughness) {
@@ -750,7 +750,7 @@ public:
                     }
                 }
             }
-            // A static's count (A6) is kept as the expression and read on every recompute; only the Animate line's
+            // A static's count is kept as the expression and read on every recompute; only the Animate line's
             // own `Power$ X` is worked out here, once.
             if ((spec.powerIsExpr && !spec.livePower &&
                  !effectsupport::evalAmount(rules::AnimateLinkSpec(link).power(), ctx, &power)) ||
@@ -799,7 +799,7 @@ public:
         }
         QList<EndOfTurnBuff> buffs;
         if (ctx.remembered && ctx.library) {
-            // M5c: a later link of this chain (the Licid's Attach) judges the animated card before the buff exists.
+            // A later link of this chain (the Licid's Attach) judges the animated card before the buff exists.
             for (const auto &entry : chosen) {
                 QStringList types = serverrules::factsOf(*ctx.library, entry.second, entry.first == ctx.caster).types;
                 rules::applyTypeChange(types, buff.removeCardTypes, buff.removeSubTypes, buff.removeCreatureTypes,
@@ -842,7 +842,7 @@ public:
                 continue; // a card that isn't a permanent, a spell or kept in exile is not animated
             }
             if (spec.duration == rules::AnimateSpec::UntilAnimatedFaceup) {
-                // t8-836: it lasts only while the permanent stays face down (turning it up ends it, as for
+                // It lasts only while the permanent stays face down (turning it up ends it, as for
                 // `FaceDownSetType$`); one that is already face up has nothing left to last.
                 if (!entry.second || !entry.second->getFaceDown() || !entry.second->getZone() ||
                     entry.second->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {

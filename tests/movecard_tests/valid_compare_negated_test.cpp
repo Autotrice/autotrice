@@ -1,5 +1,5 @@
 /** @file valid_compare_negated_test.cpp
- *  @brief E2: stat comparisons and negated properties: E2: stat comparisons and negated properties
+ *  @brief Stat comparisons and negated properties
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

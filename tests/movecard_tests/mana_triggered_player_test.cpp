@@ -1,5 +1,5 @@
 /** @file mana_triggered_player_test.cpp
- *  @brief MANA-TRIGGERED-PLAYER: `Mana | Defined$ TriggeredPlayer` is supported only where the trigger names a
+ *  @brief `Mana | Defined$ TriggeredPlayer` is supported only where the trigger names a
  *         player, and the mana goes to that player. Made-up cards.
  *  @ingroup Tests
  */
@@ -145,7 +145,7 @@ TEST(ManaTriggeredPlayerSupport, OtherTriggeredFormsStayRefused)
 }
 
 /// The real scripts (read straight from FORGE_CARDSFOLDER; skipped when it is unset): the plain ones are supported,
-/// the computed-amount ones only when their amount is computable, which is not this slice's business.
+/// the computed-amount ones only when their amount is computable, which is not tested here.
 TEST(ManaTriggeredPlayerSupport, RealScripts)
 {
     const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");

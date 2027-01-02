@@ -1,5 +1,5 @@
 /** @file t8_254_spell_and_ability_property_selector_selector_p4_test.cpp
- *  @brief t8-254: spell and ability property selector (part 4): the lines the shared reader lets out of the manual
+ *  @brief Spell and ability property selector (part 4): the lines the shared reader lets out of the manual
  *         dump -- `CastWithFlash` for equip activations (`Activated.Equip`), Hero spells (`Spell.Hero`), commander
  *         targets (`Spell.IsTargeting Valid Card.IsCommander`) and `CantBeBeamedUp`'s `Spell.KeywordSource`. Uses
  *         made-up scripts only.

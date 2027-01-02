@@ -1,6 +1,6 @@
 // MustBlock: the resolve side. The support side is libcockatrice/rules/effects/must_block.cpp.
 //
-// "Target creature blocks this creature this turn if able" (COMBAT-REQS). Each blocker/attacker pair is an
+// "Target creature blocks this creature this turn if able". Each blocker/attacker pair is an
 // EndOfTurnBuff on the blocker (mustBlockAttackerPlayerId/CardId), ended with the other buffs when the turn ends and
 // dropped when the blocker leaves the battlefield. The buff is server state held by the game, so a reconnecting
 // client sees the same combat issues. Blocks stay advisory: combatRestrictionIssues (server_combat_restrictions.cpp)
@@ -142,7 +142,7 @@ public:
         return {};
     }
 
-    /// W24-10 MUSTBLOCK-CHOICES: `Choices$ <selector> | Chooser$ TriggeredDefendingPlayer`: the defending player picks
+    /// `Choices$ <selector> | Chooser$ TriggeredDefendingPlayer`: the defending player picks
     /// one of the permanents the selector lists (`DefenderCtrl` means that player's own), who must block. One
     /// candidate is taken without asking, none does nothing. With a question open @p blockers stays empty.
     QString planChoice(const rules::ScriptAbility &link,

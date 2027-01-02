@@ -1,5 +1,5 @@
 /** @file timestamp_test.cpp
- *  @brief F3 PR 4: TIMESTAMPS counter and base P/T timestamp ordering.
+ *  @brief The timestamp counter and base P/T timestamp ordering.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

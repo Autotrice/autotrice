@@ -1,5 +1,5 @@
 /** @file tap_untap_defined_test.cpp
- *  @brief Tests for Tap and Untap with Defined$ and no ValidTgts (TAP-DEFINED): the support check, real Forge scripts
+ *  @brief Tests for Tap and Untap with Defined$ and no ValidTgts: the support check, real Forge scripts
  *         (untap this permanent, FORGE_CARDSFOLDER; skipped when unset), a Defined$ Targeted chain and undo.
  *  @ingroup Tests
  */
@@ -202,7 +202,7 @@ TEST_F(TapUntapDefinedTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Untap | Defined$ Enchanted")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Untap | Defined$ Equipped")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Tap | Defined$ Remembered")), QStringList{});
-    // ChosenCard is supported since CHOSEN-STATE (#232).
+    // ChosenCard is supported.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Untap | Defined$ ChosenCard")), QStringList{});
     // The old forms are unchanged.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ Untap | Cost$ 3 T | ValidTgts$ Creature")), QStringList{});

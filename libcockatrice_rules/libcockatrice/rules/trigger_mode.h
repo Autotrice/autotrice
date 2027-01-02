@@ -157,7 +157,7 @@ struct TriggerContext
     /// attacked target), as the watcher sees them. ValidAttackersAmount$ counts the ones passing ValidAttackers$.
     QList<CardFacts> declared;
     /// What each of `declared` attacks, as the watcher sees it (same order). AttackedTarget$ keeps only the attackers
-    /// whose target it accepts (#1995).
+    /// whose target it accepts.
     QList<AttackTargets::Facts> declaredAttacked;
     /// AttackersDeclared / AttackersDeclaredOneTarget: the distinct players `declared` attacks (OneTarget: the one
     /// target). `PlayerCountDefinedTriggeredAttackedTargetAndYou$` names them, plus you. attackedPlayersKnown says

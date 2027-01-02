@@ -88,15 +88,15 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
         const bool nonLibMove =
             (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
             !rules::ZoneAllLinkSpec(link).origin().contains(QLatin1String("Library"));
-        // T8-480: a Mill after the shuffle is planned once the shuffle has run (the resolver pauses), so it reads
+        // A Mill after the shuffle is planned once the shuffle has run (the resolver pauses), so it reads
         // the library the shuffle leaves. Other library readers stay manual here.
         const bool millAfterShuffle = shuffled && link.api == QLatin1String("Mill");
-        // T8-512: the same for a Dig: the resolver pauses before it, so it exiles from the shuffled library, and
+        // The same for a Dig: the resolver pauses before it, so it exiles from the shuffled library, and
         // the Draw after it runs in the resumed part too. DigUntil reveals from the shuffled library the same way.
         const bool digAfterShuffle =
             shuffled && (link.api == QLatin1String("Dig") || link.api == QLatin1String("DigUntil"));
         const bool exchangeBeforeShuffle = takesLibraryIntoHand(link) && laterShuffles(link);
-        // T8-601: a Play of cards the chain already holds (`Defined$ Imprinted`) reads no library, like the server's
+        // A Play of cards the chain already holds (`Defined$ Imprinted`) reads no library, like the server's
         // linkTouchesLibrary test: no library `ValidZone$` and no top-of-library `Defined$`.
         const QString playDefined = rules::ZoneAllLinkSpec(link).defined().trimmed();
         const bool playReadsNoLibrary = link.api == QLatin1String("Play") &&
@@ -175,7 +175,7 @@ bool changeTypeNamesTargetedCard(const QString &changeType)
 /// on the bottom in a random order (LibraryPosition$ -1 with RandomOrder$ True), or ordered at top (0) / bottom (-1).
 /// `UseAllOriginZones$ True` with 2-3 origins among Hand/Graveyard/Battlefield shuffles all into the library. Library
 /// origins may also shuffle afterward (Shuffle$ True). Other library positions, Defined$ (beyond You/Opponent/Player)
-/// and ChangeNum$ keep the link manual. STAPLES-1 / W24-8: `ValidTgts$ Player` / `Opponent` acts on the targeted
+/// and ChangeNum$ keep the link manual. `ValidTgts$ Player` / `Opponent` acts on the targeted
 /// player's graveyard/hand/library, or on permanents controlled (or owned, with `TargetedPlayerOwn`) by that player on
 /// the battlefield. A `ValidTgts$` naming one permanent moves that permanent and/or what is attached to it, from the
 /// battlefield to a hand, graveyard or exile (changeTypeNamesTargetedCard).
@@ -207,7 +207,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                           "WithCountersType",
                                           "WithCountersAmount",
                                           "StaticEffect"};
-    // t8-084: `DefinedPlayer$` beside a `Defined$` that names the same player only restates whose zone it is
+    // `DefinedPlayer$` beside a `Defined$` that names the same player only restates whose zone it is
     // (Teferi's Puzzle Box); a different or lone DefinedPlayer$ stays refused.
     QSet<QString> allowedHere = allowed;
     if (ability.has(QStringLiteral("DefinedPlayer")) && ability.has(QStringLiteral("Defined")) &&
@@ -215,7 +215,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
             ability.param(QStringLiteral("Defined")).trimmed()) {
         allowedHere.insert(QStringLiteral("DefinedPlayer"));
     }
-    // t8-757: `AbilityCount$ X` only names the SVar the ChangeType$ test (`toughnessLTX`) already reads; the resolver
+    // `AbilityCount$ X` only names the SVar the ChangeType$ test (`toughnessLTX`) already reads; the resolver
     // takes the value from the selector. A name no selector test reads stays refused.
     if (ability.has(QStringLiteral("AbilityCount"))) {
         const QString var = ability.param(QStringLiteral("AbilityCount")).trimmed();
@@ -225,7 +225,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
             allowedHere.insert(QStringLiteral("AbilityCount"));
         }
     }
-    // T8-293: the mass move never reads `ChangeNum$` (it moves every card ChangeType$ matches), so a literal 1 is only
+    // The mass move never reads `ChangeNum$` (it moves every card ChangeType$ matches), so a literal 1 is only
     // restated where the selector itself names one card: `TopGraveyardCreature`. Any other ChangeType$ stays refused.
     if (ability.has(QStringLiteral("ChangeNum")) &&
         ability.param(QStringLiteral("ChangeNum")).trimmed() == QLatin1String("1") &&
@@ -233,23 +233,23 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         allowedHere.insert(QStringLiteral("ChangeNum"));
     }
     QStringList reasons = checkLinkParams(ability, allowedHere, playerChosen);
-    // T5A-REVEAL-VISIBILITY: Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
+    // Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
     // nothing. Any other value would name them to the table.
     if (ability.has(QStringLiteral("Hidden")) &&
         ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZoneAll.Hidden"));
     }
     // Defined$ You / Opponent / Player: whose zone is acted on (the caster's, each opponent's, every player's).
-    // Q2a: the player an earlier link targeted (Targeted / TargetedController / ParentTarget) and the trigger's
+    // The player an earlier link targeted (Targeted / TargetedController / ParentTarget) and the trigger's
     // players (TriggeredCardOwner / TriggeredCardController / TriggeredDefendingPlayer) are read at resolve;
     // checkChain keeps them to chains that supply them. A link with its own ValidTgts keeps the form manual.
     if (ability.has(QStringLiteral("Defined"))) {
         const QString who = ability.param(QStringLiteral("Defined")).trimmed();
         const PlayerSpec spec = PlayerSpec::parse(who);
-        // Q8a: a RepeatEach iteration's player is a resolved player form, like You/Opponent/Player.
+        // A RepeatEach iteration's player is a resolved player form, like You/Opponent/Player.
         const bool namedPlayer = who == QLatin1String("You") || spec.kind == PlayerSpec::Kind::Each ||
                                  spec.kind == PlayerSpec::Kind::Opponents || isRememberedPlayer(who);
-        // T6-DEFINED-KEY: the other target player forms definedresolver::resolvePlayers reads (the owner of the
+        // The other target player forms definedresolver::resolvePlayers reads (the owner of the
         // target card, the target and the caster, the target or its controller) are read the same way as Targeted.
         const bool chainPlayer = who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") ||
                                  who == QLatin1String("TargetedController") || who == QLatin1String("TargetedOwner") ||
@@ -259,7 +259,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         if (ability.has(QStringLiteral("ValidTgts")) || (!namedPlayer && !chainPlayer)) {
             reasons.append(QStringLiteral("param:ChangeZoneAll.Defined"));
         } else if (namedPlayer) {
-            // #2456: a target or trigger player form keeps its `defined:` reason here; the chain check
+            // A target or trigger player form keeps its `defined:` reason here; the chain check
             // (contextAnswers) clears it only where an earlier target or the trigger's event supplies the
             // player, so a lone `Defined$ TargetedPlayer` is not counted as automated and then refused at resolve.
             settle(reasons, RefusalReason::defined(QStringLiteral("ChangeZoneAll"), who));
@@ -301,7 +301,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
             reasons.append(reason);
         }
     }
-    // R1b: `Duration$ UntilHostLeavesPlay` on an exile from the battlefield or a graveyard: the cards return when the
+    // `Duration$ UntilHostLeavesPlay` on an exile from the battlefield or a graveyard: the cards return when the
     // source leaves the battlefield. Any other duration or move stays manual.
     if (ability.has(QStringLiteral("Duration"))) {
         const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
@@ -323,7 +323,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
          spec.origins.first() == ZoneMoveSpec::Zone::Battlefield)) {
         reasons.append(QStringLiteral("param:ChangeZoneAll.Tapped"));
     }
-    // ZONE-MOVE-OPTIONS: `WithCountersType$` / `WithCountersAmount$` on a mass move onto the battlefield. The shared
+    // `WithCountersType$` / `WithCountersAmount$` on a mass move onto the battlefield. The shared
     // reader judges the counter names and the amount; the origin is any zone the batch moves out of (the origin shape
     // itself is checked above).
     reasons.append(
@@ -331,7 +331,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                             {QStringLiteral("Hand"), QStringLiteral("Graveyard"), QStringLiteral("Battlefield"),
                              QStringLiteral("Exile"), QStringLiteral("Library")},
                             QStringLiteral("Battlefield"), svars, QStringLiteral("ChangeZoneAll")));
-    // CHANGEZONE-STATIC: `StaticEffect$ <SVar>` on a mass move onto the battlefield: the moved cards get the
+    // `StaticEffect$ <SVar>` on a mass move onto the battlefield: the moved cards get the
     // permanent animation the SVar names. The shared reader judges the SVar; every refusal is reported under
     // ChangeZoneAll, the reason the coverage dump knows.
     if (ability.has(QStringLiteral("StaticEffect"))) {
@@ -352,7 +352,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
             reasons.append(QStringLiteral("param:ChangeZoneAll.GainControl"));
         }
     }
-    // ZONE-MOVE-OPTIONS: `ExileFaceDown$ True` exiles the moved cards face down. The spec judges the destination
+    // `ExileFaceDown$ True` exiles the moved cards face down. The spec judges the destination
     // (a move that does not end in exile cannot be face down); only the value is left to check here.
     if (ability.has(QStringLiteral("ExileFaceDown")) &&
         ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True")) {
@@ -560,12 +560,12 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
         // Remembered / Targeted: cards an earlier link remembered or targeted (the chain check keeps them manual when
         // no earlier link produces them); each goes to its owner's graveyard from its controller's battlefield.
         // AttachedBy: the permanent the named card is attached to (definedresolver reads the host).
-        // LKI-TRIGGERED: the event's attackers or blockers are read from the offer's record; the chain check keeps
+        // The event's attackers or blockers are read from the offer's record; the chain check keeps
         // them manual when this trigger's event does not supply the named list.
         const bool readable = spec.kind == DefinedSpec::Self || spec.kind == DefinedSpec::Enchanted ||
                               spec.kind == DefinedSpec::Equipped || spec.kind == DefinedSpec::Remembered ||
                               spec.kind == DefinedSpec::Targeted || spec.kind == DefinedSpec::ChosenCard ||
-                              // R6a: a granted ability's OriginalHost is the card that granted it (Hold for
+                              // A granted ability's OriginalHost is the card that granted it (Hold for
                               // Ransom's Aura), which the server's Defined reader resolves.
                               spec.kind == DefinedSpec::OriginalHost || spec.kind == DefinedSpec::AttachedBy ||
                               spec.kind == DefinedSpec::TriggeredAttacker || spec.kind == DefinedSpec::TriggeredBlocker;

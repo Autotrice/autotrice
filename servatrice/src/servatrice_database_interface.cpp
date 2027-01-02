@@ -3869,7 +3869,7 @@ bool Servatrice_DatabaseInterface::setServerIcon(int serverId,
     query->bindValue(":id_server", serverId);
     query->bindValue(":icon_png", png.isEmpty() ? QVariant() : QVariant(png));
     // Qt binds a null QString as SQL NULL, and an uploaded icon has no URL: icon_url is NOT NULL, so without the
-    // coalesce every upload failed with "Column 'icon_url' cannot be null" (Autotrice/autotrice-web#397).
+    // coalesce every upload failed with "Column 'icon_url' cannot be null".
     query->bindValue(":icon_url", url);
     query->bindValue(":icon_hash", hash);
     query->bindValue(":updated_by", adminName.left(35));

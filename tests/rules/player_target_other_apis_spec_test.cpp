@@ -1,4 +1,4 @@
-// M2-2: player targets on GainControl (mass take from a targeted player, `Player.!CardOwner`), CopyPermanent and other
+// Player targets on GainControl (mass take from a targeted player, `Player.!CardOwner`), CopyPermanent and other
 // apis. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -37,7 +37,7 @@ TEST(PlayerTargetOtherApisSpecTest, GainControlMassTakeFromTargetedPlayer)
                           "Targeted,Creature.ControlledBy Targeted | NewController$ You"));
     EXPECT_TRUE(supported("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature.TargetedPlayerCtrl | "
                           "NewController$ You | LoseControl$ EOT | Untap$ True | AddKWs$ Haste"));
-    // #2306: the mass-take handler hands the matches to the targeted player when NewController$ names it.
+    // The mass-take handler hands the matches to the targeted player when NewController$ names it.
     EXPECT_TRUE(supported("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature.TargetedPlayerCtrl | "
                           "NewController$ TargetedPlayer"));
     // RememberControlled$ is read by the mass-take handler: it remembers every permanent it moved.
@@ -62,7 +62,7 @@ TEST(PlayerTargetOtherApisSpecTest, GainControlDefinedSelfToTargetedPlayerAlread
 
 TEST(PlayerTargetOtherApisSpecTest, GainControlPlayerOtherThanOwnerIsSupported)
 {
-    // #2511: the target reader models "another player than the source card's owner" (Crown of Doom).
+    // The target reader models "another player than the source card's owner" (Crown of Doom).
     EXPECT_TRUE(supported("AB$ GainControl | Cost$ 2 | Defined$ Self | ValidTgts$ Player.!CardOwner"));
     // A player who lost life this turn can be targeted too, but only in the plain player form.
     EXPECT_TRUE(supported("AB$ GainControl | Cost$ 2 | Defined$ Self | ValidTgts$ Player.LostLifeThisTurn"));

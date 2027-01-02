@@ -31,7 +31,7 @@ TEST(OneOfBranches, CharmChooseOneModesAreIndependent)
 }
 
 // Several modes run in printed order, each on what the ones before it left (CR 608.2c). The server pauses before the
-// pick, so the sacrifice is asked once the token exists (#3421).
+// pick, so the sacrifice is asked once the token exists.
 TEST(OneOfBranches, CharmChooseTwoAsksThePickAfterTheEarlierMode)
 {
     const QStringList reasons = reasonsOf("SP$ Charm | CharmNum$ 2 | Choices$ A,B", {{"A", kToken}, {"B", kSacrifice}});

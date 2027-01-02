@@ -1,5 +1,5 @@
 /** @file storage_mana_test.cpp
- *  @brief CHARGE-MANA: `SubCounter<X/CHARGE>` mana abilities: the player picks X, the counters go, X mana is added
+ *  @brief `SubCounter<X/CHARGE>` mana abilities: the player picks X, the counters go, X mana is added
  *         and undo puts both back. Made-up cards.
  *  @ingroup Tests
  */

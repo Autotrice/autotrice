@@ -1,6 +1,6 @@
 // Grouped test: the suite main defines `RNG_Abstract *rng = nullptr;`, so it is not redefined here.
 /** @file zone_chooser_named_test.cpp
- *  @brief W21-9 ZONE-CHOOSER: `DefinedPlayer$` / `Chooser$` naming one player by the permanent the ability is on
+ *  @brief `DefinedPlayer$` / `Chooser$` naming one player by the permanent the ability is on
  *  (`Player.EnchantedBy`, an Aura's controller...) on an untargeted ChangeZone pick of a hand or the battlefield.
  *  @ingroup Tests
  */
@@ -301,11 +301,11 @@ TEST_F(ZoneChooserNamedTest, SupportCheck)
                          "Permanent.ControlledBy TriggeredTarget | ChangeNum$ 1 | Chooser$ TriggeredTarget | "
                          "Mandatory$ True")
                      .contains(QStringLiteral("param:ChangeZone.ChangeType")));
-    // Another player picking in the same chain keeps working; B2: so does the caster's opponent (one, or the one
+    // Another player picking in the same chain keeps working; so does the caster's opponent (one, or the one
     // picked).
     EXPECT_FALSE(reasons("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Chooser$ Opponent")
                      .contains(QStringLiteral("param:ChangeZone.Chooser")));
-    // #2189 reads DefendingPlayer as Forge's short spelling of TriggeredDefendingPlayer, so the link alone is read
+    // DefendingPlayer reads as Forge's short spelling of TriggeredDefendingPlayer, so the link alone is read
     // like the other trigger player words; a chosen player with no earlier ChoosePlayer link still names nobody.
     EXPECT_FALSE(reasons("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Chooser$ DefendingPlayer | "
                          "ChangeType$ Card | Hidden$ True")

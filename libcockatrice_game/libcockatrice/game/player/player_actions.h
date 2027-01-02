@@ -194,21 +194,21 @@ public slots:
 
     void actPlay(QList<CardState *> selectedCards);
     void actPlayFacedown(QList<CardState *> selectedCards);
-    /// KW-MORPH: casts the cards face down onto the stack (Morph or Disguise; the server prices the spell {3}).
+    /// Casts the cards face down onto the stack (Morph or Disguise; the server prices the spell {3}).
     void actCastFacedown(QList<CardState *> selectedCards);
-    /// KW-PLOT: exiles the selected hand cards (or library top cards) face up with the explicit plot intent.
+    /// Exiles the selected hand cards (or library top cards) face up with the explicit plot intent.
     void actPlot(QList<CardState *> selectedCards);
-    /// PLOT-ZONE: exiles the top card of the library face up with the explicit plot intent.
+    /// Exiles the top card of the library face up with the explicit plot intent.
     void actPlotTopCard();
-    /// KW-FORETELL: exiles the selected hand cards face down with the explicit foretell intent.
+    /// Exiles the selected hand cards face down with the explicit foretell intent.
     void actForetell(QList<CardState *> selectedCards);
     /// COMPANION: puts the selected sideboard companions into hand with the explicit companion intent.
     void actPutCompanionIntoHand(QList<CardState *> selectedCards);
-    /// KW-MORPH: turns face-down permanents face up, having the server pay their Morph or Disguise cost.
+    /// Turns face-down permanents face up, having the server pay their Morph or Disguise cost.
     void actTurnFaceUpPaid(QList<CardState *> selectedCards);
     /// True for a face-up Room whose name has a door the server has not reported unlocked.
     static bool isRoomWithLockedDoor(const CardState *card);
-    /// ROOM-UNLOCK: pays for and unlocks the locked door of each selected Room on the battlefield.
+    /// Pays for and unlocks the locked door of each selected Room on the battlefield.
     void actUnlockDoorPaid(QList<CardState *> selectedCards);
     void actHide(QList<CardState *> selectedCards);
 

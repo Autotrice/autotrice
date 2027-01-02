@@ -13,7 +13,7 @@
 namespace rules
 {
 
-/// DICE-AND-COINS: the shapes of `RollDice` and `FlipCoin` the server automates. A roll is one die (`Sides$`, six by
+/// The shapes of `RollDice` and `FlipCoin` the server automates. A roll is one die (`Sides$`, six by
 /// default) whose result picks a sub-ability by `ResultSubAbilities$ 1-9:Name,10-20:Name,Else:Name`; a coin flip picks
 /// `WinSubAbility$` / `LoseSubAbility$` (the caster calls it, which makes no difference to a fair coin) or, with
 /// `NoCall$ True`, `HeadsSubAbility$` / `TailsSubAbility$`. Either may also have a plain `SubAbility$` that follows.

@@ -378,7 +378,7 @@ TEST_F(BlockCountTest, CountedAdditionalBlocksAreReadFromTheBoard)
     EXPECT_EQ(game->getCombat().blockedAttackCount(1, marshal->getId()), 3);
 }
 
-// T8-291: a resolved Pump's `CanBlockAmount$ 1` is an until-end-of-turn buff: one more blocked attacker, no more.
+// A resolved Pump's `CanBlockAmount$ 1` is an until-end-of-turn buff: one more blocked attacker, no more.
 TEST_F(BlockCountTest, PumpBuffAddsOneBlockedAttackerThisTurn)
 {
     startGame();

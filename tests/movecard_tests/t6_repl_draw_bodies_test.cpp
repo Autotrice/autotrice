@@ -1,5 +1,5 @@
 /** @file t6_repl_draw_bodies_test.cpp
- *  @brief t6-repl-draw-bodies: a Draw replacement line's board gate (`IsPresent$` beyond the empty-library
+ *  @brief A Draw replacement line's board gate (`IsPresent$` beyond the empty-library
  *         check) is measured before the line applies. Uses made-up scripts only.
  *  @ingroup Tests
  */

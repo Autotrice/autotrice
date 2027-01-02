@@ -1,4 +1,4 @@
-// A1: targets:none in fight.cpp. A Fight with no ValidTgts$ names its fighters with Defined$: the untargeted forms the
+// targets:none in fight.cpp. A Fight with no ValidTgts$ names its fighters with Defined$: the untargeted forms the
 // server resolves exactly (Self, Remembered, TriggeredCard, the Targeted carry) are accepted, and a fight that names
 // no fighter at all reads Defined$ Self as every other no-subject effect does. Scripts are made-up cards.
 

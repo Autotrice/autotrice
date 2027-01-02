@@ -1,4 +1,4 @@
-// ExchangeTextBox (EXCHANGE-TEXT-BOX): the resolve side. The support side is
+// ExchangeTextBox: the resolve side. The support side is
 // libcockatrice/rules/effects/exchange_text_box.cpp.
 //
 // "Choose two target creatures. For as long as this enchantment remains on the battlefield, exchange the text boxes of

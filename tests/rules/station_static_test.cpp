@@ -47,7 +47,7 @@ K:Station
 S:Mode$ Continuous | AffectedDefined$ Self | Station$ 3 | AddStaticAbility$ Fly
 SVar:Fly:Mode$ Continuous | Affected$ Creature.YouCtrl | SetName$ Test Name
 )");
-    // A granted name change has no server reader. (A granted graveyard MayPlay runs since #1780.)
+    // A granted name change has no server reader. (A granted graveyard MayPlay runs.)
     EXPECT_FALSE(reasons.isEmpty());
 }
 

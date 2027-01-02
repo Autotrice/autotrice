@@ -115,7 +115,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -433,7 +433,7 @@ TEST_F(PrototypeTest, AnUnpaidPrototypeCastLeavesTheSpellUnprototyped)
     EXPECT_FALSE(card->castAs().mode == CastMode::Prototype);
 }
 
-/// #4651: choosing the prototype cost makes the spell prototyped while it is priced (CR 601.2b, 718.3a); a payment
+/// Choosing the prototype cost makes the spell prototyped while it is priced (CR 601.2b, 718.3a); a payment
 /// that falls through puts it back. A BoardEvalScope open around the attempt kept the prototyped facts (mana value 3,
 /// 2/1, blue) and answered with them after the spell was the printed card again (mana value 7, 4/3, CR 702.160a).
 TEST_F(PrototypeTest, AnUnpaidPrototypeCastLeavesNoPrototypedFactsInAnOpenScope)

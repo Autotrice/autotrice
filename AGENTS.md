@@ -10,7 +10,8 @@ Fork of Cockatrice. Work here = Forge-script rules automation for Servatrice; th
 - Rules status/plan: `docs/forge-rules.md` — grep the heading or API you need, don't read it all (~470 lines).
 - What to build next: open issues by priority label first (`p0:urgent` drops everything; see `docs/labels.md`,
   which also says how to label untagged issues), then `docs/forge-coverage.md` "Sole blockers" tables.
-- Protocol numbers: `docs/proto-registry.md`; `proto_numbers_test` enforces no collisions.
+- Protocol numbers: `docs/proto-registry.md` is generated (grep it; after a `.proto` change run
+  `python3 scripts/gen_proto_registry.py`); `proto_numbers_test` enforces no collisions.
 
 ## Layers and where tests go
 - `libcockatrice_rules/` parses and classifies scripts. It links only Qt Core: never include server or network
@@ -98,6 +99,8 @@ A coverage PR refreshes three things, and its body gives old → new figures for
 - Don't credit an agent anywhere: no agent `Co-Authored-By`/`Signed-off-by` or "Generated with" lines in commits or
   the PR body, and no agent account as commit author. The `No agent attribution` check fails the PR.
 - Rules are generic: never branch on a card name. Unsupported → stay manual with a coverage reason.
+- Comments explain the rule or invariant the code keeps (cite the CR number). No slice, wave or ticket ids (`t8-123`,
+  `W23-6`, `KW-X`, `#123`) and no PR history: that belongs in the commit and the PR. Remove old tags when you see them.
 - Every automated action undoable as one unit; refusals change nothing.
 
 ## Writing issues

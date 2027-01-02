@@ -1,5 +1,5 @@
 /** @file t8_697_trigger_valid_filters_test.cpp
- *  @brief t8-697: trigger valid filters that compare stats against a chosen number. Scripts are made-up copies in
+ *  @brief Trigger valid filters that compare stats against a chosen number. Scripts are made-up copies in
  *         Forge syntax.
  *  @ingroup Tests
  */

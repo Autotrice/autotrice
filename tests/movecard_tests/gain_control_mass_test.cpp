@@ -1,6 +1,6 @@
 /** @file choose_direction_test.cpp
- *  @brief CHOOSE-DIRECTION and GAINCONTROL-DIRECTION: the support checks, the left/right pick, each player gaining
- *         the next player's matching permanents (attachments stay attached), and undo. GAINCONTROL-OWNER:
+ *  @brief The support checks, the left/right pick, each player gaining
+ *         the next player's matching permanents (attachments stay attached), and undo. Owners:
  *         `ChangeController$ CardOwner` gives them back. Made-up cards.
  *  @ingroup Tests
  */
@@ -315,7 +315,7 @@ TEST_F(GainControlMassTest, UndoRestoresTappedStateAndRemovesHasteForOwnAndTaken
 
 TEST_F(GainControlMassTest, NewControllerTargetedPlayerTakesEveryMatchAndUndoReturnsEachToItsController)
 {
-    // #2306: `NewController$ TargetedPlayer` hands the mass matches to the targeted player, not to the caster.
+    // `NewController$ TargetedPlayer` hands the mass matches to the targeted player, not to the caster.
     EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse(
                   "SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature | NewController$ TargetedPlayer")),
               QStringList{});

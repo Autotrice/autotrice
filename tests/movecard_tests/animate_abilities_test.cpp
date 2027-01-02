@@ -1,5 +1,5 @@
 /** @file animate_abilities_test.cpp
- *  @brief CONT-GRANTS-5: an Animate with Abilities$ gives the permanent activated abilities for its duration.
+ *  @brief An Animate with Abilities$ gives the permanent activated abilities for its duration.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

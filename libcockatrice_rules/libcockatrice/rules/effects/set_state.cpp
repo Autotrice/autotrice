@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
 // SetState (Transform, Flip, TurnFaceDown and TurnFaceUp) and Meld: the support side. The resolve side is
-// game/effects/set_state_handler.cpp in the network library. The parsing is rules::SetStateSpec (XFORM-S1a); only
+// game/effects/set_state_handler.cpp in the network library. The parsing is rules::SetStateSpec; only
 // `Mode$ Transform`, `Mode$ Flip` and `Mode$ TurnFaceDown` (with `FaceDownSetType$` and the face-down default
 // `FaceDownPower$ 2` / `FaceDownToughness$ 2`) and `Mode$ TurnFaceUp`
 // on the source itself or one targeted permanent are resolved, and a well-formed `Meld` link (the server exiles the
-// pair and returns the melded permanent, #2067). Unspecialize stays manual.
+// pair and returns the melded permanent). Unspecialize stays manual.
 
 #include "../check_context.h"
 #include "../effect_registry.h"
@@ -57,7 +57,7 @@ QStringList checkSetState(const ScriptAbility &ability, const QMap<QString, QStr
         reasons.append(meldApi ? QStringLiteral("condition:Meld") : QStringLiteral("condition:SetState"));
     }
     if (spec.target == SetStateSpec::Targeted) {
-        // No ValidTgts$ means `Defined$ Targeted`: the target of an earlier link (TARGETS-NONE-2).
+        // No ValidTgts$ means `Defined$ Targeted`: the target of an earlier link.
         if (!spec.validTgts.isEmpty() && TargetSpec::parse(spec.validTgts).players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
         }

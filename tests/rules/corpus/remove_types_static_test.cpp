@@ -56,7 +56,7 @@ TEST(RemoveTypesStatic, ReadsEachRemoveKey)
                     .supported());
 }
 
-// #3955: only a line about its own permanent, gated by devotion alone, is settled by counting the devotion.
+// Only a line about its own permanent, gated by devotion alone, is settled by counting the devotion.
 TEST(RemoveTypesStatic, TellsADevotionGateFromOthers)
 {
     const auto decided = [](const char *line) {
@@ -85,7 +85,7 @@ TEST(RemoveTypesStatic, TellsADevotionGateFromOthers)
                          "SVarCompare$ LT5"));
 }
 
-// CONT-GRANTS-4: `AddAllCreatureTypes$ True` is the Changeling grant: every creature type, on creatures alone.
+// `AddAllCreatureTypes$ True` is the Changeling grant: every creature type, on creatures alone.
 TEST(RemoveTypesStatic, ReadsAddAllCreatureTypes)
 {
     const TypeGrant grant = grantOf("Mode$ Continuous | Affected$ Creature.YouCtrl | AddAllCreatureTypes$ True");
@@ -165,7 +165,7 @@ TEST(RemoveTypesStatic, UnsupportedCombinationsKeepACoverageReason)
 {
     const QString base = "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Citizen | "
                          "RemoveCreatureTypes$ True";
-    // A written name is read since #3766 and the source's chosen name since #4075; no other choice is.
+    // A written name is read and the source's chosen name; no other choice is.
     const auto named = supportOf(base + " | SetName$ ChosenName");
     EXPECT_FALSE(named.vetoed) << why(named);
     for (const char *rest : {" | SetName$ ChosenCard", " | RemoveSubTypes$ True"}) {
@@ -174,7 +174,7 @@ TEST(RemoveTypesStatic, UnsupportedCombinationsKeepACoverageReason)
         EXPECT_TRUE(result.vetoReasons.contains("static-param:Continuous.RemoveCreatureTypes"))
             << rest << ": " << why(result);
     }
-    // Goad$ beside the type change is read by its own reader (#2669).
+    // Goad$ beside the type change is read by its own reader.
     const auto goaded = supportOf(base + " | Goad$ True");
     EXPECT_FALSE(goaded.vetoed) << why(goaded);
     EXPECT_TRUE(
@@ -208,16 +208,16 @@ TEST(RemoveTypesStatic, WithPowerOrKeywordsOnlyWhenTheSelectorTestsNoType)
     EXPECT_FALSE(TypeGrant::parse(line).supported());
     EXPECT_FALSE(rules::KeywordGrant::parse(line).supported());
     EXPECT_EQ(rules::PtStatic::parse(line).kind, rules::PtStatic::Unsupported);
-    // Cost-bearing keywords (`Crew:5`) are read on battlefield type-removal statics (#2699) as by the keyword walk.
+    // Cost-bearing keywords (`Crew:5`) are read on battlefield type-removal statics as by the keyword walk.
     EXPECT_TRUE(grantOf("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Artifact & Vehicle | AddKeyword$ "
                         "Crew:5 | RemoveCardTypes$ True | RemoveArtifactTypes$ True")
                     .supported());
-    // A keyword the server still can't grant (Cumulative upkeep, #2459) refuses the type change too.
+    // A keyword the server still can't grant (Cumulative upkeep) refuses the type change too.
     EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Artifact | AddKeyword$ "
                          "Cumulative upkeep:1 | RemoveCardTypes$ True | RemoveArtifactTypes$ True")
                      .supported());
     // An ability grant is another layer read by its own server path, so it no longer blocks the type change
-    // (automated by #1791); a granted static, which may itself change types, still does.
+    //; a granted static, which may itself change types, still does.
     EXPECT_TRUE(grantOf("Mode$ Continuous | AffectedDefined$ Self | AddType$ Dragon | RemoveCreatureTypes$ True | "
                         "AddAbility$ Pump")
                     .supported());
@@ -248,9 +248,9 @@ TEST(RemoveTypesStatic, RealCards)
     // Nim Deathmantle is read in full now (SetColor$ and the creature-type removal share the line), so no reason.
     EXPECT_TRUE(reasons("n/nim_deathmantle.txt").isEmpty())
         << reasons("n/nim_deathmantle.txt").join(", ").toStdString();
-    // Honest Work too since #3766: its written SetName$ shares the line with the ability loss and the type change.
+    // Honest Work too: its written SetName$ shares the line with the ability loss and the type change.
     EXPECT_TRUE(reasons("h/honest_work.txt").isEmpty()) << reasons("h/honest_work.txt").join(", ").toStdString();
-    // CONT-GRANTS-4: AddAllCreatureTypes$ is read, alone or beside P/T and a keyword.
+    // AddAllCreatureTypes$ is read, alone or beside P/T and a keyword.
     for (const char *file :
          {"a/amorphous_axe.txt", "a/arachnoform.txt", "r/runed_stalactite.txt", "s/stalactite_dagger.txt"}) {
         for (const QString &reason : reasons(file)) {
