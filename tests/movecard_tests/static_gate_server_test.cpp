@@ -45,7 +45,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -85,9 +84,8 @@ SVar:GST:Mode$ Continuous | AffectedDefined$ Self | AddPower$ 1 | AddToughness$ 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Bear", "Test Sliver", "Test Sliver", "Test Watcher", "Test Watcher", "Test Lurker",
-          "Test Granter"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Sliver", "Test Sliver", "Test Watcher", "Test Watcher",
+                             "Test Lurker", "Test Granter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -153,14 +151,17 @@ protected:
     /// Both P/T statics and the keyword walk, as the server runs them after a change.
     QSet<const Server_Card *> recompute()
     {
-        QSet<const Server_Card *> uncertain;
+        QSet<quintptr> uncertain;
         GameEventStorage ges;
         recomputePtStatics(game, server.library, ges, &uncertain);
         QSet<const Server_Card *> creatures; // a land has no P/T, which the server also counts as unknown
-        for (const Server_Card *card : uncertain) {
-            if (card->getName().startsWith(QLatin1String("Test Bear")) ||
-                card->getName().startsWith(QLatin1String("Test Sliver"))) {
-                creatures.insert(card);
+        for (Server_Player *player : players) {
+            for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+                if (uncertain.contains(card->getSerial()) &&
+                    (card->getName().startsWith(QLatin1String("Test Bear")) ||
+                     card->getName().startsWith(QLatin1String("Test Sliver")))) {
+                    creatures.insert(card);
+                }
             }
         }
         return creatures;

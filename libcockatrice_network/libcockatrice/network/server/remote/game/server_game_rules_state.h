@@ -270,6 +270,7 @@ struct Server_Game::RulesState
         nextSpliceOfferId = previous.nextSpliceOfferId;
         lastCombatSerial = previous.lastCombatSerial;
         commandSerial = previous.commandSerial;
+        turnHistoryEpoch = previous.turnHistoryEpoch;
         nextMomentId = previous.nextMomentId;
         nextEffectId = previous.nextEffectId;
         nextTimestamp = previous.nextTimestamp;

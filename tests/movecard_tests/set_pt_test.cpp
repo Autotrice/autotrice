@@ -131,9 +131,9 @@ protected:
     bool uncertain(const Server_Card *card)
     {
         GameEventStorage ges;
-        QSet<const Server_Card *> unsure;
+        QSet<quintptr> unsure;
         recomputePtStatics(game, server.library, ges, &unsure);
-        return unsure.contains(card);
+        return unsure.contains(card->getSerial());
     }
 };
 
@@ -425,9 +425,9 @@ protected:
     bool uncertain(const Server_Card *card)
     {
         GameEventStorage ges;
-        QSet<const Server_Card *> unsure;
+        QSet<quintptr> unsure;
         recomputePtStatics(game, server.library, ges, &unsure);
-        return unsure.contains(card);
+        return unsure.contains(card->getSerial());
     }
 };
 

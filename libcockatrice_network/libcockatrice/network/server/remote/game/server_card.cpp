@@ -574,41 +574,52 @@ namespace
 // and in exactly one policy bucket below, so adding or removing a field fails to compile here until its zone-change
 // and reset policy (resetPermanent, clearCastPayment, clearCastChoices, resetOnZoneChange, resetOnEnterBattlefield,
 // or explicitly kept/LKI/transient) is decided. Zero runtime overhead.
+#define CARD_RULES_STATE_POLICY_FIELDS                                                                                 \
+    activeFace, summoningSick, controlStamp, hasteReported, exiledByReported, eotBuffsReported,                        \
+        grantedKeywordsReported, attackGoadedBy, attackGoadedByIds, attackMustAttack, attackGoadedByReported,          \
+        attackMustAttackReported, manaReported, manaReportedValid, damage, copyOf, departedCopyOf,                     \
+        departedZoneChanges, departedAttachedTo, departedAttachedToZoneChanges, departedAttachedToHostZoneChanges,     \
+        copyMods, tempCopy, tempCopyDuration, tempBeforeCopyOf, tempBeforeNote, tempBeforeMods, etbReplacementApplied, \
+        etbCountersApplied, enteredWith, monstrous, ringBearer, gainedTriggers, chosenType, chosenColor, notedMana,    \
+        chosenPlayerId, chosenName, chosenNameSecret, chosenNames, chosenNumber, chosenNumberSecret, chosenParity,     \
+        chosenParitySequence, pendingEnterDraw, chosenMode, pairedWith, charmPicks, chosenCards, imprintedCards,       \
+        rememberedCards, rememberedPlayers, rememberedKnown, rememberedMissed, departedMemory, departedStats,          \
+        notedCards, castFromZone, castTaxOwed, castInOwnMainPhase, castOption, castOptionExilesOnLeave,                \
+        castOptionLeaveReason, madness, foretoldEpoch, foretoldGrantedCost, plottedEpoch, faceDownBy, suspendCastBy,   \
+        exiledByPlayerId, surveilledEpoch, exileInsteadOfGrave, spellResolved, enteredCastFrom,                        \
+        enteredAnnouncedCounts, castModes, castModesChosen, extraCostChoice, announcedNumber, announcedCounts,         \
+        splicedCardIds, splicedCardNames, spliceChosen, unearthed, xPaid, costCountersRemoved, costRollResult,         \
+        costRollName, manaSpent, convoked, convokedObjects, spendMatchesPrintedCost, spentFrom, altCostPaid,           \
+        altCostKind, cleaveCast, timesKicked, timesReplicated, timesCostRepeated, optionalCostPaid, bargained,         \
+        teamwork, giftPromisedTo, rolledResults, storedDice, randomChoiceOffers, vanishedTargets, vanishedFacts,       \
+        buybackPaid, castAs_, mayFlashSacrificed, paidSacrificed, paidDiscarded, combatBlockSnapshot, paidExiled,      \
+        paidRevealed, devoured, paidReturned, paidTapped, paidTappedObjects, paidSacrificedObjects,                    \
+        paidDiscardedObjects, paidExiledObjects, loyaltyPaidEpoch, loyaltyPaidCount, activationEpoch,                  \
+        activationCounts, gameActivationCounts, activationCountedEpoch, activationCounted, activationCountedEffectKey, \
+        resolving, phasedOut, phasedOutIndirectly, phasedOutHeld, doesntUntapOnce, exerted, returnAtUntap, renowned,   \
+        enterHaste, tributePaid, tributeDeclined, saddledEpoch, saddlerEpoch, saddledMountIds, crewedEpoch,            \
+        pendingCrewCount, suspected, prepared, solved, plotted, harnessed, unlockedDoors, zoneChanges, timestamp,      \
+        stackStamp, defaultControllerId, exhausted, exhaustKey, exhaustSourceZoneChanges, offeredSourceZoneChanges,    \
+        offeredSourceOnBattlefield, offeredSourceSerial, offeredChosenNumber, offeredSourceFacts,                      \
+        mayLookFaceDownPlayers
+
+#define CARD_RULES_STATE_STRINGIFY_IMPL(...) #__VA_ARGS__
+#define CARD_RULES_STATE_STRINGIFY(x) CARD_RULES_STATE_STRINGIFY_IMPL(x)
+
+constexpr std::size_t countCsvFields(const char *csv)
+{
+    std::size_t count = 1;
+    for (const char *p = csv; *p; ++p) {
+        if (*p == ',') {
+            ++count;
+        }
+    }
+    return count;
+}
+
 template <class T>
-concept HasAllCardRulesStatePolicyFields = requires(const T &s) {
-    [](const T &x) {
-        const auto &[activeFace, summoningSick, controlStamp, hasteReported, exiledByReported, eotBuffsReported,
-                     grantedKeywordsReported, attackGoadedBy, attackGoadedByIds, attackMustAttack,
-                     attackGoadedByReported, attackMustAttackReported, manaReported, manaReportedValid, damage, copyOf,
-                     departedCopyOf, departedZoneChanges, departedAttachedTo, departedAttachedToZoneChanges,
-                     departedAttachedToHostZoneChanges, copyMods, tempCopy, tempCopyDuration, tempBeforeCopyOf,
-                     tempBeforeNote, tempBeforeMods, etbReplacementApplied, etbCountersApplied, enteredWith, monstrous,
-                     ringBearer, gainedTriggers, chosenType, chosenColor, notedMana, chosenPlayerId, chosenName,
-                     chosenNameSecret, chosenNames, chosenNumber, chosenNumberSecret, chosenParity,
-                     chosenParitySequence, pendingEnterDraw, chosenMode, pairedWith, charmPicks, chosenCards,
-                     imprintedCards, rememberedCards, rememberedPlayers, rememberedKnown, rememberedMissed,
-                     departedMemory, departedStats, notedCards, castFromZone, castTaxOwed, castInOwnMainPhase,
-                     castOption, castOptionExilesOnLeave, castOptionLeaveReason, madness, foretoldEpoch,
-                     foretoldGrantedCost, plottedEpoch, faceDownBy, suspendCastBy, exiledByPlayerId, surveilledEpoch,
-                     exileInsteadOfGrave, spellResolved, enteredCastFrom, enteredAnnouncedCounts, castModes,
-                     castModesChosen, extraCostChoice, announcedNumber, announcedCounts, splicedCardIds,
-                     splicedCardNames, spliceChosen, unearthed, xPaid, costCountersRemoved, costRollResult,
-                     costRollName, manaSpent, convoked, convokedObjects, spendMatchesPrintedCost, spentFrom,
-                     altCostPaid, altCostKind, cleaveCast, timesKicked, timesReplicated, timesCostRepeated,
-                     optionalCostPaid, bargained, teamwork, giftPromisedTo, rolledResults, storedDice,
-                     randomChoiceOffers, vanishedTargets, vanishedFacts, buybackPaid, castAs_, mayFlashSacrificed,
-                     paidSacrificed, paidDiscarded, combatBlockSnapshot, paidExiled, paidRevealed, devoured,
-                     paidReturned, paidTapped, paidTappedObjects, paidSacrificedObjects, paidDiscardedObjects,
-                     paidExiledObjects, loyaltyPaidEpoch, loyaltyPaidCount, activationEpoch, activationCounts,
-                     gameActivationCounts, activationCountedEpoch, activationCounted, activationCountedEffectKey,
-                     resolving, phasedOut, phasedOutIndirectly, phasedOutHeld, doesntUntapOnce, exerted, returnAtUntap,
-                     renowned, enterHaste, tributePaid, tributeDeclined, saddledEpoch, saddlerEpoch, saddledMountIds,
-                     crewedEpoch, pendingCrewCount, suspected, prepared, solved, plotted, harnessed, unlockedDoors,
-                     zoneChanges, timestamp, stackStamp, defaultControllerId, exhausted, exhaustKey,
-                     exhaustSourceZoneChanges, offeredSourceZoneChanges, offeredSourceOnBattlefield,
-                     offeredSourceSerial, offeredChosenNumber, offeredSourceFacts, mayLookFaceDownPlayers] = x;
-    }(s);
-};
+concept HasAllCardRulesStatePolicyFields =
+    requires(const T &s) { [](const T &x) { const auto &[CARD_RULES_STATE_POLICY_FIELDS] = x; }(s); };
 
 static_assert(HasAllCardRulesStatePolicyFields<CardRulesState>,
               "CardRulesState gained or lost a field: classify it in resetPermanent, clearCastPayment, "
@@ -687,16 +698,22 @@ struct CardRulesStatePolicy
 };
 
 template <class Tuple> constexpr std::size_t policySize = std::tuple_size_v<std::remove_cvref_t<Tuple>>;
-using PolicyCheck = std::bool_constant<
-    policySize<decltype(CardRulesStatePolicy::permanentAnnotations(std::declval<const CardRulesState &>()))> == 12 &&
-    policySize<decltype(CardRulesStatePolicy::permanentCleared(std::declval<const CardRulesState &>()))> == 65 &&
-    policySize<decltype(CardRulesStatePolicy::lastKnownInfo(std::declval<const CardRulesState &>()))> == 7 &&
-    policySize<decltype(CardRulesStatePolicy::castPayment(std::declval<const CardRulesState &>()))> == 32 &&
-    policySize<decltype(CardRulesStatePolicy::castChoices(std::declval<const CardRulesState &>()))> == 8 &&
-    policySize<decltype(CardRulesStatePolicy::zoneChange(std::declval<const CardRulesState &>()))> == 32 &&
-    policySize<decltype(CardRulesStatePolicy::enterBattlefield(std::declval<const CardRulesState &>()))> == 5 &&
-    policySize<decltype(CardRulesStatePolicy::keptOrTransient(std::declval<const CardRulesState &>()))> == 5>;
-static_assert(PolicyCheck::value, "CardRulesState lifecycle policy group count changed");
+constexpr std::size_t kCardRulesStateFieldCount =
+    countCsvFields(CARD_RULES_STATE_STRINGIFY(CARD_RULES_STATE_POLICY_FIELDS));
+constexpr std::size_t kCardRulesStatePolicyBucketSum =
+    policySize<decltype(CardRulesStatePolicy::permanentAnnotations(std::declval<const CardRulesState &>()))> +
+    policySize<decltype(CardRulesStatePolicy::permanentCleared(std::declval<const CardRulesState &>()))> +
+    policySize<decltype(CardRulesStatePolicy::lastKnownInfo(std::declval<const CardRulesState &>()))> +
+    policySize<decltype(CardRulesStatePolicy::castPayment(std::declval<const CardRulesState &>()))> +
+    policySize<decltype(CardRulesStatePolicy::castChoices(std::declval<const CardRulesState &>()))> +
+    policySize<decltype(CardRulesStatePolicy::zoneChange(std::declval<const CardRulesState &>()))> +
+    policySize<decltype(CardRulesStatePolicy::enterBattlefield(std::declval<const CardRulesState &>()))> +
+    policySize<decltype(CardRulesStatePolicy::keptOrTransient(std::declval<const CardRulesState &>()))>;
+static_assert(kCardRulesStatePolicyBucketSum == kCardRulesStateFieldCount,
+              "CardRulesState lifecycle policy buckets must cover every field");
+#undef CARD_RULES_STATE_STRINGIFY
+#undef CARD_RULES_STATE_STRINGIFY_IMPL
+#undef CARD_RULES_STATE_POLICY_FIELDS
 } // namespace
 
 QString CardRulesState::chosenSummary() const
