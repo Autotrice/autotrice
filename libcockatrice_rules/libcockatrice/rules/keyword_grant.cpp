@@ -12,7 +12,6 @@
 #include "mana_ability.h"
 #include "player_spec.h"
 #include "protection_spec.h"
-#include "refusal_reason.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -548,14 +547,13 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         result.unsupported.append(spec.unsupported);
     }
 
-    QString selector = continuousAffectedSelector(ability, result.unsupported);
     // A characteristic-defining line has no Affected$: it defines the permanent itself, as PtStatic
     // reads it. The keyword beside it is the permanent's own too.
-    if (ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True") &&
-        !ability.has(QStringLiteral("Affected")) && !ability.has(QStringLiteral("AffectedDefined"))) {
-        settle(result.unsupported, RefusalReason::fromLegacy(QStringLiteral("affected:missing")));
-        selector = QStringLiteral("Card.Self");
-    }
+    const bool characteristicSelf =
+        ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True") &&
+        !ability.has(QStringLiteral("Affected")) && !ability.has(QStringLiteral("AffectedDefined"));
+    QString selector =
+        characteristicSelf ? QStringLiteral("Card.Self") : continuousAffectedSelector(ability, result.unsupported);
     // In `Affected$ You,Creature.YouCtrl | AddKeyword$ Hexproof` the `You` part is the
     // controller's keyword (PlayerKeywordStatic, read where a player is targeted); only the rest names permanents.
     if (!selector.isEmpty() && !ability.has(QStringLiteral("AffectedDefined")) && selector.contains(QLatin1Char(',')) &&

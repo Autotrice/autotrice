@@ -808,6 +808,33 @@ TEST(TriggerModeTable, ScryLandPlayedAndCounterAddedOnceReadTheirParameters)
         specOf("Mode$ CounterAddedOnce | ValidCard$ Card | ValidSource$ Card | Execute$ X").unsupported.isEmpty());
 }
 
+TEST(TriggerModeTable, CounterRemovedTriggerZonesOnlyAcceptBattlefieldAndExile)
+{
+    for (const QString &mode : {QStringLiteral("CounterRemoved"), QStringLiteral("CounterRemovedOnce")}) {
+        const QString reason = QStringLiteral("trigger-param:") + mode + QStringLiteral(".TriggerZones");
+        const QString base = QStringLiteral("Mode$ ") + mode + QStringLiteral(" | ValidCard$ Card.Self");
+        const TriggerSpec omitted = specOf(base + QStringLiteral(" | Execute$ X"));
+        EXPECT_TRUE(omitted.supported()) << mode.toStdString();
+        EXPECT_TRUE(omitted.unsupported.isEmpty()) << omitted.unsupported.join(",").toStdString();
+        for (const QString &zones :
+             {QStringLiteral("Battlefield"), QStringLiteral("Exile"), QStringLiteral("Battlefield,Exile")}) {
+            const TriggerSpec ok =
+                specOf(base + QStringLiteral(" | TriggerZones$ ") + zones + QStringLiteral(" | Execute$ X"));
+            EXPECT_TRUE(ok.supported()) << mode.toStdString() << " " << zones.toStdString();
+            EXPECT_TRUE(ok.unsupported.isEmpty()) << ok.unsupported.join(",").toStdString();
+        }
+        for (const QString &zones :
+             {QStringLiteral("Graveyard"), QStringLiteral("Command"), QStringLiteral("Hand"), QStringLiteral("Library"),
+              QStringLiteral("Stack"), QStringLiteral("Battlefield,Graveyard"), QStringLiteral("Ante")}) {
+            const TriggerSpec bad =
+                specOf(base + QStringLiteral(" | TriggerZones$ ") + zones + QStringLiteral(" | Execute$ X"));
+            EXPECT_FALSE(bad.supported()) << mode.toStdString() << " " << zones.toStdString();
+            EXPECT_EQ(bad.unsupported.count(reason), 1)
+                << mode.toStdString() << " " << zones.toStdString() << ": " << bad.unsupported.join(",").toStdString();
+        }
+    }
+}
+
 TEST(TriggerModeTable, BecomesTargetValiantTrueIsOncePerTurnOtherValuesStayManual)
 {
     const TriggerSpec valiant =

@@ -5,7 +5,7 @@
 #include "../server_cardzone.h"
 #include "guarded_effect.h"
 
-#include <libcockatrice/rules/link_specs/entering_amount_link_spec.h>
+#include <libcockatrice/rules/effects/entering_amount_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace guardedeffect
@@ -24,9 +24,10 @@ inline AmountReader afterEnteringReader(const QList<rules::ScriptAbility> &links
 {
     const QMap<QString, QString> svars = planning.svars ? *planning.svars : QMap<QString, QString>();
     const rules::ScriptAbility &link = links.at(index);
-    const QString text = svars.value(rules::EnteringAmountLinkSpec(link).named(key).trimmed(),
-                                     rules::EnteringAmountLinkSpec(link).named(key).trimmed());
-    if (!readsPowerOrToughness(rules::EnteringAmountLinkSpec(link).named(key), svars)) {
+    const auto spec = rules::EnteringAmountSpec::cached(link);
+    const QString keyRaw = spec->value(key);
+    const QString text = svars.value(keyRaw.trimmed(), keyRaw.trimmed());
+    if (!readsPowerOrToughness(keyRaw, svars)) {
         return {};
     }
     QList<const Server_Card *> read;

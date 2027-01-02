@@ -1,9 +1,99 @@
 // The typed read side of a link: each accessor reads its own key, and an absent key reads as its default.
+// Also covers the parsed, typed, cached per-API `*Spec` structs replacing pass-through `link_specs/*` views.
+#include <QByteArray>
+#include <array>
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/effects/add_phase_spec.h>
+#include <libcockatrice/rules/effects/airbend_spec.h>
+#include <libcockatrice/rules/effects/alter_attribute_spec.h>
+#include <libcockatrice/rules/effects/animate_effect_spec.h>
+#include <libcockatrice/rules/effects/attach_effect_spec.h>
+#include <libcockatrice/rules/effects/balance_spec.h>
+#include <libcockatrice/rules/effects/bid_life_spec.h>
+#include <libcockatrice/rules/effects/cant_target_line_spec.h>
+#include <libcockatrice/rules/effects/change_speed_spec.h>
+#include <libcockatrice/rules/effects/change_text_spec.h>
+#include <libcockatrice/rules/effects/control_player_spec.h>
+#include <libcockatrice/rules/effects/control_statics_spec.h>
+#include <libcockatrice/rules/effects/counter_pick_spec.h>
+#include <libcockatrice/rules/effects/counter_spell_spec.h>
+#include <libcockatrice/rules/effects/creature_damage_spec.h>
+#include <libcockatrice/rules/effects/day_time_spec.h>
+#include <libcockatrice/rules/effects/deal_damage_spec.h>
+#include <libcockatrice/rules/effects/debuff_spec.h>
+#include <libcockatrice/rules/effects/defined_choosers_spec.h>
+#include <libcockatrice/rules/effects/defined_resolver_spec.h>
+#include <libcockatrice/rules/effects/designation_spec.h>
+#include <libcockatrice/rules/effects/detain_spec.h>
+#include <libcockatrice/rules/effects/dice_params_spec.h>
+#include <libcockatrice/rules/effects/dig_until_spec.h>
+#include <libcockatrice/rules/effects/discard_sacrifice_spec.h>
+#include <libcockatrice/rules/effects/discover_spec.h>
+#include <libcockatrice/rules/effects/draw_spec.h>
+#include <libcockatrice/rules/effects/each_damage_spec.h>
+#include <libcockatrice/rules/effects/effect_statics_spec.h>
+#include <libcockatrice/rules/effects/entering_amount_spec.h>
+#include <libcockatrice/rules/effects/eval_cache_spec.h>
+#include <libcockatrice/rules/effects/exchange_text_box_spec.h>
+#include <libcockatrice/rules/effects/explore_spec.h>
+#include <libcockatrice/rules/effects/extra_turn_spec.h>
+#include <libcockatrice/rules/effects/fixed_tokens_spec.h>
+#include <libcockatrice/rules/effects/granted_abilities_spec.h>
+#include <libcockatrice/rules/effects/immediate_trigger_spec.h>
+#include <libcockatrice/rules/effects/late_repeat_spec.h>
+#include <libcockatrice/rules/effects/library_search_spec.h>
+#include <libcockatrice/rules/effects/link_condition_gate_spec.h>
+#include <libcockatrice/rules/effects/lost_abilities_spec.h>
+#include <libcockatrice/rules/effects/make_card_spec.h>
+#include <libcockatrice/rules/effects/manifest_spec.h>
+#include <libcockatrice/rules/effects/mill_spec.h>
+#include <libcockatrice/rules/effects/multiply_counter_spec.h>
+#include <libcockatrice/rules/effects/must_block_spec.h>
+#include <libcockatrice/rules/effects/offer_lifecycle_spec.h>
+#include <libcockatrice/rules/effects/peek_reveal_spec.h>
+#include <libcockatrice/rules/effects/play_permissions_spec.h>
+#include <libcockatrice/rules/effects/play_spec.h>
+#include <libcockatrice/rules/effects/player_line_spec.h>
+#include <libcockatrice/rules/effects/prevent_damage_spec.h>
+#include <libcockatrice/rules/effects/proliferate_spec.h>
+#include <libcockatrice/rules/effects/protection_all_spec.h>
+#include <libcockatrice/rules/effects/protection_effect_spec.h>
+#include <libcockatrice/rules/effects/pump_spec.h>
+#include <libcockatrice/rules/effects/put_sticker_spec.h>
+#include <libcockatrice/rules/effects/regenerate_spec.h>
+#include <libcockatrice/rules/effects/remove_from_combat_spec.h>
+#include <libcockatrice/rules/effects/restart_game_spec.h>
+#include <libcockatrice/rules/effects/reveal_look_spec.h>
+#include <libcockatrice/rules/effects/ring_tempts_spec.h>
+#include <libcockatrice/rules/effects/ripple_spec.h>
+#include <libcockatrice/rules/effects/rules_capabilities_spec.h>
+#include <libcockatrice/rules/effects/secret_number_spec.h>
+#include <libcockatrice/rules/effects/seek_spec.h>
+#include <libcockatrice/rules/effects/set_state_handler_spec.h>
+#include <libcockatrice/rules/effects/soulbond_spec.h>
+#include <libcockatrice/rules/effects/tap_untap_all_spec.h>
+#include <libcockatrice/rules/effects/target_only_spec.h>
+#include <libcockatrice/rules/effects/time_travel_spec.h>
+#include <libcockatrice/rules/effects/token_arm_spec.h>
+#include <libcockatrice/rules/effects/vote_done_spec.h>
+#include <libcockatrice/rules/effects/vote_spec.h>
+#include <libcockatrice/rules/effects/zone_all_spec.h>
 #include <libcockatrice/rules/link_specs/goad_link_spec.h>
 #include <libcockatrice/rules/link_specs/zone_link_spec.h>
+#include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
+
+namespace
+{
+bool isSupportedSpell(const QString &abilityLine, const QString &extra = {})
+{
+    const QString text =
+        QStringLiteral("Name:Test\nManaCost:U\nTypes:Instant\nA:SP$ ") + abilityLine + QLatin1Char('\n') + extra;
+    const FaceSupport support = checkSupport(CardScript::parse(text).faces.first());
+    return support.abilities.size() == 1 && support.abilities.first().supported;
+}
+} // namespace
 
 TEST(LinkSpec, AbsentKeysReadAsDefaults)
 {
@@ -33,4 +123,808 @@ TEST(LinkSpec, IsAViewOfTheLink)
     EXPECT_EQ(spec.origin(), "Hand");
     link = ScriptAbility::parse(QStringLiteral("DB$ ChangeZone | Origin$ Library"));
     EXPECT_EQ(spec.origin(), "Library");
+}
+
+TEST(TypedLinkSpecs, RippleSpecParsesCachesAndMatchesSupport)
+{
+    const ScriptAbility valid = ScriptAbility::parse(QStringLiteral("DB$ Ripple | Amount$  4 "));
+    const auto spec = RippleSpec::cached(valid);
+    EXPECT_TRUE(spec->validAmount);
+    EXPECT_EQ(spec->amount, 4);
+    EXPECT_EQ(spec.get(), RippleSpec::cached(valid).get());
+    EXPECT_TRUE(isSupportedSpell(QStringLiteral("Ripple | Amount$ 4")));
+
+    ScriptAbility mutableLink = ScriptAbility::parse(QStringLiteral("DB$ Ripple | Amount$ 0"));
+    const auto zero = RippleSpec::cached(mutableLink);
+    EXPECT_FALSE(zero->validAmount);
+    EXPECT_FALSE(isSupportedSpell(QStringLiteral("Ripple | Amount$ 0")));
+
+    // In-place edit invalidates cache lookup instead of returning the old parse.
+    mutableLink.params[0].second = QStringLiteral("2");
+    const auto updated = RippleSpec::cached(mutableLink);
+    EXPECT_NE(zero.get(), updated.get());
+    EXPECT_TRUE(updated->validAmount);
+    EXPECT_EQ(updated->amount, 2);
+
+    // Evicting more than kSlots entries keeps earlier shared_ptr specs valid.
+    for (int i = 1; i <= 12; ++i) {
+        const auto other =
+            RippleSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Ripple | Amount$ %1").arg(i + 10)));
+        EXPECT_TRUE(other->validAmount);
+    }
+    EXPECT_EQ(spec->amount, 4);
+    EXPECT_TRUE(spec->validAmount);
+}
+
+TEST(TypedLinkSpecs, SoulbondAndDayTimeSpecs)
+{
+    EXPECT_EQ(SoulbondSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Soulbond | Pair$ Pick")))->pair,
+              SoulbondSpec::Pair::Pick);
+    EXPECT_EQ(SoulbondSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Soulbond | Pair$ Entering")))->pair,
+              SoulbondSpec::Pair::Entering);
+    EXPECT_FALSE(
+        SoulbondSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Soulbond | Pair$ Other")))->isValidPair());
+    EXPECT_TRUE(isSupportedSpell(QStringLiteral("Soulbond | Pair$ Pick")));
+    EXPECT_FALSE(isSupportedSpell(QStringLiteral("Soulbond | Pair$ Other")));
+
+    EXPECT_EQ(DayTimeSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ DayTime | Value$ Day")))->value,
+              DayTimeSpec::Value::Day);
+    EXPECT_EQ(DayTimeSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ DayTime | Value$ Night")))->value,
+              DayTimeSpec::Value::Night);
+    EXPECT_EQ(DayTimeSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ DayTime | Value$ Switch")))->value,
+              DayTimeSpec::Value::Switch);
+    const auto badDay = DayTimeSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ DayTime | Value$ Dusk")));
+    EXPECT_FALSE(badDay->isValidValue());
+    EXPECT_EQ(badDay->rawValue, "Dusk");
+    EXPECT_TRUE(isSupportedSpell(QStringLiteral("DayTime | Value$ Switch")));
+    EXPECT_FALSE(isSupportedSpell(QStringLiteral("DayTime | Value$ Dusk")));
+}
+
+TEST(TypedLinkSpecs, ExchangeTextBoxAndTimeTravelAndDetainSpecs)
+{
+    const auto exchange = ExchangeTextBoxSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ ExchangeTextBox | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | Duration$ AsLongAsInPlay")));
+    EXPECT_FALSE(exchange->hasDefined);
+    EXPECT_TRUE(exchange->targetsTwoCreatures);
+    EXPECT_TRUE(exchange->validCount);
+    EXPECT_EQ(exchange->duration, ExchangeTextBoxSpec::Duration::AsLongAsInPlay);
+    EXPECT_TRUE(isSupportedSpell(QStringLiteral(
+        "ExchangeTextBox | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | Duration$ AsLongAsInPlay")));
+
+    const auto badExchange = ExchangeTextBoxSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ ExchangeTextBox | Defined$ Self | ValidTgts$ Creature | Duration$ Permanent")));
+    EXPECT_TRUE(badExchange->hasDefined);
+    EXPECT_FALSE(badExchange->validCount);
+    EXPECT_EQ(badExchange->duration, ExchangeTextBoxSpec::Duration::Invalid);
+    EXPECT_FALSE(isSupportedSpell(
+        QStringLiteral("ExchangeTextBox | Defined$ Self | ValidTgts$ Creature | Duration$ Permanent")));
+
+    EXPECT_EQ(TimeTravelSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ TimeTravel")))->passes, 1);
+    EXPECT_EQ(TimeTravelSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ TimeTravel | Amount$ 10")))->passes,
+              TimeTravelSpec::kMaxPasses);
+    const auto badTimeTravel =
+        TimeTravelSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ TimeTravel | Amount$ 11")));
+    EXPECT_FALSE(badTimeTravel->validAmount);
+    EXPECT_EQ(badTimeTravel->amountRaw, "11");
+    EXPECT_TRUE(isSupportedSpell(QStringLiteral("TimeTravel | Amount$ 3")));
+    EXPECT_FALSE(isSupportedSpell(QStringLiteral("TimeTravel | Amount$ 11")));
+
+    const auto detainSelf = DetainSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Detain")));
+    EXPECT_FALSE(detainSelf->hasValidTgts);
+    EXPECT_EQ(detainSelf->defined.kind, DefinedSpec::Self);
+    const auto detainPlayer =
+        DetainSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Detain | ValidTgts$ Player")));
+    EXPECT_TRUE(detainPlayer->hasValidTgts);
+    EXPECT_NE(detainPlayer->validTgts.players, TargetSpec::None);
+    EXPECT_FALSE(isSupportedSpell(QStringLiteral("Detain | ValidTgts$ Player")));
+}
+
+TEST(TypedLinkSpecs, ProliferateBalanceDiscoverExploreWithSVarCaching)
+{
+    const ScriptAbility proliferateLink = ScriptAbility::parse(QStringLiteral("DB$ Proliferate | Amount$ X"));
+    QMap<QString, QString> svars;
+    const auto missing = ProliferateSpec::cached(proliferateLink, &svars);
+    EXPECT_FALSE(missing->amountKnown);
+    svars.insert(QStringLiteral("X"), QStringLiteral("Count$Valid Creature.YouCtrl"));
+    const auto resolved = ProliferateSpec::cached(proliferateLink, &svars);
+    EXPECT_NE(missing.get(), resolved.get());
+    EXPECT_TRUE(resolved->amountKnown);
+    EXPECT_TRUE(isSupportedSpell(QStringLiteral("Proliferate | Amount$ X"),
+                                 QStringLiteral("SVar:X:Count$Valid Creature.YouCtrl\n")));
+
+    const auto balanceHand = BalanceSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Balance | Zone$ Hand")));
+    EXPECT_TRUE(balanceHand->hasZone);
+    EXPECT_EQ(balanceHand->zone, BalanceSpec::Zone::Hand);
+    EXPECT_TRUE(isSupportedSpell(QStringLiteral("Balance | Zone$ Hand")));
+    EXPECT_FALSE(isSupportedSpell(QStringLiteral("Balance | Zone$ Hand | Valid$ Creature")));
+    const auto balanceBadZone =
+        BalanceSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Balance | Zone$ Graveyard")));
+    EXPECT_EQ(balanceBadZone->zone, BalanceSpec::Zone::Invalid);
+    EXPECT_FALSE(isSupportedSpell(QStringLiteral("Balance | Zone$ Graveyard")));
+
+    const auto discoverDefault = DiscoverSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Discover | Num$ 4")));
+    EXPECT_TRUE(discoverDefault->definedIsYou);
+    EXPECT_TRUE(discoverDefault->definedIsSinglePlayer);
+    EXPECT_TRUE(discoverDefault->hasNum);
+    EXPECT_EQ(discoverDefault->fixedNum, 4);
+    EXPECT_TRUE(discoverDefault->numKnown);
+    EXPECT_TRUE(isSupportedSpell(QStringLiteral("Discover | Num$ 4 | RememberDiscovered$ True")));
+    const auto discoverBad = DiscoverSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ Discover | Num$ -1 | Defined$ Opponent | RememberDiscovered$ False")));
+    EXPECT_FALSE(discoverBad->numKnown);
+    EXPECT_FALSE(discoverBad->definedIsSinglePlayer);
+    EXPECT_EQ(discoverBad->rememberDiscovered, ScriptAbility::FlagState::Other);
+    EXPECT_FALSE(
+        isSupportedSpell(QStringLiteral("Discover | Num$ -1 | Defined$ Opponent | RememberDiscovered$ False")));
+
+    const auto exploreDefault = ExploreSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Explore | Num$ 2")));
+    EXPECT_EQ(exploreDefault->defined.kind, DefinedSpec::Self);
+    EXPECT_EQ(exploreDefault->fixedNum, 2);
+    EXPECT_TRUE(exploreDefault->numKnown);
+    EXPECT_TRUE(isSupportedSpell(QStringLiteral("Explore | Num$ 2")));
+    EXPECT_FALSE(isSupportedSpell(QStringLiteral("Explore | Num$ 0")));
+}
+
+TEST(TypedLinkSpecs, PutStickerVoteDoneTapUntapAllAirbendMultiplyCounterSpecs)
+{
+    const auto sticker = PutStickerSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ PutSticker | Defined$ Self | Kind$ Ability | Optional$ True")));
+    EXPECT_TRUE(sticker->definedIsSelf);
+    EXPECT_EQ(sticker->kind, PutStickerSpec::Kind::Ability);
+    EXPECT_EQ(PutStickerSpec::kindName(sticker->kind), QLatin1String("Ability"));
+    EXPECT_TRUE(sticker->isOptional());
+    EXPECT_TRUE(isSupportedSpell(QStringLiteral("PutSticker | Defined$ Self | Kind$ Ability | Optional$ True")));
+    EXPECT_FALSE(isSupportedSpell(QStringLiteral("PutSticker | Defined$ Self | Kind$ Bogus")));
+
+    const QString encoded = QString::fromLatin1(QByteArray("Alice: Time").toBase64());
+    const auto vote = VoteDoneSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ VoteDone | VoteReveal$ %1 | VoteResults$ 1=time,2=money").arg(encoded)));
+    EXPECT_EQ(vote->revealEntries, QStringList{QStringLiteral("Alice: Time")});
+    EXPECT_TRUE(vote->resultsValid);
+    ASSERT_EQ(vote->results.size(), 2);
+    EXPECT_EQ(vote->results[0].voterId, 1);
+    EXPECT_EQ(vote->results[0].key, "time");
+    EXPECT_EQ(vote->results[1].voterId, 2);
+    EXPECT_EQ(vote->results[1].key, "money");
+    const auto badVote =
+        VoteDoneSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ VoteDone | VoteResults$ notanumber=time")));
+    EXPECT_FALSE(badVote->resultsValid);
+    EXPECT_TRUE(badVote->results.isEmpty());
+
+    const ScriptAbility tapLink =
+        ScriptAbility::parse(QStringLiteral("DB$ TaporUntapAll | ValidCards$ Creature | Defined$ You"));
+    const auto tapCheck = TapUntapAllSpec::cached(tapLink, nullptr, false);
+    const auto tapServer = TapUntapAllSpec::cached(tapLink, nullptr, true);
+    EXPECT_NE(tapCheck.get(), tapServer.get());
+    EXPECT_EQ(tapCheck->kind, TapUntapAllSpec::Kind::TapOrUntapAll);
+    EXPECT_TRUE(tapCheck->isTapOrUntapAll());
+    EXPECT_TRUE(tapCheck->hasDefined);
+    EXPECT_EQ(tapCheck->defined, "You");
+    EXPECT_TRUE(isSupportedSpell(QStringLiteral("TapAll | ValidCards$ Creature | RememberTapped$ True")));
+    EXPECT_FALSE(isSupportedSpell(QStringLiteral("UntapAll | ValidCards$ Creature | RememberTapped$ True")));
+
+    const auto airbend = AirbendSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ Airbend | ValidTgts$ Creature | TgtZone$ Battlefield,Stack,")));
+    EXPECT_EQ(airbend->exileOrigin(), "Battlefield,Stack");
+    ASSERT_EQ(airbend->invalidTgtZones.size(), 1);
+    EXPECT_EQ(airbend->invalidTgtZones.first(), "");
+    EXPECT_EQ(airbend->defined.kind, DefinedSpec::Self);
+    EXPECT_EQ(
+        AirbendSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Airbend | ValidTgts$ Creature")))->exileOrigin(),
+        "Battlefield");
+
+    const auto multDefault = MultiplyCounterSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ MultiplyCounter")));
+    EXPECT_EQ(multDefault->multiplier, 2);
+    EXPECT_TRUE(multDefault->validMultiplier);
+    EXPECT_EQ(multDefault->defined.kind, DefinedSpec::Self);
+    const auto multBad = MultiplyCounterSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ MultiplyCounter | Multiplier$ 0 | CounterType$ Any")));
+    EXPECT_FALSE(multBad->validMultiplier);
+    EXPECT_FALSE(multBad->validCounterType);
+    EXPECT_FALSE(isSupportedSpell(QStringLiteral("MultiplyCounter | Multiplier$ 0 | CounterType$ Any")));
+}
+
+TEST(TypedLinkSpecs, RestartGameRegenerateChangeTextMustBlockAndProtectionSpecs)
+{
+    QMap<QString, QString> restartSvars;
+    restartSvars.insert(QStringLiteral("DBReturn"),
+                        QStringLiteral("DB$ ChangeZoneAll | ChangeType$ Permanent.nonAura+ExiledWithSource | "
+                                       "Origin$ Exile | Destination$ Battlefield | GainControl$ True"));
+    const ScriptAbility restartLink = ScriptAbility::parse(
+        QStringLiteral("DB$ RestartGame | RestrictFromZone$ Exile | "
+                       "RestrictFromValid$ Card.!ExiledWithSource,Spell,Card.Aura | SubAbility$ DBReturn"));
+    const auto restart = RestartGameSpec::cached(restartLink, &restartSvars);
+    EXPECT_TRUE(restart->subAbilityIsKeptReturn);
+    EXPECT_EQ(restart.get(), RestartGameSpec::cached(restartLink, &restartSvars).get());
+    EXPECT_TRUE(isSupportedSpell(
+        QStringLiteral("RestartGame | RestrictFromZone$ Exile | "
+                       "RestrictFromValid$ Card.!ExiledWithSource,Spell,Card.Aura | SubAbility$ DBReturn"),
+        QStringLiteral("SVar:DBReturn:DB$ ChangeZoneAll | ChangeType$ Permanent.nonAura+ExiledWithSource | "
+                       "Origin$ Exile | Destination$ Battlefield | GainControl$ True\n")));
+    QMap<QString, QString> emptySvars;
+    EXPECT_NE(restart.get(), RestartGameSpec::cached(restartLink, &emptySvars).get());
+    EXPECT_FALSE(RestartGameSpec::cached(restartLink, &emptySvars)->subAbilityIsKeptReturn);
+
+    const auto regen = RegenerateSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ Regenerate | Defined$ Self | RegenerationAbility$ DBRegen")));
+    EXPECT_TRUE(regen->definedIsSelf());
+    EXPECT_TRUE(regen->hasRegenerationAbility);
+    EXPECT_EQ(regen->regenerationAbility, "DBRegen");
+    EXPECT_FALSE(regen->hasRememberObjects);
+
+    const auto textColor = ChangeTextSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ ChangeText | ValidTgts$ Permanent | ChangeColorWord$ Choose Choose")));
+    EXPECT_TRUE(textColor->colorWordOk);
+    EXPECT_TRUE(textColor->validDuration);
+    EXPECT_TRUE(isSupportedSpell(QStringLiteral("ChangeText | ValidTgts$ Permanent | ChangeColorWord$ Choose Choose")));
+    const auto textFixed = ChangeTextSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ ChangeText | ValidTgts$ Permanent | ChangeTypeWord$ Zombie Vampire")));
+    // Drift preserved: support requires Choose* words while handler accepts fixed words.
+    EXPECT_FALSE(textFixed->typeWordOk);
+    EXPECT_EQ(textFixed->scriptWords(), (QStringList{QStringLiteral("Zombie"), QStringLiteral("Vampire")}));
+    EXPECT_FALSE(
+        isSupportedSpell(QStringLiteral("ChangeText | ValidTgts$ Permanent | ChangeTypeWord$ Zombie Vampire")));
+
+    const auto mustBlock = MustBlockSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ MustBlock | Choices$ Creature.DefenderCtrl | "
+                                            "Chooser$ TriggeredDefendingPlayer | BlockAllDefined$ true | "
+                                            "Duration$ UntilEndOfCombat")));
+    EXPECT_TRUE(mustBlock->hasChoices);
+    EXPECT_TRUE(mustBlock->chooserIsDefending);
+    EXPECT_TRUE(mustBlock->blockAllDefined);
+    EXPECT_TRUE(mustBlock->untilEndOfCombat);
+
+    ScriptAbility protAllLink =
+        ScriptAbility::parse(QStringLiteral("DB$ ProtectionAll | ValidCards$ Creature.YouCtrl | Gains$ blue, green"));
+    protAllLink.params[0].second = QStringLiteral(" Creature.YouCtrl ");
+    const auto protAll = ProtectionAllSpec::cached(protAllLink);
+    EXPECT_EQ(protAll->validCards, " Creature.YouCtrl ");
+    EXPECT_EQ(protAll->gainsKind, ProtectionAllSpec::GainsKind::Fixed);
+    EXPECT_EQ(protAll->fixedColors, (QStringList{QStringLiteral("blue"), QStringLiteral("green")}));
+    EXPECT_TRUE(isSupportedSpell(QStringLiteral("ProtectionAll | ValidCards$ Creature.YouCtrl | Gains$ blue,green")));
+
+    const auto prot = ProtectionEffectSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Protection | ValidTgts$ Creature | Gains$ Choice | Choices$ AnyColor | "
+                       "Choser$ Controller | Duration$ Permanent")));
+    EXPECT_EQ(prot->gainsKind, ProtectionEffectSpec::GainsKind::Choice);
+    EXPECT_TRUE(prot->choicesValid);
+    EXPECT_TRUE(prot->choserIsController);
+    EXPECT_TRUE(prot->isPermanent);
+    EXPECT_TRUE(isSupportedSpell(
+        QStringLiteral("Protection | ValidTgts$ Creature | Gains$ Choice | Choices$ AnyColor | Duration$ Permanent")));
+}
+
+TEST(TypedLinkSpecs, TargetOnlyEachDamagePeekRevealSeekAndDebuffSpecs)
+{
+    const auto targetOnly = TargetOnlySpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ TargetOnly | ValidTgts$ Creature | ImprintCards$ TargetedSource | "
+                                            "RememberTargets$ True | staticAbilities$ S1, S2")));
+    EXPECT_TRUE(targetOnly->hasValidTgts);
+    EXPECT_FALSE(targetOnly->targetsAnyPlayer);
+    EXPECT_EQ(targetOnly->imprintCards, "TargetedSource");
+    EXPECT_EQ(targetOnly->staticAbilityNames, (QStringList{QStringLiteral("S1"), QStringLiteral("S2")}));
+    EXPECT_EQ(targetOnly->staticAbilityRawCount, 2);
+
+    const auto eachDmg = EachDamageSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ EachDamage | ValidCards$ Creature.YouCtrl | EachToItself$ False | "
+                                            "NumDmg$ Count$CardPower")));
+    // Drift preserved: handler checks key presence while checkEachDamage enforces exact "True".
+    EXPECT_TRUE(eachDmg->hasEachToItself);
+    EXPECT_EQ(eachDmg->eachToItselfRaw, "False");
+    EXPECT_TRUE(eachDmg->numDmgSupported);
+    EXPECT_FALSE(isSupportedSpell(
+        QStringLiteral("EachDamage | ValidCards$ Creature.YouCtrl | EachToItself$ False | NumDmg$ Count$CardPower")));
+
+    QMap<QString, QString> peekSvars;
+    peekSvars.insert(QStringLiteral("X"), QStringLiteral("Count$Valid Creature.YouCtrl"));
+    const auto peek = PeekRevealSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ PeekAndReveal | PeekAmount$ X | NoPeek$ True | RevealOptional$ True")),
+        &peekSvars);
+    EXPECT_TRUE(peek->peekAmountComputedOk);
+    EXPECT_TRUE(peek->noPeekFlag);
+    EXPECT_TRUE(peek->revealOptionalFlag);
+    EXPECT_TRUE(isSupportedSpell(QStringLiteral("PeekAndReveal | PeekAmount$ X | NoPeek$ True | RevealOptional$ True"),
+                                 QStringLiteral("SVar:X:Count$Valid Creature.YouCtrl\n")));
+
+    QMap<QString, QString> seekSvars;
+    seekSvars.insert(QStringLiteral("X"), QStringLiteral("Count$Valid Land.YouCtrl"));
+    const auto seek = SeekSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ Seek | Num$ X | Types$ Land, Creature | RememberFound$ True")),
+        &seekSvars);
+    EXPECT_TRUE(seek->numSupported);
+    EXPECT_EQ(seek->typesList, (QStringList{QStringLiteral("Land"), QStringLiteral("Creature")}));
+    EXPECT_TRUE(seek->rememberFound);
+    EXPECT_TRUE(isSupportedSpell(QStringLiteral("Seek | Num$ X | Types$ Land,Creature | RememberFound$ True"),
+                                 QStringLiteral("SVar:X:Count$Valid Land.YouCtrl\n")));
+
+    const auto debuff = DebuffSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ Debuff | ValidTgts$ Creature | Keywords$ Flying & Trample | "
+                                            "AllSuffixKeywords$ walk | Duration$ UntilYourNextTurn")));
+    EXPECT_EQ(debuff->keywords, (QStringList{QStringLiteral("Flying"), QStringLiteral("Trample"),
+                                             QStringLiteral("AllSuffixKeywords:walk")}));
+    EXPECT_TRUE(debuff->hasAnySuffixKeyword);
+    EXPECT_TRUE(debuff->untilYourNextTurn);
+    EXPECT_TRUE(debuff->validDuration);
+    EXPECT_TRUE(isSupportedSpell(
+        QStringLiteral("Debuff | ValidTgts$ Creature | Keywords$ Flying & Trample | AllSuffixKeywords$ walk | "
+                       "Duration$ UntilYourNextTurn")));
+}
+
+TEST(TypedLinkSpecs, AddPhaseExtraTurnPreventDamageCombatAndAlterAttributeSpecs)
+{
+    const auto phase = AddPhaseSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ AddPhase | ExtraPhase$ Combat | AfterPhase$ Main1 | ConditionPhases$ Main,Combat | "
+                       "ConditionPlayerTurn$ True")));
+    EXPECT_EQ(phase->extraPhase, 4);
+    EXPECT_EQ(phase->extraPhaseExit, 8);
+    EXPECT_EQ(phase->afterPhase, 3);
+    EXPECT_TRUE(phase->conditionPhasesValid);
+    EXPECT_EQ(phase->conditionPhases, (QList<int>{3, 9, 4}));
+    EXPECT_TRUE(isSupportedSpell(
+        QStringLiteral("AddPhase | ExtraPhase$ Combat | AfterPhase$ Main1 | ConditionPhases$ Main,Combat | "
+                       "ConditionPlayerTurn$ True")));
+
+    const auto skip = ExtraTurnSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ SkipPhase | ValidTgts$ Player | Phase$ BeginCombat | Start$ FromNext | "
+                       "Duration$ UntilTheEndOfTargetedNextTurn")));
+    EXPECT_TRUE(skip->phaseSkipValid);
+    EXPECT_EQ(skip->phaseSkipSpan, ExtraTurnSpec::SkipSpan::WholeNextTurn);
+    EXPECT_TRUE(
+        isSupportedSpell(QStringLiteral("SkipPhase | ValidTgts$ Player | Phase$ BeginCombat | Start$ FromNext | "
+                                        "Duration$ UntilTheEndOfTargetedNextTurn")));
+
+    const auto prevent = PreventDamageSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ PreventDamage | Random$ True | CardChoices$ Creature | PlayerChoices$ Opponent | "
+                       "Amount$ All")));
+    // Drift preserved: handler checks key presence of CardChoices$/PlayerChoices$ while support requires Player.
+    EXPECT_TRUE(prevent->amountIsAll);
+    EXPECT_TRUE(prevent->hasCardChoices);
+    EXPECT_TRUE(prevent->hasPlayerChoices);
+    EXPECT_EQ(prevent->playerChoices, "Opponent");
+    EXPECT_FALSE(isSupportedSpell(QStringLiteral(
+        "PreventDamage | Random$ True | CardChoices$ Creature | PlayerChoices$ Opponent | Amount$ All")));
+
+    const auto remove = RemoveFromCombatSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ RemoveFromCombat | ValidTgts$ Creature.attacking | "
+                       "UnblockCreaturesBlockedOnlyBy$ Targeted | RememberRemovedFromCombat$ True")));
+    EXPECT_EQ(remove->unblockCreaturesBlockedOnlyBy, "Targeted");
+    EXPECT_EQ(remove->rememberRemovedFromCombat, "True");
+    EXPECT_TRUE(isSupportedSpell(
+        QStringLiteral("RemoveFromCombat | ValidTgts$ Creature.attacking | UnblockCreaturesBlockedOnlyBy$ Targeted | "
+                       "RememberRemovedFromCombat$ True")));
+
+    const auto alter = AlterAttributeSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ AlterAttribute | ValidTgts$ Creature | Attributes$ Suspected | Activate$ false | "
+                       "RememberAltered$ True")));
+    EXPECT_EQ(alter->attributes, "Suspected");
+    EXPECT_TRUE(alter->activateFalse);
+    EXPECT_EQ(alter->rememberAltered, "True");
+    EXPECT_TRUE(isSupportedSpell(
+        QStringLiteral("AlterAttribute | ValidTgts$ Creature | Attributes$ Suspected | Activate$ false | "
+                       "RememberAltered$ True")));
+}
+
+TEST(TypedLinkSpecs, MakeCardChangeSpeedRingTemptsControlPlayerAndDigUntilSpecs)
+{
+    const auto make = MakeCardSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ MakeCard | Name$ Lightning Bolt | Zone$ Hand | Conjure$ True | Amount$ 2")));
+    EXPECT_EQ(make->name, "Lightning Bolt");
+    EXPECT_EQ(make->zone, "hand");
+    EXPECT_EQ(make->fixedAmount, 2);
+    EXPECT_TRUE(
+        isSupportedSpell(QStringLiteral("MakeCard | Name$ Lightning Bolt | Zone$ Hand | Conjure$ True | Amount$ 2")));
+    EXPECT_FALSE(
+        isSupportedSpell(QStringLiteral("MakeCard | Name$ Lightning Bolt | Zone$ Hand | Conjure$ True | Amount$ 21")));
+
+    const auto speed = ChangeSpeedSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ ChangeSpeed | Mode$ Increase | Defined$ You")));
+    EXPECT_EQ(speed->mode, ChangeSpeedSpec::Mode::Increase);
+    EXPECT_TRUE(speed->isValidMode());
+    EXPECT_TRUE(isSupportedSpell(QStringLiteral("ChangeSpeed | Mode$ Increase | Defined$ You")));
+    EXPECT_FALSE(isSupportedSpell(QStringLiteral("ChangeSpeed | Mode$ Double | Defined$ You")));
+
+    const auto ring = RingTemptsSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ RingTemptsYou | Defined$ You")));
+    EXPECT_EQ(ring->defined, "You");
+    EXPECT_TRUE(isSupportedSpell(QStringLiteral("RingTemptsYou | Defined$ You")));
+
+    const auto cp = ControlPlayerSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ ControlPlayer | ValidTgts$ Opponent | Combat$ True")));
+    EXPECT_EQ(cp->control.api, ControlSpec::Api::ControlPlayer);
+    EXPECT_TRUE(cp->combatOnly);
+    EXPECT_FALSE(cp->hasDefined);
+    EXPECT_FALSE(cp->hasController);
+
+    QMap<QString, QString> digSvars;
+    digSvars.insert(QStringLiteral("X"), QStringLiteral("Count$Valid Creature.YouCtrl"));
+    ScriptAbility digLink = ScriptAbility::parse(
+        QStringLiteral("DB$ DigUntil | Valid$ Land | Amount$ X | FoundDestination$ Battlefield | Tapped$ True | "
+                       "RememberFound$ true | Defined$ You"));
+    digLink.params.last().second = QStringLiteral(" You ");
+    const auto dig = DigUntilSpec::cached(digLink, &digSvars);
+    EXPECT_EQ(dig->definedRaw, " You ");
+    EXPECT_EQ(dig->defined, "You");
+    EXPECT_TRUE(dig->amountSupported);
+    EXPECT_TRUE(dig->hasRememberFound);
+    EXPECT_FALSE(dig->rememberFoundFlag);
+    EXPECT_EQ(dig->rememberFound, "true");
+    // Drift preserved: checkDigUntil enforces exact "True", while handler checks key presence for
+    // ctx.remembered->produced and reads flag() (exact "True" by default).
+    EXPECT_FALSE(isSupportedSpell(
+        QStringLiteral("DigUntil | Valid$ Land | Amount$ X | FoundDestination$ Battlefield | Tapped$ True | "
+                       "RememberFound$ true | Defined$ You"),
+        QStringLiteral("SVar:X:Count$Valid Creature.YouCtrl\n")));
+    EXPECT_TRUE(isSupportedSpell(
+        QStringLiteral("DigUntil | Valid$ Land | Amount$ X | FoundDestination$ Battlefield | Tapped$ True | "
+                       "RememberFound$ True | Defined$ You"),
+        QStringLiteral("SVar:X:Count$Valid Creature.YouCtrl\n")));
+}
+
+TEST(TypedLinkSpecs, Batch3AnimateAttachBidLifeCounterDealDamageAndSecretNumberSpecs)
+{
+    const auto animate =
+        AnimateEffectSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Animate | Power$ 4 | Toughness$ X")));
+    EXPECT_EQ(animate->fixedPower, 4);
+    EXPECT_FALSE(animate->fixedToughness.has_value());
+    EXPECT_EQ(animate->toughnessRaw, "X");
+    EXPECT_EQ(
+        animate.get(),
+        AnimateEffectSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Animate | Power$ 4 | Toughness$ X"))).get());
+
+    const auto attach = AttachEffectSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ Attach | Defined$ Targeted | Choices$ Creature.YouCtrl | Move$ true | RememberAttached$ True | "
+        "TgtZone$ Graveyard")));
+    EXPECT_TRUE(attach->hasDefined);
+    EXPECT_TRUE(attach->hasChoices);
+    EXPECT_TRUE(attach->move);
+    EXPECT_TRUE(attach->rememberAttached);
+    EXPECT_EQ(attach->tgtZone, "Graveyard");
+
+    const auto bidAny = BidLifeSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ BidLife | BidSubAbility$ DBPay | StartBidding$ any")));
+    EXPECT_EQ(bidAny->bidSubAbility, "DBPay");
+    EXPECT_TRUE(bidAny->startIsAny);
+    EXPECT_FALSE(bidAny->fixedStartBid.has_value());
+    const auto bidBad =
+        BidLifeSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ BidLife | StartBidding$ -3 | OtherBidder$ Opp")));
+    EXPECT_TRUE(bidBad->hasOtherBidder);
+    EXPECT_FALSE(bidBad->fixedStartBid.has_value());
+    EXPECT_EQ(BidLifeSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ BidLife | StartBidding$ 5")))->fixedStartBid,
+              5);
+
+    const auto counter = CounterSpellSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Counter | LibraryPosition$ -1 | RememberCountered$ True | RememberCounteredCMC$ True | "
+                       "RememberSplicedOntoCounteredSpell$ True")));
+    EXPECT_EQ(counter->destination, "Graveyard");
+    EXPECT_EQ(counter->libraryPosition, -1);
+    EXPECT_TRUE(counter->remembersCountered());
+    EXPECT_TRUE(counter->rememberCounteredCMC);
+    EXPECT_TRUE(counter->rememberSplicedOntoCounteredSpell);
+
+    const auto dmg = DealDamageSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ DealDamage | NumDmg$ 3 | NoPrevention$ True | RememberAmount$ True | RememberDamaged$ True | "
+        "ValidCards$ Creature.YouCtrl | ValidPlayers$ Opponent")));
+    EXPECT_EQ(dmg->fixedNumDmg, 3);
+    EXPECT_TRUE(dmg->noPrevention);
+    EXPECT_TRUE(dmg->rememberAmount);
+    EXPECT_TRUE(dmg->rememberDamaged);
+    EXPECT_TRUE(dmg->hasValidCards);
+    EXPECT_EQ(dmg->validPlayers, "Opponent");
+
+    const auto secret = SecretNumberSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ ChooseNumber | ListTitle$ Pick | RememberHighest$ True | MatchedAbility$ DBMatch | "
+                       "UnmatchedAbility$ DBUnmatch | Highest$ DBHigh | Lowest$ DBLow | NotLowest$ DBNotLow")));
+    EXPECT_EQ(secret->listTitle, "Pick");
+    EXPECT_TRUE(secret->rememberHighest);
+    EXPECT_EQ(secret->matchedAbility, "DBMatch");
+    EXPECT_EQ(secret->unmatchedAbility, "DBUnmatch");
+    EXPECT_EQ(secret->highest, "DBHigh");
+    EXPECT_EQ(secret->lowest, "DBLow");
+    EXPECT_EQ(secret->notLowest, "DBNotLow");
+}
+
+TEST(TypedLinkSpecs, Batch3DefinedDiceDiscardDrawMillPumpRevealTokenAndZoneAllSpecs)
+{
+    const auto chooser = DefinedChoosersSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ ChangeZone | DefinedPlayer$ Opponent | Chooser$ DefendingPlayer")));
+    EXPECT_EQ(chooser->definedPlayer, "Opponent");
+    EXPECT_EQ(chooser->chooserPlayer.kind, PlayerSpec::Kind::TriggeredDefendingPlayer);
+
+    const auto resolver =
+        DefinedResolverSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ PutCounter | Placer$ TargetedPlayer")));
+    EXPECT_EQ(resolver->definedOrYou, "You");
+    EXPECT_EQ(resolver->placerPlayer.kind, PlayerSpec::Kind::TargetedPlayer);
+
+    const auto desig = DesignationSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ Venture | Undercity$ True | NextRoom$ R2, R3 | RoomName$ Entry")));
+    EXPECT_TRUE(desig->undercity);
+    EXPECT_EQ(desig->roomName, "Entry");
+    EXPECT_EQ(desig->nextRooms, (QStringList{QStringLiteral("R2"), QStringLiteral("R3")}));
+
+    const auto dice = DiceParamsSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ RollDice | ResultSVar$ R | EvenOddResults$ True | NoCall$ True")));
+    EXPECT_EQ(dice->resultSVar, "R");
+    EXPECT_TRUE(dice->evenOddResults);
+    EXPECT_TRUE(dice->noCall);
+
+    const auto disc = DiscardSacrificeSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Sacrifice | SacValid$ Creature | StrictAmount$ True | RememberSacrificed$ True")));
+    EXPECT_TRUE(disc->hasSacValid);
+    EXPECT_EQ(disc->sacValid, "Creature");
+    EXPECT_TRUE(disc->strictAmount);
+    EXPECT_TRUE(disc->rememberSacrificed);
+
+    const auto draw = DrawSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Draw | Defined$ OppNonRememberedOwner | Upto$ True | RememberDrawn$ True | Reveal$ True")));
+    EXPECT_TRUE(draw->drawsAbstainers);
+    EXPECT_TRUE(draw->upto);
+    EXPECT_TRUE(draw->hasRememberDrawn);
+    EXPECT_TRUE(draw->hasReveal);
+
+    const auto mill = MillSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | RememberMilled$ True")));
+    EXPECT_TRUE(mill->rememberMilled);
+    EXPECT_TRUE(mill->fetchesFromGraveyard());
+
+    const auto pump = PumpSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Pump | NumAtt$ Double | NumDef$ Triple | CanBlockAmount$ 2 | CanBlockAny$ True | "
+                       "Duration$ Perpetual | RememberPumped$ True | KW$ Flying & Haste")));
+    EXPECT_EQ(pump->attMultiple, 1);
+    EXPECT_EQ(pump->defMultiple, 2);
+    EXPECT_EQ(pump->canBlockExtra, 2);
+    EXPECT_TRUE(pump->canBlockAny);
+    EXPECT_TRUE(pump->perpetual);
+    EXPECT_TRUE(pump->rememberPumped);
+    EXPECT_EQ(pump->kwParts, (QStringList{QStringLiteral("Flying"), QStringLiteral("Haste")}));
+
+    const auto reveal = RevealLookSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ RearrangeTopOfLibrary | RearrangePlayer$ TargetedPlayer | PayerIsYou$ True | Zone$ Graveyard")));
+    EXPECT_EQ(reveal->rearrangePlayer.kind, PlayerSpec::Kind::TargetedPlayer);
+    EXPECT_TRUE(reveal->payerIsYou);
+    EXPECT_EQ(reveal->zone, "Graveyard");
+
+    EXPECT_TRUE(
+        TokenArmSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Token | ImprintTokens$ True")))->imprintTokens);
+    EXPECT_FALSE(
+        TokenArmSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Token | ImprintTokens$ true")))->imprintTokens);
+
+    const auto zoneAll = ZoneAllSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ ChangeZoneAll | Origin$ Hand, Graveyard | Destination$ Library | Shuffle$ True | "
+                       "RememberChanged$ Card.!token")));
+    EXPECT_TRUE(zoneAll->originHasComma);
+    EXPECT_EQ(zoneAll->originParts, (QStringList{QStringLiteral("Hand"), QStringLiteral("Graveyard")}));
+    EXPECT_TRUE(zoneAll->shuffleTrue);
+    EXPECT_TRUE(zoneAll->hasRememberChanged);
+    EXPECT_FALSE(zoneAll->rememberChangedTrue);
+    EXPECT_EQ(zoneAll->rememberChanged, "Card.!token");
+}
+
+TEST(TypedLinkSpecs, Batch3StaticAndCapabilitySpecs)
+{
+    const auto cantTarget =
+        CantTargetLineSpec::cached(ScriptAbility::parse(QStringLiteral("AB$ Pump | ValidTgts$ Creature")));
+    EXPECT_TRUE(cantTarget->hasValidTgts);
+    EXPECT_EQ(cantTarget->validTgtsRaw, "Creature");
+
+    EXPECT_TRUE(ControlStaticsSpec::cached(ScriptAbility::parse(QStringLiteral("Mode$ Continuous | GainControl$ You")))
+                    ->hasGainControl);
+    EXPECT_EQ(CreatureDamageSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ GainLife | SubAbility$ DBNext")))
+                  ->subAbility,
+              "DBNext");
+
+    const auto effStat = EffectStaticsSpec::cached(
+        ScriptAbility::parse(QStringLiteral("Mode$ Continuous | AddReplacementEffects$ R1 | Description$ Shield")));
+    EXPECT_TRUE(effStat->grantsReplacement());
+    EXPECT_EQ(effStat->description, "Shield");
+
+    const auto offer = OfferLifecycleSpec::cached(
+        ScriptAbility::parse(QStringLiteral("Mode$ ChangesZone | Destination$ Battlefield | OptionalDecider$ You | "
+                                            "ActivationLimit$ 1 | Execute$ Trig")));
+    EXPECT_TRUE(offer->hasAnyLimit());
+    EXPECT_TRUE(offer->hasOptionalDecider);
+    EXPECT_EQ(offer->destination, "Battlefield");
+    EXPECT_EQ(offer->execute, "Trig");
+
+    const auto lost = LostAbilitiesSpec::cached(ScriptAbility::parse(
+        QStringLiteral("Mode$ Continuous | RemoveAllAbilities$ True | AddKeyword$ Flying | AffectedDefined$ Self")));
+    EXPECT_TRUE(lost->hasRemoveAllAbilities);
+    EXPECT_TRUE(lost->grantsKeywordOrStatic());
+    EXPECT_EQ(lost->affectedDefined, "Self");
+
+    const auto caps = RulesCapabilitiesSpec::cached(
+        ScriptAbility::parse(QStringLiteral("AB$ Token | Cost$ T | TokenScript$ w_1_1_soldier, g_2_2_bear")));
+    EXPECT_EQ(caps->cost, "T");
+    EXPECT_TRUE(caps->hasTokenScript);
+    EXPECT_EQ(caps->tokenScripts, (QStringList{QStringLiteral("w_1_1_soldier"), QStringLiteral("g_2_2_bear")}));
+
+    ScriptAbility searchLink = ScriptAbility::parse(
+        QStringLiteral("DB$ ChangeZone | Origin$ Library | Destination$ Hand | Reveal$ False | Shuffle$ False | "
+                       "NoLooking$ True | ForgetChanged$ True | Optional$ True"));
+    const auto search = LibrarySearchSpec::cached(searchLink);
+    EXPECT_TRUE(search->revealFalse);
+    EXPECT_TRUE(search->shuffleFalse);
+    EXPECT_TRUE(search->noLooking);
+    EXPECT_TRUE(search->forgetChanged);
+    EXPECT_TRUE(search->optional);
+    EXPECT_EQ(search.get(), LibrarySearchSpec::cached(searchLink).get());
+    searchLink.params.last().second = QStringLiteral("False");
+    const auto updatedSearch = LibrarySearchSpec::cached(searchLink);
+    EXPECT_NE(search.get(), updatedSearch.get());
+    EXPECT_FALSE(updatedSearch->optional);
+}
+
+TEST(TypedLinkSpecs, Batch4CounterPickEnteringAmountFixedTokensManifestAndPlaySpecs)
+{
+    ScriptAbility cpLink = ScriptAbility::parse(QStringLiteral(
+        "DB$ RemoveCounter | ChoiceZone$ Exile | Choices$ Card.YouOwn | CounterType$ P1P1 | CounterNum$ Any | "
+        "ChoiceOptional$ True | RememberRemoved$ True | TargetMax$ 2"));
+    cpLink.params[2].second = QStringLiteral(" P1P1 ");
+    const auto cp = CounterPickSpec::cached(cpLink);
+    EXPECT_TRUE(cp->hasChoices);
+    EXPECT_EQ(cp->choicesRaw, "Card.YouOwn");
+    EXPECT_EQ(cp->choiceZone, "Exile");
+    EXPECT_EQ(cp->counterTypeRaw, " P1P1 ");
+    EXPECT_EQ(cp->counterType, "P1P1");
+    EXPECT_EQ(cp->counterNum, "Any");
+    EXPECT_TRUE(cp->choiceOptional);
+    EXPECT_TRUE(cp->rememberRemoved);
+    EXPECT_EQ(cp->targetMax, "2");
+    EXPECT_EQ(cp->targetMin, "1");
+    EXPECT_EQ(cp.get(), CounterPickSpec::cached(cpLink).get());
+    EXPECT_EQ(CounterPickSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ RemoveCounter")))->choiceZone,
+              "Battlefield");
+
+    ScriptAbility enterLink = ScriptAbility::parse(QStringLiteral("DB$ DealDamage | NumDmg$ X"));
+    enterLink.params.append({QStringLiteral("NumDmg"), QStringLiteral("Y")});
+    const auto enter = EnteringAmountSpec::cached(enterLink);
+    // Preserves ScriptAbility::param first-match semantics.
+    EXPECT_EQ(enter->value(QStringLiteral("NumDmg")), "X");
+    EXPECT_EQ(enter->value(QStringLiteral("Missing")), "");
+
+    const auto fixed = FixedTokensSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Investigate | Defined$ Targeted | RememberInvestigatingPlayers$ True")));
+    EXPECT_EQ(fixed->defined, "Targeted");
+    EXPECT_TRUE(fixed->rememberInvestigatingPlayers);
+    EXPECT_FALSE(FixedTokensSpec::cached(
+                     ScriptAbility::parse(QStringLiteral("DB$ Investigate | RememberInvestigatingPlayers$ true")))
+                     ->rememberInvestigatingPlayers);
+
+    const auto manifest = ManifestSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ Cloak | Tapped$ True | RememberCloaked$ True | Shuffle$ True | Choices$ Card.YouOwn | ChoiceZone$ Hand")));
+    EXPECT_TRUE(manifest->tapped);
+    EXPECT_TRUE(manifest->rememberCloaked);
+    EXPECT_TRUE(manifest->shuffle);
+    EXPECT_EQ(manifest->amount, "1");
+    EXPECT_EQ(manifest->choiceZone, "Hand");
+    EXPECT_EQ(manifest->choices, "Card.YouOwn");
+
+    const ScriptAbility playLink = ScriptAbility::parse(QStringLiteral(
+        "DB$ Play | Valid$ Instant.YouCtrl | ValidSA$ Spell, Instant | ValidZone$ Exile | WithoutManaCost$ True | "
+        "CopyCard$ True | ReplaceGraveyard$ Exile | AllowRepeats$ True | RememberPlayed$ True"));
+    const auto play = PlaySpec::cached(playLink);
+    EXPECT_TRUE(play->hasValid);
+    EXPECT_EQ(play->validRaw, "Instant.YouCtrl");
+    EXPECT_EQ(play->validSAs, (QStringList{QStringLiteral("Spell"), QStringLiteral("Instant")}));
+    EXPECT_EQ(play->validSAOrSpell, "Spell, Instant");
+    EXPECT_EQ(play->validZone, "Exile");
+    EXPECT_TRUE(play->withoutManaCost);
+    EXPECT_TRUE(play->copyCard);
+    EXPECT_TRUE(play->replaceGraveyardIsExile);
+    EXPECT_TRUE(play->allowRepeats);
+    EXPECT_TRUE(play->rememberPlayed);
+    EXPECT_EQ(PlaySpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Play")))->validSAOrSpell, "Spell");
+    EXPECT_EQ(PlaySpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Play")))->amount, "1");
+}
+
+TEST(TypedLinkSpecs, Batch4CachePermissionPlayerTriggerRepeatGateSetStateAndVoteSpecs)
+{
+    const auto eval = EvalCacheSpec::cached(ScriptAbility::parse(
+        QStringLiteral("Mode$ Continuous | AddReplacementEffects$ R1 | GainsAbilitiesOf$ Card | SetColor$ Blue | "
+                       "EffectZone$ Graveyard")));
+    EXPECT_TRUE(eval->grantsReplacement());
+    EXPECT_TRUE(eval->grantsGainedAbilities());
+    EXPECT_TRUE(eval->changesColor());
+    EXPECT_TRUE(eval->hasEffectZone);
+    EXPECT_FALSE(eval->hasStation);
+
+    const auto granted = GrantedAbilitiesSpec::cached(
+        ScriptAbility::parse(QStringLiteral("Mode$ Continuous | AddStaticAbility$ S1 | Station$ 5 | "
+                                            "GainsTriggerAbsOf$ Card | TopCardOfLibraryIs$ Creature")));
+    EXPECT_TRUE(granted->grantsStaticOrReplacement());
+    EXPECT_TRUE(granted->grantsGainedAbilities());
+    EXPECT_TRUE(granted->hasStation);
+    EXPECT_EQ(granted->stationThreshold, 5);
+    EXPECT_TRUE(granted->hasTopCardOfLibraryIs);
+
+    const auto perm = PlayPermissionsSpec::cached(
+        ScriptAbility::parse(QStringLiteral("Mode$ Continuous | MayPlay$ True | MayPlayWithFlash$ True | "
+                                            "Affected$ Card | Description$ Desc")));
+    EXPECT_TRUE(perm->hasMayPlay);
+    EXPECT_TRUE(perm->hasMayPlayWithFlash);
+    EXPECT_FALSE(perm->hasEffectZone);
+    EXPECT_EQ(perm->affectedRaw, "Card");
+    EXPECT_EQ(perm->descriptionRaw, "Desc");
+
+    const auto playerLine = PlayerLineSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Mana | PersistentMana$ True | Choices$ A, B | SubAbility$ S1 | TrueSubAbility$ S2 | "
+                       "FalseSubAbility$ S3 | Execute$ S4 | FirstForetell$ True | Type$ Foretell | ValidPlayer$ You | "
+                       "ValidSpell$ Static.Foretelling")));
+    EXPECT_TRUE(playerLine->persistentMana);
+    EXPECT_FALSE(playerLine->combatMana);
+    EXPECT_EQ(playerLine->choices, (QStringList{QStringLiteral("A"), QStringLiteral("B")}));
+    EXPECT_EQ(playerLine->followUpSVars(), (std::array<QString, 4>{QStringLiteral("S1"), QStringLiteral("S2"),
+                                                                   QStringLiteral("S3"), QStringLiteral("S4")}));
+    EXPECT_TRUE(playerLine->firstForetell);
+    EXPECT_EQ(playerLine->type, "Foretell");
+    EXPECT_EQ(playerLine->validPlayer, "You");
+    EXPECT_EQ(playerLine->validSpellRaw, "Static.Foretelling");
+
+    const auto trig = ImmediateTriggerSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ ImmediateTrigger | Execute$ Trig | ConditionDefined$ Self | "
+        "ConditionPresent$ Card.ControlledBy ParentTarget | PresentZone$ Battlefield, , Exile, Battlefield | "
+        "RememberDiscarded$ True | RememberEach$ True | SpellDescription$ Do it")));
+    EXPECT_EQ(trig->execute, "Trig");
+    EXPECT_TRUE(trig->defersController());
+    EXPECT_TRUE(trig->hasAnyCondition());
+    EXPECT_EQ(trig->presentZones, (QStringList{QStringLiteral("Battlefield"), QStringLiteral("Exile")}));
+    EXPECT_TRUE(trig->rememberDiscarded);
+    EXPECT_TRUE(trig->rememberEach);
+    EXPECT_EQ(trig->spellDescription, "Do it");
+
+    const auto repeat = LateRepeatSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Repeat | Choices$ A | Optional$ True | RepeatSubAbility$ R | SubAbility$ S | "
+                       "__RepeatAsk$ 1 | __RepeatPass$ 3 | __RepeatLinks$ 7")));
+    EXPECT_TRUE(repeat->hasChoices);
+    EXPECT_TRUE(repeat->optional);
+    EXPECT_EQ(repeat->repeatSubAbility, "R");
+    EXPECT_EQ(repeat->subAbility, "S");
+    EXPECT_TRUE(repeat->hasRepeatAsk);
+    EXPECT_EQ(repeat->repeatPass, 3);
+    EXPECT_EQ(repeat->repeatLinks, 7);
+    EXPECT_EQ(repeat->choiceTitleOr(QStringLiteral("Choose a player")), "Choose a player");
+    EXPECT_EQ(LateRepeatSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Repeat | ChoiceTitle$ ")))
+                  ->choiceTitleOr(QStringLiteral("Choose a player")),
+              "");
+
+    const auto gate = LinkConditionGateSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Draw | ConditionDefined$ Remembered | ConditionPresent$ Creature.YouCtrl | "
+                       "ConditionPresent2$ Land.YouCtrl | ImprintRevealed$ True | TargetMin$ 0 | ValidTgts$ Player")));
+    EXPECT_EQ(gate->conditionDefined, "Remembered");
+    EXPECT_EQ(gate->presenceRaw(), "Creature.YouCtrl");
+    EXPECT_EQ(gate->conditionPresent2Raw, "Land.YouCtrl");
+    EXPECT_TRUE(gate->imprintRevealed);
+    EXPECT_TRUE(gate->targetMinIsZero);
+    EXPECT_TRUE(gate->hasValidTgts);
+
+    const auto state = SetStateHandlerSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ UnlockDoor | Choices$ Room.YouCtrl | ChoiceTitle$ Pick | Mode$ LockOrUnlock | Optional$ True | "
+        "SecondaryType$ Creature | TargetMin$ 2 | TurnUpStage$ 42 | TurnUpCtrl$ 1")));
+    EXPECT_EQ(state->choices, "Room.YouCtrl");
+    EXPECT_EQ(state->choiceTitle, "Pick");
+    EXPECT_EQ(state->mode, "LockOrUnlock");
+    EXPECT_TRUE(state->optional);
+    EXPECT_EQ(state->secondaryType, "Creature");
+    // Drift preserved: checks whether TargetMin$ parses as an integer, not == 0.
+    EXPECT_TRUE(state->targetMinIsInt);
+    EXPECT_TRUE(state->hasTurnUpStage);
+    EXPECT_EQ(state->turnUpStage, 42);
+    EXPECT_EQ(state->turnUpCtrl, 1);
+    EXPECT_FALSE(SetStateHandlerSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ UnlockDoor | TargetMin$ abc")))
+                     ->targetMinIsInt);
+
+    const auto vote = VoteSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Vote | Choices$ Time, Money | Defined$ Opponent | EachVote$ True | Secretly$ True | "
+                       "StoreVoteNum$ True | RememberVotedObjects$ True | VoteMessage$ Pick | VoteSubAbility$ Sub | "
+                       "VoteTiedAbility$ Tie | ControlVote$ True | Affected$ You")));
+    EXPECT_EQ(vote->choices, (QStringList{QStringLiteral("Time"), QStringLiteral("Money")}));
+    EXPECT_EQ(vote->defined, "Opponent");
+    EXPECT_TRUE(vote->eachVote);
+    EXPECT_TRUE(vote->secretly);
+    EXPECT_TRUE(vote->storeVoteNum);
+    EXPECT_TRUE(vote->rememberVotedObjects);
+    EXPECT_EQ(vote->voteMessage, "Pick");
+    EXPECT_EQ(vote->voteSubAbility, "Sub");
+    EXPECT_EQ(vote->voteTiedAbility, "Tie");
+    EXPECT_EQ(vote->controlVote, "True");
+    EXPECT_EQ(vote->affected, "You");
+    EXPECT_EQ(vote->spellDescriptionOr(QStringLiteral("Time")), "Time");
 }

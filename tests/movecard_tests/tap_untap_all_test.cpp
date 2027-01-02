@@ -6,7 +6,9 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
@@ -19,6 +21,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -49,12 +52,16 @@ const char *kScripts[][2] = {
              "Land | Layer$ CantHappen\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"stealuntap", "Name:Test Steal Untap\nManaCost:2 U\nTypes:Sorcery\n"
+                   "A:SP$ UntapAll | ValidCards$ Creature | SubAbility$ DBSteal\n"
+                   "SVar:DBSteal:DB$ GainControl | ValidTgts$ Creature\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tap All", "Test Untap All", "Test Tap Mine", "Test Mire", "Mystery Card"}) {
+    for (const char *name :
+         {"Test Tap All", "Test Untap All", "Test Tap Mine", "Test Mire", "Test Steal Untap", "Mystery Card"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 260; ++i) {
@@ -260,6 +267,51 @@ TEST_F(TapUntapAllTest, CapsAtTwoHundredPermanents)
     EXPECT_EQ(tappedCount(players[1]) + tappedCount(players[2]), 200);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(tappedCount(players[1]) + tappedCount(players[2]), 0);
+}
+
+TEST_F(TapUntapAllTest, UntapAllThenGainControlUndoReturnsPermanentTapped)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    bear->setTapped(true);
+    Server_Card *spell = put(players[0], "Test Steal Untap", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[1]->getPlayerId());
+    arrow.set_target_zone(ZoneNames::TABLE);
+    arrow.set_target_card_id(bear->getId());
+    ResponseContainer arrowRc(0);
+    GameEventStorage arrowGes;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, arrowRc, arrowGes), Response::RespOk);
+
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_EQ(bear->getZone()->getPlayer(), players[0]);
+    EXPECT_FALSE(bear->getTapped());
+
+    // Replay the recorded step undos in reverse order (GainControl moves bear back to players[1], then TapUntapAll
+    // re-taps it) followed by state-delta reconciliation, which skips bear because its zone changed.
+    // (cmdUndoResolve currently refuses here in TapUntapAllHandler::checkUndo because bear is still on players[0].)
+    ASSERT_TRUE(game->hasResolveHistory());
+    const ResolveRecord &record = game->lastResolveRecord();
+    ASSERT_NE(record.delta, nullptr);
+    GameEventStorage ges;
+    for (int i = int(record.steps.size()) - 1; i >= 0; --i) {
+        const ResolveUndoStep &step = record.steps.at(i);
+        if (step.kind == ResolveUndoStep::Handler) {
+            const EffectHandler *handler = EffectHandlerRegistry::instance().findFamily(step.handler);
+            ASSERT_NE(handler, nullptr);
+            handler->undo(game, step, ges);
+        }
+    }
+    QString reason;
+    ASSERT_TRUE(record.delta->reconcile(game, &reason)) << reason.toStdString();
+    ASSERT_EQ(bear->getZone()->getPlayer(), players[1]);
+    EXPECT_TRUE(bear->getTapped());
 }
 
 } // namespace

@@ -28,10 +28,10 @@ bool validCompare(const QString &c)
 }
 } // namespace
 
-QStringList SetStateSpec::Condition::unsupportedReasons() const
+QStringList SetStateSpec::Condition::unsupportedReasons(bool includeCheckSVar) const
 {
     QStringList r;
-    if (!checkSVar.isEmpty() || !svarCompare.isEmpty()) {
+    if (includeCheckSVar && (!checkSVar.isEmpty() || !svarCompare.isEmpty())) {
         r.append(QStringLiteral("condition:CheckSVar"));
     }
     if (!defined.isEmpty()) {
@@ -77,7 +77,10 @@ QString SetStateSpec::modeName(Mode mode)
     return QStringLiteral("Unknown");
 }
 
-bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line, SetStateSpec &out)
+bool SetStateSpec::parseAbility(const CardFace *face,
+                                const ScriptAbility &line,
+                                SetStateSpec &out,
+                                bool includeCheckSVar)
 {
     if (!line.isValid() || (line.api != QLatin1String("SetState") && line.api != QLatin1String("Meld"))) {
         return false;
@@ -313,7 +316,7 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
             out.reasons.append(gate.unmeasurable(face->svars));
         }
     }
-    out.reasons.append(out.condition.unsupportedReasons());
+    out.reasons.append(out.condition.unsupportedReasons(includeCheckSVar));
     out.reasons.removeDuplicates();
     return true;
 }

@@ -244,11 +244,7 @@ SagaLoreWatch::SagaLoreWatch(Server_Game *_game) : game(_game)
     active = true;
     game->setSagaLoreWatchOpen(true);
     for (Server_Player *player : serverrules::livePlayers(game)) {
-        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            if (!serverrules::exists(card)) {
-                continue; // PHASING
-            }
+        for (Server_Card *card : serverrules::permanentsOf(player)) {
             const int lore = card->getCounter(loreCounterId());
             if (lore > 0) {
                 before.append({card, lore});
@@ -279,11 +275,7 @@ QList<HeldSagas::Raised> SagaLoreWatch::takeRaised()
         }
     }
     for (Server_Player *player : serverrules::livePlayers(game)) {
-        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            if (!serverrules::exists(card)) {
-                continue; // PHASING
-            }
+        for (Server_Card *card : serverrules::permanentsOf(player)) {
             const int lore = card->getCounter(loreCounterId());
             const int was = oldLore.value(card, 0);
             rules::SagaSpec spec;
@@ -357,10 +349,7 @@ void offerSagaDrawLore(Server_Game *game, int turnPlayerId, GameEventStorage &ge
     if (!game->getSagaLoreWatchOpen()) {
         own.emplace(game);
     }
-    for (Server_Card *card : table->getCards()) {
-        if (!serverrules::exists(card)) {
-            continue; // PHASING
-        }
+    for (Server_Card *card : serverrules::permanentsOf(controller)) {
         rules::SagaSpec spec;
         if (isSaga(*library, card, &spec) && card->getCounter(loreCounterId()) < spec.chapterCount) {
             addTurnLore(*library, controller, card, ges);

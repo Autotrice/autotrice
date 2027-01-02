@@ -126,6 +126,12 @@ QList<CardFacts> cardSpread()
                 c.sourceChosenKnown = true;
                 c.sourceChosenType = QStringLiteral("Elf");
                 c.nameKnown = true;
+                CardFacts::CardSetRef setRef;
+                setRef.names.known = true;
+                if (power >= 4) {
+                    setRef.names.names = {QStringLiteral("Grizzly Bears")};
+                }
+                c.selectorRefs.insert(QStringLiteral("Valid Creature.powerGE3"), setRef);
             }
             out.append(c);
         }
@@ -170,6 +176,8 @@ TEST(ValidSelectorPrecompile, PrecompiledPathMatchesTheUnprecompiledPath)
         {"Creature.IsNotChosenType", "", false},
         {"Creature.namedGrizzly Bears", "", false},
         {"Creature.!namedGrizzly Bears", "", false},
+        {"Creature.sharesNameWith Valid Creature.powerGE3", "Creature.powerGE3", false},
+        {"Creature.!sharesNameWith Valid Creature.powerGE3", "Creature.powerGE3", true},
     };
     const QList<CardFacts> cards = cardSpread();
     const CardFacts unanswered = creature(2, 2); // no nested reader answered

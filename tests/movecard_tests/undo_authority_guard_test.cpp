@@ -14,7 +14,7 @@ namespace
 {
 
 /// The number of checkUndo()/undo() overrides left. Lower it with each removal; never raise it.
-constexpr int kMax = 125;
+constexpr int kMax = 118;
 
 TEST(UndoAuthorityGuard, HandlerUndoOverridesOnlyGoDown)
 {

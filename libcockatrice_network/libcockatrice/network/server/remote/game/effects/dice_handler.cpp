@@ -29,12 +29,22 @@
 #include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/dice_spec.h>
-#include <libcockatrice/rules/link_specs/dice_link_spec.h>
+#include <libcockatrice/rules/effects/dice_params_spec.h>
 #include <libcockatrice/rules/roll_adjust_static.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
 {
+
+Server_Card *findCardById(const QList<Server_Card *> &cards, int cardId)
+{
+    for (Server_Card *card : cards) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
+}
 
 class RollEffect : public PlannedEffect
 {
@@ -79,9 +89,9 @@ public:
         Server_Game *game = roller->getGame();
         // StoreResults$ / RerollResults$: the dice stay on the host permanent (Count$MaxSameStoredRolls reads them).
         if (game && hostCardId >= 0 && (storeAll || !rerolls.isEmpty())) {
-            Server_AbstractPlayer *owner = game->getPlayer(hostPlayerId);
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *host = table ? table->getCard(hostCardId, nullptr) : nullptr;
+            auto *owner = qobject_cast<Server_Player *>(game->getPlayer(hostPlayerId));
+            // CR 702.26b: a phased-out permanent does not store or reroll dice.
+            Server_Card *host = findCardById(serverrules::permanentsOf(owner), hostCardId);
             if (host) {
                 const QList<int> before = host->getStoredDice();
                 QList<int> after = storeAll ? (kept.isEmpty() ? dice : kept) : before;
@@ -154,9 +164,10 @@ private:
             if (parts.size() != 4) {
                 continue;
             }
-            Server_AbstractPlayer *owner = game ? game->getPlayer(parts.at(0).toInt()) : nullptr;
+            auto *owner = game ? qobject_cast<Server_Player *>(game->getPlayer(parts.at(0).toInt())) : nullptr;
             Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *holder = table ? table->getCard(parts.at(1).toInt(), nullptr) : nullptr;
+            // CR 702.26b: a phased-out permanent can't pay RollDiceIncrement costs.
+            Server_Card *holder = findCardById(serverrules::permanentsOf(owner), parts.at(1).toInt());
             if (!holder && parts.at(2) == QLatin1String("C")) {
                 continue;
             }
@@ -257,13 +268,14 @@ public:
                 QStringLiteral("%1: %2").arg(ctx.sourceLabelOr(QStringLiteral("The effect")), what)));
             return {};
         }
+        const auto params = rules::DiceParamsSpec::cached(link);
         bool ok = false;
-        const int value = rules::DiceLinkSpec(link).named(rules::rolledParam()).toInt(&ok);
+        const int value = params->rolled.toInt(&ok);
         if (!ok || !ctx.caster) {
             return QStringLiteral("this roll has no result to announce; resolve it by hand");
         }
         const rules::DiceSpec dice = rules::DiceSpec::parse(link);
-        const QString stored = rules::DiceLinkSpec(link).named(rules::rolledStoreParam());
+        const QString &stored = params->rolledStore;
         if (!dice.resultSVar.isEmpty() || !stored.isEmpty()) {
             auto svars = std::make_shared<QMap<QString, QString>>(ctx.svars ? *ctx.svars : QMap<QString, QString>());
             if (!dice.resultSVar.isEmpty()) {
@@ -286,15 +298,13 @@ public:
         }
         QList<int> each;
         if (!dice.isCoin) {
-            for (const QString &part :
-                 rules::DiceLinkSpec(link).named(rules::rolledDiceParam()).split(',', Qt::SkipEmptyParts)) {
+            for (const QString &part : params->rolledDice.split(',', Qt::SkipEmptyParts)) {
                 each.append(part.toInt());
             }
         }
         QList<int> kept;
         if (!dice.isCoin) {
-            for (const QString &part :
-                 rules::DiceLinkSpec(link).named(rules::rolledKeptParam()).split(',', Qt::SkipEmptyParts)) {
+            for (const QString &part : params->rolledKept.split(',', Qt::SkipEmptyParts)) {
                 kept.append(part.toInt());
             }
         }
@@ -307,15 +317,14 @@ public:
                 announced += one;
             }
         }
-        if (!dice.isCoin && each.isEmpty() && rules::DiceLinkSpec(link).hasNamed(rules::rolledDiceParam())) {
+        if (!dice.isCoin && each.isEmpty() && params->hasRolledDice) {
             return {}; // no dice were rolled
         }
         bool hasHighest = false;
-        const int highest = rules::DiceLinkSpec(link).named(rules::rolledHighestParam()).toInt(&hasHighest);
+        const int highest = params->rolledHighest.toInt(&hasHighest);
         QList<EndOfTurnBuff> basePt;
         QStringList adjusts;
-        for (const QString &entry :
-             rules::DiceLinkSpec(link).named(rules::rolledBasePtParam()).split(',', Qt::SkipEmptyParts)) {
+        for (const QString &entry : params->rolledBasePt.split(',', Qt::SkipEmptyParts)) {
             const QStringList parts = entry.split(':');
             if (parts.size() != 4) {
                 return QStringLiteral("this roll's exchange can't be read; resolve it by hand");
@@ -338,14 +347,13 @@ public:
         }
         int hostPlayerId = -1;
         int hostCardId = -1;
-        const QStringList host = rules::DiceLinkSpec(link).named(rules::rolledHostParam()).split(':');
+        const QStringList host = params->rolledHost.split(':');
         if (host.size() == 2) {
             hostPlayerId = host.at(0).toInt();
             hostCardId = host.at(1).toInt();
         }
         QList<QPair<int, int>> rerolls;
-        for (const QString &entry :
-             rules::DiceLinkSpec(link).named(rules::rolledRerollParam()).split(',', Qt::SkipEmptyParts)) {
+        for (const QString &entry : params->rolledReroll.split(',', Qt::SkipEmptyParts)) {
             const QStringList parts = entry.split('=');
             if (parts.size() != 2) {
                 return QStringLiteral("this reroll can't be read; resolve it by hand");
@@ -353,26 +361,25 @@ public:
             rerolls.append({parts.at(0).toInt(), parts.at(1).toInt()});
         }
         out.effects.append(std::make_shared<RollEffect>(
-            ctx.caster, dice.sides, announced, link.api == QLatin1String("RollDice"), each, kept,
-            rules::DiceLinkSpec(link).noCall().trimmed() != QLatin1String("True"), hasHighest ? highest : -1, basePt,
-            hostPlayerId, hostCardId, dice.storeResults, rerolls, adjusts));
+            ctx.caster, dice.sides, announced, link.api == QLatin1String("RollDice"), each, kept, !params->noCall,
+            hasHighest ? highest : -1, basePt, hostPlayerId, hostCardId, dice.storeResults, rerolls, adjusts));
         return {};
     }
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         game->buffs().removeEotBuffs(step.addedBuffs);
         if (step.data.contains(QStringLiteral("adjustEpoch"))) {
-            Server_AbstractPlayer *owner = game->getPlayer(step.playerId);
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (Server_Card *holder = table ? table->getCard(step.cardId, nullptr) : nullptr) {
+            auto *owner = qobject_cast<Server_Player *>(game->getPlayer(step.playerId));
+            // Undo restores the activation count on the physical card even if it phased out.
+            if (Server_Card *holder = findCardById(serverrules::tableCardsOf(owner), step.cardId)) {
                 holder->addActivation(rules::rollAdjustActivationKey(),
                                       step.data.value(QStringLiteral("adjustEpoch")).toInt(), -1);
             }
         }
         if (step.data.contains(QStringLiteral("storedBefore"))) {
-            Server_AbstractPlayer *owner = game->getPlayer(step.playerId);
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (Server_Card *host = table ? table->getCard(step.cardId, nullptr) : nullptr) {
+            auto *owner = qobject_cast<Server_Player *>(game->getPlayer(step.playerId));
+            // Undo restores stored dice on the physical card even if it phased out.
+            if (Server_Card *host = findCardById(serverrules::tableCardsOf(owner), step.cardId)) {
                 QList<int> before;
                 for (const QVariant &one : step.data.value(QStringLiteral("storedBefore")).toList()) {
                     before.append(one.toInt());
@@ -406,13 +413,14 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &) const override
     {
-        const QString name = rules::DiceLinkSpec(link).sVar().trimmed();
+        const auto params = rules::DiceParamsSpec::cached(link);
+        const QString &name = params->svarName;
         static const QRegularExpression nameRe(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
         if (!nameRe.match(name).hasMatch()) {
             return QStringLiteral("this SVar store has no valid SVar name; resolve it by hand");
         }
-        const QString type = rules::DiceLinkSpec(link).type().trimmed();
-        const QString expr = rules::DiceLinkSpec(link).expression().trimmed();
+        const QString &type = params->type;
+        const QString &expr = params->expression;
         int value = 0;
         if (type == QLatin1String("Number")) {
             bool ok = false;

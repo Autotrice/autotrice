@@ -10,7 +10,7 @@
 #include "../server_player.h"
 
 #include <QStringList>
-#include <libcockatrice/rules/link_specs/control_player_link_spec.h>
+#include <libcockatrice/rules/effects/control_player_spec.h>
 
 namespace
 {
@@ -28,9 +28,6 @@ public:
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         ResolveUndoStep step = effecthandlers::handlerStep(kFamily, playerId, -1);
-        step.data.insert(QStringLiteral("previousController"), game->turn().pendingTurnController(playerId));
-        step.data.insert(QStringLiteral("previousSerial"), game->turn().pendingTurnControlSerial(playerId));
-        step.data.insert(QStringLiteral("previousCombatOnly"), game->turn().pendingTurnControlCombatOnly(playerId));
         step.data.insert(QStringLiteral("serial"),
                          game->turn().setPendingTurnControl(playerId, controllerId, combatOnly));
         undoSteps.append(step);
@@ -79,13 +76,12 @@ public:
         if (!ctx.caster) {
             return QStringLiteral("%1 needs a player target").arg(link.api);
         }
+        const std::shared_ptr<const rules::ControlPlayerSpec> cpSpec = rules::ControlPlayerSpec::cached(link);
         // The controlled player is the target or `Defined$`; `Controller$` names who plays its turn (the
         // caster when absent). Both are read now, so a later link's `ParentTarget` / `Player.Chosen` is this one's.
         QList<Server_Player *> subjects;
-        if (rules::ControlPlayerLinkSpec(link).hasDefined()) {
-            if (const QString reason =
-                    resolveNamed(rules::ControlPlayerLinkSpec(link).defined().trimmed(), ctx, subjects);
-                !reason.isEmpty()) {
+        if (cpSpec->hasDefined) {
+            if (const QString reason = resolveNamed(cpSpec->definedRaw, ctx, subjects); !reason.isEmpty()) {
                 return reason;
             }
         } else if (ctx.targeted && ctx.targetPlayer) {
@@ -95,11 +91,9 @@ public:
             return QStringLiteral("%1 needs one player to control").arg(link.api);
         }
         Server_Player *controller = ctx.caster;
-        if (rules::ControlPlayerLinkSpec(link).hasController()) {
+        if (cpSpec->hasController) {
             QList<Server_Player *> controllers;
-            if (const QString reason =
-                    resolveNamed(rules::ControlPlayerLinkSpec(link).controller().trimmed(), ctx, controllers);
-                !reason.isEmpty()) {
+            if (const QString reason = resolveNamed(cpSpec->controllerRaw, ctx, controllers); !reason.isEmpty()) {
                 return reason;
             }
             if (controllers.size() != 1) {
@@ -107,9 +101,8 @@ public:
             }
             controller = controllers.first();
         }
-        const bool combatOnly = rules::ControlPlayerLinkSpec(link).combat().trimmed() == QLatin1String("True");
         out.effects.append(std::make_shared<ControlPlayerEffect>(ctx.game, subjects.first()->getPlayerId(),
-                                                                 controller->getPlayerId(), combatOnly));
+                                                                 controller->getPlayerId(), cpSpec->combatOnly));
         return {};
     }
 
@@ -119,14 +112,6 @@ public:
             return QStringLiteral("the controlled turn has already started, or another effect has replaced this one");
         }
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
-    {
-        game->turn().restorePendingTurnControl(step.playerId,
-                                               step.data.value(QStringLiteral("previousController")).toInt(),
-                                               step.data.value(QStringLiteral("previousSerial")).toInt(),
-                                               step.data.value(QStringLiteral("previousCombatOnly")).toBool());
     }
 };
 

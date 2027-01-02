@@ -27,7 +27,6 @@
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
-#include "../refusal_reason.h"
 #include "../script_support.h"
 
 namespace rules
@@ -39,16 +38,6 @@ namespace
 QStringList checkCopySpell(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     const QMap<QString, QString> none;
-    CopySpec spec;
-    if (!CopySpec::parse(ability, svars ? *svars : none, spec) || spec.api != CopySpec::Api::CopySpellAbility) {
-        return {QStringLiteral("unparsed")};
-    }
-    QStringList reasons = spec.unsupported;
-    const DefinedSpec definedSubject = DefinedSpec::parse(spec.defined);
-    // `Spawner>TriggeredSpellAbility` is the spell that spawned a reflex trigger, read from the
-    // spawning trigger's record the offer carries.
-    const bool spawnerStack = definedSubject.spawner && definedSubject.kind == DefinedSpec::StackObject &&
-                              definedSubject.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
     const QString controller = ability.param(QStringLiteral("Controller")).trimmed();
     // The copy's controller is a player the shared reader names - the caster (`You`, or nothing
     // written), the target's controller or the targeted player (a link with its own target, or `Defined$ Parent`
@@ -61,9 +50,17 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool playerChosen, cons
         (who.kind != PlayerSpec::Kind::Unsupported && !who.hasPlayerCompare() &&
          (who.namesOnePlayer() || who.kind == PlayerSpec::Kind::NonTriggeredCardController) &&
          (who.kind != PlayerSpec::Kind::ChosenPlayer || playerChosen));
-    if (controllerReadable) {
-        settle(reasons, RefusalReason::param(QStringLiteral("CopySpellAbility"), QStringLiteral("Controller")));
+    CopySpec spec;
+    if (!CopySpec::parse(ability, svars ? *svars : none, spec, controllerReadable) ||
+        spec.api != CopySpec::Api::CopySpellAbility) {
+        return {QStringLiteral("unparsed")};
     }
+    QStringList reasons = spec.unsupported;
+    const DefinedSpec definedSubject = DefinedSpec::parse(spec.defined);
+    // `Spawner>TriggeredSpellAbility` is the spell that spawned a reflex trigger, read from the
+    // spawning trigger's record the offer carries.
+    const bool spawnerStack = definedSubject.spawner && definedSubject.kind == DefinedSpec::StackObject &&
+                              definedSubject.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
     const bool targeted = !spec.validTgts.isEmpty();
     if (!spec.targetValidTargeting.isEmpty()) {
         // The copied stack object must itself target what the filter names (Mirror Sheen: "that

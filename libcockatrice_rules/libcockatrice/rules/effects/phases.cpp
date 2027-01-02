@@ -18,7 +18,6 @@
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../link_condition.h"
-#include "../refusal_reason.h"
 #include "../rules_primitives.h"
 #include "../target_spec.h"
 #include "../token_effect.h"
@@ -139,10 +138,10 @@ QStringList checkPhases(const ScriptAbility &ability, bool playerChosen, const Q
 QStringList checkEndTurn(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"Defined"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    // Defined$ is judged right below against ActivePlayer.
+    QStringList reasons = checkLinkParams(withoutParams(ability, {"Defined"}), allowed, playerChosen, svars);
     if (ability.has(QStringLiteral("Defined"))) {
         const QString who = ability.param(QStringLiteral("Defined")).trimmed();
-        settle(reasons, RefusalReason::defined(QStringLiteral("EndTurn"), who));
         if (who != QLatin1String("ActivePlayer")) {
             reasons.append(QStringLiteral("param:EndTurn.Defined"));
         }
@@ -158,7 +157,8 @@ QStringList checkEndTurn(const ScriptAbility &ability, bool playerChosen, const 
 QStringList checkEndOfTurn(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"Defined", "AtEOT", "ValidTgts", "ConditionActivationLimit"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    // Defined$ is judged right below through DefinedSpec.
+    QStringList reasons = checkLinkParams(withoutParams(ability, {"Defined"}), allowed, playerChosen, svars);
     if (ability.has(QStringLiteral("ConditionActivationLimit"))) {
         ConditionCompare compare;
         if (!ConditionCompare::parse(ability.param(QStringLiteral("ConditionActivationLimit")).trimmed(), compare) ||
@@ -171,7 +171,6 @@ QStringList checkEndOfTurn(const ScriptAbility &ability, bool playerChosen, cons
     }
     if (ability.has(QStringLiteral("Defined"))) {
         const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-        settle(reasons, RefusalReason::defined(QStringLiteral("EndOfTurn"), defined));
         if (!DefinedSpec::parse(defined).isSupported()) {
             reasons.append(QStringLiteral("defined:EndOfTurn.") + defined);
         }

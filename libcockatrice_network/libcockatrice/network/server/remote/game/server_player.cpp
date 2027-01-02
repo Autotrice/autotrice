@@ -122,10 +122,10 @@
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/commander_pairing.h>
 #include <libcockatrice/rules/cost.h>
+#include <libcockatrice/rules/effects/player_line_spec.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/link_builder.h>
-#include <libcockatrice/rules/link_specs/player_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -1211,7 +1211,7 @@ PlotStatics specialActionStaticsFor(Server_Game *game,
                 continue;
             }
             for (const rules::ScriptAbility &st : face->statics) {
-                if (!rules::PlayerLinkSpec(st).validSpell().contains(QLatin1String(word))) {
+                if (!rules::PlayerLineSpec::cached(st)->validSpellRaw.contains(QLatin1String(word))) {
                     continue;
                 }
                 if (!rules::effectZoneNames(st, QStringLiteral("Battlefield"))) {
@@ -1317,8 +1317,9 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                 if (!rules::effectZoneNames(st, QStringLiteral("Battlefield"))) {
                     continue;
                 }
+                const auto stSpec = rules::PlayerLineSpec::cached(st);
                 if (st.api == QLatin1String("ForetellAnyTurn")) {
-                    const QString who = rules::PlayerLinkSpec(st).validPlayer().trimmed();
+                    const QString &who = stSpec->validPlayer;
                     if (who.isEmpty() || who == QLatin1String("Player")) {
                         out.anyTurn = true;
                     } else if (who == QLatin1String("You")) {
@@ -1329,7 +1330,7 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                 if (st.api != QLatin1String("ReduceCost") && st.api != QLatin1String("RaiseCost")) {
                     continue;
                 }
-                const bool typeForetell = rules::PlayerLinkSpec(st).type().trimmed() == QLatin1String("Foretell");
+                const bool typeForetell = stSpec->type == QLatin1String("Foretell");
                 const rules::CostModifier mod = rules::CostModifier::parse(st, face->svars);
                 // `ValidSpell$ Static.Foretelling`: the shared spell/ability selector says whether this static prices
                 // foretelling. Only a static that names that special action does: a plain "spells cost less" (Helm of
@@ -1354,7 +1355,7 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                 if (!activatorApplies) {
                     continue;
                 }
-                if (rules::PlayerLinkSpec(st).firstForetell().trimmed() == QLatin1String("True")) {
+                if (stSpec->firstForetell) {
                     // `FirstForetell$ True`: only the first card foretold each turn. A card already foretold this
                     // turn (its foretell epoch is this turn's) means this is a later one.
                     int already = 0;
@@ -3377,6 +3378,15 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
         }
+        if (pending->altCostRequest) {
+            // CR 601.2h, 602.2b: the cost is paid before anything can resolve. Cancelling the question leaves the
+            // payment to the player, and the spell or ability then resolves as one paid by hand does.
+            const Event_GameLogNotice event = gaplog::resolveRefusedNotice(
+                -1, serverrules::publicIdentityOf(card).name, {},
+                QStringLiteral("choose what pays the cost first (or cancel the question to pay by hand)"), true);
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
         if (pending->castChoice != PendingResolve::NoCastChoice && pending->cardId == card->getId()) {
             // The spell's modes are chosen as it is cast, before anything can resolve it.
             const Event_GameLogNotice event = gaplog::resolveRefusedNotice(
@@ -3751,8 +3761,8 @@ void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
                     QStringList allModes;
                     for (const rules::ScriptAbility &ability : face.abilities) {
                         if (ability.kind == QLatin1String("SP") && ability.api == QLatin1String("Charm")) {
-                            allModes =
-                                rules::PlayerLinkSpec(ability).choices().split(QLatin1Char(','), Qt::SkipEmptyParts);
+                            allModes = rules::PlayerLineSpec::cached(ability)->choicesRaw.split(QLatin1Char(','),
+                                                                                                Qt::SkipEmptyParts);
                             break;
                         }
                     }
@@ -4055,7 +4065,7 @@ resolveManaPersistence(const rules::CardScriptLibrary &library, const Server_Car
                 queue.append(rules::ScriptAbility::parse(face.svars.value(svar)));
             }
         } else if (idx >= 0 && idx < face.triggers.size()) {
-            const QString exec = rules::PlayerLinkSpec(face.triggers[idx]).execute().trimmed();
+            const QString exec = rules::PlayerLineSpec::cached(face.triggers[idx])->execute;
             if (face.svars.contains(exec)) {
                 queue.append(rules::ScriptAbility::parse(face.svars.value(exec)));
             }
@@ -4083,23 +4093,23 @@ resolveManaPersistence(const rules::CardScriptLibrary &library, const Server_Car
         if (!link.isValid()) {
             continue;
         }
+        const auto linkSpec = rules::PlayerLineSpec::cached(link);
         if (link.api == QLatin1String("Mana")) {
-            if (rules::PlayerLinkSpec(link).persistentMana().trimmed() == QLatin1String("True")) {
+            if (linkSpec->persistentMana) {
                 anyPersistent = true;
-            } else if (rules::PlayerLinkSpec(link).combatMana().trimmed() == QLatin1String("True")) {
+            } else if (linkSpec->combatMana) {
                 anyCombat = true;
             } else {
                 anyPlain = true;
             }
         }
-        for (const char *key : {"SubAbility", "TrueSubAbility", "FalseSubAbility", "Execute"}) {
-            const QString svar = rules::PlayerLinkSpec(link).named(QLatin1String(key)).trimmed();
+        for (const QString &svar : linkSpec->followUpSVars()) {
             if (!svar.isEmpty() && !visited.contains(svar) && face.svars.contains(svar)) {
                 visited.insert(svar);
                 queue.append(rules::ScriptAbility::parse(face.svars.value(svar)));
             }
         }
-        for (const QString &trimmed : rules::splitTrimmed(rules::PlayerLinkSpec(link).choices(), QLatin1Char(','))) {
+        for (const QString &trimmed : linkSpec->choices) {
             if (!trimmed.isEmpty() && !visited.contains(trimmed) && face.svars.contains(trimmed)) {
                 visited.insert(trimmed);
                 queue.append(rules::ScriptAbility::parse(face.svars.value(trimmed)));
@@ -4776,7 +4786,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     }
     // Cycling is an activated ability, so CantBeActivated (split second) reaches it in the hand.
     {
-        static const rules::ScriptAbility cyclingAbility = rules::LinkBuilder("AB", "Cycling").build();
+        static const rules::ScriptAbility cyclingAbility = rules::CyclingAbilityLink{}.toAbility();
         if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, &cyclingAbility);
             !forbidden.isEmpty()) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:cycling"), cardName, {},
@@ -5009,7 +5019,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     }
     // Unearth is an activated ability, so CantBeActivated (split second) reaches it in the graveyard.
     {
-        static const rules::ScriptAbility unearthAbility = rules::LinkBuilder("AB", "Unearth").build();
+        static const rules::ScriptAbility unearthAbility = rules::UnearthAbilityLink{}.toAbility();
         if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, &unearthAbility);
             !forbidden.isEmpty()) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:unearth"), cardName, {},
@@ -5511,10 +5521,16 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
             game->offerTriggers(ges, &paymentOffers);
             addOffersToLastMana(paymentOffers);
             paymentOffered = true;
+            issues << texts(paid.issues);
+        } else if (paid.outcome == CostPayResult::NotPaid && paid.altPick.needed && result.crewNeeded < 0 &&
+                   openCostPrompt(result.token, paid, payRequest, ges)) {
+            // Only the pick is missing (which land to sacrifice): it is asked for as the ability is activated
+            // (CR 602.2b), as Command_PayCost asks. The answer makes the payment.
+            issues << QStringLiteral("choose what pays the cost");
         } else {
             issues << QStringLiteral("cost not paid; pay it by hand or with Command_PayCost");
+            issues << texts(paid.issues);
         }
-        issues << texts(paid.issues);
         if (!paymentOffered) {
             game->setTriggerEvents(activationEvents + game->takeTriggerEvents()); // the command offers them as before
             activationEvents.clear();

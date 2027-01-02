@@ -127,8 +127,7 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         for (Server_Player *player : players) {
-            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            if (table && table->getCards().contains(card)) {
+            if (serverrules::permanentsOf(player).contains(card)) {
                 GrantEffect(game, {}, card, player, casterId, sourceName, permanent).execute(ges, undoSteps);
                 return;
             }
@@ -279,9 +278,16 @@ public:
         if (!step.endedBuffs.isEmpty()) {
             // The buffs name (controller, card): they only mean something while that card is still on that
             // player's battlefield. Otherwise the goad would come back under a stale key.
-            Server_AbstractPlayer *owner = game->getPlayers().value(step.playerId, nullptr);
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
-            if (!table || !table->getCard(step.cardId)) {
+            // Undo checks the physical card even if it phased out.
+            const auto *owner = qobject_cast<const Server_Player *>(game->getPlayers().value(step.playerId, nullptr));
+            bool present = false;
+            for (const Server_Card *card : serverrules::tableCardsOf(owner)) {
+                if (card->getId() == step.cardId) {
+                    present = true;
+                    break;
+                }
+            }
+            if (!present) {
                 return QStringLiteral("the permanent is no longer on that player's battlefield");
             }
             for (const EndOfTurnBuff &ended : step.endedBuffs) {

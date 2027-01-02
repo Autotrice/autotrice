@@ -2,7 +2,7 @@
 #include "../effect_support_token_planner.h"
 #include "resolve_internal.h"
 
-#include <libcockatrice/rules/link_specs/token_link_spec.h>
+#include <libcockatrice/rules/effects/token_arm_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 
 using namespace resolveinternal;
@@ -19,7 +19,7 @@ QString planTokenArm(PlanArmContext &arm,
                      int linkIndex,
                      ArmOutcome &outcome)
 {
-    const rules::TokenLinkSpec linkSpec{link};
+    const auto linkSpec = rules::TokenArmSpec::cached(link);
     const rules::CardScriptLibrary &library = arm.library;
     Server_Card *card = arm.card;
     Server_Player *caster = arm.caster;
@@ -87,7 +87,7 @@ QString planTokenArm(PlanArmContext &arm,
     }
     // The made tokens go onto the source permanent, where a later link reads them as
     // `Defined$ Imprinted`. Only a permanent on the battlefield can hold them.
-    const bool imprintTokens = linkSpec.imprintTokens().trimmed() == QLatin1String("True");
+    const bool imprintTokens = linkSpec->imprintTokens;
     if (imprintTokens && (!sourcePermanent || !sourcePermanent->getZone() ||
                           sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
         gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(card), {}, link.api,

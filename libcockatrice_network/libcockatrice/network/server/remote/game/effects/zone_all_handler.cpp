@@ -34,8 +34,8 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effects/zone_all_spec.h>
 #include <libcockatrice/rules/gap_report.h>
-#include <libcockatrice/rules/link_specs/zone_all_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/refusal_reason.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -190,8 +190,8 @@ private:
         QList<Move> live;
         QSet<QPair<int, int>> leavingSet;
         for (const Move &m : moves) {
-            Server_CardZone *table = m.holder->getZones().value(ZoneNames::TABLE);
-            if (!table || table->getCard(m.card->getId()) != m.card) {
+            // CR 702.26b: skip a permanent that left or phased out since planning.
+            if (!serverrules::permanentsOf(m.holder).contains(m.card)) {
                 continue; // it left already (an earlier effect of the chain): skip, never refuse
             }
             live.append(m);
@@ -465,15 +465,13 @@ public:
         rules::ScriptAbility link = linkArg;
         // A plain several-zone list shuffled into a library moves from every zone like UseAllOriginZones$ True (the
         // support check accepts the same shape: distinct Hand/Graveyard/Battlefield, no target, no library position).
-        if (link.api == QLatin1String("ChangeZoneAll") && !rules::ZoneAllLinkSpec(link).hasUseAllOriginZones() &&
-            rules::ZoneAllLinkSpec(link).destination().trimmed() == QLatin1String("Library") &&
-            rules::ZoneAllLinkSpec(link).shuffle().trimmed() == QLatin1String("True") &&
-            !rules::ZoneAllLinkSpec(link).hasValidTgts() && !rules::ZoneAllLinkSpec(link).hasLibraryPosition() &&
-            !rules::ZoneAllLinkSpec(link).hasRandomOrder()) {
+        auto linkSpec = rules::ZoneAllSpec::cached(link);
+        if (link.api == QLatin1String("ChangeZoneAll") && !linkSpec->hasUseAllOriginZones &&
+            linkSpec->destination == QLatin1String("Library") && linkSpec->shuffleTrue && !linkSpec->hasValidTgts &&
+            !linkSpec->hasLibraryPosition && !linkSpec->hasRandomOrder) {
             QSet<QString> seen;
             bool shape = false;
-            const QStringList listed =
-                rules::splitTrimmed(rules::ZoneAllLinkSpec(link).origin(), QLatin1Char(','), Qt::KeepEmptyParts);
+            const QStringList &listed = linkSpec->originParts;
             if (listed.size() >= 2 && listed.size() <= 3) {
                 shape = true;
                 for (const QString &z : listed) {
@@ -487,6 +485,7 @@ public:
             }
             if (shape) {
                 link.params.append({QStringLiteral("UseAllOriginZones"), QStringLiteral("True")});
+                linkSpec = rules::ZoneAllSpec::cached(link);
             }
         }
         auto recordRefusal = [&](const QString &why) -> QString {
@@ -497,8 +496,7 @@ public:
             return why;
         };
         // Several target players (TargetMax$ above 1): each player's zone in turn, as if it were the only target.
-        if (link.api == QLatin1String("ChangeZoneAll") && rules::ZoneAllLinkSpec(link).hasValidTgts() &&
-            ctx.targets.size() > 1) {
+        if (link.api == QLatin1String("ChangeZoneAll") && linkSpec->hasValidTgts && ctx.targets.size() > 1) {
             for (const EffectTarget &each : ctx.targets) {
                 if (!each.player || each.card) {
                     return recordRefusal(
@@ -523,10 +521,8 @@ public:
         // A targeted player acting on several origin zones at once (Identity Crisis: hand + graveyard to exile):
         // one move per origin, each with its own undo step (the support check pairs every origin with the
         // destination).
-        if (link.api == QLatin1String("ChangeZoneAll") && !rules::ZoneAllLinkSpec(link).hasUseAllOriginZones() &&
-            rules::ZoneAllLinkSpec(link).origin().contains(QLatin1Char(','))) {
-            const QStringList origins =
-                rules::splitTrimmed(rules::ZoneAllLinkSpec(link).origin(), QLatin1Char(','), Qt::KeepEmptyParts);
+        if (link.api == QLatin1String("ChangeZoneAll") && !linkSpec->hasUseAllOriginZones && linkSpec->originHasComma) {
+            const QStringList &origins = linkSpec->originParts;
             return recordRefusal(effecthandlers::planRecordingExile(link, ctx, out, [&]() -> QString {
                 for (const QString &origin : origins) {
                     rules::ScriptAbility one = link;
@@ -544,11 +540,9 @@ public:
         }
         // UseAllOriginZones$ True with one origin zone (Origin$ Battlefield, "all artifacts target player owns") is the
         // plain single-origin move.
-        const bool singleOrigin = link.api == QLatin1String("ChangeZoneAll") &&
-                                  rules::ZoneAllLinkSpec(link).useAllOriginZones().trimmed() == QLatin1String("True") &&
-                                  !rules::ZoneAllLinkSpec(link).origin().contains(QLatin1Char(','));
-        if (link.api != QLatin1String("ChangeZoneAll") || !rules::ZoneAllLinkSpec(link).hasUseAllOriginZones() ||
-            singleOrigin) {
+        const bool singleOrigin =
+            link.api == QLatin1String("ChangeZoneAll") && linkSpec->useAllOriginZonesTrue && !linkSpec->originHasComma;
+        if (link.api != QLatin1String("ChangeZoneAll") || !linkSpec->hasUseAllOriginZones || singleOrigin) {
             rules::ScriptAbility stripped = link;
             if (singleOrigin) {
                 stripped.params.removeIf(
@@ -559,13 +553,11 @@ public:
         }
         // UseAllOriginZones$ True (hand + graveyard (+ battlefield) shuffled into the library): one move per origin
         // zone, each with its own undo step, then each owner shuffles once.
-        if (rules::ZoneAllLinkSpec(link).useAllOriginZones().trimmed() != QLatin1String("True") ||
-            rules::ZoneAllLinkSpec(link).shuffle().trimmed() != QLatin1String("True") ||
-            rules::ZoneAllLinkSpec(link).hasLibraryPosition() || rules::ZoneAllLinkSpec(link).hasRandomOrder()) {
+        if (!linkSpec->useAllOriginZonesTrue || !linkSpec->shuffleTrue || linkSpec->hasLibraryPosition ||
+            linkSpec->hasRandomOrder) {
             return recordRefusal(QStringLiteral("this ChangeZoneAll is not resolved by the server yet"));
         }
-        const QStringList origins =
-            rules::splitTrimmed(rules::ZoneAllLinkSpec(link).origin(), QLatin1Char(','), Qt::KeepEmptyParts);
+        const QStringList &origins = linkSpec->originParts;
         if (origins.size() < 2 || origins.size() > 3) {
             return recordRefusal(QStringLiteral("this ChangeZoneAll is not resolved by the server yet"));
         }
@@ -608,23 +600,23 @@ public:
     /// `Defined$ Targeted`, ChangeZoneAll `Defined$ Targeted / TargetedPlayer / TargetedController`.
     static bool namesTarget(const rules::ScriptAbility &link)
     {
-        const rules::ZoneAllLinkSpec linkSpec{link};
-        if (!linkSpec.hasDefined()) {
+        const auto linkSpec = rules::ZoneAllSpec::cached(link);
+        if (!linkSpec->hasDefined) {
             return false;
         }
-        const QString who = linkSpec.defined().trimmed();
+        const QString &who = linkSpec->defined;
         if (link.api == QLatin1String("SacrificeAll")) {
             if (rules::DefinedSpec::parse(who).kind != rules::DefinedSpec::Targeted) {
                 return false;
             }
             // Its own card ValidTgts$ names the same permanent; a player target names no card to sacrifice.
-            if (!linkSpec.hasValidTgts()) {
+            if (!linkSpec->hasValidTgts) {
                 return true;
             }
-            const rules::TargetSpec target = rules::TargetSpec::parse(linkSpec.validTgts());
+            const rules::TargetSpec target = rules::TargetSpec::parse(linkSpec->validTgtsRaw);
             return target.players == rules::TargetSpec::None && target.isSupported();
         }
-        if (linkSpec.hasValidTgts()) {
+        if (linkSpec->hasValidTgts) {
             return false;
         }
         using Kind = rules::PlayerSpec::Kind;
@@ -637,12 +629,12 @@ public:
                                EffectPlan &out,
                                QList<Server_Player *> *deferredShuffle = nullptr)
     {
-        const rules::ZoneAllLinkSpec linkSpec{link};
+        const auto linkSpec = rules::ZoneAllSpec::cached(link);
         // ChangeZoneAll with `ValidTgts$ Player` acts on the targeted player's graveyard only (Bojuka Bog).
         // A ValidTgts$ naming one permanent instead (Hubris) narrows ChangeType$ to it and what is attached to it.
-        const bool hasTargets = link.api == QLatin1String("ChangeZoneAll") && linkSpec.hasValidTgts();
+        const bool hasTargets = link.api == QLatin1String("ChangeZoneAll") && linkSpec->hasValidTgts;
         const rules::TargetSpec tspec =
-            hasTargets ? rules::TargetSpec::parse(linkSpec.validTgts()) : rules::TargetSpec();
+            hasTargets ? rules::TargetSpec::parse(linkSpec->validTgtsRaw) : rules::TargetSpec();
         const bool cardTargeted =
             hasTargets && tspec.players == rules::TargetSpec::None && tspec.hasCards && tspec.isSupported();
         const bool playerTargeted = hasTargets && !cardTargeted;
@@ -685,10 +677,10 @@ public:
         QString destination = ZoneNames::GRAVE;
         rules::ZoneMoveSpec zoneSpec; ///< the ChangeZoneAll's parsed options (unset for SacrificeAll)
         if (link.api == QLatin1String("SacrificeAll")) {
-            valid = linkSpec.validCards();
+            valid = linkSpec->validCardsRaw;
             // Controller$: whose permanents are sacrificed, resolved by the shared player reader (the caster for
             // You, the trigger's player, the player an earlier choice picked, ...). Only those players' cards go.
-            const QString controllerText = linkSpec.controller().trimmed();
+            const QString &controllerText = linkSpec->controller;
             if (!controllerText.isEmpty()) {
                 restrictControllers = true;
                 const rules::PlayerSpec who = rules::PlayerSpec::parse(controllerText);
@@ -702,9 +694,9 @@ public:
                         .arg(controllerText);
                 }
             }
-            if (linkSpec.hasDefined()) {
-                const rules::DefinedSpec defined = rules::DefinedSpec::parse(linkSpec.defined());
-                if (!defined.isSupported() || linkSpec.hasValidCards()) {
+            if (linkSpec->hasDefined) {
+                const rules::DefinedSpec defined = rules::DefinedSpec::parse(linkSpec->definedRaw);
+                if (!defined.isSupported() || linkSpec->hasValidCards) {
                     return QStringLiteral("this SacrificeAll is not resolved by the server yet");
                 }
                 QList<EffectTarget> named;
@@ -727,18 +719,18 @@ public:
             QStringList unsupported = spec.unsupported;
             rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:Shuffle")));
             // RememberChanged$ may be a selector; the memory write below reads it itself.
-            if (linkSpec.hasRememberChanged()) {
+            if (linkSpec->hasRememberChanged) {
                 rules::settle(unsupported,
                               rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:RememberChanged")));
             }
             // Beside a Defined$ naming the same player, DefinedPlayer$ only restates whose zone it is (Teferi's Puzzle
             // Box); the support check refuses any other.
-            if (linkSpec.hasDefined() && linkSpec.definedPlayer().trimmed() == linkSpec.defined().trimmed()) {
+            if (linkSpec->hasDefined && linkSpec->definedPlayer == linkSpec->defined) {
                 rules::settle(unsupported,
                               rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:DefinedPlayer")));
             }
-            const bool hasShuffle = linkSpec.hasShuffle();
-            const QString shuffleVal = linkSpec.shuffle().trimmed();
+            const bool hasShuffle = linkSpec->hasShuffle;
+            const QString &shuffleVal = linkSpec->shuffle;
             shuffle = shuffleVal == QLatin1String("True");
             if (hasShuffle && !shuffle && (shuffleVal != QLatin1String("False") || destination == ZoneNames::DECK)) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
@@ -757,19 +749,19 @@ public:
                 (spec.destination == spec.origins.first() && destination != ZoneNames::DECK)) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
-            const QString libPosVal = linkSpec.libraryPosition().trimmed();
+            const QString &libPosVal = linkSpec->libraryPosition;
             bottomRandom = !hasShuffle && destination == ZoneNames::DECK && libPosVal == QLatin1String("-1") &&
-                           linkSpec.randomOrder().trimmed() == QLatin1String("True");
+                           linkSpec->randomOrderTrue;
             if (bottomRandom) {
                 rules::settle(unsupported,
                               rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:LibraryPosition")));
                 rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:RandomOrder")));
-            } else if (destination == ZoneNames::DECK && !linkSpec.hasRandomOrder() &&
-                       (!linkSpec.hasLibraryPosition() || libPosVal == QLatin1String("0") ||
+            } else if (destination == ZoneNames::DECK && !linkSpec->hasRandomOrder &&
+                       (!linkSpec->hasLibraryPosition || libPosVal == QLatin1String("0") ||
                         libPosVal == QLatin1String("-1"))) {
-                libraryX = linkSpec.hasLibraryPosition() ? libPosVal.toInt() : 0;
+                libraryX = linkSpec->hasLibraryPosition ? libPosVal.toInt() : 0;
                 orderedLibrary = !hasShuffle;
-            } else if (linkSpec.hasLibraryPosition() || linkSpec.hasRandomOrder()) {
+            } else if (linkSpec->hasLibraryPosition || linkSpec->hasRandomOrder) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
             if (destination == ZoneNames::DECK && !shuffle && !bottomRandom && !orderedLibrary) {
@@ -862,8 +854,7 @@ public:
         // links would have to act on: that stays manual. A remembered card is followed by the IsRemembered pool.
         if (!fromBattlefield && ctx.leavingDestination && !valid.contains(QLatin1String("IsRemembered"))) {
             for (Server_Player *each : ctx.players) {
-                Server_CardZone *table = each ? each->getZones().value(ZoneNames::TABLE) : nullptr;
-                for (Server_Card *onBoard : table ? table->getCards() : QList<Server_Card *>()) {
+                for (Server_Card *onBoard : serverrules::permanentsOf(each)) {
                     if (ctx.leaving(onBoard) && ctx.leavingDestination(onBoard) == originZone) {
                         return QStringLiteral("%1 is moved earlier in this resolve and could move again; resolve it "
                                               "by hand")
@@ -894,8 +885,7 @@ public:
         // The player an earlier link targeted (Targeted / TargetedController / ParentTarget) and the trigger's
         // players (TriggeredCardOwner / TriggeredCardController / TriggeredDefendingPlayer) are resolved from the
         // chain's target or the offered trigger's record.
-        const QString definedWho =
-            link.api == QLatin1String("ChangeZoneAll") ? linkSpec.defined().trimmed() : QString();
+        const QString definedWho = link.api == QLatin1String("ChangeZoneAll") ? linkSpec->defined : QString();
         if (!definedWho.isEmpty()) {
             scanned.clear();
             if (definedWho == QLatin1String("You") || definedWho == QLatin1String("Opponent") ||
@@ -1176,18 +1166,16 @@ public:
             }
         }
         const bool changeAll = link.api == QLatin1String("ChangeZoneAll");
-        const QString rememberKey =
-            changeAll ? QStringLiteral("RememberChanged") : QStringLiteral("RememberSacrificed");
-        const bool remembersLki = changeAll && linkSpec.rememberLKI().trimmed() == QLatin1String("True");
+        const bool remembersLki = changeAll && linkSpec->rememberLKI;
         // The Imprint path below refuses when the source permanent is not on the battlefield. It is
         // checked before any memory write, so a refused resolve leaves the remembered set as it was.
         const bool imprintOnTable = ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
                                     ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
-        if (ctx.remembered && changeAll && linkSpec.imprint().trimmed() == QLatin1String("True") &&
-            ctx.sourcePermanent && !imprintOnTable && !moves.isEmpty()) {
+        if (ctx.remembered && changeAll && linkSpec->imprint && ctx.sourcePermanent && !imprintOnTable &&
+            !moves.isEmpty()) {
             return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");
         }
-        if (ctx.remembered && changeAll && linkSpec.forgetOtherRemembered().trimmed() == QLatin1String("True")) {
+        if (ctx.remembered && changeAll && linkSpec->forgetOtherRemembered) {
             // ForgetOtherRemembered$: only the cards this link moves stay remembered (read before the moved ones are
             // remembered, as ChangeZone's forgetOthers does).
             ctx.remembered->cards.clear();
@@ -1195,7 +1183,8 @@ public:
             ctx.remembered->pendingTokenGroups.clear();
             ctx.remembered->produced = true;
         }
-        if (ctx.remembered && (linkSpec.named(rememberKey).trimmed() == QLatin1String("True") || remembersLki)) {
+        if (ctx.remembered &&
+            ((changeAll ? linkSpec->rememberChangedTrue : linkSpec->rememberSacrificedTrue) || remembersLki)) {
             // RememberChanged$ / RememberLKI$ / RememberSacrificed$: the cards this link moves (not the capped or Aura
             // ones left behind), even if none.
             for (const Move &m : moves) {
@@ -1204,10 +1193,10 @@ public:
                 }
             }
             ctx.remembered->produced = true;
-        } else if (ctx.remembered && changeAll && linkSpec.hasRememberChanged()) {
+        } else if (ctx.remembered && changeAll && linkSpec->hasRememberChanged) {
             // A RememberChanged$ selector (Collision of Realms: `Card.!token`) remembers only the moved cards
             // it matches. Facts are read now, before the move runs: a token is gone once it leaves the battlefield.
-            const QString remember = linkSpec.rememberChanged().trimmed();
+            const QString &remember = linkSpec->rememberChanged;
             const rules::ValidSelector filter = rules::ValidSelector::parseWithSVars(remember, ctx.svars);
             if (!filter.isSupported()) {
                 return QStringLiteral("this RememberChanged$ filter is not resolved by the server yet");
@@ -1226,14 +1215,14 @@ public:
             }
             ctx.remembered->produced = true;
         }
-        if (ctx.remembered && changeAll && linkSpec.forgetChanged().trimmed() == QLatin1String("True")) {
+        if (ctx.remembered && changeAll && linkSpec->forgetChanged) {
             // ForgetChanged$: the moved cards are dropped from the remembered set after they were remembered. Forge's
             // removeRemembered leaves imprinted cards alone, so a card kept by an earlier Imprint stays readable.
             for (const Move &m : moves) {
                 ctx.remembered->cards.removeAll(m.card);
             }
         }
-        if (ctx.remembered && changeAll && linkSpec.imprint().trimmed() == QLatin1String("True")) {
+        if (ctx.remembered && changeAll && linkSpec->imprint) {
             // Imprint$: the moved cards are kept on the source for a later Defined$ Imprinted.
             QList<Server_Card *> imprinted;
             for (const Move &m : moves) {
@@ -1249,8 +1238,7 @@ public:
                 }
             }
         }
-        if (ctx.remembered && link.api == QLatin1String("SacrificeAll") &&
-            linkSpec.imprintSacrificed().trimmed() == QLatin1String("True")) {
+        if (ctx.remembered && link.api == QLatin1String("SacrificeAll") && linkSpec->imprintSacrificed) {
             // ImprintSacrificed$: the sacrificed cards stay readable as `Imprinted` (on the source permanent when it
             // is still there, else in this resolve's memory).
             QList<Server_Card *> imprinted;
@@ -1334,7 +1322,7 @@ public:
         }
         const bool isSacrifice = link.api == QLatin1String("SacrificeAll");
         // `Duration$ UntilHostLeavesPlay` into exile: the cards come back when the source leaves the battlefield.
-        const bool untilHost = linkSpec.duration().trimmed() == QLatin1String("UntilHostLeavesPlay");
+        const bool untilHost = linkSpec->duration == QLatin1String("UntilHostLeavesPlay");
         Server_Card *host = ctx.sourcePermanent;
         if (untilHost) {
             if (destination != ZoneNames::EXILE || (!fromBattlefield && originZone != ZoneNames::GRAVE)) {
@@ -1346,8 +1334,8 @@ public:
             }
         }
         // AtEOT$: the end-step duty on the moved permanents (only a move onto the battlefield leaves any).
-        const rules::TokenEffect::EndStep atEot = rules::TokenEffect::endStepFromName(linkSpec.atEOT());
-        if (linkSpec.hasAtEOT() && atEot == rules::TokenEffect::EndStep::None) {
+        const rules::TokenEffect::EndStep atEot = rules::TokenEffect::endStepFromName(linkSpec->atEOTRaw);
+        if (linkSpec->hasAtEOT && atEot == rules::TokenEffect::EndStep::None) {
             const QString reason =
                 QStringLiteral("this ChangeZoneAll ends with an effect the server does not run; resolve it by hand");
             gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,

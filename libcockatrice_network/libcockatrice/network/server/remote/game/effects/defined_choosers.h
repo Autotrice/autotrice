@@ -16,7 +16,7 @@
 #include <QList>
 #include <QString>
 #include <libcockatrice/rules/card_script.h>
-#include <libcockatrice/rules/link_specs/defined_choosers_link_spec.h>
+#include <libcockatrice/rules/effects/defined_choosers_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 
 namespace effecthandlers
@@ -54,10 +54,10 @@ inline QList<Server_Player *> targetedPlayers(const EffectPlanContext &ctx)
 inline QString
 chooserFor(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Server_Player *owner, Server_Player *&out)
 {
-    const rules::DefinedChoosersLinkSpec linkSpec{link};
-    const QString who = linkSpec.chooser().trimmed();
+    const auto linkSpec = rules::DefinedChoosersSpec::cached(link);
+    const QString &who = linkSpec->chooser;
     out = owner;
-    if (who.isEmpty() || who == linkSpec.definedPlayer().trimmed()) {
+    if (who.isEmpty() || who == linkSpec->definedPlayer) {
         return {};
     }
     if (who == QLatin1String("You")) {
@@ -69,8 +69,7 @@ chooserFor(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Serve
         // One player the link already names (a trigger's player, the player the source is attached
         // to). `DefendingPlayer` is Forge's spelling of TriggeredDefendingPlayer. Several players (every opponent) or
         // none can't choose as one.
-        const rules::PlayerSpec spec = rules::PlayerSpec::parse(
-            who == QLatin1String("DefendingPlayer") ? QStringLiteral("TriggeredDefendingPlayer") : who);
+        const rules::PlayerSpec &spec = linkSpec->chooserPlayer;
         out = nullptr;
         // A property on an opponent base (`Opponent.withMoreLandsThanYou`) names some opponents,
         // not one chooser; the rules gates refuse it and it is decided by PlayerSpec here too.
@@ -102,10 +101,10 @@ inline QString chooserOrAsk(const rules::ScriptAbility &link,
                             Server_Player *&out,
                             bool &pending)
 {
-    const rules::DefinedChoosersLinkSpec linkSpec{link};
+    const auto linkSpec = rules::DefinedChoosersSpec::cached(link);
     pending = false;
-    const QString who = linkSpec.chooser().trimmed();
-    if (!rules::PlayerSpec::parse(who).isOpponentsOnly() || who == linkSpec.definedPlayer().trimmed()) {
+    const QString &who = linkSpec->chooser;
+    if (!rules::PlayerSpec::parse(who).isOpponentsOnly() || who == linkSpec->definedPlayer) {
         return chooserFor(link, ctx, owner, out);
     }
     out = nullptr;
@@ -148,10 +147,10 @@ inline QString chooserOrAsk(const rules::ScriptAbility &link,
 inline QString
 definedChoosers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, QList<Server_Player *> &out)
 {
-    const rules::DefinedChoosersLinkSpec linkSpec{link};
-    QString who = linkSpec.definedPlayer().trimmed();
+    const auto linkSpec = rules::DefinedChoosersSpec::cached(link);
+    QString who = linkSpec->definedPlayer;
     // A link that targets a player acts on that player's zone.
-    if (who.isEmpty() && ctx.targeted && linkSpec.hasValidTgts() && !targetedPlayers(ctx).isEmpty()) {
+    if (who.isEmpty() && ctx.targeted && linkSpec->hasValidTgts && !targetedPlayers(ctx).isEmpty()) {
         who = QStringLiteral("Targeted");
     }
     if (who.isEmpty() || who == QLatin1String("You")) {

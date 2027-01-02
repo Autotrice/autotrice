@@ -4,7 +4,6 @@
 #define COCKATRICE_RULES_CAST_RESTRICTION_H
 
 #include "card_script.h"
-#include "refusal_reason.h"
 #include "spell_ability_selector.h"
 #include "static_condition.h"
 #include "valid_selector.h"
@@ -175,16 +174,17 @@ struct CastRestrictionStatic
         return affects(playerIsController);
     }
 
-    /// The static as an Effect hosts it: the remembered-caster reason is dropped (the Effect supplies the players).
+    /// The static as an Effect hosts it: the remembered-caster reason is omitted (the Effect supplies the players).
     [[nodiscard]] static CastRestrictionStatic forEffect(const ScriptAbility &ability)
     {
-        CastRestrictionStatic out = parse(ability);
-        settle(out.reasons, RefusalReason::param(QStringLiteral("Caster"), QStringLiteral("IsRemembered")));
-        return out;
+        return parseImpl(ability, true);
     }
 
     /// The `Mode$` words of @p ability (a combined mode lists several); Kind None when it is none of ours.
     static CastRestrictionStatic parse(const ScriptAbility &ability);
+
+private:
+    static CastRestrictionStatic parseImpl(const ScriptAbility &ability, bool forEffect);
 };
 
 } // namespace rules
