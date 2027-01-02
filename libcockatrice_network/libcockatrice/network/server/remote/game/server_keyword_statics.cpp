@@ -898,7 +898,33 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             if (mayNotHave.isEmpty()) {
                 result.unscopedUnknown = true;
             } else {
-                addUncertain(mayNotHave);
+                // Only add keywords the creature may actually have (printed/face-down, granted, EoT, or suspected).
+                QStringList possible = result.keywords;
+                possible.append(result.uncertainKeywords);
+                if (card->getFaceDown()) {
+                    possible.append(faceDownBaseKeywords(card));
+                } else if (loss.kind != AbilityLossKind::Lost) {
+                    possible.append(printedKeywordsOf(library, card));
+                }
+                if (cardZone && cardZone->getPlayer()) {
+                    const int ownerId = cardZone->getPlayer()->getPlayerId();
+                    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
+                        if (buff.targetPlayerId == ownerId && buff.targetCardId == card->getId() &&
+                            (!buff.addKeywords.isEmpty() || !buff.controllerTurnKeywords.isEmpty())) {
+                            possible.append(turnGatedKeywords(game, buff));
+                        }
+                    }
+                }
+                if (card->isSuspected()) {
+                    possible.append(QStringLiteral("Menace"));
+                }
+                for (const QString &barred : std::as_const(mayNotHave)) {
+                    for (const QString &candidate : std::as_const(possible)) {
+                        if (rules::keywordRemovalMatches(barred, candidate)) {
+                            addUncertain({candidate});
+                        }
+                    }
+                }
             }
         }
         return storeAndReturn(std::move(result));

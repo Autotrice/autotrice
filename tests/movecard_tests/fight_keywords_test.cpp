@@ -169,6 +169,13 @@ const char *kScripts[][2] = {
                "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"},
     {"self_remover", "Name:Test Self Remover\nManaCost:3 U\nTypes:Creature Wizard\nPT:2/2\n"
                      "S:Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True\n"},
+    {"serra", "Name:Test Serra\nManaCost:3 W W\nTypes:Creature Angel\nPT:4/4\nK:Flying\nK:Vigilance\n"},
+    {"humility", "Name:Test Humility\nManaCost:2 W W\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1 | "
+                 "RemoveAllAbilities$ True\n"},
+    {"march", "Name:Test March\nManaCost:3 U\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Artifact.nonCreature | SetPower$ AffectedX | SetToughness$ AffectedX | "
+              "AddType$ Creature\nSVar:AffectedX:Count$CardManaCost\n"},
     {"cant_lifelink_maybe", "Name:Test Cant Lifelink Maybe\nManaCost:2\nTypes:Enchantment\n"
                             "S:Mode$ Continuous | Affected$ Creature.powerGE3 | CantHaveKeyword$ Lifelink\n"},
     {"remove_flying_maybe", "Name:Test Remove Flying Maybe\nManaCost:2\nTypes:Enchantment\n"
@@ -219,6 +226,9 @@ std::string makeDeck()
                              "Test Fly Lifelink",
                              "Test Pinger",
                              "Test Self Remover",
+                             "Test Serra",
+                             "Test Humility",
+                             "Test March",
                              "Test Cant Lifelink Maybe",
                              "Test Remove Flying Maybe",
                              "Mystery Token"}) {
@@ -1210,22 +1220,23 @@ TEST_F(FightKeywordsTest, OwnTriggeredDamageRefusesUnreadableLifelinkAndDealsUnr
     EXPECT_EQ(golem->getDamage(), 1);
 }
 
-// #4862: AbilityLossKind::Unknown must not be masked by an unrelated uncertain Flying grant.
+// #4862 / #4948: AbilityLossKind::Unknown on a creature with a damage keyword must not be masked by an unrelated
+// uncertain Flying grant.
 TEST_F(FightKeywordsTest, AbilityLossUnknownWithUnrelatedFlyingGrantIsRefused)
 {
     startGame();
     put(players[1], "Test Self Remover");
     put(players[1], "Test Bad Flying");
-    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *leech = put(players[1], "Test Leech");
     Server_Card *golem = put(players[2], "Test Golem");
-    ASSERT_EQ(abilityLossOf(game, server.library, bear).kind, AbilityLossKind::Unknown);
+    ASSERT_EQ(abilityLossOf(game, server.library, leech).kind, AbilityLossKind::Unknown);
 
     GameEventStorage ges;
-    EXPECT_NE(duel(bear, golem, ges), Response::RespOk);
-    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("can't tell what Test Bear does")))
+    EXPECT_NE(duel(leech, golem, ges), Response::RespOk);
+    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("can't tell what Test Leech does")))
         << refusalOf(ges).toStdString();
     EXPECT_EQ(golem->getDamage(), 0);
-    EXPECT_EQ(bear->getDamage(), 0);
+    EXPECT_EQ(leech->getDamage(), 0);
 }
 
 // #4862: prepareDamageHits routes !keywordsKnown sources through damageKeywordsInDoubt and refuses off-battlefield
@@ -1315,9 +1326,9 @@ TEST_F(FightKeywordsTest, TokenFightRefusalChecksIncompleteKeywords)
     startGame();
     put(players[1], "Test Self Remover");
     put(players[1], "Test Bad Flying");
-    bear = put(players[1], "Test Bear");
-    ASSERT_EQ(abilityLossOf(game, server.library, bear).kind, AbilityLossKind::Unknown);
-    const QString refusedFighter = check(bear, token);
+    Server_Card *leech = put(players[1], "Test Leech");
+    ASSERT_EQ(abilityLossOf(game, server.library, leech).kind, AbilityLossKind::Unknown);
+    const QString refusedFighter = check(leech, token);
     EXPECT_TRUE(refusedFighter.contains(QStringLiteral("keywords of a fighter are not known")))
         << refusedFighter.toStdString();
 }
@@ -1417,4 +1428,54 @@ TEST_F(FightKeywordsTest, CantHaveLifelinkUncertainRefusesAndIrrelevantRemoveFly
     ASSERT_TRUE(bearFacts.keywordsKnown);
     ASSERT_TRUE(bearFacts.keywordsIncomplete);
     EXPECT_FALSE(damageplanner::damageKeywordsInDoubt(server.library, bear, true, true));
+
+    // Undecided CantHaveKeyword$ Lifelink on a creature without lifelink must not falsely refuse.
+    delete game;
+    startGame();
+    put(players[1], "Test Cant Lifelink Maybe");
+    bear = put(players[1], "Test Bear");
+    bear->setPT(QStringLiteral("*/*"));
+    unknown = false;
+    unscopedUnknown = false;
+    uncertain.clear();
+    (void)combatKeywordsOf(server.library, bear, &unknown, &uncertain, &unscopedUnknown);
+    EXPECT_FALSE(unscopedUnknown);
+    EXPECT_FALSE(uncertain.contains(QStringLiteral("Lifelink")));
+    EXPECT_FALSE(damageplanner::damageKeywordsInDoubt(server.library, bear, true, true));
+}
+
+// #4862 / #4948: AbilityLossKind::Unknown must only refuse when a damage keyword could actually be lost (not on
+// Serra Angel under Humility + March of the Machines), while a Lifelink creature still refuses even alongside
+// unrelated Test Bad Flying.
+TEST_F(FightKeywordsTest, AbilityLossUnknownScopesToCreatureKeywords)
+{
+    startGame();
+    put(players[1], "Test Humility");
+    put(players[1], "Test March");
+    Server_Card *serra = put(players[1], "Test Serra");
+    Server_Card *golem = put(players[2], "Test Golem");
+    EXPECT_EQ(abilityLossOf(game, server.library, serra).kind, AbilityLossKind::Unknown);
+    bool unknown = false;
+    bool unscopedUnknown = false;
+    QStringList uncertain;
+    (void)combatKeywordsOf(server.library, serra, &unknown, &uncertain, &unscopedUnknown);
+    EXPECT_FALSE(unscopedUnknown);
+    EXPECT_FALSE(damageplanner::damageKeywordsInDoubt(server.library, serra, true, unknown));
+    GameEventStorage ges;
+    EXPECT_EQ(duel(serra, golem, ges), Response::RespOk) << refusalOf(ges).toStdString();
+
+    delete game;
+    startGame();
+    put(players[1], "Test Self Remover");
+    put(players[1], "Test Bad Flying");
+    Server_Card *leech = put(players[1], "Test Leech");
+    ASSERT_EQ(abilityLossOf(game, server.library, leech).kind, AbilityLossKind::Unknown);
+    unknown = false;
+    unscopedUnknown = false;
+    uncertain.clear();
+    (void)combatKeywordsOf(server.library, leech, &unknown, &uncertain, &unscopedUnknown);
+    ASSERT_TRUE(unknown);
+    EXPECT_FALSE(unscopedUnknown);
+    EXPECT_TRUE(uncertain.contains(QStringLiteral("Lifelink")));
+    EXPECT_TRUE(damageplanner::damageKeywordsInDoubt(server.library, leech, true, true));
 }

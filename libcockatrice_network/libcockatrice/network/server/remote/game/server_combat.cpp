@@ -257,13 +257,22 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
     const AbilityLoss loss = (game && game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE)
                                  ? abilityLossOf(game, library, card)
                                  : AbilityLoss{};
-    if (loss.kind == AbilityLossKind::Unknown) {
-        isUnknown = true;
-        isUnscopedUnknown = true;
-    }
     // CR 708.2a: a face-down permanent has no abilities of its own, so none of the printed face shows through; it
     // can still gain keywords from outside (CR 613), which the walks below read as for any permanent.
     const bool faceDown = card->getFaceDown();
+    if (loss.kind == AbilityLossKind::Unknown) {
+        isUnknown = true;
+        // Record the card's own readable keywords as in doubt; only set unscopedUnknown if no script can be read.
+        if (faceDown) {
+            inDoubt.append(faceDownBaseKeywords(card));
+        } else if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
+            inDoubt.append(swapped->keywords);
+        } else if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
+            inDoubt.append(chosen.script->faces[qMax(0, chosen.face)].keywords);
+        } else {
+            isUnscopedUnknown = true;
+        }
+    }
     QStringList faceDownBase;
     if (faceDown && loss.kind == AbilityLossKind::None) {
         faceDownBase = faceDownBaseKeywords(card);
