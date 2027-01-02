@@ -1464,3 +1464,170 @@ TEST_F(GameStateSnapshotTest, ManaRecordEditedInPlaceByALaterCommandIsRestored)
     ASSERT_EQ(now.history.size(), 1);
     EXPECT_TRUE(now.history.first().tappedNoted);
 }
+
+TEST_F(GameStateSnapshotTest, ReconcileMergesCardRulesStatePerField)
+{
+    Server_Card *card = put(players[0], ZoneNames::TABLE);
+    const GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(const_cast<GameStateSnapshot &>(before));
+
+    Server_CardState afterState = card->captureAll();
+    afterState.rules.phasedOut = true;
+    afterState.rules.activeFace = QStringLiteral("Back");
+    afterState.rules.monstrous = true;
+    afterState.rules.crewedEpoch = 3;
+    afterState.rules.etbCountersApplied = true;
+    card->restoreAll(afterState);
+    const GameStateSnapshot after = GameStateSnapshot::capture(game);
+    const GameStateDelta delta = GameStateDelta::diff(before, after);
+
+    // Simulate a hand-written undo step that only reverted phasedOut and also wrote an unrelated rules field.
+    Server_CardState stepped = card->captureAll();
+    stepped.rules.phasedOut = false;
+    stepped.rules.chosenColor = QStringLiteral("Red");
+    card->restoreAll(stepped);
+
+    QString reason;
+    bool changed = false;
+    ASSERT_TRUE(delta.reconcile(game, &reason, &after, &changed)) << reason.toStdString();
+    EXPECT_TRUE(changed);
+    const Server_CardState result = card->captureAll();
+    EXPECT_FALSE(result.rules.phasedOut);
+    EXPECT_TRUE(result.rules.activeFace.isEmpty());
+    EXPECT_FALSE(result.rules.monstrous);
+    EXPECT_EQ(result.rules.crewedEpoch, -1);
+    EXPECT_FALSE(result.rules.etbCountersApplied);
+    EXPECT_EQ(result.rules.chosenColor, QStringLiteral("Red"));
+    game->snapshotRegistry().release(&before);
+}
+
+TEST_F(GameStateSnapshotTest, ReconcileMergesCardOfferStatePerField)
+{
+    Server_Card *source = put(players[0], ZoneNames::TABLE);
+    Server_Card *token = put(players[0], ZoneNames::TABLE);
+    token->setOfferedTrigger(0, source);
+    token->setOfferedTriggerSvar(QStringLiteral("First"));
+    token->setOfferedChosenPlayerId(1);
+    const GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(const_cast<GameStateSnapshot &>(before));
+
+    token->setOfferedTriggerSvar(QStringLiteral("Second"));
+    token->setOfferedChosenPlayerId(2);
+    const GameStateSnapshot after = GameStateSnapshot::capture(game);
+    const GameStateDelta delta = GameStateDelta::diff(before, after);
+
+    // Simulate a hand-written undo step that only reverted offeredTriggerSvar.
+    token->setOfferedTriggerSvar(QStringLiteral("First"));
+
+    QString reason;
+    bool changed = false;
+    ASSERT_TRUE(delta.reconcile(game, &reason, &after, &changed)) << reason.toStdString();
+    EXPECT_TRUE(changed);
+    EXPECT_EQ(token->getOfferedTriggerSvar(), QStringLiteral("First"));
+    EXPECT_EQ(token->offer().offeredChosenPlayerId, 1);
+    game->snapshotRegistry().release(&before);
+}
+
+TEST_F(GameStateSnapshotTest, ReconcileRefusesExternallyMovedCardAndStaleArrow)
+{
+    Server_Player *p = players[0];
+    Server_Card *card = put(p, ZoneNames::TABLE);
+    Server_Card *hidden = put(p, ZoneNames::TABLE);
+    hidden->setFaceDown(true);
+
+    // Face-up card modified by the delta, then moved to graveyard after the record.
+    {
+        GameStateSnapshot before = GameStateSnapshot::capture(game);
+        hold(before);
+        tap(p, card);
+        const GameStateSnapshot after = GameStateSnapshot::capture(game);
+        const GameStateDelta delta = GameStateDelta::diff(before, after);
+        moveTo(p, card, ZoneNames::GRAVE);
+        ASSERT_EQ(card->getZone(), p->getZones().value(ZoneNames::GRAVE));
+
+        QString reason;
+        bool changed = true;
+        EXPECT_FALSE(delta.reconcile(game, &reason, nullptr, &changed));
+        EXPECT_FALSE(changed);
+        EXPECT_TRUE(reason.contains(QStringLiteral("moved"))) << reason.toStdString();
+        EXPECT_EQ(card->getZone(), p->getZones().value(ZoneNames::GRAVE));
+        game->snapshotRegistry().release(&before);
+    }
+
+    // Face-down card moved after the record: refusal must not leak its name.
+    {
+        GameStateSnapshot before = GameStateSnapshot::capture(game);
+        hold(before);
+        tap(p, hidden);
+        const GameStateSnapshot after = GameStateSnapshot::capture(game);
+        const GameStateDelta delta = GameStateDelta::diff(before, after);
+        moveTo(p, hidden, ZoneNames::GRAVE);
+        hidden->setFaceDown(true);
+
+        QString reason;
+        EXPECT_FALSE(delta.reconcile(game, &reason));
+        EXPECT_TRUE(reason.contains(QStringLiteral("moved"))) << reason.toStdString();
+        EXPECT_FALSE(reason.contains(hidden->getName())) << reason.toStdString();
+        game->snapshotRegistry().release(&before);
+    }
+
+    // Arrow whose target moved to another zone after the record.
+    {
+        Server_Card *src = put(p, ZoneNames::TABLE);
+        Server_Card *dst = put(p, ZoneNames::TABLE);
+        auto *arrow = new Server_Arrow(1, src, dst, color(), 0, 0);
+        p->addArrow(arrow);
+        GameStateSnapshot before = GameStateSnapshot::capture(game);
+        hold(before);
+        ASSERT_TRUE(p->deleteArrow(1));
+        const GameStateSnapshot after = GameStateSnapshot::capture(game);
+        const GameStateDelta delta = GameStateDelta::diff(before, after);
+        moveTo(p, dst, ZoneNames::GRAVE);
+
+        QString reason;
+        EXPECT_FALSE(delta.reconcile(game, &reason));
+        EXPECT_TRUE(reason.contains(QStringLiteral("arrow"))) << reason.toStdString();
+        EXPECT_TRUE(p->getArrows().isEmpty());
+        game->snapshotRegistry().release(&before);
+    }
+
+    // Untouched bystander whose only diff was grid layout (coord_x) does not block reconcile after moving.
+    {
+        Server_Card *bystander = put(p, ZoneNames::TABLE);
+        GameStateSnapshot before = GameStateSnapshot::capture(game);
+        hold(before);
+        bystander->setCoords(bystander->getX() + 3, bystander->getY());
+        const GameStateSnapshot after = GameStateSnapshot::capture(game);
+        const GameStateDelta delta = GameStateDelta::diff(before, after);
+        moveTo(p, bystander, ZoneNames::GRAVE);
+
+        QString reason;
+        EXPECT_TRUE(delta.reconcile(game, &reason)) << reason.toStdString();
+        EXPECT_EQ(bystander->getZone(), p->getZones().value(ZoneNames::GRAVE));
+        game->snapshotRegistry().release(&before);
+    }
+}
+
+TEST_F(GameStateSnapshotTest, ApplyKeepsNextCardIdAboveLiveCards)
+{
+    Server_Player *p = players[0];
+    const int p0 = p->getPlayerId();
+    const GameStateSnapshot before = GameStateSnapshot::capture(game);
+    const int beforeNextId = before.players.value(p0).ap.nextCardId;
+    (void)p->newCardId();
+    const GameStateSnapshot after = GameStateSnapshot::capture(game);
+    const GameStateDelta delta = GameStateDelta::diff(before, after);
+    ASSERT_TRUE(delta.players.contains(p0));
+    ASSERT_TRUE(delta.players.value(p0).ap.has_value());
+    EXPECT_EQ(delta.players.value(p0).ap->nextCardId, beforeNextId);
+
+    // A newer card created after the delta stays alive; apply() must not drop nextCardId to or below its id.
+    Server_Card *kept = makeToken(p);
+    ASSERT_NE(kept, nullptr);
+    ASSERT_GE(kept->getId(), beforeNextId);
+
+    QString why;
+    ASSERT_TRUE(delta.apply(game, &why)) << why.toStdString();
+    const int allocated = p->newCardId();
+    EXPECT_GT(allocated, kept->getId());
+}
