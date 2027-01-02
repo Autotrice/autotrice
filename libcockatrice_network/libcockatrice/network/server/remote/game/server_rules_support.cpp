@@ -7,6 +7,7 @@
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_cast_preview.h"
 #include "server_combat.h"
 #include "server_combat_restrictions.h"
 #include "server_counter.h"
@@ -82,7 +83,7 @@ CardPublicIdentity publicIdentityOf(const Server_Card *card, bool forceFaceDown)
         return out;
     }
     out.name = card->getName();
-    out.activeFace = card->getActiveFace();
+    out.activeFace = CastPreviewOverlay::activeFaceOf(card);
     out.providerId = card->getProviderId();
     return out;
 }
@@ -533,7 +534,7 @@ std::size_t derivedFaceCountForTest()
 /// kept per script so the pointer stays valid. @p choice unchanged when the card isn't bestowed or has no such face.
 FaceChoice bestowedFaceOf(const FaceChoice &choice, const Server_Card *card)
 {
-    if (!choice || card->castAs().mode != CastMode::Bestow) {
+    if (!choice || CastPreviewOverlay::castModeOf(card) != CastMode::Bestow) {
         return choice;
     }
     const Server_CardZone *zone = card->getZone();
@@ -635,7 +636,7 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
     if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
         if (auto script = library.findToken(card->getTokenScript())) {
             // A double-faced token script (an Incubator token) shows the face it was turned to.
-            return store({script, qMax(0, script->faceIndex(card->getActiveFace()))});
+            return store({script, qMax(0, script->faceIndex(CastPreviewOverlay::activeFaceOf(card)))});
         }
     }
     // The Ring emblem's face is built in (it is a token with no Forge script); its level triggers resolve
@@ -654,10 +655,11 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
     if (lookup.script->isSplit()) {
         const QString whole = lookup.script->cockatriceName();
         const Server_CardZone *zone = card->getZone();
-        const bool activeWhole = card->getActiveFace().compare(whole, Qt::CaseInsensitive) == 0;
+        const QString cardActiveFace = CastPreviewOverlay::activeFaceOf(card);
+        const bool activeWhole = cardActiveFace.compare(whole, Qt::CaseInsensitive) == 0;
         const bool wholeNamed = faceName.compare(whole, Qt::CaseInsensitive) == 0 || activeWhole;
         const bool fromHand = zone && ((zone->getName() == ZoneNames::STACK &&
-                                        (card->getCastFromZone() == QLatin1String(ZoneNames::HAND) ||
+                                        (CastPreviewOverlay::castFromZoneOf(card) == QLatin1String(ZoneNames::HAND) ||
                                          (activeWhole && (card->getDestroyOnZoneChange() || card->isOfferedTrigger() ||
                                                           card->isOfferedAbility())))) ||
                                        (zone->getName() == ZoneNames::HAND && (!faceName.isEmpty() || activeWhole)));
@@ -668,7 +670,7 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
         }
     }
     // The names are client-supplied: only one that is a face of this very script counts.
-    for (const QString &name : {faceName, card->getActiveFace()}) {
+    for (const QString &name : {faceName, CastPreviewOverlay::activeFaceOf(card)}) {
         if (!name.isEmpty()) {
             if (const int index = lookup.script->faceIndex(name); index >= 0) {
                 // A land is played, never cast: on the stack a land face is a stale or wrong face, so the spell is
@@ -819,7 +821,7 @@ QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *h
     if (spell->isMerged() || spell->getDestroyOnZoneChange()) {
         return QStringLiteral("a merged or token card can't be the mutating card");
     }
-    if (!spell->getActiveFace().isEmpty()) {
+    if (!CastPreviewOverlay::activeFaceOf(spell).isEmpty()) {
         return QStringLiteral("a card showing another face can't mutate");
     }
     const auto spellLookup = library.find(spell->getName());
@@ -1128,7 +1130,8 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
 
     if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
         const auto token = library.findToken(card->getTokenScript());
-        return store(token ? &token->faces[qMax(0, token->faceIndex(card->getActiveFace()))] : nullptr);
+        return store(token ? &token->faces[qMax(0, token->faceIndex(CastPreviewOverlay::activeFaceOf(card)))]
+                           : nullptr);
     }
     if (!card->getCopyOf().isEmpty()) {
         // A copy has the copied card's characteristics. A copied card with no script leaves it unknown; the
@@ -1137,8 +1140,9 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
         // A copy of a prototyped spell is prototyped too (CR 707.10, 718.3b): its copiable values are the prototype's.
         // Only a token made by copying the spell carries the flag that way; a permanent that entered as a copy of
         // something has its own cast state, which says nothing about what it copied.
-        return store(copiedFace(library, card->getCopyOf(), card->getCopyMods(),
-                                card->castAs().mode == CastMode::Prototype && card->getDestroyOnZoneChange()));
+        return store(
+            copiedFace(library, card->getCopyOf(), card->getCopyMods(),
+                       CastPreviewOverlay::castModeOf(card) == CastMode::Prototype && card->getDestroyOnZoneChange()));
     }
     if (!card->getManualTypes().isEmpty()) {
         return store(nullptr); // manual token with explicit/agreed types, never falls through to a cardsfolder card
@@ -1150,7 +1154,8 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
     const rules::CardFace *chosen = &choice.script->faces[choice.face];
     // CR 718.3b: a prototyped spell or permanent has the prototype's mana cost, colour and P/T as its
     // copiable values; everything else is the printed face.
-    return store(card->castAs().mode == CastMode::Prototype ? prototypeFaceFor(library, chosen) : chosen);
+    return store(CastPreviewOverlay::castModeOf(card) == CastMode::Prototype ? prototypeFaceFor(library, chosen)
+                                                                             : chosen);
 }
 
 bool hasType(const rules::CardFace *face, const QString &type)
@@ -1666,7 +1671,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     }
     const bool onTable = zone->getName() == ZoneNames::TABLE;
     Server_Game *game = zone->getPlayer()->getGame();
-    BoardEvalCache *cache = activeEvalCache(game, library);
+    BoardEvalCache *cache = CastPreviewOverlay::isOverlaid(card) ? nullptr : activeEvalCache(game, library);
     // Level 1 makes the Ring-bearer legendary, a layer 4 add read like a static's `AddType$`. It is
     // appended after every walk (and after a cached result), so it never feeds the selectors of the grants themselves.
     auto *ringHolder = qobject_cast<Server_Player *>(zone->getPlayer());
@@ -1679,7 +1684,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     };
     // An off-battlefield card's result depends on its zone, which the per-card cache key does not carry: only the
     // battlefield result is cached (the base facts of the card are cached by buildFacts anyway).
-    const bool canCacheResult = cache && onTable && !abilityLossWalkActive();
+    const bool canCacheResult = cache && onTable && !abilityLossWalkActive() && !CastPreviewOverlay::isOverlaid(card);
     WalkCache<QList<TypeGrantStep>> *typeCache = canCacheResult ? &cache->typeGrants : nullptr;
     const FactsKey key = factsKey(card);
     const WalkReads reads;
@@ -3318,6 +3323,7 @@ void applyGrantsAndLosses(Server_Game *game,
                           rules::CardFacts &facts)
 {
     BoardEvalCache *cache = activeEvalCache(game, library);
+    const bool shareResult = cache && !CastPreviewOverlay::isOverlaid(card);
     // Asked of the scope's index, not the cache, so the answer is the same with the cache off.
     if (const BoardEvalCache *index = scopeStaticIndex(game, library);
         index && !index->anyAbilityChange && !index->anyRemoveAllAbilities) {
@@ -3330,7 +3336,7 @@ void applyGrantsAndLosses(Server_Game *game,
     // Taken before the guard below is set, so the answer is kept under the key it is looked up by.
     const FactsKey key = factsKey(card);
     const WalkReads reads;
-    if (cache) {
+    if (shareResult) {
         if (const rules::AbilityFacts *kept = cache->abilityFacts.find(key)) {
             setAbilityFacts(facts, *kept);
             return;
@@ -3352,7 +3358,7 @@ void applyGrantsAndLosses(Server_Game *game,
     }
     const KeepableRead keepable;
     const rules::AbilityFacts current = currentAbilityFacts(game, library, card, facts);
-    if (cache && keepable.keep()) {
+    if (shareResult && keepable.keep()) {
         cache->abilityFacts.insert(key, current, reads.bits());
     }
     setAbilityFacts(facts, current);
@@ -3694,9 +3700,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.doubleFaced = lookup.script->faces.size() > 1 && dfcMode;
                     // Transformed: the permanent shows a face other than its front one (the active face is the
                     // current face's name).
+                    const QString activeFace = CastPreviewOverlay::activeFaceOf(card);
                     facts.transformedKnown = true;
-                    facts.transformed = facts.doubleFaced && !card->getActiveFace().isEmpty() &&
-                                        card->getActiveFace() != lookup.script->faces[0].name;
+                    facts.transformed =
+                        facts.doubleFaced && !activeFace.isEmpty() && activeFace != lookup.script->faces[0].name;
                 }
             }
         }
@@ -3710,20 +3717,21 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // The exert mark (Combat Celebrant's `notExertedThisTurn`), spent at the next untap step.
         facts.exertedKnown = true;
         facts.exerted = card->getExerted();
+        const CastMode castMode = CastPreviewOverlay::castModeOf(card);
         facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
-        facts.evoked = card->castAs().mode == CastMode::Evoke;
+        facts.evoked = castMode == CastMode::Evoke;
         facts.blitzedKnown = true; // as evoked
-        facts.blitzed = card->castAs().mode == CastMode::Blitz;
+        facts.blitzed = castMode == CastMode::Blitz;
         facts.dashedKnown = true;
-        facts.dashed = card->castAs().mode == CastMode::Dash;
+        facts.dashed = castMode == CastMode::Dash;
         facts.impendedKnown = true;
-        facts.impended = card->castAs().mode == CastMode::Impend;
+        facts.impended = castMode == CastMode::Impend;
         facts.warpedKnown = true;
-        facts.warped = card->castAs().mode == CastMode::Warp;
+        facts.warped = castMode == CastMode::Warp;
         facts.webSlingedKnown = true;
-        facts.webSlinged = card->castAs().mode == CastMode::WebSling;
+        facts.webSlinged = castMode == CastMode::WebSling;
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
-        facts.surged = card->castAs().mode == CastMode::Surge;
+        facts.surged = castMode == CastMode::Surge;
         // Set by CostPayer when it priced the cast; a manual cast leaves the kind unknown.
         facts.altCostKindKnown = card->getAltCostPaid() >= 0;
         facts.altCostKind = card->getAltCostKind();
@@ -3731,7 +3739,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // on the way there). A permanent that was not cast has neither, so the cast-form selectors stay unknown.
         const QString castFrom = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)
                                      ? card->getEnteredCastFrom()
-                                     : card->getCastFromZone();
+                                     : CastPreviewOverlay::castFromZoneOf(card);
         facts.castFromKnown = !castFrom.isEmpty();
         facts.castFromZone = castFrom;
         // Flags the card keeps from the cast. madness is 2 only while the spell on the stack was cast
@@ -4322,14 +4330,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 if (!card->getEnteredCastFrom().isEmpty()) {
                     facts.keywords.append(rules::TriggerSelfState::castMarker());
                 }
-            } else if (zone->getName() == ZoneNames::STACK && !card->getCastFromZone().isEmpty()) {
+            } else if (zone->getName() == ZoneNames::STACK && !CastPreviewOverlay::castFromZoneOf(card).isEmpty()) {
                 facts.keywords.append(rules::TriggerSelfState::castMarker());
             }
             // What the cast record says about how the spell was cast. The server never offers the
             // teamwork additional cost, so a cast it saw was not cast that way; an escape is a graveyard cast of a
             // card with the Escape ability (CR 702.138b). A manual cast records neither and stays unknown.
-            const QString &castFrom =
-                zone->getName() == ZoneNames::STACK ? card->getCastFromZone() : card->getEnteredCastFrom();
+            const QString castFrom = zone->getName() == ZoneNames::STACK ? CastPreviewOverlay::castFromZoneOf(card)
+                                                                         : card->getEnteredCastFrom();
             if (!castFrom.isEmpty()) {
                 const std::optional<bool> teamwork = rules::teamworkPaid(facts.keywords, card->getTeamwork());
                 facts.teamworkKnown = teamwork.has_value();
@@ -4466,7 +4474,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // pass cached per board read. Only a battlefield permanent has a controller, and a type-changing static
         // makes every type count unreadable (the property then answers Unknown).
         if (cache && cardPlayer && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
-            !anyTypeChangingStatic(livePlayers(game), library)) {
+            !CastPreviewOverlay::anyTableCardOverlaid() && !anyTypeChangingStatic(livePlayers(game), library)) {
             if (!cache->printedTypeCountsBuilt.contains(cardPlayer)) {
                 QHash<QString, int> counts;
                 for (const Server_Card *perm : permanentsOf(cardPlayer)) {
@@ -6400,11 +6408,15 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     // A resolving trigger or ability lends the facts its objects (-1), so that board is never shared.
     const int factsFlags = cache ? factsWalkFlags() : -1;
     const bool wholeBoard = cache && players.size() == livePlayers(game).size();
-    const bool canCache = factsFlags >= 0 && wholeBoard;
+    const bool canCache = factsFlags >= 0 && wholeBoard && !CastPreviewOverlay::isOverlaid(source) &&
+                          !CastPreviewOverlay::anyTableCardOverlaid();
     // Under a RefCardsScope (not a trigger's objects) the board is kept for that RefCardsScope only, as
     // greatestPower's reads are, so a gate judged for every card of a resolve reads the board once.
-    const RefCardsScope *refs =
-        wholeBoard && factsFlags < 0 && !TriggeredObjectsScope::current() ? RefCardsScope::current() : nullptr;
+    const RefCardsScope *refs = wholeBoard && factsFlags < 0 && !TriggeredObjectsScope::current() &&
+                                        !CastPreviewOverlay::isOverlaid(source) &&
+                                        !CastPreviewOverlay::anyTableCardOverlaid()
+                                    ? RefCardsScope::current()
+                                    : nullptr;
     RefScopeKey refKey{};
     if (canCache || refs) {
         const int walkFlags =
