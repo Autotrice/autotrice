@@ -26,7 +26,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
-#include <libcockatrice/rules/link_specs/alter_attribute_link_spec.h>
+#include <libcockatrice/rules/effects/alter_attribute_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -289,15 +289,13 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const QString attribute = rules::AlterAttributeLinkSpec(link).attributes().trimmed();
-        const bool activate = rules::AlterAttributeLinkSpec(link).hasActivate();
-        const QString activateValue = rules::AlterAttributeLinkSpec(link).activate().trimmed();
-        const bool suspect = attribute == QLatin1String("Suspected") &&
-                             (!activate || activateValue.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0);
-        const bool unsuspect = attribute == QLatin1String("Suspected") &&
-                               activateValue.compare(QLatin1String("False"), Qt::CaseInsensitive) == 0;
+        const std::shared_ptr<const rules::AlterAttributeSpec> attrSpec = rules::AlterAttributeSpec::cached(link);
+        const QString &attribute = attrSpec->attributes;
+        const bool activate = attrSpec->hasActivate;
+        const bool suspect = attribute == QLatin1String("Suspected") && (!activate || attrSpec->activateTrue);
+        const bool unsuspect = attribute == QLatin1String("Suspected") && attrSpec->activateFalse;
         const bool prepared = attribute == kPrepared;
-        const bool unprepare = prepared && activateValue == QLatin1String("False");
+        const bool unprepare = prepared && attrSpec->activateValue == QLatin1String("False");
         const bool flag = isFlagAttribute(attribute) && !activate;
         const bool saddle = attribute == kSaddled && !activate;
         const bool commander = attribute == kCommander && !activate;
@@ -308,9 +306,9 @@ public:
             return QStringLiteral("this change is done by hand");
         }
         QList<EffectTarget> subjects;
-        if (rules::AlterAttributeLinkSpec(link).hasValidTgts()) {
+        if (attrSpec->hasValidTgts) {
             if (!ctx.targeted || !ctx.targetCard) {
-                if (rules::AlterAttributeLinkSpec(link).targetMin().trimmed() == QLatin1String("0")) {
+                if (attrSpec->targetMin == QLatin1String("0")) {
                     return {}; // "up to one target" with none chosen
                 }
                 return QStringLiteral("this effect needs a permanent as its target");
@@ -320,10 +318,8 @@ public:
             }
             subjects.append({nullptr, ctx.targetCard, ctx.targetController});
         } else {
-            const QString defined = rules::AlterAttributeLinkSpec(link).hasDefined()
-                                        ? rules::AlterAttributeLinkSpec(link).defined()
-                                        : QStringLiteral("Self");
-            const rules::DefinedSpec spec = rules::DefinedSpec::parse(defined);
+            const rules::DefinedSpec spec =
+                attrSpec->hasDefined ? attrSpec->defined : rules::DefinedSpec::parse(QStringLiteral("Self"));
             QString reason;
             if (attribute == kPlotted || commander) {
                 // A plotted card waits in exile: the battlefield-leaving mark of an earlier link of this resolve
@@ -389,8 +385,7 @@ public:
             out.effects.append(effect);
         }
         // RememberAltered: the changed cards, for the later links of this resolve (`Defined$ Remembered`).
-        if (rules::AlterAttributeLinkSpec(link).rememberAltered().trimmed() == QLatin1String("True") &&
-            ctx.remembered) {
+        if (attrSpec->rememberAltered == QLatin1String("True") && ctx.remembered) {
             for (Server_Card *card : altered) {
                 if (!ctx.remembered->cards.contains(card)) {
                     ctx.remembered->cards.append(card);

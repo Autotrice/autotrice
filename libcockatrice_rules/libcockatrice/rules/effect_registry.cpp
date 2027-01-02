@@ -5,6 +5,8 @@
 #include "chain_reads.h"
 #include "check_context.h"
 #include "count_expr.h"
+#include "effects/change_speed_spec.h"
+#include "effects/effect_spec_cache.h"
 #include "effects/seek_make_card.h"
 #include "script_support.h"
 #include "static_condition.h"
@@ -17,6 +19,25 @@
 
 namespace rules
 {
+
+ChangeSpeedSpec ChangeSpeedSpec::parse(const ScriptAbility &ability)
+{
+    ChangeSpeedSpec spec;
+    spec.modeRaw = ability.param(QStringLiteral("Mode")).trimmed();
+    if (spec.modeRaw == QLatin1String("Increase")) {
+        spec.mode = Mode::Increase;
+    } else if (spec.modeRaw == QLatin1String("Decrease")) {
+        spec.mode = Mode::Decrease;
+    }
+    spec.defined = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    spec.definedPlayer = PlayerSpec::parse(spec.defined);
+    return spec;
+}
+
+std::shared_ptr<const ChangeSpeedSpec> ChangeSpeedSpec::cached(const ScriptAbility &ability)
+{
+    return detail::cachedLinkSpec<ChangeSpeedSpec>(ability, ChangeSpeedSpec::parse);
+}
 
 namespace
 {
@@ -79,8 +100,7 @@ QStringList checkChangeSpeed(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"Mode", "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
-    if (mode != QLatin1String("Increase") && mode != QLatin1String("Decrease")) {
+    if (!ChangeSpeedSpec::cached(ability)->isValidMode()) {
         reasons.append(QStringLiteral("param:ChangeSpeed.Mode"));
     }
     return reasons;
@@ -281,7 +301,7 @@ void registerRepeatChecks(EffectRegistry &registry);
 void registerAddPhaseChecks(EffectRegistry &registry);
 void registerStoreSvarChecks(EffectRegistry &registry);
 void registerBuiltinSimpleChecks(EffectRegistry &registry);
-void registerPutStickerChecks(EffectRegistry &registry);  // STICKERSHEET
+void registerPutStickerChecks(EffectRegistry &registry); // STICKERSHEET
 void registerCombatBlockChecks(EffectRegistry &registry);
 
 EffectRegistry::EffectRegistry()

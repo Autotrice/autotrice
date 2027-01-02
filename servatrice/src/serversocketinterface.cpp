@@ -785,7 +785,8 @@ bool AbstractServerSocketInterface::deckListHelper(int folderId,
         newFile->set_creation_time(file.uploadTime);
         newFile->set_is_public(ownPublic);
         newFile->set_banner_card_name(file.bannerCardName.toStdString());
-        newFile->set_banner_card_provider(file.bannerCardProvider.toStdString());
+        const QString uploadId = proxyart::fromShortId(file.bannerCardProvider);
+        newFile->set_banner_card_provider((uploadId.isEmpty() ? file.bannerCardProvider : uploadId).toStdString());
         newFile->set_color_identity(file.colorIdentity.toStdString());
         for (const QString &tag : file.tags) {
             newFile->add_tags(tag.toStdString());
@@ -1751,8 +1752,9 @@ QString sanitizeColorIdentity(const QString &colorIdentity)
  * @brief The banner card's provider id as it fits the 32-character banner_card_provider column.
  *
  * A Scryfall card id is a 36-character UUID; cut to 32 it named no card, so the deck list fell back to the card's
- * name and lost the chosen printing. A UUID is stored as its 32 hex digits without dashes (clients put them back);
- * any other id is kept as written, bounded to the column.
+ * name and lost the chosen printing. A UUID is stored as its 32 hex digits without dashes (clients put them back), an
+ * uploaded image's id in its short form (the deck list sends the full id); any other id is kept as written, bounded to
+ * the column.
  */
 QString compactBannerProvider(const QString &providerId)
 {
@@ -1763,7 +1765,8 @@ QString compactBannerProvider(const QString &providerId)
             return uuid.toString(QUuid::Id128);
         }
     }
-    return trimmed.left(32);
+    const QString shortUploadId = proxyart::toShortId(trimmed);
+    return shortUploadId.isEmpty() ? trimmed.left(32) : shortUploadId;
 }
 } // namespace
 

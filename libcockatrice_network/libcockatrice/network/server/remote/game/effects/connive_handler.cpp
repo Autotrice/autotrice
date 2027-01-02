@@ -76,25 +76,20 @@ const QString kStageSubject = QStringLiteral("ConniveSubject");
 const QString kStageRest = QStringLiteral("ConniveRest");
 
 // The stage link: which half of one creature's connive runs next, and the creatures still to connive after it.
-rules::LinkBuilder stageLink(const QString &stage, int controllerId, int subjectId, int num)
+rules::ConniveStageLink stageLink(const QString &stage, int controllerId, int subjectId, int num)
 {
-    return rules::LinkBuilder::db("Connive")
-        .param(kStage, stage)
-        .param(kStageCtrl, controllerId)
-        .param(kStageSubject, subjectId)
-        .param("ConniveNum", num);
+    return rules::ConniveStageLink{
+        .stage = stage,
+        .controllerId = controllerId,
+        .subjectId = subjectId,
+        .num = num,
+    };
 }
 
-rules::ScriptAbility withRest(rules::LinkBuilder builder, const QList<int> &rest)
+rules::ScriptAbility withRest(rules::ConniveStageLink link, const QList<int> &rest)
 {
-    if (!rest.isEmpty()) {
-        QStringList ids;
-        for (int id : rest) {
-            ids.append(QString::number(id));
-        }
-        builder.param(kStageRest, ids.join(QLatin1Char(',')));
-    }
-    return builder.build();
+    link.rest = rest;
+    return link.toAbility();
 }
 
 QList<int> restOf(const rules::ScriptAbility &link)
@@ -251,7 +246,7 @@ public:
             effecthandlers::createTokens(ges, controller, table, look, kSoldierScript, tokens, &undoSteps);
             return;
         }
-        const bool onTable = subject && table && table->getCard(subject->getId()) == subject;
+        const bool onTable = serverrules::exists(subject) && table && table->getCard(subject->getId()) == subject;
         if (!nonland || counters <= 0 || !onTable) {
             return;
         }
@@ -329,10 +324,12 @@ public:
                                                                drawPlan.loseLife));
         }
         if (split) {
-            out.continuation =
-                stageLink("Draw", controller->getPlayerId(), subjectId, num).param("ConniveLeft", left - 1).build();
+            rules::ConniveStageLink next = stageLink(QStringLiteral("Draw"), controller->getPlayerId(), subjectId, num);
+            next.left = left - 1;
+            out.continuation = next.toAbility();
         } else {
-            out.continuation = stageLink("Discard", controller->getPlayerId(), subjectId, num).build();
+            out.continuation =
+                stageLink(QStringLiteral("Discard"), controller->getPlayerId(), subjectId, num).toAbility();
         }
         out.continuationRefusal =
             QStringLiteral("a draw replacement changes the cards %1 draws before discarding, and this chain can't "
@@ -394,6 +391,9 @@ public:
         if (Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE)) {
             subject = table->getCard(subjectId);
         }
+        if (!serverrules::exists(subject)) {
+            subject = nullptr;
+        }
         const int counters = subject ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject,
                                                                            controller, kPlusCounter, 1, controller)
                                      : 0;
@@ -432,6 +432,9 @@ public:
             out.continuationRefusal = QStringLiteral("this chain can't stop to ask the discard; resolve it by hand");
         };
         Server_Card *subject = table->getCard(linkSpec.named(kStageSubject).toInt());
+        if (!serverrules::exists(subject)) {
+            subject = nullptr;
+        }
         const int counters = subject ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject,
                                                                            controller, kPlusCounter, 1, controller)
                                      : 0;
@@ -703,10 +706,8 @@ public:
                 return why;
             }
             if (replaced > 0) {
-                const rules::ScriptAbility tokenLink = rules::LinkBuilder::db("Token")
-                                                           .param("TokenScript", kSoldierScript)
-                                                           .param("TokenAmount", replaced)
-                                                           .build();
+                const rules::ScriptAbility tokenLink =
+                    rules::TokenLink{.tokenScript = kSoldierScript, .tokenAmount = replaced}.toAbility();
                 effectsupport::TokenPlan tokenPlan;
                 tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
                 if (const QString reason = effectsupport::planTokens(*ctx.library, tokenLink, tokenPlan);

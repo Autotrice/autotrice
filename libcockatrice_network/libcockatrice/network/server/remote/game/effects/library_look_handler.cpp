@@ -219,6 +219,7 @@ public:
         QList<int> movedHand;
         QList<int> movedExile;
         QList<int> movedTable;
+        QList<int> movedTableOld; ///< the library id of each card of movedTable, before it moved
         for (int id : result.grave) {
             if (moveFromLibrary(player, ges, id, grave, 0)) {
                 movedGrave.append(id);
@@ -234,11 +235,14 @@ public:
                 movedHand.append(id);
             }
         }
+        // A face-down move gives the card a new id; the undo finds it by that id and gives the old one back.
+        QList<int> exileOldIds;
         for (int id : result.exile) {
             const int pos = positionOf(deck, id); // a library is addressed by position
             Server_Card *card = pos >= 0 ? deck->getCards().at(pos) : nullptr;
             if (exileZone && card && moveFromLibrary(player, ges, id, exileZone, 0, result.exileFaceDown)) {
                 movedExile.append(card->getId());
+                exileOldIds.append(id);
                 // The move recorded the resolving controller; leaving exile again (the undo included) clears it.
                 if (result.exilerPlayerId >= 0) {
                     card->setExiledByPlayerId(result.exilerPlayerId);
@@ -287,6 +291,7 @@ public:
                     continue;
                 }
                 movedTable.append(card->getId());
+                movedTableOld.append(id);
                 if (result.faceDown && result.hasFaceDownPT) {
                     // The player's own number: recomputePtStatics leaves a ptOverride card alone.
                     const QString ptString = QString::number(result.faceDownPower) + QLatin1Char('/') +
@@ -298,6 +303,7 @@ public:
                 }
             } else if (moveFromLibrary(player, ges, id, tableZone, 0)) {
                 movedTable.append(id);
+                movedTableOld.append(id);
             }
         }
         if (result.withCountersAmount > 0 && !result.withCountersType.isEmpty() && tableZone) {
@@ -368,13 +374,18 @@ public:
         }
 
         ResolveUndoStep step = effecthandlers::handlerStep(kFamily, player->getPlayerId(), -1);
+        step.data.insert(QStringLiteral("looked"), toVariants(result.looked));
+        step.data.insert(QStringLiteral("fromBottom"), result.fromBottom);
+        step.data.insert(QStringLiteral("exileCounters"), result.exileCountersType);
         step.data.insert(QStringLiteral("top"), toVariants(result.top));
         step.data.insert(QStringLiteral("bottom"), toVariants(result.bottom));
         step.data.insert(QStringLiteral("mid"), toVariants(result.mid));
         step.data.insert(QStringLiteral("grave"), toVariants(movedGrave));
         step.data.insert(QStringLiteral("hand"), toVariants(movedHand));
         step.data.insert(QStringLiteral("exile"), toVariants(movedExile));
+        step.data.insert(QStringLiteral("exileOld"), toVariants(exileOldIds));
         step.data.insert(QStringLiteral("table"), toVariants(movedTable));
+        step.data.insert(QStringLiteral("tableOld"), toVariants(movedTableOld));
         step.data.insert(QStringLiteral("tableHolder"), enterer->getPlayerId());
         undoSteps.append(step);
 
@@ -720,16 +731,13 @@ public:
             const int defendingId =
                 ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().defendingPlayer : -1;
             Server_Player *defender = defendingId >= 0 ? findLivePlayer(ctx.game, defendingId) : nullptr;
-            const Server_CardZone *table = defender ? defender->getZones().value(ZoneNames::TABLE) : nullptr;
+            const QList<Server_Card *> board = serverrules::permanentsOf(defender);
             bool hasPlaneswalker = false;
-            if (table) {
+            if (!board.isEmpty()) {
                 if (!ctx.library) {
                     hasPlaneswalker = true;
                 } else {
-                    for (Server_Card *permanent : table->getCards()) {
-                        if (!serverrules::exists(permanent)) {
-                            continue;
-                        }
+                    for (Server_Card *permanent : board) {
                         const rules::CardFacts facts = serverrules::factsOf(*ctx.library, permanent, false);
                         if (!facts.typesKnown || facts.types.contains(QStringLiteral("Planeswalker"))) {
                             hasPlaneswalker = true;
@@ -1584,6 +1592,71 @@ public:
             }
         }
         return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+        Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
+        for (int id : fromVariants(step.data.value(QStringLiteral("grave")))) {
+            moveToLibrary(p, ges, grave, id, 0);
+        }
+        for (int id : fromVariants(step.data.value(QStringLiteral("hand")))) {
+            moveToLibrary(p, ges, hand, id, 0);
+        }
+        const QList<int> exiled = fromVariants(step.data.value(QStringLiteral("exile")));
+        const QList<int> exiledFrom = fromVariants(step.data.value(QStringLiteral("exileOld")));
+        const QString exileCounters = step.data.value(QStringLiteral("exileCounters")).toString();
+        Server_CardZone *exile = p->getZones().value(ZoneNames::EXILE);
+        Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+        for (int i = 0; i < exiled.size(); ++i) {
+            // The counter ExileWithCounters$ put on the card goes with it: a card changing zones is a new object.
+            if (!exileCounters.isEmpty() && exile) {
+                if (Server_Card *card = exile->getCard(exiled[i])) {
+                    (void)mutators::setCardCounterByType(ges, p->getPlayerId(), exile, card, exileCounters, 0);
+                }
+            }
+            moveToLibrary(p, ges, exile, exiled[i], 0);
+            // A card exiled face down came back with a new id; it gets its library id again.
+            const int pos = deck ? positionOf(deck, exiled[i]) : -1;
+            Server_Card *card = pos >= 0 ? deck->getCards().at(pos) : nullptr;
+            if (card && i < exiledFrom.size() && exiledFrom[i] != exiled[i]) {
+                card->setId(exiledFrom[i]);
+            }
+        }
+        Server_Player *tableHolder =
+            findLivePlayer(game, step.data.value(QStringLiteral("tableHolder"), step.playerId).toInt());
+        const QList<int> onTable = fromVariants(step.data.value(QStringLiteral("table")));
+        const QList<int> tableFrom = fromVariants(step.data.value(QStringLiteral("tableOld")));
+        for (int i = 0; i < onTable.size(); ++i) {
+            // Back to the owner's library (a card taken with GainControl$ was another player's); a face-down card may
+            // have a new id, which goes back to its library id.
+            Server_CardZone *tableZone = tableHolder ? tableHolder->getZones().value(ZoneNames::TABLE) : nullptr;
+            // Undo restores the physical card even if it phased out.
+            Server_Card *card = nullptr;
+            for (Server_Card *candidate : serverrules::tableCardsOf(tableHolder)) {
+                if (candidate->getId() == onTable[i]) {
+                    card = candidate;
+                    break;
+                }
+            }
+            const Server_AbstractPlayer::CrossOwnerMoves cross(p); // a taken card goes back to its owner
+            if (!tableZone) {
+                continue; // checkUndo refuses this case; never fall back to the library owner's own battlefield
+            }
+            moveToLibrary(p, ges, tableZone, onTable[i], 0);
+            if (card && i < tableFrom.size() && tableFrom[i] != onTable[i]) {
+                card->setId(tableFrom[i]);
+            }
+        }
+        // Every card looked at is in the library again; put them back in their first order, on top or (FromBottom$)
+        // at the bottom.
+        if (step.data.value(QStringLiteral("fromBottom")).toBool()) {
+            arrangeBottom(p, ges, fromVariants(step.data.value(QStringLiteral("looked"))));
+        } else {
+            arrangeTop(p, ges, fromVariants(step.data.value(QStringLiteral("looked"))));
+        }
     }
 };
 

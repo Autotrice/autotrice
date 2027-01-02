@@ -34,8 +34,8 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effects/explore_spec.h>
 #include <libcockatrice/rules/gap_report.h>
-#include <libcockatrice/rules/link_specs/explore_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -206,10 +206,9 @@ public:
         if (!ctx.library) {
             return QStringLiteral("Explore needs the card scripts; resolve it by hand");
         }
-        const QString defined =
-            rules::ExploreLinkSpec(link).hasDefined() ? rules::ExploreLinkSpec(link).defined() : QStringLiteral("Self");
+        const std::shared_ptr<const rules::ExploreSpec> exploreSpec = rules::ExploreSpec::cached(link, ctx.svars);
         QList<EffectTarget> named;
-        if (rules::ExploreLinkSpec(link).hasValidTgts()) {
+        if (exploreSpec->hasValidTgts) {
             // "target creature you control explores". A target that has gone leaves nothing to explore.
             if (!ctx.targeted) {
                 return {};
@@ -233,7 +232,7 @@ public:
         } else if (ctx.targeted) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         } else if (const QString reason =
-                       definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, named);
+                       definedresolver::resolveCards(exploreSpec->defined, ctx, ZoneNames::TABLE, named);
                    !reason.isEmpty()) {
             return reason;
         }
@@ -242,9 +241,15 @@ public:
         }
         // Num$ N: every explorer explores N times in a row (CR 701.44: "explores twice" is two separate explores).
         int times = 1;
-        if (rules::ExploreLinkSpec(link).hasNum() &&
-            (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &times) || times < 0 || times > 50)) {
-            return QStringLiteral("Explore needs a number of times it can read; resolve it by hand");
+        if (exploreSpec->hasNum) {
+            if (exploreSpec->fixedNum) {
+                times = *exploreSpec->fixedNum;
+            } else if (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &times)) {
+                return QStringLiteral("Explore needs a number of times it can read; resolve it by hand");
+            }
+            if (times < 0 || times > 50) {
+                return QStringLiteral("Explore needs a number of times it can read; resolve it by hand");
+            }
         }
         // "If a creature you control would explore, instead it explores, then it explores again" (Topography
         // Tracker): each explorer's count is multiplied by its controller's lines.

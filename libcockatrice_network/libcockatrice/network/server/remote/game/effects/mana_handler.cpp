@@ -397,7 +397,7 @@ public:
         const ManaTapper tapper(game, player, *library);
         for (const int id : cardIds) {
             Server_Card *card = table->getCard(id);
-            if (!card) {
+            if (!serverrules::exists(card)) {
                 continue;
             }
             ManaTapResult result = tapper.tap(card, -1, {}, ges);

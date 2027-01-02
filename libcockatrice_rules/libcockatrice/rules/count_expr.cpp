@@ -1448,6 +1448,9 @@ bool playerCountSet(const QString &set, const BoardView &board, QList<int> &ids)
         // read none (Tempt with Mayhem's copies).
         return named(board.rememberedControllerIds ? board.rememberedControllerIds : board.rememberedPlayerIds);
     }
+    if (set == QLatin1String("RememberedOwner")) {
+        return named(board.rememberedOwnerIds);
+    }
     if (set == QLatin1String("RegisteredPlayers")) {
         return named(board.registeredPlayerIds);
     }
@@ -4176,6 +4179,8 @@ QString playerCountSetName(const QString &setText)
         // The controllers of the cards an earlier link remembered: the same player set, read by the shared
         // Defined$ reader (Tempt with Mayhem's "each opponent who copied the spell").
         {QStringLiteral("RememberedController"), QStringLiteral("RememberedController")},
+        // The owners of the remembered cards, in whatever zone they are (Deadly Cover-Up).
+        {QStringLiteral("DefinedRememberedOwner"), QStringLiteral("RememberedOwner")},
         {QStringLiteral("RegisteredPlayers"), QStringLiteral("RegisteredPlayers")},
         {QStringLiteral("RegisteredOpponents"), QStringLiteral("RegisteredOpponents")},
         {QStringLiteral("DefinedRegistered"), QStringLiteral("RegisteredPlayers")},

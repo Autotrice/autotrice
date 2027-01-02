@@ -47,7 +47,7 @@ public:
     {
     }
 
-    void execute(GameEventStorage &, QList<ResolveUndoStep> &) override
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         for (const Server_Card *card : cards) {
             const Server_CardZone *zone = card->getZone();
@@ -87,6 +87,9 @@ public:
         if (!deduped) {
             entry.id = game->addEffectStatic(entry);
         }
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, entry.controllerId, -1);
+        undoStep.data.insert(QStringLiteral("effectId"), deduped ? -1 : entry.id);
+        undoSteps.append(undoStep);
     }
 
 private:
@@ -477,6 +480,11 @@ public:
         }
         out.effects.append(std::make_shared<DelayedTriggerEffect>(ctx.game, entry, cards, fromEvent, spec.stackable));
         return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
+    {
+        game->removeEffectStaticById(step.data.value(QStringLiteral("effectId")).toInt());
     }
 };
 

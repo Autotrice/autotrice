@@ -26,6 +26,7 @@ set(HEADERS
     game/server_arrowtarget.h
     game/server_card.h
     game/server_card_state.h
+    game/server_trigger_event.h
     game/game_state_same.h
     game/game_state_rules.h
     game/server_game_rules_state.h
@@ -282,6 +283,7 @@ add_library(
   game/server_mutators.cpp
   game/server_saga.cpp
   game/server_gap_recorder.cpp
+  game/server_trigger_event.cpp
   game/server_trigger_offers.cpp
   server.cpp
   server_abstractuserinterface.cpp

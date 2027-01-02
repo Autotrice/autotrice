@@ -1088,6 +1088,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
                     mana.unsupported << QStringLiteral("valid:") + part;
                 }
                 mana.addsKeywordsValidText = valid;
+                mana.addsKeywordsSelector = selector;
             }
         }
     }

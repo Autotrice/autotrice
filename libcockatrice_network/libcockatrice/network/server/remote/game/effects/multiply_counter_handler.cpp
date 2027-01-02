@@ -13,11 +13,12 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
-#include <libcockatrice/rules/link_specs/multiply_counter_link_spec.h>
+#include <libcockatrice/rules/effects/multiply_counter_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -60,8 +61,8 @@ public:
     {
         for (const Subject &subject : subjects) {
             Server_CardZone *table = subject.controller->getZones().value(ZoneNames::TABLE);
-            if (!table || table->getCard(subject.card->getId()) != subject.card) {
-                continue; // it left the battlefield since the plan
+            if (!table || !serverrules::exists(subject.card) || table->getCard(subject.card->getId()) != subject.card) {
+                continue; // it left the battlefield or phased out since the plan
             }
             // The kinds to multiply, read from the live card: the named one, or every kind it has.
             for (const int id : multipliedCounters(subject.card, type)) {
@@ -125,15 +126,12 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const CauseScope causeScope(ctx, out);
-        int multiplier = 2;
-        if (rules::MultiplyCounterLinkSpec(link).hasMultiplier()) {
-            bool ok = false;
-            multiplier = rules::MultiplyCounterLinkSpec(link).multiplier().trimmed().toInt(&ok);
-            if (!ok || multiplier < 1) {
-                return QStringLiteral("this effect has no multiplier the server can read");
-            }
+        const std::shared_ptr<const rules::MultiplyCounterSpec> multSpec = rules::MultiplyCounterSpec::cached(link);
+        const int multiplier = multSpec->multiplier;
+        if (multSpec->hasMultiplier && !multSpec->validMultiplier) {
+            return QStringLiteral("this effect has no multiplier the server can read");
         }
-        const QString type = rules::MultiplyCounterLinkSpec(link).counterType().trimmed();
+        const QString type = multSpec->counterType;
 
         QList<Subject> subjects;
         if (ctx.targeted) {
@@ -151,12 +149,8 @@ public:
                 subjects.append({each.card, each.controller});
             }
         } else {
-            const QString defined = rules::MultiplyCounterLinkSpec(link).hasDefined()
-                                        ? rules::MultiplyCounterLinkSpec(link).defined()
-                                        : QStringLiteral("Self");
             QList<EffectTarget> named;
-            if (const QString reason =
-                    definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, named);
+            if (const QString reason = definedresolver::resolveCards(multSpec->defined, ctx, ZoneNames::TABLE, named);
                 !reason.isEmpty()) {
                 return reason;
             }

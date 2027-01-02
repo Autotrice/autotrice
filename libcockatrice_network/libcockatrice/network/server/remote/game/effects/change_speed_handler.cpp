@@ -10,7 +10,7 @@
 #include "../server_player.h"
 
 #include <libcockatrice/rules/card_script.h>
-#include <libcockatrice/rules/link_specs/change_speed_link_spec.h>
+#include <libcockatrice/rules/effects/change_speed_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 
 namespace
@@ -69,14 +69,13 @@ public:
         if (!ctx.game || !ctx.caster) {
             return QStringLiteral("nobody is resolving this; change the speed by hand");
         }
-        const QString mode = rules::ChangeSpeedLinkSpec(link).mode().trimmed();
-        const bool increase = mode == QLatin1String("Increase");
-        if (!increase && mode != QLatin1String("Decrease")) {
-            return QStringLiteral("ChangeSpeed Mode$ %1 is not resolved by the server yet").arg(mode);
+        const std::shared_ptr<const rules::ChangeSpeedSpec> speedSpec = rules::ChangeSpeedSpec::cached(link);
+        if (!speedSpec->isValidMode()) {
+            return QStringLiteral("ChangeSpeed Mode$ %1 is not resolved by the server yet").arg(speedSpec->modeRaw);
         }
+        const bool increase = speedSpec->mode == rules::ChangeSpeedSpec::Mode::Increase;
         QList<Server_Player *> players;
-        const QString who = rules::ChangeSpeedLinkSpec(link).defined(QStringLiteral("You")).trimmed();
-        if (const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, players);
+        if (const QString reason = definedresolver::resolvePlayers(speedSpec->definedPlayer, ctx, players);
             !reason.isEmpty()) {
             return reason;
         }

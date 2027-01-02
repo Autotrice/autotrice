@@ -371,6 +371,10 @@ struct CardFacts
         bool blockingYouCtrl = false;
         bool blockingAttachedSourceKnown = false;
         bool blockingAttachedSource = false;
+        /// `attackingSame`: it attacks the player, planeswalker or battle the source attacks. Unknown while the
+        /// source has no attack to compare with.
+        bool attackingSameKnown = false;
+        bool attackingSame = false;
         /// `DefenderCtrlForRemembered`: controlled by the player a remembered attacker attacks (its attack's
         /// defender). Known only where a caller read both the remembered cards and the combat state.
         bool rememberedDefenderCtrlKnown = false;
@@ -579,6 +583,35 @@ struct CardFacts
     /// unanswerable rather than "no".
     bool damagedByKnown = false;
     QList<std::shared_ptr<const CardFacts>> damagedBySources;
+    /// BLOCK-PARTNERS: the other side of the card's blocks, as facts of those cards. blockingNow holds the attackers
+    /// it blocks now (`blockingValid <sel>`), blockedThisTurnPartners the attackers it blocked this turn
+    /// (`blockedValidThisTurn <sel>`) and blockedByThisTurnPartners its blockers this turn
+    /// (`blockedByValidThisTurn <sel>`). A null entry is a partner that has left the battlefield, so it can't be
+    /// judged. blockPartnersKnown is false where the blocks are not read or not settled.
+    bool blockPartnersKnown = false;
+    QList<std::shared_ptr<const CardFacts>> blockingNow;
+    QList<std::shared_ptr<const CardFacts>> blockedThisTurnPartners;
+    QList<std::shared_ptr<const CardFacts>> blockedByThisTurnPartners;
+    /// A card object as (server serial, zone changes): which object each partner above is, including one that has
+    /// since left, and which objects the resolving effect targets. `blockedByValidThisTurn ParentTarget|Targeted`
+    /// compares them. The target lists are unset where the resolve's targets are not known.
+    using ObjectRef = QPair<quint64, int>;
+    /// Builds block-partner facts on demand so combat evaluations that never read `blockingValid` /
+    /// `blockedValidThisTurn` / `blockedByValidThisTurn` avoid constructing facts for every partner.
+    struct BlockPartnerSource
+    {
+        virtual ~BlockPartnerSource() = default;
+        [[nodiscard]] virtual QList<std::shared_ptr<const CardFacts>> load(const QList<ObjectRef> &refs) const = 0;
+    };
+    QList<ObjectRef> blockingNowObjects;
+    QList<ObjectRef> blockedThisTurnObjects;
+    QList<ObjectRef> blockedByThisTurnObjects;
+    std::shared_ptr<const BlockPartnerSource> blockPartnerSource;
+    std::optional<QList<ObjectRef>> parentTargetObjects;
+    std::optional<QList<ObjectRef>> targetedObjects;
+    /// `attackedBattleThisTurn`: it was declared as an attacker of a battle this turn.
+    bool attackedBattleKnown = false;
+    bool attackedBattleThisTurn = false;
     /// `equipped`: an Equipment is attached to the card. equippedKnown is false when an attached card's types are
     /// unknown.
     bool equippedKnown = false;
@@ -1002,6 +1035,8 @@ struct ValidSelectorParseOptions
     bool allowNamedVar = false;
     bool allowStackAbilityBase = false;
     bool allowAttackingRefs = false;
+    /// `blocked[By]ValidThisTurn ParentTarget|Targeted`: only for a caller whose facts carry the resolve's targets.
+    bool allowTargetRefs = false;
 };
 
 /**
@@ -1038,7 +1073,8 @@ public:
     static ValidSelector parseWithSVars(const QString &text,
                                         const QMap<QString, QString> *svars,
                                         bool allowCombatRefs = false,
-                                        bool allowAttackingRefs = false);
+                                        bool allowAttackingRefs = false,
+                                        bool allowTargetRefs = false);
 
     /// Unsupported parts of @p text for a caller that evaluates xVar as an SVar of @p svars (X or any named SVar the
     /// count parser reads). A stat test against an SVar that is missing or unreadable is reported as unsupported.
@@ -1046,7 +1082,8 @@ public:
     static QStringList unsupportedWithSVars(const QString &text,
                                             const QMap<QString, QString> *svars,
                                             bool allowCombatRefs = false,
-                                            bool allowAttackingRefs = false);
+                                            bool allowAttackingRefs = false,
+                                            bool allowTargetRefs = false);
 
     /// A selector that names players rather than cards: a bare `You`, `Player` or `Opponent` (Forge's Affected$ of a
     /// static that changes what a player may do). Anything with properties, or any other word, is None.

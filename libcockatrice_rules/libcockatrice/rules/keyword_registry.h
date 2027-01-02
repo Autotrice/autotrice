@@ -25,28 +25,30 @@ using KeywordDiagnoser = bool (*)(KeywordLine &line);
 struct KeywordPass
 {
     const char *name;
-    QStringList families; ///< Empty for a step that no `K:` family owns (a printed sentence or an SVar shape).
+    QStringList families; ///< Empty iff @c shapeOnly (a printed sentence or SVar shape that no `K:` family owns).
     KeywordExpander expand;
+    bool shapeOnly = false;
 };
 
 /// One arm of the keyword diagnosis. The list order decides which check claims a line.
 struct KeywordCheck
 {
     const char *name;
-    QStringList families; ///< Empty when the check claims a line by its shape.
+    QStringList families; ///< Empty iff @c shapeOnly (the check claims a line by its shape).
     KeywordDiagnoser diagnose;
+    bool shapeOnly = false;
 };
 
 /// Everything known about one keyword family.
 struct KeywordEntry
 {
     KeywordAutomation automation; ///< Family, player-facing status and hint.
-    bool listed = true;           ///< False when the status table has no row: only the family is meaningful.
+    bool listed = true;           ///< False when kept out of keywordAutomationTable() (only the family is meaningful).
     QList<KeywordExpander> expanders;
     QList<KeywordDiagnoser> diagnosers;
 };
 
-/// The one owner of the keyword families: their expansion, diagnosis and player-facing status.
+/// The one owner of the keyword families: their expansion, diagnosis, ordering and player-facing status.
 class KeywordRegistry
 {
 public:
@@ -74,12 +76,6 @@ private:
     QList<KeywordPass> passList;
     QList<KeywordCheck> checkList;
 };
-
-namespace detail
-{
-QList<KeywordPass> keywordPasses();  ///< card_script.cpp, beside the expanders.
-QList<KeywordCheck> keywordChecks(); ///< script_support.cpp, beside the checks.
-} // namespace detail
 
 } // namespace rules
 

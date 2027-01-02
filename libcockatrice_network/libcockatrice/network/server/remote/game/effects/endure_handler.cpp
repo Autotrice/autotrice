@@ -65,8 +65,8 @@ public:
             effecthandlers::createTokens(ges, controller, table, look, script, 1, &undoSteps, pt);
             return;
         }
-        if (!subject || table->getCard(subject->getId()) != subject) {
-            return; // it left since the question was asked: skip, never refuse
+        if (!serverrules::exists(subject) || table->getCard(subject->getId()) != subject) {
+            return; // it left or phased out since the question was asked: skip, never refuse
         }
         // addCounters applies the counter replacements (CR 614.1) to the counters it puts.
         effecthandlers::addCounters(ges, controller, table, subject, kPlusCounter, amount, {controller, cause.ability},
@@ -127,7 +127,7 @@ public:
         const bool onTable = !(ctx.leaving(subject));
         // The token side, planned the way Amass plans its Army.
         const rules::ScriptAbility tokenLink =
-            rules::LinkBuilder::db("Token").param("TokenScript", kSpiritScript).param("TokenAmount", "1").build();
+            rules::TokenLink{.tokenScript = kSpiritScript, .tokenAmount = 1}.toAbility();
         QString tokenWhy;
         effectsupport::TokenPlan tokenPlan;
         tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
