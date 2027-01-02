@@ -13,8 +13,8 @@
 #include <algorithm>
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effects/eval_cache_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
-#include <libcockatrice/rules/link_specs/eval_cache_link_spec.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -239,24 +239,21 @@ void ensureStaticIndex(BoardEvalCache &cache)
     const QList<Server_Player *> players = livePlayers(cache.game);
     const QList<EffectStaticSource> effects = effectStaticSources(cache.game, *cache.library);
     for (const EffectStaticSource &effect : effects) {
-        if (rules::EvalCacheLinkSpec(effect.ability).hasRemoveAllAbilities()) {
+        const auto spec = rules::EvalCacheSpec::cached(effect.ability);
+        if (spec->hasRemoveAllAbilities) {
             cache.anyRemoveAllAbilities = true;
         }
-        if (rules::EvalCacheLinkSpec(effect.ability).hasRemoveKeyword() ||
+        if (spec->hasRemoveKeyword ||
             (effect.face && rules::staticMayCarry(*effect.face, effect.ability, QStringLiteral("RemoveKeyword")))) {
             cache.anyRemoveKeyword = true;
         }
-        if (rules::EvalCacheLinkSpec(effect.ability).hasAddTrigger()) {
+        if (spec->hasAddTrigger) {
             cache.anyTriggerGrant = true;
         }
-        if (rules::EvalCacheLinkSpec(effect.ability).hasGainsAbilitiesOf() ||
-            rules::EvalCacheLinkSpec(effect.ability).hasGainsAbilitiesOfDefined() ||
-            rules::EvalCacheLinkSpec(effect.ability).hasGainsTriggerAbsOf()) {
+        if (spec->grantsGainedAbilities()) {
             cache.anyGainedAbilities = true;
         }
-        if (effect.ability.api == QLatin1String("Continuous") &&
-            (rules::EvalCacheLinkSpec(effect.ability).hasSetColor() ||
-             rules::EvalCacheLinkSpec(effect.ability).hasAddColor())) {
+        if (effect.ability.api == QLatin1String("Continuous") && spec->changesColor()) {
             cache.anyColorEffectOrBuff = true;
         }
         if (effect.face && rules::changesAbilityFacts(*effect.face, effect.ability)) {
@@ -319,8 +316,9 @@ void ensureStaticIndex(BoardEvalCache &cache)
             BoardEvalCache::StaticCardRef ref{player, card, printed};
             bool hasNameStatic = false;
             for (const rules::ScriptAbility &ability : statics) {
-                hasNameStatic = hasNameStatic || rules::EvalCacheLinkSpec(ability).hasSetName();
-                if (rules::EvalCacheLinkSpec(ability).hasRemoveAllAbilities()) {
+                const auto spec = rules::EvalCacheSpec::cached(ability);
+                hasNameStatic = hasNameStatic || spec->hasSetName;
+                if (spec->hasRemoveAllAbilities) {
                     ref.hasRemoveAllAbilities = true;
                     cache.anyRemoveAllAbilities = true;
                 }
@@ -331,17 +329,14 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 if (ability.api == QLatin1String("Continuous") && rules::TypeGrant::isOn(ability)) {
                     ref.hasTypeGrant = true;
                 }
-                if (ability.api == QLatin1String("Continuous") && (rules::EvalCacheLinkSpec(ability).hasSetColor() ||
-                                                                   rules::EvalCacheLinkSpec(ability).hasAddColor())) {
+                if (ability.api == QLatin1String("Continuous") && spec->changesColor()) {
                     ref.hasColorStatic = true;
                 }
-                if (rules::EvalCacheLinkSpec(ability).hasAddStaticAbility() &&
-                    !rules::EvalCacheLinkSpec(ability).hasStation()) {
+                if (spec->hasAddStaticAbility && !spec->hasStation) {
                     ref.hasStaticGrantor = true;
                     cache.anyStaticGrantor = true;
                 }
-                if (rules::EvalCacheLinkSpec(ability).hasAddReplacementEffect() ||
-                    rules::EvalCacheLinkSpec(ability).hasAddReplacementEffects()) {
+                if (spec->grantsReplacement()) {
                     cache.anyReplacementGrantor = true;
                 }
                 if (!cache.anyAbilityChange && rules::cachedAbilityChange(*printed, ability)) {
@@ -350,12 +345,10 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 if (ability.api == QLatin1String("CantTarget")) {
                     ref.hasCantTarget = true;
                 }
-                if (rules::EvalCacheLinkSpec(ability).hasAddTrigger()) {
+                if (spec->hasAddTrigger) {
                     cache.anyTriggerGrant = true;
                 }
-                if (rules::EvalCacheLinkSpec(ability).hasGainsAbilitiesOf() ||
-                    rules::EvalCacheLinkSpec(ability).hasGainsAbilitiesOfDefined() ||
-                    rules::EvalCacheLinkSpec(ability).hasGainsTriggerAbsOf()) {
+                if (spec->grantsGainedAbilities()) {
                     cache.anyGainedAbilities = true;
                 }
             }
@@ -393,13 +386,13 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 }
                 bool added = false;
                 for (const rules::ScriptAbility &ability : printed->statics) {
-                    if (rules::EvalCacheLinkSpec(ability).hasEffectZone() &&
-                        rules::effectZoneNames(ability, zoneWord)) {
+                    const auto spec = rules::EvalCacheSpec::cached(ability);
+                    if (spec->hasEffectZone && rules::effectZoneNames(ability, zoneWord)) {
                         if (!added) {
                             cache.offBoardStaticCards.append({player, card, printed, zoneWord});
                             added = true;
                         }
-                        if (rules::EvalCacheLinkSpec(ability).hasRemoveAllAbilities()) {
+                        if (spec->hasRemoveAllAbilities) {
                             cache.anyRemoveAllAbilities = true;
                         }
                         if (!cache.anyAbilityChange && rules::cachedAbilityChange(*printed, ability)) {
@@ -409,20 +402,16 @@ void ensureStaticIndex(BoardEvalCache &cache)
                             rules::staticMayCarry(*printed, ability, QStringLiteral("RemoveKeyword"))) {
                             cache.anyRemoveKeyword = true;
                         }
-                        if (rules::EvalCacheLinkSpec(ability).hasAddStaticAbility() &&
-                            !rules::EvalCacheLinkSpec(ability).hasStation()) {
+                        if (spec->hasAddStaticAbility && !spec->hasStation) {
                             cache.anyStaticGrantor = true;
                         }
-                        if (rules::EvalCacheLinkSpec(ability).hasAddReplacementEffect() ||
-                            rules::EvalCacheLinkSpec(ability).hasAddReplacementEffects()) {
+                        if (spec->grantsReplacement()) {
                             cache.anyReplacementGrantor = true;
                         }
-                        if (rules::EvalCacheLinkSpec(ability).hasAddTrigger()) {
+                        if (spec->hasAddTrigger) {
                             cache.anyTriggerGrant = true;
                         }
-                        if (rules::EvalCacheLinkSpec(ability).hasGainsAbilitiesOf() ||
-                            rules::EvalCacheLinkSpec(ability).hasGainsAbilitiesOfDefined() ||
-                            rules::EvalCacheLinkSpec(ability).hasGainsTriggerAbsOf()) {
+                        if (spec->grantsGainedAbilities()) {
                             cache.anyGainedAbilities = true;
                         }
                     }

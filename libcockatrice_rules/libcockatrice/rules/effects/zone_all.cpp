@@ -8,14 +8,13 @@
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
-#include "../refusal_reason.h"
 #include "../repeat_each.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 #include "../zone_move_spec.h"
 
 #include <QRegularExpression>
-#include <libcockatrice/rules/link_specs/zone_all_link_spec.h>
+#include <libcockatrice/rules/effects/zone_all_spec.h>
 
 namespace rules
 {
@@ -34,17 +33,16 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
     // A move that empties a library into a hand before a later shuffle reads no order: the cards it takes were
     // already there while planning, and the shuffle discards the order the earlier move left (Mordenkainen's
     // "exchange your hand and library, then shuffle").
-    auto takesLibraryIntoHand = [](const ScriptAbility &link) {
-        const rules::ZoneAllLinkSpec linkSpec{link};
-        if (link.api != QLatin1String("ChangeZone") && link.api != QLatin1String("ChangeZoneAll")) {
+    auto takesLibraryIntoHand = [](const ScriptAbility &ability) {
+        const auto linkSpec = rules::ZoneAllSpec::cached(ability);
+        if (ability.api != QLatin1String("ChangeZone") && ability.api != QLatin1String("ChangeZoneAll")) {
             return false;
         }
-        if (linkSpec.origin().trimmed() != QLatin1String("Library") ||
-            linkSpec.destination().trimmed() != QLatin1String("Hand")) {
+        if (linkSpec->origin != QLatin1String("Library") || linkSpec->destination != QLatin1String("Hand")) {
             return false;
         }
-        const QString named =
-            linkSpec.changeType() + QLatin1Char(' ') + linkSpec.validCards() + QLatin1Char(' ') + linkSpec.defined();
+        const QString named = linkSpec->changeTypeRaw + QLatin1Char(' ') + linkSpec->validCardsRaw + QLatin1Char(' ') +
+                              linkSpec->definedRaw;
         return named.contains(QLatin1String("!IsRemembered"));
     };
     // Whether a later link of the same chain shuffles the library.
@@ -54,11 +52,11 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
             if (!svars || !svars->contains(next)) {
                 return false;
             }
-            const ScriptAbility link = ScriptAbility::parse(svars->value(next));
-            if (link.api == QLatin1String("Shuffle")) {
+            const ScriptAbility current = ScriptAbility::parse(svars->value(next));
+            if (current.api == QLatin1String("Shuffle")) {
                 return true;
             }
-            next = rules::ZoneAllLinkSpec(link).subAbility().trimmed();
+            next = rules::ZoneAllSpec::cached(current)->subAbility;
         }
         return false;
     };
@@ -67,49 +65,47 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
         if (!svars || !svars->contains(next) || depth >= 8) {
             return false;
         }
-        const ScriptAbility link = ScriptAbility::parse(svars->value(next));
+        const ScriptAbility current = ScriptAbility::parse(svars->value(next));
+        const auto currentSpec = rules::ZoneAllSpec::cached(current);
         // A later link that shuffles the library makes the earlier insertion order irrelevant: an explicit
         // `DB$ Shuffle`, a move that shuffles into or out of a library, or a plain library search (it shuffles
         // unless it says not to, and a `Reorder$` search orders the cards instead).
-        const bool searchShuffles = link.api == QLatin1String("ChangeZone") &&
-                                    rules::ZoneAllLinkSpec(link).origin().trimmed() == QLatin1String("Library") &&
-                                    !rules::ZoneAllLinkSpec(link).hasDefined() &&
-                                    !rules::ZoneAllLinkSpec(link).hasReorder() &&
-                                    rules::ZoneAllLinkSpec(link).shuffle().trimmed() != QLatin1String("False") &&
-                                    rules::ZoneAllLinkSpec(link).noShuffle().trimmed() != QLatin1String("True");
+        const bool searchShuffles = current.api == QLatin1String("ChangeZone") &&
+                                    currentSpec->origin == QLatin1String("Library") && !currentSpec->hasDefined &&
+                                    !currentSpec->hasReorder && !currentSpec->shuffleFalse &&
+                                    !currentSpec->noShuffleTrue;
         const bool moveShuffles =
-            (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
-            rules::ZoneAllLinkSpec(link).shuffle().trimmed() == QLatin1String("True") &&
-            (rules::ZoneAllLinkSpec(link).destination().trimmed() == QLatin1String("Library") ||
-             rules::ZoneAllLinkSpec(link).origin().trimmed() == QLatin1String("Library"));
-        if (link.api == QLatin1String("Shuffle") || searchShuffles || moveShuffles) {
+            (current.api == QLatin1String("ChangeZone") || current.api == QLatin1String("ChangeZoneAll")) &&
+            currentSpec->shuffleTrue &&
+            (currentSpec->destination == QLatin1String("Library") || currentSpec->origin == QLatin1String("Library"));
+        if (current.api == QLatin1String("Shuffle") || searchShuffles || moveShuffles) {
             return true;
         }
         const bool nonLibMove =
-            (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
-            !rules::ZoneAllLinkSpec(link).origin().contains(QLatin1String("Library"));
+            (current.api == QLatin1String("ChangeZone") || current.api == QLatin1String("ChangeZoneAll")) &&
+            !currentSpec->originRaw.contains(QLatin1String("Library"));
         // A Mill after the shuffle is planned once the shuffle has run (the resolver pauses), so it reads
         // the library the shuffle leaves. Other library readers stay manual here.
-        const bool millAfterShuffle = shuffled && link.api == QLatin1String("Mill");
+        const bool millAfterShuffle = shuffled && current.api == QLatin1String("Mill");
         // The same for a Dig: the resolver pauses before it, so it exiles from the shuffled library, and
         // the Draw after it runs in the resumed part too. DigUntil reveals from the shuffled library the same way.
         const bool digAfterShuffle =
-            shuffled && (link.api == QLatin1String("Dig") || link.api == QLatin1String("DigUntil"));
-        const bool exchangeBeforeShuffle = takesLibraryIntoHand(link) && laterShuffles(link);
+            shuffled && (current.api == QLatin1String("Dig") || current.api == QLatin1String("DigUntil"));
+        const bool exchangeBeforeShuffle = takesLibraryIntoHand(current) && laterShuffles(current);
         // A Play of cards the chain already holds (`Defined$ Imprinted`) reads no library, like the server's
         // linkTouchesLibrary test: no library `ValidZone$` and no top-of-library `Defined$`.
-        const QString playDefined = rules::ZoneAllLinkSpec(link).defined().trimmed();
-        const bool playReadsNoLibrary = link.api == QLatin1String("Play") &&
-                                        !rules::ZoneAllLinkSpec(link).validZone().contains(QLatin1String("Library")) &&
-                                        !rules::ZoneAllLinkSpec(link).valid().contains(QLatin1String("Library")) &&
+        const QString &playDefined = currentSpec->defined;
+        const bool playReadsNoLibrary = current.api == QLatin1String("Play") &&
+                                        !currentSpec->validZoneRaw.contains(QLatin1String("Library")) &&
+                                        !currentSpec->validRaw.contains(QLatin1String("Library")) &&
                                         !playDefined.contains(QLatin1String("Library")) &&
-                                        !rules::ZoneAllLinkSpec(link).origin().contains(QLatin1String("Library")) &&
-                                        !rules::ZoneAllLinkSpec(link).destination().contains(QLatin1String("Library"));
-        if (!safe.contains(link.api) && !nonLibMove && !millAfterShuffle && !digAfterShuffle &&
+                                        !currentSpec->originRaw.contains(QLatin1String("Library")) &&
+                                        !currentSpec->destination.contains(QLatin1String("Library"));
+        if (!safe.contains(current.api) && !nonLibMove && !millAfterShuffle && !digAfterShuffle &&
             !exchangeBeforeShuffle && !playReadsNoLibrary) {
             return false;
         }
-        next = rules::ZoneAllLinkSpec(link).subAbility().trimmed();
+        next = currentSpec->subAbility;
     }
     return true;
 }
@@ -232,17 +228,10 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         ability.param(QStringLiteral("ChangeType")).contains(QLatin1String("TopGraveyardCreature"))) {
         allowedHere.insert(QStringLiteral("ChangeNum"));
     }
-    QStringList reasons = checkLinkParams(ability, allowedHere, playerChosen);
-    // Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
-    // nothing. Any other value would name them to the table.
-    if (ability.has(QStringLiteral("Hidden")) &&
-        ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
-        reasons.append(QStringLiteral("param:ChangeZoneAll.Hidden"));
-    }
-    // Defined$ You / Opponent / Player: whose zone is acted on (the caster's, each opponent's, every player's).
-    // The player an earlier link targeted (Targeted / TargetedController / ParentTarget) and the trigger's
-    // players (TriggeredCardOwner / TriggeredCardController / TriggeredDefendingPlayer) are read at resolve;
-    // checkChain keeps them to chains that supply them. A link with its own ValidTgts keeps the form manual.
+    // A named player form (You / Opponent / Player / RepeatEachPlayer) needs no chain check; a target or trigger
+    // player form stays in checkLinkParams so contextAnswers clears it only when the chain or trigger supplies it.
+    bool namedPlayerDefined = false;
+    bool badDefined = false;
     if (ability.has(QStringLiteral("Defined"))) {
         const QString who = ability.param(QStringLiteral("Defined")).trimmed();
         const PlayerSpec spec = PlayerSpec::parse(who);
@@ -257,13 +246,21 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                  who == QLatin1String("TargetedOrController") || who == QLatin1String("ParentTarget") ||
                                  spec.usesTriggered();
         if (ability.has(QStringLiteral("ValidTgts")) || (!namedPlayer && !chainPlayer)) {
-            reasons.append(QStringLiteral("param:ChangeZoneAll.Defined"));
+            badDefined = true;
         } else if (namedPlayer) {
-            // A target or trigger player form keeps its `defined:` reason here; the chain check
-            // (contextAnswers) clears it only where an earlier target or the trigger's event supplies the
-            // player, so a lone `Defined$ TargetedPlayer` is not counted as automated and then refused at resolve.
-            settle(reasons, RefusalReason::defined(QStringLiteral("ChangeZoneAll"), who));
+            namedPlayerDefined = true;
         }
+    }
+    QStringList reasons =
+        checkLinkParams(namedPlayerDefined ? withoutParams(ability, {"Defined"}) : ability, allowedHere, playerChosen);
+    // Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
+    // nothing. Any other value would name them to the table.
+    if (ability.has(QStringLiteral("Hidden")) &&
+        ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZoneAll.Hidden"));
+    }
+    if (badDefined) {
+        reasons.append(QStringLiteral("param:ChangeZoneAll.Defined"));
     }
     if (!ability.has(QStringLiteral("ValidTgts")) &&
         (ability.has(QStringLiteral("TargetMin")) || ability.has(QStringLiteral("TargetMax")))) {
@@ -538,7 +535,30 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidCards", "Defined", "Controller", "RememberSacrificed",
                                           "ImprintSacrificed"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    const bool hasValid = ability.has(QStringLiteral("ValidCards"));
+    const bool hasDefined = ability.has(QStringLiteral("Defined"));
+    // Defined$ Targeted reads the target of an EARLIER link (checkLinkParams keeps a link with its own ValidTgts$
+    // manual, as "defined:SacrificeAll.with-ValidTgts"). With a card ValidTgts$ the two name the same subject: the
+    // targeted permanent is the one sacrificed (its controller sacrifices it). A player target, another Defined form
+    // or a ValidCards$ sweep beside it stays manual.
+    const bool hasTargets = ability.has(QStringLiteral("ValidTgts"));
+    bool ownCardTarget = false;
+    QSet<QString> allowedHere = allowed;
+    if (hasTargets) {
+        const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+        const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        ownCardTarget = hasDefined && !hasValid && defined.kind == DefinedSpec::Targeted &&
+                        !defined.usesParentTarget() && target.players == TargetSpec::None && target.isSupported();
+        const QString cost = ability.param(QStringLiteral("Cost"));
+        const bool sacSource = cost.contains(QStringLiteral("Sac<")) && cost.contains(QStringLiteral("CARDNAME"));
+        const bool snapshotCombat = sacSource && ability.kind == QLatin1String("AB");
+        if (ownCardTarget && TargetSpec::parseWithSVars(ability.param(QStringLiteral("ValidTgts")), nullptr,
+                                                        !sacSource || snapshotCombat, sacSource)
+                                 .isSupported()) {
+            allowedHere.insert(QStringLiteral("ValidTgts"));
+        }
+    }
+    QStringList reasons = checkLinkParams(ability, allowedHere, playerChosen);
     if (ability.has(QStringLiteral("RememberSacrificed")) &&
         ability.param(QStringLiteral("RememberSacrificed")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:SacrificeAll.RememberSacrificed"));
@@ -547,8 +567,6 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
         ability.param(QStringLiteral("ImprintSacrificed")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:SacrificeAll.ImprintSacrificed"));
     }
-    const bool hasValid = ability.has(QStringLiteral("ValidCards"));
-    const bool hasDefined = ability.has(QStringLiteral("Defined"));
     if (!hasValid && !hasDefined) {
         reasons.append(QStringLiteral("valid:SacrificeAll.nothing-valid"));
     }
@@ -603,21 +621,8 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
             reasons.append(QStringLiteral("param:SacrificeAll.Controller"));
         }
     }
-    // Defined$ Targeted reads the target of an EARLIER link (checkLinkParams keeps a link with its own ValidTgts$
-    // manual, as "defined:SacrificeAll.with-ValidTgts"). With a card ValidTgts$ the two name the same subject: the
-    // targeted permanent is the one sacrificed (its controller sacrifices it). A player target, another Defined form
-    // or a ValidCards$ sweep beside it stays manual.
-    if (ability.has(QStringLiteral("ValidTgts"))) {
-        const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
-        const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
-        const bool ownCardTarget = hasDefined && !hasValid && defined.kind == DefinedSpec::Targeted &&
-                                   !defined.usesParentTarget() && target.players == TargetSpec::None &&
-                                   target.isSupported();
-        if (ownCardTarget) {
-            settle(reasons, RefusalReason::param(QStringLiteral("SacrificeAll"), QStringLiteral("ValidTgts")));
-        } else {
-            reasons.append(QStringLiteral("targets:SacrificeAll"));
-        }
+    if (hasTargets && !ownCardTarget) {
+        reasons.append(QStringLiteral("targets:SacrificeAll"));
     }
     return reasons;
 }

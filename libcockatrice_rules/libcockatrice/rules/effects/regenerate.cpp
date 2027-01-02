@@ -8,9 +8,34 @@
 #include "../replacement_spec.h"
 #include "../script_support.h"
 #include "../target_spec.h"
+#include "effect_spec_cache.h"
+#include "regenerate_spec.h"
 
 namespace rules
 {
+
+RegenerateSpec RegenerateSpec::parse(const ScriptAbility &ability)
+{
+    RegenerateSpec spec;
+    spec.hasValidTgts = ability.has(QStringLiteral("ValidTgts"));
+    if (spec.hasValidTgts) {
+        spec.validTgts = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    }
+    spec.hasDefined = ability.has(QStringLiteral("Defined"));
+    if (spec.hasDefined) {
+        spec.definedRaw = ability.param(QStringLiteral("Defined")).trimmed();
+        spec.defined = DefinedSpec::parse(spec.definedRaw);
+    }
+    spec.hasRegenerationAbility = ability.has(QStringLiteral("RegenerationAbility"));
+    spec.regenerationAbility = ability.param(QStringLiteral("RegenerationAbility")).trimmed();
+    spec.hasRememberObjects = ability.has(QStringLiteral("RememberObjects"));
+    return spec;
+}
+
+std::shared_ptr<const RegenerateSpec> RegenerateSpec::cached(const ScriptAbility &ability)
+{
+    return detail::cachedLinkSpec<RegenerateSpec>(ability, RegenerateSpec::parse);
+}
 
 namespace
 {
@@ -27,25 +52,23 @@ QStringList checkRegenerate(const ScriptAbility &ability, bool playerChosen, con
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
-    if (ability.has(QStringLiteral("ValidTgts"))) {
-        const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
-        if (target.players != TargetSpec::None) {
+    const std::shared_ptr<const RegenerateSpec> spec = RegenerateSpec::cached(ability);
+    if (spec->hasValidTgts) {
+        if (spec->validTgts.players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
-        } else if (ability.has(QStringLiteral("Defined"))) {
+        } else if (spec->hasDefined) {
             // `Defined$ Targeted` restates the link's own arrow (the handler shields the ValidTgts targets); a
             // filtered or parent form names another set, which the handler does not read beside ValidTgts.
-            const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
-            if (defined.kind != DefinedSpec::Targeted || defined.usesParentTarget() ||
-                !defined.selector.source.isEmpty()) {
+            if (spec->defined.kind != DefinedSpec::Targeted || spec->defined.usesParentTarget() ||
+                !spec->defined.selector.source.isEmpty()) {
                 reasons.append(QStringLiteral("targets:Regenerate.defined"));
             }
         }
-    } else if (ability.has(QStringLiteral("Defined"))) {
-        reasons.append(DefinedSpec::parse(ability.param(QStringLiteral("Defined")).trimmed())
-                           .reasons(QStringLiteral("Regenerate"), true));
+    } else if (spec->hasDefined) {
+        reasons.append(spec->defined.reasons(QStringLiteral("Regenerate"), true));
     }
-    if (ability.has(QStringLiteral("RegenerationAbility"))) {
-        const QString followUp = ability.param(QStringLiteral("RegenerationAbility")).trimmed();
+    if (spec->hasRegenerationAbility) {
+        const QString &followUp = spec->regenerationAbility;
         if (followUp.isEmpty() || !svars || !svars->contains(followUp)) {
             reasons.append(QStringLiteral("svar-missing:") + followUp);
         } else {

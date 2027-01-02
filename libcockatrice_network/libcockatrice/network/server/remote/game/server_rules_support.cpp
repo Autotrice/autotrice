@@ -21,6 +21,7 @@
 #include "server_trigger_offers.h"
 
 #include <QHash>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
@@ -181,7 +182,7 @@ void readNameStatics(const rules::CardScriptLibrary &library,
     }
     const auto read = [&](const Server_Player *owner, const Server_Card *source, const rules::CardFace &face) {
         for (const rules::ScriptAbility &ability : liveStaticsOf(source, face)) {
-            const rules::NameStatic line = rules::NameStatic::parse(ability);
+            const rules::NameStatic line = rules::cachedNameStatic(face, ability);
             if (!line.supported) {
                 continue;
             }
@@ -1922,81 +1923,6 @@ bool resolveStaticColors(const rules::ColorStatic &color, const Server_Card *sou
     return resolveColorSpec(color.all, color.chosen, color.colors, source, out);
 }
 
-struct AddColorStatic
-{
-    bool present = false;
-    bool supported = false;
-    bool all = false;
-    bool chosen = false;
-    QStringList colors;
-    rules::AffectedZones zones;
-    rules::ValidSelector affected;
-    rules::StaticCondition condition;
-};
-
-AddColorStatic parseAddColorStatic(const rules::ScriptAbility &ability, const QMap<QString, QString> &svars)
-{
-    AddColorStatic result;
-    if (!ability.isValid() || ability.api != QLatin1String("Continuous") ||
-        !rules::RulesSupportLinkSpec(ability).hasAddColor()) {
-        return result;
-    }
-    // Layer 5 is applied on its own: the other keys of the line are read by their own readers (P/T, types, keywords,
-    // grants), so a line that changes several layers still adds its colour. Only a defining colour (layer 5a) or a
-    // second SetColor$ (taken by the branch above) is not this reader's.
-    static const QSet<QString> forbidden = {QStringLiteral("SetColor"), QStringLiteral("CharacteristicDefining")};
-    for (const auto &[key, value] : ability.params) {
-        Q_UNUSED(value);
-        if (forbidden.contains(key)) {
-            return result;
-        }
-    }
-    result.present = true;
-    result.zones = rules::AffectedZones::parse(ability);
-    if (!result.zones.isSupported() || !result.zones.names(QStringLiteral("Battlefield"))) {
-        return result; // the battlefield reader, and the cross-zone one reads All on the card's facts
-    }
-    if (!rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
-        return result;
-    }
-    const QStringList &known = rules::wubrgNames();
-    const QString text = rules::RulesSupportLinkSpec(ability).addColor().trimmed();
-    if (text == QLatin1String("All")) {
-        result.all = true;
-    } else if (text == QLatin1String("ChosenColor")) {
-        result.chosen = true;
-    } else {
-        for (const QString &name : rules::splitTrimmed(text, QLatin1Char('&'))) {
-            if (!known.contains(name)) {
-                return result;
-            }
-            if (!result.colors.contains(name)) {
-                result.colors.append(name);
-            }
-        }
-        if (result.colors.isEmpty()) {
-            return result;
-        }
-    }
-    QStringList why;
-    if (rules::RulesSupportLinkSpec(ability).hasAffectedDefined()) {
-        result.affected = rules::ValidSelector::parse(rules::continuousAffectedSelector(ability, why));
-    } else if (rules::RulesSupportLinkSpec(ability).hasAffected()) {
-        result.affected = rules::ValidSelector::parse(rules::RulesSupportLinkSpec(ability).affected());
-    } else {
-        return result;
-    }
-    if (!why.isEmpty() || !result.affected.isSupported()) {
-        return result;
-    }
-    result.condition = rules::StaticCondition::parse(ability);
-    if (result.condition.conditional && !result.condition.measurable(svars)) {
-        return result;
-    }
-    result.supported = true;
-    return result;
-}
-
 void fillGateBoardStats(rules::BoardView &board, const QList<Server_Player *> &players, const Server_Player *controller)
 {
     if (controller) {
@@ -2119,7 +2045,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
         bool isSet = false;
         bool isAdd = false;
         rules::ColorStatic setColor;
-        AddColorStatic addColor;
+        rules::AddColorStatic addColor;
         if (rules::RulesSupportLinkSpec(ability).hasSetColor()) {
             setColor = rules::cachedColorStatic(*face, ability);
             if (!setColor.supported() || setColor.defining || !setColor.zones.names(zoneWord)) {
@@ -2130,7 +2056,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
             }
             isSet = true;
         } else if (rules::RulesSupportLinkSpec(ability).hasAddColor()) {
-            addColor = parseAddColorStatic(ability, face->svars);
+            addColor = rules::cachedAddColorStatic(*face, ability);
             if (!addColor.supported || !addColor.zones.names(zoneWord)) {
                 return;
             }
@@ -2466,7 +2392,15 @@ void snapshotCombatRelations(Server_Card *token, const Server_Card *source, Serv
     token->setCombatBlockSnapshot(snapshot);
 }
 
-/// Fills `blockingSource`, `blockedBySource` and `blockingTriggeredAttacker` on @p facts, the
+namespace
+{
+void fillBlockPartnerFacts(rules::CardFacts &facts,
+                           const Server_Card *card,
+                           const Server_Card *source,
+                           const CombatState &combat);
+} // namespace
+
+/// COMBAT-SELECTOR-PROPS: fills `blockingSource`, `blockedBySource` and `blockingTriggeredAttacker` on @p facts, the
 /// facts of battlefield card @p card. Each stays unknown unless the reference it reads is a permanent on a battlefield
 /// (a source that died or left combat has no entry to read) and the blocks are settled. @p triggerAttacker is the
 /// attacker of an offered attack or block trigger, null for any other resolve.
@@ -2548,9 +2482,21 @@ void fillCombatRelations(rules::CardFacts &facts,
             }
         }
     }
+    // `attackingSame`: attackers are declared before blockers, so this is readable early. A creature that isn't
+    // attacking attacks nothing the source does; a source with no attack leaves nothing to compare with.
+    {
+        const CombatAttack *cardAttack = combat.findAttack(keyOf(card).first, keyOf(card).second);
+        const CombatAttack *sourceAttack =
+            onBattlefield(source) ? combat.findAttack(keyOf(source).first, keyOf(source).second) : nullptr;
+        facts.combat.attackingSameKnown = !cardAttack || sourceAttack;
+        facts.combat.attackingSame = cardAttack && sourceAttack &&
+                                     cardAttack->defenderPlayerId == sourceAttack->defenderPlayerId &&
+                                     cardAttack->defenderCardId == sourceAttack->defenderCardId;
+    }
     if (!combat.getBlockersConfirmed() && !combat.getAttacks().isEmpty()) {
         return; // blockers are still being chosen
     }
+    fillBlockPartnerFacts(facts, card, source, combat);
     if (onBattlefield(source)) {
         const CombatAttack *sourceAttack = combat.findAttack(keyOf(source).first, keyOf(source).second);
         facts.blockingSourceKnown = true;
@@ -3568,7 +3514,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                             if (goaded || !rules::RulesSupportLinkSpec(*line.ability).hasGoad() || !line.player) {
                                 return;
                             }
-                            const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
+                            const rules::GoadStatic goad = rules::cachedGoadStatic(*line.face, *line.ability);
                             if (!goad.supported()) {
                                 unreadable = true;
                                 return;
@@ -3908,7 +3854,17 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.combat.attackersThisCombat = history && !history->attackersTruncated
                                                    ? history->attackersByCombat.value(history->combatsBegun, 0)
                                                    : -1;
-            // The blockers recorded when the blocks locked, kept past the combat. Unknown only
+            // ATTACKED-BATTLE: a declared attack on a battle this turn. A truncated record may have lost one.
+            if (history) {
+                const auto attackerKey = qMakePair(card->getSerial(), card->getZoneChanges());
+                facts.attackedBattleThisTurn =
+                    std::any_of(history->attackers.cbegin(), history->attackers.cend(),
+                                [&attackerKey](const rules::TurnAttacker &attacker) {
+                                    return attacker.card == attackerKey && attacker.attackedBattle;
+                                });
+                facts.attackedBattleKnown = facts.attackedBattleThisTurn || !history->attackersTruncated;
+            }
+            // BLOCKED-THIS-TURN: the blockers recorded when the blocks locked, kept past the combat. Unknown only
             // when there is no history (automation off), never a guess.
             facts.turnedFaceUpKnown = true;
             facts.turnedFaceUp =
@@ -5326,6 +5282,155 @@ rules::CardFacts relatedFacts(const rules::CardScriptLibrary &library,
     return buildFacts(library, card, you, isSource, sourceAttachedTo, nullptr, false, nullptr, false, youKnown);
 }
 
+/// BLOCK-PARTNERS: the cards @p card blocks now and blocked this turn, and the cards that blocked it this turn, as
+/// nested facts: the live blocks plus the turn history's record of who blocked whom. A partner that left the
+/// battlefield is a null entry. Nothing is filled without the turn history.
+void fillBlockPartnerFacts(rules::CardFacts &facts,
+                           const Server_Card *card,
+                           const Server_Card *source,
+                           const CombatState &combat)
+{
+    const auto *player = qobject_cast<const Server_Player *>(card->getZone()->getPlayer());
+    Server_Game *game = player ? player->getGame() : nullptr;
+    const auto history = game ? game->getTurnHistory() : nullptr;
+    if (!history || !game->getRoom() || !game->getRoom()->getServer()->getCardScriptLibrary()) {
+        return;
+    }
+    // A selector on a partner (`blockedValidThisTurn Creature.YouCtrl`) reads "you" as the card's controller.
+    const int youId = player->getPlayerId();
+    using Key = QPair<quintptr, int>;
+    auto onTable = [game](int playerId, int cardId) -> const Server_Card * {
+        Server_AbstractPlayer *owner = game->getPlayers().value(playerId, nullptr);
+        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+        return table ? table->getCard(cardId) : nullptr;
+    };
+    auto keyFor = [](const Server_Card *c) { return Key(c->getSerial(), c->getZoneChanges()); };
+    const Key cardKey = keyFor(card);
+    const int cardId = card->getId();
+    QSet<Key> blocking;
+    QSet<Key> blocked;
+    QSet<Key> blockedBy;
+    if (onBattlefield(card)) {
+        // Compare (playerId, cardId) before calling onTable(), which scans the zone linearly.
+        for (const CombatAttack &attack : combat.getAttacks()) {
+            if (attack.attackerPlayerId == youId && attack.attackerCardId == cardId) {
+                for (const QPair<int, int> &entry : attack.blockers) {
+                    if (const Server_Card *blocker = onTable(entry.first, entry.second)) {
+                        blockedBy.insert(keyFor(blocker));
+                    }
+                }
+            }
+            for (const QPair<int, int> &entry : attack.blockers) {
+                if (entry.first != youId || entry.second != cardId) {
+                    continue;
+                }
+                if (const Server_Card *attacker = onTable(attack.attackerPlayerId, attack.attackerCardId)) {
+                    blocking.insert(keyFor(attacker));
+                    blocked.insert(keyFor(attacker));
+                }
+                break;
+            }
+        }
+    }
+    for (const auto &pairs : history->blockPairsByCombat) {
+        for (const auto &pair : pairs) {
+            if (pair.second == cardKey) {
+                blocked.insert(pair.first);
+            }
+            if (pair.first == cardKey) {
+                blockedBy.insert(pair.second);
+            }
+        }
+    }
+    auto objectsOf = [](const QSet<Key> &keys) {
+        QList<rules::CardFacts::ObjectRef> out;
+        for (const Key &key : keys) {
+            out.append({key.first, key.second});
+        }
+        return out;
+    };
+    facts.blockPartnersKnown = true;
+    facts.blockingNowObjects = objectsOf(blocking);
+    facts.blockedThisTurnObjects = objectsOf(blocked);
+    facts.blockedByThisTurnObjects = objectsOf(blockedBy);
+    if (blocking.isEmpty() && blocked.isEmpty() && blockedBy.isEmpty()) {
+        return;
+    }
+    struct LiveBlockPartnerSource final : rules::CardFacts::BlockPartnerSource
+    {
+        QPointer<Server_Game> game;
+        int youId = -1;
+        bool hasSource = false;
+        rules::CardFacts::ObjectRef sourceRef;
+        mutable QHash<rules::CardFacts::ObjectRef, std::shared_ptr<const rules::CardFacts>> cache;
+
+        QList<std::shared_ptr<const rules::CardFacts>>
+        load(const QList<rules::CardFacts::ObjectRef> &refs) const override
+        {
+            QList<std::shared_ptr<const rules::CardFacts>> out;
+            out.reserve(refs.size());
+            const rules::CardScriptLibrary *library =
+                game && game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+            if (!library) {
+                out.fill(nullptr, refs.size());
+                return out;
+            }
+            bool boardBuilt = false;
+            QHash<quintptr, const Server_Card *> onBoard;
+            const auto ensureBoard = [&]() {
+                if (boardBuilt) {
+                    return;
+                }
+                boardBuilt = true;
+                // The partners still on a battlefield, found in one pass: a lookup per partner scans every zone.
+                // A conceded player's cards have left the game.
+                for (Server_AbstractPlayer *each : game->getPlayers()) {
+                    const auto *seat = qobject_cast<const Server_Player *>(each);
+                    Server_CardZone *table =
+                        seat && !seat->getConceded() ? seat->getZones().value(ZoneNames::TABLE) : nullptr;
+                    for (const Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
+                        onBoard.insert(c->getSerial(), c);
+                    }
+                }
+            };
+            for (const rules::CardFacts::ObjectRef &ref : refs) {
+                if (const auto it = cache.constFind(ref); it != cache.cend()) {
+                    out.append(*it);
+                    continue;
+                }
+                ensureBoard();
+                const Server_Card *partner = onBoard.value(static_cast<quintptr>(ref.first), nullptr);
+                if (!partner || partner->getZoneChanges() != ref.second || !onBattlefield(partner)) {
+                    cache.insert(ref, nullptr);
+                    out.append(nullptr);
+                    continue;
+                }
+                const Server_Card *liveSource = nullptr;
+                if (hasSource) {
+                    const Server_Card *candidate = onBoard.value(static_cast<quintptr>(sourceRef.first), nullptr);
+                    if (candidate && candidate->getZoneChanges() == sourceRef.second && onBattlefield(candidate)) {
+                        liveSource = candidate;
+                    }
+                }
+                auto built = std::make_shared<rules::CardFacts>(
+                    relatedFacts(*library, partner, youId, partner == liveSource,
+                                 liveSource && liveSource->getParentCard() == partner));
+                cache.insert(ref, built);
+                out.append(built);
+            }
+            return out;
+        }
+    };
+    auto loader = std::make_shared<LiveBlockPartnerSource>();
+    loader->game = game;
+    loader->youId = youId;
+    if (source) {
+        loader->hasSource = true;
+        loader->sourceRef = {source->getSerial(), source->getZoneChanges()};
+    }
+    facts.blockPartnerSource = std::move(loader);
+}
+
 /// Fills the nested attachment facts `AttachedTo <sel>` / `EnchantedBy <sel>` / ... and the source-relative ones
 /// (`CanEnchantSource`, ...) read. Done in factsOf, outside buildFacts, so the base-facts caches never carry them
 /// across different "you"/source contexts.
@@ -5508,8 +5613,10 @@ OwnSourceKeywords ownSourceKeywords(const rules::CardScriptLibrary &library,
                                 source->getZoneChanges() == ability->getOfferedSourceZoneChanges();
         if (onTable && sameObject) {
             out.sourceKnown = true;
+            out.liveSource = source;
             const rules::CardFacts facts = factsOf(library, source, sourceYouControl, false);
             out.keywordsKnown = facts.keywordsKnown;
+            out.keywordsIncomplete = facts.keywordsIncomplete;
             out.keywords = facts.keywords;
             return out;
         }
@@ -5521,6 +5628,7 @@ OwnSourceKeywords ownSourceKeywords(const rules::CardScriptLibrary &library,
             out.sourceKnown = true;
             const rules::CardFacts &facts = *ability->getOfferedSourceFacts();
             out.keywordsKnown = facts.keywordsKnown;
+            out.keywordsIncomplete = facts.keywordsIncomplete;
             out.keywords = facts.keywords;
             if (out.name.isEmpty() && facts.nameKnown) {
                 out.name = facts.name;
@@ -5539,6 +5647,7 @@ OwnSourceKeywords ownSourceKeywords(const rules::CardScriptLibrary &library,
             }
             if (facts) {
                 out.keywordsKnown = facts->keywordsKnown;
+                out.keywordsIncomplete = facts->keywordsIncomplete;
                 out.keywords = facts->keywords;
                 if (out.name.isEmpty() && facts->nameKnown) {
                     out.name = facts->name;
@@ -5557,6 +5666,7 @@ OwnSourceKeywords ownSourceKeywords(const rules::CardScriptLibrary &library,
             if (facts.keywordsKnown) {
                 out.sourceKnown = true;
                 out.keywordsKnown = true;
+                out.keywordsIncomplete = facts.keywordsIncomplete;
                 out.keywords = facts.keywords;
                 if (out.name.isEmpty() && facts.nameKnown) {
                     out.name = facts.name;

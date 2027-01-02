@@ -10,11 +10,28 @@
 #include <QMap>
 #include <QString>
 #include <functional>
+#include <initializer_list>
 #include <type_traits>
 #include <utility>
 
 namespace rules
 {
+
+/// @p ability with every parameter named in @p keys removed, for checks that judge those keys themselves instead of
+/// letting a shared reader raise and then settle a refusal for them.
+inline ScriptAbility withoutParams(const ScriptAbility &ability, std::initializer_list<const char *> keys)
+{
+    ScriptAbility rest = ability;
+    rest.params.removeIf([&](const QPair<QString, QString> &pair) {
+        for (const char *key : keys) {
+            if (pair.first == QLatin1String(key)) {
+                return true;
+            }
+        }
+        return false;
+    });
+    return rest;
+}
 
 /// What an effect family's check may read about the link it judges. `svars` and `scope` are null when the
 /// caller has no face or offered trigger.

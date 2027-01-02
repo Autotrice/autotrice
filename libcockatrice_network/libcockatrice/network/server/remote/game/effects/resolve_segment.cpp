@@ -21,116 +21,1257 @@
 
 using namespace resolveinternal;
 
-namespace resolveinternal
+namespace
 {
 
-QString runResolveSegment(SegmentContext &seg,
-                          GameEventStorage &ges,
-                          ResolveRecord *recordOut,
-                          QString *warningOut,
-                          PromptCursor &prompts)
+// A card this resolve moves into exile is recorded as exiled by the effect's controller.
+struct ResolvingScope
 {
-    Server_Game *game = seg.game;
-    Server_Player *caster = seg.caster;
-    // A card this resolve moves into exile is recorded as exiled by the effect's controller.
-    struct ResolvingScope
+    Server_Game *game;
+    int previous;
+    ResolvingScope(Server_Game *_game, int playerId)
+        : game(_game), previous(_game ? _game->getResolvingControllerId() : -1)
     {
-        Server_Game *game;
-        int previous;
-        ResolvingScope(Server_Game *_game, int playerId)
-            : game(_game), previous(_game ? _game->getResolvingControllerId() : -1)
-        {
-            if (game) {
-                game->setResolvingControllerId(playerId);
-            }
+        if (game) {
+            game->setResolvingControllerId(playerId);
         }
-        ~ResolvingScope()
-        {
-            if (game) {
-                game->setResolvingControllerId(previous);
-            }
-        }
-    } resolvingScope(game, caster ? caster->getPlayerId() : -1);
-    // CantSacrifice / CantExile `ValidCause$ Triggered.YouCtrl`: whether this effect is a triggered ability's.
-    struct TriggeredScope
+    }
+    ~ResolvingScope()
     {
-        Server_Game *game;
-        bool previous;
-        TriggeredScope(Server_Game *_game, bool triggered)
-            : game(_game), previous(_game && _game->isResolvingTriggered())
-        {
-            if (game) {
-                game->setResolvingTriggered(triggered);
-            }
+        if (game) {
+            game->setResolvingControllerId(previous);
         }
-        ~TriggeredScope()
-        {
-            if (game) {
-                game->setResolvingTriggered(previous);
-            }
-        }
-    } triggeredScope(game, seg.card && seg.card->isOfferedTrigger() && !seg.card->isOfferedAbility());
-    const rules::CardScriptLibrary &library = seg.library;
-    std::optional<serverrules::BoardEvalScope> evalScope;
-    evalScope.emplace(game, library);
-    Server_Card *card = seg.card;
-    // The X a late unless cost's "Choose X" sets (link_expand.cpp) stays only once this segment commits; a
-    // resumed segment that pauses or refuses again is planned again and asks again. (CardEffectResolver::resolveImpl
-    // keeps the same for the first segment.)
-    bool planCommitted = false;
-    struct XPaidGuard
-    {
-        QPointer<Server_Card> card;
-        int before;
-        const bool &committed;
-        ~XPaidGuard()
-        {
-            if (card && !committed) {
-                card->setXPaid(before);
-            }
-        }
-    } xPaidGuard{card, card ? card->getXPaid() : -1, planCommitted};
-    Server_CardZone *stack = seg.stack;
-    const QString &faceName = seg.faceName;
-    const rules::CardFace &face = seg.face;
-    const bool syntheticInitiativeOffer = seg.syntheticInitiativeOffer;
-    Server_Card *sourcePermanent = seg.sourcePermanent;
-    const rules::ScriptAbility &firstLink = seg.firstLink;
-    const QList<Server_Player *> &players = seg.players;
-    const rules::FaceSupport &support = seg.support;
-    const QStringList &fullReasons = seg.fullReasons;
-    const bool wardOffer = seg.wardOffer;
-    Server_Card *wardedSpell = seg.wardedSpell;
-    const bool auraSpell = seg.auraSpell;
-    const bool charmModeChosen = seg.charmModeChosen;
-    const bool spellAscends = seg.spellAscends;
-    const int readAheadChapter = seg.readAheadChapter;
-    const int resolvedLimitPlayerId = seg.resolvedLimitPlayerId;
-    const QString &resolvedLimitZone = seg.resolvedLimitZone;
-    const int resolvedLimitCardId = seg.resolvedLimitCardId;
-    const int resolvedLimitKey = seg.resolvedLimitKey;
-    const QList<rules::ScriptAbility> &supportedLinks = seg.supportedLinks;
-    const QList<rules::ScriptAbility> &linkGates = seg.linkGates;
-    const QHash<int, QList<Target>> &linkTargets = seg.linkTargets;
-    QStringList droppedTargets = seg.droppedTargets;
-    const QHash<int, BranchTag> &branchTags = seg.branchTags;
-    const QHash<int, std::pair<int, int>> &repeatPass = seg.repeatPass;
-    const QList<std::shared_ptr<guardedeffect::BranchGate>> &branchGates = seg.branchGates;
-    const QList<std::pair<Server_Player *, rules::ManaPool>> &unlessPayments = seg.unlessPayments;
-    const QList<bool> &skippedTargetedBefore = seg.skippedTargetedBefore;
-    QStringList skippedWarnings = seg.skippedWarnings;
+    }
+};
 
-    Server_Player *chosenPlayer = seg.chosenPlayer;
-    Server_Player *targetedController = seg.targetedController;
-    Server_Player *targetedOwner = seg.targetedOwner;
-    Target target = seg.latestTargets.isEmpty() ? Target() : seg.latestTargets.first();
-    QList<Target> allTargets = seg.latestTargets;
-    bool fizzled = seg.fizzled;
-    const bool conditionLapsed = seg.conditionLapsed;
-    bool choiceResolvedToNoOp = seg.choiceResolvedToNoOp;
-    QString definedRefusal = seg.definedRefusal;
-    RememberedCards *rememberedForPlayers = nullptr; // Set once the segment's remembered cards exist
-    auto definedPlayers = [&](const QString &defined) {
+// CantSacrifice / CantExile `ValidCause$ Triggered.YouCtrl`: whether this effect is a triggered ability's.
+struct TriggeredScope
+{
+    Server_Game *game;
+    bool previous;
+    TriggeredScope(Server_Game *_game, bool triggered) : game(_game), previous(_game && _game->isResolvingTriggered())
+    {
+        if (game) {
+            game->setResolvingTriggered(triggered);
+        }
+    }
+    ~TriggeredScope()
+    {
+        if (game) {
+            game->setResolvingTriggered(previous);
+        }
+    }
+};
+
+struct ActiveResolveRecordScope
+{
+    Server_Game *game;
+    ResolveRecord *previous;
+    ActiveResolveRecordScope(Server_Game *_game, ResolveRecord *_record)
+        : game(_game), previous(_game ? _game->getActiveResolveRecord() : nullptr)
+    {
+        if (game) {
+            game->setActiveResolveRecord(_record);
+        }
+    }
+    ~ActiveResolveRecordScope()
+    {
+        if (game) {
+            game->setActiveResolveRecord(previous);
+        }
+    }
+};
+
+// Beside each changed flag, whose hand/board the earlier links changed. A RepeatEach pass acts on one
+// player, so a change to another player's cards must not block this pass's Discard or Sacrifice. An empty set
+// with everyone false is unknown, which covers everyone (the behavior before the sets existed).
+struct ChangedPlayers
+{
+    QSet<int> players;
+    bool everyone = false;
+    void add(const QList<int> &ids)
+    {
+        if (everyone) {
+            return;
+        }
+        if (ids.isEmpty()) {
+            everyone = true;
+            players.clear();
+            return;
+        }
+        for (const int id : ids) {
+            players.insert(id);
+        }
+    }
+    void addEveryone()
+    {
+        everyone = true;
+        players.clear();
+    }
+    bool covers(int id) const
+    {
+        return everyone || players.isEmpty() || players.contains(id);
+    }
+};
+
+// A built-in link planned as if it will run, whose condition is read when its steps are reached: the steps it
+// appended from `from` on get the guard (and the amount read late) once the link is planned.
+struct PendingGuard
+{
+    int from = -1;
+    guardedeffect::Reader reader;
+    QString label;
+    guardedeffect::AmountReader late;
+};
+
+// Planning state a Branch's arms must not share (only one runs), and where each arm's steps are.
+struct ArmSnapshot
+{
+    QSet<const Server_Card *> leaving;
+    QSet<const Server_Card *> exiledFromGrave;
+    QMap<Server_Card *, int> plannedDamage;
+    QMap<Server_Card *, int> plannedMaxSingle;
+    QHash<const Server_Player *, int> milledSoFar;
+    QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
+    QSet<const Server_Card *> plannedDiscarded;
+    QHash<const Server_Card *, Server_Player *> plannedSpellController;
+    int tokensPlanned = 0;
+    QList<rules::CardFacts> plannedTokenFacts;
+    QList<int> pendingTokenGroups;   ///< tokens the arm makes that a later link reads
+    QSet<int> plannedEffectCopyIds;  ///< one-shot enter-as-a-copy Effects the arm's enter batches used
+    QList<int> pendingImprintGroups; ///< tokens the arm imprints on the source, read by a later link
+    bool tokenImprintPending = false;
+    bool libraryShuffled = false; ///< a link of the arm shuffles a library
+    effecthandlers::ChainLibraryUse chainUse;
+    QSet<const Server_Card *> dyingExile; ///< creatures a ReplaceDyingDefined$ of the arm marked
+};
+
+// A link that waits for something planned before it (a vote, a clash, a Repeat gated on a pick, an unless amount
+// that reads a pick) is expanded again here, once that is known, and the result replaces its marker. @p prepare
+// may set up the late state and refuse; @p tables (when set) refuses a result that needs the index-keyed tables
+// (branches, unless ranges, repeat passes), which a late plan can't carry; @p afterExpand takes what the expansion
+// owes the plan (the unless payments) just before the splice. Returns the refusal, or nothing once spliced.
+struct LateTablesRefusal
+{
+    QString api;
+    QString gapKey;
+    QString message;
+};
+
+// During a RepeatEach pass its subject is the remembered one (Forge's
+// RepeatEachEffect adds the iteration's card or player before the pass and removes it after), so an inner link
+// that reads `Remembered` (AttachedTo, Object, ...) or `RememberedPlayerCtrl` / `IsRemembered` finds it. The
+// pass holds its own subject alone: cards an earlier link remembered are put back after it, so a single-object
+// key never sees them beside the subject. With `UseImprinted$` the subject joins the imprinted set instead and
+// `Remembered` keeps meaning the real remembered set (Forge imprints the iteration card).
+struct PassSubjectFrame
+{
+    RememberedCards &remembered;
+    Server_Card *subject = nullptr;
+    bool subjectImprinted = false;
+    QList<Server_Card *> savedCards;
+    /// `Card.ChosenCard` inside a pass names that pass's card alone (the earlier ChooseCard picked several).
+    QList<Server_Card *> savedChosen;
+    bool chosenNarrowed = false;
+    bool savedProduced = false;
+    /// The remembered amount a player pass cleared (`clearSaved`), put back when the pass ends.
+    std::optional<int> savedAmount;
+    bool amountCleared = false;
+    /// The loop had `ClearRemembered$ True`: the subject list was taken, so the pass starts from an empty memory
+    /// and puts an empty one back afterwards.
+    bool clearSaved = false;
+    bool imprintedAdded = false;
+    Server_Player *playerSubject = nullptr;
+    /// The pass is a player pass whose loop cleared the remembered set around it, so what the body
+    /// remembers (the caster joining the pass player) is the pass's own and is forgotten at its end.
+    [[nodiscard]] bool forgetsPassPlayers() const
+    {
+        return playerSubject && clearSaved;
+    }
+    QList<Server_Player *> savedPlayers;
+    bool savedPlayersProduced = false;
+    bool playerAdded = false;
+    /// A player loop whose body compares against the remembered cards ("shares a card type with it"): every pass
+    /// compares with the cards remembered before the first one, and what the passes remember comes back after
+    /// the loop.
+    bool isolatePasses = false;
+    QList<Server_Card *> loopBase;
+    QList<Server_Card *> held;
+    void endLoop()
+    {
+        for (Server_Card *card : std::as_const(held)) {
+            if (!remembered.cards.contains(card)) {
+                remembered.cards.append(card);
+            }
+        }
+        held.clear();
+        isolatePasses = false;
+    }
+    ~PassSubjectFrame()
+    {
+        release();
+    }
+    void release()
+    {
+        if (chosenNarrowed) {
+            remembered.chosen = savedChosen;
+            savedChosen.clear();
+            chosenNarrowed = false;
+        }
+        if (subject) {
+            if (subjectImprinted) {
+                if (imprintedAdded) {
+                    remembered.imprinted.removeAll(subject);
+                }
+            } else {
+                // What the pass itself wrote stays for the links after it; what was remembered before the pass
+                // is put back around it.
+                QList<Server_Card *> written;
+                for (Server_Card *card : std::as_const(remembered.cards)) {
+                    if (card != subject && !savedCards.contains(card)) {
+                        written.append(card);
+                    }
+                }
+                remembered.cards = savedCards;
+                for (Server_Card *card : std::as_const(written)) {
+                    if (!remembered.cards.contains(card)) {
+                        remembered.cards.append(card);
+                    }
+                }
+                if (remembered.cards == savedCards) {
+                    // The pass itself wrote no cards. A RememberAll that found none still produced a known
+                    // (empty) set: keep that knowledge for the links after the pass.
+                    remembered.produced = savedProduced || remembered.producedExplicitly;
+                }
+                savedCards.clear();
+            }
+        }
+        subject = nullptr;
+        subjectImprinted = false;
+        imprintedAdded = false;
+        if (playerSubject) {
+            if (clearSaved) {
+                remembered.players = savedPlayers;
+            } else if (playerAdded) {
+                remembered.players.removeAll(playerSubject);
+            }
+            if (remembered.players == savedPlayers) {
+                remembered.playersProduced = savedPlayersProduced;
+            }
+            if (isolatePasses) {
+                for (Server_Card *card : std::as_const(remembered.cards)) {
+                    if (!loopBase.contains(card)) {
+                        held.append(card);
+                    }
+                }
+                remembered.cards = loopBase;
+            }
+            if (remembered.cards == savedCards) {
+                // A RememberAll that found nothing still produced a known (empty) set: keep that knowledge.
+                remembered.produced = savedProduced || remembered.producedExplicitly;
+            }
+            if (amountCleared) {
+                remembered.amount = savedAmount;
+            }
+            savedPlayers.clear();
+        }
+        amountCleared = false;
+        savedAmount.reset();
+        playerSubject = nullptr;
+        playerAdded = false;
+    }
+    void bind(Server_Card *card, bool imprinted)
+    {
+        if (!card) {
+            return;
+        }
+        subject = card;
+        subjectImprinted = imprinted;
+        if (!imprinted && remembered.chosenProduced && remembered.chosen.contains(card)) {
+            savedChosen = remembered.chosen;
+            remembered.chosen = {card};
+            chosenNarrowed = true;
+        }
+        if (imprinted) {
+            imprintedAdded = !remembered.imprinted.contains(card);
+            if (imprintedAdded) {
+                remembered.imprinted.append(card);
+            }
+        } else {
+            savedCards = clearSaved ? QList<Server_Card *>() : remembered.cards;
+            savedProduced = clearSaved ? false : remembered.produced;
+            if (clearSaved) {
+                remembered.amount.reset(); // the loop cleared the remembered set, amount included
+            }
+            remembered.cards = {card};
+            remembered.produced = true;
+        }
+    }
+    void bindPlayer(Server_Player *player)
+    {
+        if (!player) {
+            return;
+        }
+        playerSubject = player;
+        savedCards = clearSaved ? QList<Server_Card *>() : remembered.cards;
+        savedProduced = clearSaved ? false : remembered.produced;
+        if (clearSaved) {
+            savedAmount = remembered.amount;
+            amountCleared = true;
+            remembered.amount.reset();
+        }
+        savedPlayers = remembered.players;
+        savedPlayersProduced = remembered.playersProduced;
+        if (clearSaved) {
+            // The pass starts with itself alone remembered and forgets what it remembered at its end.
+            remembered.players.clear();
+        }
+        playerAdded = !remembered.players.contains(player);
+        if (playerAdded) {
+            remembered.players.append(player);
+        }
+        remembered.playersProduced = true;
+        // The pass starts from what the chain kept so far: `IsRemembered` reads that known set.
+        remembered.produced = true;
+    }
+};
+
+struct Flag
+{
+    Server_Card *card;
+    QString reason;
+};
+
+struct LinkGuardState
+{
+    bool guardCheckSvar = false;
+    bool guardGate = false;
+    bool expectedToFail = false; // the guarded condition reads false now: its step must ask nothing
+    // A link of a Branch arm whose condition is measured once for both arms (guardedeffect::BranchGate).
+    guardedeffect::Reader armGuard;
+    bool followsRememberedStep = false;
+    bool boundStep = false;
+    guardedeffect::Reader sharedGuard;
+    guardedeffect::VerdictCell sharedMeasured; // the guarded link's own reading; empty for a tail
+};
+
+struct SavedBoardChangeState
+{
+    bool handChangedByOther = false;
+    QString handChangedBy;
+    QString boardChangedBy;
+    bool boardChangedByOther = false;
+    ChangedPlayers handChangedPlayers;
+    ChangedPlayers boardChangedPlayers;
+};
+
+enum class LinkStep
+{
+    Continue,
+    RedoLink,
+    Break,
+    Return,
+};
+
+struct LinkOutcome
+{
+    LinkStep step = LinkStep::Continue;
+    QString refusal;
+
+    static LinkOutcome next()
+    {
+        return {LinkStep::Continue, {}};
+    }
+    static LinkOutcome skip()
+    {
+        return {LinkStep::Continue, {}};
+    }
+    static LinkOutcome redo()
+    {
+        return {LinkStep::RedoLink, {}};
+    }
+    static LinkOutcome stop()
+    {
+        return {LinkStep::Break, {}};
+    }
+    static LinkOutcome refuse(QString reason)
+    {
+        return {LinkStep::Return, std::move(reason)};
+    }
+};
+
+struct SpellExitState
+{
+    effectsupport::MoveVerdict spellVerdict;
+    bool flashbackExile = false;
+    bool omenToLibrary = false;  // CR 702.177: a resolved Omen goes to its owner's library, nothing else moves it
+    bool adventureExile = false; // An adventure half that resolved is exiled "on an adventure"
+    bool buybackToHand = false;
+    bool spellToExile = false;
+    bool paradigmArm = false;
+    Server_Player *spellOwner = nullptr; // A card cast from another player's exile goes back to them
+    QList<std::shared_ptr<PlannedEffect>> spellFollowUp;
+};
+
+struct StepExecutionResult
+{
+    QMap<const Server_Card *, int> dealt; // damage actually marked by this resolve, per card
+    QList<Event_GameLogNotice> notices;
+    QList<TriggerEvent> damageEvents;
+    int stepsBefore = 0; // The tokens this resolve creates are noted below
+    QHash<int, QList<Server_Card *>> tokenGroupCards;
+    QList<PreCardSnap> preRememberedCards;
+    QList<PreCardSnap> preChosenCards;
+    QList<PreCardSnap> preImprintedCards;
+    QList<PreCardSnap> preMovedFromLib;
+    QHash<const Server_Card *, resolvepause::SavedCardRef> stepRemaps;
+    int tokensNotedTo = 0;
+    int settledEntries = 0;
+};
+
+void noteCreatedTokensInRecord(Server_Game *game,
+                               const rules::CardScriptLibrary &library,
+                               ResolveRecord &record,
+                               int &tokensNotedTo)
+{
+    bool hasTokens = false;
+    for (int i = tokensNotedTo; i < record.steps.size(); ++i) {
+        if (record.steps[i].kind == ResolveUndoStep::CreateTokens && !record.steps[i].createdTokenIds.isEmpty()) {
+            hasTokens = true;
+            break;
+        }
+    }
+    if (!hasTokens) {
+        tokensNotedTo = record.steps.size();
+        return;
+    }
+    QSet<const QObject *> alreadyEntered;
+    for (const QPointer<QObject> &ptr : game->enteredCards()) {
+        if (const QObject *obj = ptr.data()) {
+            alreadyEntered.insert(obj);
+        }
+    }
+    serverrules::BoardEvalScope evalScope(game, library);
+    for (; tokensNotedTo < record.steps.size(); ++tokensNotedTo) {
+        const ResolveUndoStep &created = record.steps[tokensNotedTo];
+        if (created.kind != ResolveUndoStep::CreateTokens) {
+            continue;
+        }
+        auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(created.playerId, nullptr));
+        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (int tokenId : created.createdTokenIds) {
+            if (Server_Card *token = table ? table->getCard(tokenId) : nullptr) {
+                if (!alreadyEntered.contains(token)) {
+                    alreadyEntered.insert(token);
+                    game->noteEntered(token);
+                }
+            }
+        }
+    }
+}
+
+bool usesResolveRefs(const rules::CardFace &face, const QList<rules::ScriptAbility> &supportedLinks)
+{
+    static const char *const words[] = {"Remembered", "Sacrificed",     "Discarded",
+                                        "Exiled",     "TriggeredCards", "TriggeredAttacker"};
+    const auto namesOne = [](const QString &text) {
+        for (const char *word : words) {
+            if (text.contains(QLatin1String(word))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+        if (namesOne(it.value())) {
+            return true;
+        }
+    }
+    for (const rules::ScriptAbility &link : supportedLinks) {
+        for (const auto &param : link.params) {
+            if (namesOne(param.second)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Whether @p link reads the source's imprinted cards, which the tokens an earlier Token link's
+// `ImprintTokens$ True` adds only join once its CreateTokens step runs.
+bool readsImprinted(const rules::ScriptAbility &link)
+{
+    for (const auto &[key, value] : link.params) {
+        if (!rules::isIgnoredParam(key) && value.contains(QLatin1String("Imprinted"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// +1/+1 and -1/-1 counters the chain plans to put on a card change the power an amount reads.
+int plannedPowerDeltaFromSteps(const QList<Step> &steps, int hiddenFrom, int hiddenTo, const Server_Card *c)
+{
+    int delta = 0;
+    for (int i = 0; i < int(steps.size()); ++i) {
+        const Step &s = steps.at(i);
+        if (i >= hiddenFrom && i < hiddenTo) {
+            continue;
+        }
+        if (s.op == stepkind::NamedCounter && s.card == c) {
+            const QString type = s.counterType.toUpper();
+            delta += type == QLatin1String("P1P1") ? s.amount : type == QLatin1String("M1M1") ? -s.amount : 0;
+        }
+    }
+    return delta;
+}
+
+void plannedPtDeltaFromSteps(const QList<Step> &steps,
+                             int hiddenFrom,
+                             int hiddenTo,
+                             const Server_Card *c,
+                             int &power,
+                             int &toughness,
+                             bool gainsOnly)
+{
+    for (int i = 0; i < int(steps.size()); ++i) {
+        const Step &s = steps.at(i);
+        if (i >= hiddenFrom && i < hiddenTo) {
+            continue;
+        }
+        if (s.op == stepkind::NamedCounter && s.card == c && !(gainsOnly && s.amount < 0)) {
+            const QString type = s.counterType.toUpper();
+            const int change = type == QLatin1String("P1P1") ? s.amount : type == QLatin1String("M1M1") ? -s.amount : 0;
+            power += change;
+            toughness += change;
+        } else if (s.op == stepkind::Pump && c && c->getZone()) {
+            for (const EndOfTurnBuff &buff : s.buffs) {
+                if (buff.targetCardId == c->getId() &&
+                    buff.targetPlayerId == c->getZone()->getPlayer()->getPlayerId()) {
+                    power += buff.addPower;
+                    toughness += buff.addToughness;
+                }
+            }
+        }
+    }
+}
+
+QMap<QString, int> plannedSourceCountersFromSteps(const QList<Step> &steps,
+                                                  int hiddenFrom,
+                                                  int hiddenTo,
+                                                  const Server_Card *sourcePermanent)
+{
+    QMap<QString, int> planned;
+    for (int i = 0; i < int(steps.size()); ++i) {
+        const Step &s = steps.at(i);
+        if (i >= hiddenFrom && i < hiddenTo) {
+            continue;
+        }
+        if (s.op == stepkind::NamedCounter && s.card && s.card == sourcePermanent) {
+            planned[s.counterType.toUpper()] += s.amount;
+        }
+    }
+    return planned;
+}
+
+int plannedPlayerCountersFromSteps(const QList<Step> &steps,
+                                   int hiddenFrom,
+                                   int hiddenTo,
+                                   const Server_Player *player,
+                                   const QString &kind)
+{
+    int total = 0;
+    for (int i = 0; i < int(steps.size()); ++i) {
+        const Step &s = steps.at(i);
+        if (i >= hiddenFrom && i < hiddenTo) {
+            continue;
+        }
+        if (s.op == stepkind::Handler && s.effect) {
+            total += s.effect->plannedPlayerCounter(player, kind);
+        }
+    }
+    return total;
+}
+
+// Fight / EachDamage: one simultaneous batch through the DamagePlanner. Its steps go to the handler's plan so they
+// carry the link's guard; each source is named to DamageDone triggers, and one lifelink gain per source follows.
+QString executeFightDamageBatch(damageplanner::DamagePlanner &damage,
+                                QList<Step> &steps,
+                                EffectPlanContext &handlerContext,
+                                PromptCursor &prompts,
+                                bool planPreventionStopped,
+                                const bool &halted,
+                                const QList<EffectPlanContext::DamageBatchHit> &batch,
+                                const rules::ScriptAbility &link,
+                                QList<Step> &out,
+                                bool &asking)
+{
+    damage.beginLink(link);
+    damage.excessSVar = rules::FightLinkSpec(link).excessSVar().trimmed();
+    damage.excessSVarCondition = rules::FightLinkSpec(link).excessSVarCondition().trimmed();
+    damage.excessDamageTo.clear();
+    damage.excessDamageCondition.clear();
+    damage.dealExcessToPlayer = nullptr;
+    damage.rememberAmountLink = false;
+    damage.damageUnpreventable = planPreventionStopped;
+    damage.damageLinkRetired = damage.retiredEffects;
+    damage.eventSourceNamed = true;
+    damage.plannedPt = handlerContext.plannedPtDelta;
+    damage.clearLifelink();
+    const qsizetype before = steps.size();
+    QList<damageplanner::DamageHit> hits;
+    for (const EffectPlanContext::DamageBatchHit &each : batch) {
+        damageplanner::DamageHit hit;
+        hit.source = each.source;
+        hit.sourceMine = each.sourceMine;
+        hit.card = each.card;
+        hit.player = each.player;
+        hit.amount = each.amount;
+        hits.append(hit);
+    }
+    QString reason = damage.dealBatch(hits);
+    // The link's excess settings end with it: a later damage of this resolve must not store into this SVar.
+    const QString excessSVar = std::exchange(damage.excessSVar, QString());
+    const int excessStored = damage.excessStored;
+    damage.excessSVarCondition.clear();
+    if (reason.isEmpty()) {
+        damage.flushLifelink();
+    }
+    damage.clearLifelink();
+    damage.damageLinkRetired.reset();
+    damage.eventSourceNamed = false;
+    damage.plannedPt = nullptr;
+    damage.damageUnpreventable = false;
+    asking = reason == QLatin1String("asking") && prompts.refusal.isEmpty();
+    while (steps.size() > before) {
+        out.prepend(steps.takeLast());
+    }
+    if (asking) {
+        return {};
+    }
+    if (!reason.isEmpty()) {
+        return halted ? prompts.refusal : reason;
+    }
+    if (!excessSVar.isEmpty() && handlerContext.setSVar) {
+        handlerContext.setSVar(excessSVar, QStringLiteral("Number$%1").arg(excessStored));
+    }
+    return {};
+}
+
+QString checkNoPauseLateLinks(const SegmentContext &seg,
+                              const QList<rules::ScriptAbility> &supportedLinks,
+                              Server_Game *game,
+                              Server_Card *card)
+{
+    // A late vote or clash after an earlier link needs the plan to stop before it. Where the chain can't
+    // pause, refuse now, before the earlier link asks its question, rather than after its answer.
+    for (int at = seg.startLinkIndex + 1; at < int(supportedLinks.size()); ++at) {
+        const bool lateClash =
+            resolvesegment::lateLinkIs(seg.lateLinks, at, resolvesegment::LateLink::Why::ClashAfterHandMove);
+        if (!lateClash &&
+            !resolvesegment::lateLinkIs(seg.lateLinks, at, resolvesegment::LateLink::Why::VoteAfterQuestion)) {
+            continue;
+        }
+        const QString lateApi = lateClash ? QStringLiteral("Clash") : QStringLiteral("Vote");
+        gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, lateApi,
+                               lateApi.toLower() + QStringLiteral(":late:no-pause"), QStringLiteral("resolve"));
+        return lateClash ? QStringLiteral("this clash can't wait for the effects before it; resolve it by hand")
+                         : QStringLiteral("this vote can't be asked after the question before it; resolve it by "
+                                          "hand");
+    }
+    return {};
+}
+
+QSet<int> collectDeferTokenFightGroups(const SegmentContext &seg,
+                                       const QList<rules::ScriptAbility> &supportedLinks,
+                                       const QHash<int, std::pair<int, int>> &repeatPass)
+{
+    QSet<int> deferTokenFightGroups;
+    QHash<int, QMap<int, QList<int>>> groupPasses;
+    for (auto it = repeatPass.cbegin(); it != repeatPass.cend(); ++it) {
+        if (it.key() < 0 || it.key() >= int(supportedLinks.size())) {
+            continue;
+        }
+        groupPasses[it.value().first][it.value().second].append(it.key());
+    }
+    const auto isImprintedRememberedFight = [](const rules::ScriptAbility &candidate) {
+        if (candidate.api != QLatin1String("Fight")) {
+            return false;
+        }
+        QStringList pieces = rules::splitTrimmed(rules::ResolveSegmentLinkSpec(candidate).defined(),
+                                                 QStringLiteral(" & "), Qt::KeepEmptyParts);
+        pieces.sort();
+        return pieces == QStringList{QStringLiteral("Imprinted"), QStringLiteral("Remembered")};
+    };
+    for (auto git = groupPasses.cbegin(); git != groupPasses.cend(); ++git) {
+        const int group = git.key();
+        if (!seg.repeatPassImprinted.contains(group) || git.value().isEmpty()) {
+            continue;
+        }
+        bool tokenFight = true;
+        for (auto pit = git.value().cbegin(); pit != git.value().cend() && tokenFight; ++pit) {
+            int tokens = 0;
+            int fights = 0;
+            for (int index : pit.value()) {
+                const rules::ScriptAbility &one = supportedLinks.at(index);
+                if (one.api == QLatin1String("Cleanup")) {
+                    continue;
+                }
+                if (rules::ResolveSegmentLinkSpec(one).hasConditionCheckSVar() ||
+                    rules::ResolveSegmentLinkSpec(one).hasConditionDefined()) {
+                    tokenFight = false;
+                    break;
+                }
+                if (one.api == QLatin1String("Token") &&
+                    rules::ResolveSegmentLinkSpec(one).rememberTokens().trimmed() == QLatin1String("True")) {
+                    ++tokens;
+                } else if (isImprintedRememberedFight(one)) {
+                    ++fights;
+                } else {
+                    tokenFight = false;
+                    break;
+                }
+            }
+            tokenFight = tokenFight && tokens == 1 && fights == 1;
+        }
+        if (tokenFight) {
+            deferTokenFightGroups.insert(group);
+        }
+    }
+    return deferTokenFightGroups;
+}
+
+// Replaces the marker link at @p marker with @p spliced, moving every index-keyed table after it. @p passOf tags
+// the spliced links with their RepeatEach pass (null: untagged, as the Repeat passes are).
+// @p keepAt: which spliced link the marker's own targets follow (the late unless puts its payments in front of the
+// link they belong to). Nothing follows a marker that is dropped.
+void spliceSegmentAt(SegmentContext &seg,
+                     int marker,
+                     const QList<rules::ScriptAbility> &spliced,
+                     const QList<int> *passOf,
+                     int group,
+                     int keepAt = 0)
+{
+    const int shift = int(spliced.size()) - 1;
+    const auto moved = [&](int index) { return index > marker ? index + shift : index; };
+    const auto movedKey = [&](int index) { return index == marker ? marker + keepAt : moved(index); };
+    const bool dropped = spliced.isEmpty();
+    QHash<int, QList<Target>> newTargets;
+    for (auto it = seg.linkTargets.cbegin(); it != seg.linkTargets.cend(); ++it) {
+        if (!(dropped && it.key() == marker)) {
+            newTargets.insert(movedKey(it.key()), it.value());
+        }
+    }
+    QHash<int, BranchTag> newBranch;
+    for (auto it = seg.branchTags.cbegin(); it != seg.branchTags.cend(); ++it) {
+        if (!(dropped && it.key() == marker)) {
+            newBranch.insert(moved(it.key()), it.value());
+        }
+    }
+    QHash<int, std::pair<int, int>> newPass;
+    for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
+        if (!(dropped && it.key() == marker)) {
+            newPass.insert(moved(it.key()), it.value());
+        }
+    }
+    const auto markerBranch = seg.branchTags.constFind(marker);
+    const bool skippedBefore = seg.skippedTargetedBefore.at(marker);
+    for (int i = 0; i < spliced.size(); ++i) {
+        if (passOf) {
+            newPass.insert(marker + i, {group, passOf->at(i)});
+        }
+        if (markerBranch != seg.branchTags.constEnd()) {
+            newBranch.insert(marker + i, markerBranch.value()); // a marker inside a Branch arm stays in it
+        }
+    }
+    seg.linkTargets = newTargets;
+    seg.branchTags = newBranch;
+    seg.repeatPass = newPass;
+    resolvesegment::spliceLateLinks(seg.lateLinks, marker, shift);
+    seg.supportedLinks.removeAt(marker);
+    seg.linkGates.removeAt(marker);
+    seg.skippedTargetedBefore.removeAt(marker);
+    for (int i = 0; i < spliced.size(); ++i) {
+        // As the planned chain holds it: the gate is read from linkGates.
+        seg.supportedLinks.insert(marker + i, rules::LinkGate::without(spliced.at(i)));
+        seg.linkGates.insert(marker + i, spliced.at(i));
+        seg.skippedTargetedBefore.insert(marker + i, skippedBefore);
+    }
+}
+
+void applyCleanupLink(const rules::ScriptAbility &cleanup,
+                      Server_Card *sourcePermanent,
+                      RememberedCards &remembered,
+                      QList<Step> &steps,
+                      int &supportedEffects)
+{
+    // A spell has no stored memory, so what nothing remembered is known to be empty (Whirlpool Whelm).
+    if (rules::ResolveSegmentLinkSpec(cleanup).emptyRemembered() == QLatin1String("True") && !sourcePermanent &&
+        !remembered.produced) {
+        remembered.cleared = true;
+    }
+    if (rules::ResolveSegmentLinkSpec(cleanup).clearRemembered().trimmed() == QLatin1String("True")) {
+        remembered.cleared = true;
+        remembered.cards.clear();
+        remembered.lkiFacts.clear();
+        remembered.amount.reset();
+        remembered.produced = false;
+        remembered.producedExplicitly = false;
+        remembered.pendingTokenGroups.clear();
+        remembered.predictedTokenSources.clear();
+        remembered.highestDiscarded = -1;
+        // A clash's remembered clasher is forgotten too.
+        remembered.players.clear();
+        remembered.playersProduced = false;
+        remembered.damageSkipped = false;
+    }
+    if (rules::ResolveSegmentLinkSpec(cleanup).clearNamedCard().trimmed() == QLatin1String("True") && sourcePermanent &&
+        sourcePermanent->getZone() && sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+        // The name a permanent chose ends with the resolve: forget it (and its annotation line) for the next one.
+        Step step{stepkind::Handler, {}, 0};
+        step.effect = effecthandlers::makeClearNameEffect(sourcePermanent);
+        steps.append(step);
+        ++supportedEffects;
+    }
+    if (rules::ResolveSegmentLinkSpec(cleanup).clearImprinted().trimmed() == QLatin1String("True")) {
+        // The source permanent keeps what earlier activations imprinted (and this resolve's dig adds more
+        // when the plan runs), so a clear drops those too: a later activation must not offer them again.
+        QList<Server_Card *> forgetImprint = remembered.imprinted;
+        const bool holdsImprints = sourcePermanent && sourcePermanent->getZone() &&
+                                   sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        if (holdsImprints) {
+            for (Server_Card *each : sourcePermanent->getImprintedCards()) {
+                if (!forgetImprint.contains(each)) {
+                    forgetImprint.append(each);
+                }
+            }
+        }
+        if (holdsImprints && !forgetImprint.isEmpty()) {
+            Step step{stepkind::Handler, {}, 0};
+            step.effect = effecthandlers::makeImprintEffect(sourcePermanent, forgetImprint, false,
+                                                            effecthandlers::RememberMode::Remove);
+            steps.append(step);
+            ++supportedEffects;
+        }
+        remembered.imprinted.clear(); // A Repeat pass that starts clean
+        remembered.imprintedProduced = false;
+    }
+}
+
+// AttachedTo, CloneTarget and Object name one card. A pass frames its subject beside the real
+// remembered set (`UseImprinted$`) or the source's imprinted cards, so one of them may see several: refuse
+// instead of acting on all of them.
+QString checkRepeatPassSingleObjectParams(Server_Game *game,
+                                          Server_Card *card,
+                                          const rules::ScriptAbility &link,
+                                          const RememberedCards &remembered,
+                                          Server_Card *sourcePermanent)
+{
+    const auto uniqueCount = [](const QList<Server_Card *> &cards) {
+        QSet<const Server_Card *> unique;
+        for (const Server_Card *each : cards) {
+            unique.insert(each);
+        }
+        return int(unique.size());
+    };
+    for (const auto &[key, value] : link.params) {
+        if (key != QLatin1String("AttachedTo") && key != QLatin1String("CloneTarget") &&
+            key != QLatin1String("Object")) {
+            continue;
+        }
+        const rules::DefinedSpec spec = rules::DefinedSpec::parse(value);
+        int named = -1;
+        if (spec.kind == rules::DefinedSpec::Remembered) {
+            named = uniqueCount(remembered.cards);
+        } else if (spec.kind == rules::DefinedSpec::Imprinted) {
+            QList<Server_Card *> cards = remembered.imprinted;
+            if (sourcePermanent) {
+                for (Server_Card *each : sourcePermanent->getImprintedCards()) {
+                    if (!cards.contains(each)) {
+                        cards.append(each);
+                    }
+                }
+            }
+            named = uniqueCount(cards);
+        }
+        if (named > 1) {
+            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, link.api,
+                                   QStringLiteral("%1:%2").arg(key, value), QStringLiteral("resolve"));
+            return QStringLiteral("this names more than one card for %1; resolve it by hand").arg(key);
+        }
+    }
+    return {};
+}
+
+struct SegmentPlanner
+{
+    SegmentContext &seg;
+    PromptCursor &prompts;
+    GameEventStorage &ges;
+    RememberedCards &remembered;
+
+    Server_Game *game;
+    Server_Player *caster;
+    const rules::CardScriptLibrary &library;
+    Server_Card *card;
+    Server_CardZone *stack;
+    const QString &faceName;
+    const rules::CardFace &face;
+    const bool syntheticInitiativeOffer;
+    Server_Card *sourcePermanent;
+    const rules::ScriptAbility &firstLink;
+    const QList<Server_Player *> &players;
+    const rules::FaceSupport &support;
+    const QStringList &fullReasons;
+    const bool wardOffer;
+    Server_Card *wardedSpell;
+    const bool auraSpell;
+    const bool charmModeChosen;
+    const bool spellAscends;
+    const int readAheadChapter;
+    const int resolvedLimitPlayerId;
+    const QString &resolvedLimitZone;
+    const int resolvedLimitCardId;
+    const int resolvedLimitKey;
+    const QList<rules::ScriptAbility> &supportedLinks;
+    const QList<rules::ScriptAbility> &linkGates;
+    const QHash<int, QList<Target>> &linkTargets;
+    QStringList droppedTargets;
+    const QHash<int, BranchTag> &branchTags;
+    const QHash<int, std::pair<int, int>> &repeatPass;
+    const QList<std::shared_ptr<guardedeffect::BranchGate>> &branchGates;
+    const QList<std::pair<Server_Player *, rules::ManaPool>> &unlessPayments;
+    const QList<bool> &skippedTargetedBefore;
+    QStringList skippedWarnings;
+
+    Server_Player *chosenPlayer;
+    Server_Player *targetedController;
+    Server_Player *targetedOwner;
+    Target target;
+    QList<Target> allTargets;
+    bool fizzled;
+    const bool conditionLapsed;
+    bool choiceResolvedToNoOp;
+    QString definedRefusal;
+    bool halted = false;
+
+    QList<Step> steps;
+    QSet<const Server_Card *> exiledFromGrave; // cards a link exiles from a graveyard: no evidence any more
+    std::function<bool(const PromptSpec &, QStringList &)> askFn;
+    std::function<QList<Server_Player *>(const QString &)> definedPlayersFn;
+    std::function<QString(Server_Card *, Server_Player *, Step &)> leaveFn;
+    leaveplanner::LeavePlanner leavePlanner;
+    QSet<const Server_Card *> &leaving;
+    QHash<const Server_Card *, QString> &leavingTo;
+    const std::shared_ptr<std::function<void(const Step &)>> leaveRunner;
+    damageplanner::DamagePlanner damage;
+    QMap<Server_Card *, int> &plannedDamage;
+    QMap<Server_Card *, int> &plannedMaxSingle;
+    QMap<Server_Card *, int> &plannedCounterLoss;
+    QSet<Server_Card *> &damageCounterCards;
+    QList<Server_Card *> &damageOrder;
+    QMap<Server_Card *, Server_Player *> &damageController;
+    QList<std::tuple<Server_Card *, int, QString, int>> &effectPrevented;
+    bool &lethalPhase;
+    QList<Step> regenerateSteps; // run after the lethal pass
+    QMap<std::pair<QString, int>, Step> &redirectedSteps;
+    bool planPreventionStopped = false;
+    int tokensPlanned = 0;
+    int nextTokenGroup;
+    QList<rules::CardFacts> plannedTokenFacts;
+    int supportedEffects;
+    bool spellPlaced = false;
+    QString firstUnmodelledReason;
+    QString lastPlannedApi;
+    QString handChangedBy;
+    QString boardChangedBy;
+    bool boardChangedByOther = false;
+    QList<rules::ScriptAbility> landMoves;
+    EffectPlanContext handlerContext;
+    std::shared_ptr<QSet<const Server_Card *>> returned;
+    bool shownDraw = false;
+    int hiddenFrom = -1;
+    int hiddenTo = -1;
+    QMap<QString, QString> liveSvars;
+    bool tokenImprintPending = false;
+    bool libraryShuffled = false;
+    std::optional<serverrules::RefCardsScope> sharesRefs;
+    LibraryLedger libraryLedger;
+    QHash<const Server_Player *, int> &milledSoFar;
+    QHash<const Server_Player *, QList<Server_Card *>> &plannedDrawn;
+    QSet<const Server_Player *> &libraryBodyRan;
+    QSet<const Server_Player *> &libraryTouched;
+    effecthandlers::ChainLibraryUse chainUse;
+    QSet<const Server_Card *> plannedDiscarded;
+    QHash<const Server_Card *, Server_Player *> plannedSpellController;
+    QSet<int> plannedEffectCopyIds;
+    resolvearms::PlanArmContext armContext;
+    bool spellSelfExile;
+    rules::ZoneMoveSpec exileCounters;
+    bool handChangedByOther = false;
+    ChangedPlayers handChangedPlayers;
+    ChangedPlayers boardChangedPlayers;
+    bool nonDrawStepPlanned = false;
+    bool nonLifeStepPlanned = false;
+    QList<Target> latestTargets;
+    QList<Target> parentTargets;
+    QList<Target> chainTargets;
+    PendingGuard pendingGuard;
+    QMap<int, guardedeffect::Reader> guardsByLink;
+    guardedeffect::VerdictCell rememberBound;
+    std::optional<ArmSnapshot> armSnapshot;
+    int armGroup = -1;
+    bool armIsTrue = true;
+    int armTrueStart = 0;
+    int pausedAtLink = -1;
+    bool optionalRepeatSeen = false;
+    bool repeatLimitHit = false;
+    bool gateMeasuredAtPause = false;
+    QString pauseApiName;
+    QList<int> linkStarts;
+    QHash<QString, bool> pausedBranchVerdicts;
+    bool allowPause;
+    resolvearms::TokenBatcher tokenBatcher;
+    QSet<int> deferTokenFightGroups;
+    QHash<int, QList<Step>> deferredTokenFightSteps;
+    QHash<int, QList<int>> deferredTokenFightTokenGroups;
+    PassSubjectFrame passFrame;
+    int framedGroup = -1;
+    int framedPass = -1;
+    int gatedOffGroup = -1;
+    QList<rules::ScriptAbility> armCleanups;
+    QSet<const Server_Card *> armMovedFromLibrary;
+    int plannedLinkSteps = 0;
+    bool pausing = false;
+
+    SegmentPlanner(SegmentContext &_seg, PromptCursor &_prompts, GameEventStorage &_ges, RememberedCards &_remembered)
+        : seg(_seg), prompts(_prompts), ges(_ges), remembered(_remembered), game(seg.game), caster(seg.caster),
+          library(seg.library), card(seg.card), stack(seg.stack), faceName(seg.faceName), face(seg.face),
+          syntheticInitiativeOffer(seg.syntheticInitiativeOffer), sourcePermanent(seg.sourcePermanent),
+          firstLink(seg.firstLink), players(seg.players), support(seg.support), fullReasons(seg.fullReasons),
+          wardOffer(seg.wardOffer), wardedSpell(seg.wardedSpell), auraSpell(seg.auraSpell),
+          charmModeChosen(seg.charmModeChosen), spellAscends(seg.spellAscends), readAheadChapter(seg.readAheadChapter),
+          resolvedLimitPlayerId(seg.resolvedLimitPlayerId), resolvedLimitZone(seg.resolvedLimitZone),
+          resolvedLimitCardId(seg.resolvedLimitCardId), resolvedLimitKey(seg.resolvedLimitKey),
+          supportedLinks(seg.supportedLinks), linkGates(seg.linkGates), linkTargets(seg.linkTargets),
+          droppedTargets(seg.droppedTargets), branchTags(seg.branchTags), repeatPass(seg.repeatPass),
+          branchGates(seg.branchGates), unlessPayments(seg.unlessPayments),
+          skippedTargetedBefore(seg.skippedTargetedBefore), skippedWarnings(seg.skippedWarnings),
+          chosenPlayer(seg.chosenPlayer), targetedController(seg.targetedController), targetedOwner(seg.targetedOwner),
+          target(seg.latestTargets.isEmpty() ? Target() : seg.latestTargets.first()), allTargets(seg.latestTargets),
+          fizzled(seg.fizzled), conditionLapsed(seg.conditionLapsed), choiceResolvedToNoOp(seg.choiceResolvedToNoOp),
+          definedRefusal(seg.definedRefusal),
+          askFn([this](const PromptSpec &spec, QStringList &keys) { return ask(spec, keys); }),
+          definedPlayersFn([this](const QString &defined) { return definedPlayers(defined); }),
+          leaveFn([this](Server_Card *permanent, Server_Player *battlefield, Step &step) {
+              return leave(permanent, battlefield, step);
+          }),
+          leavePlanner(game, library, players, steps, askFn), leaving(leavePlanner.leaving),
+          leavingTo(leavePlanner.leavingTo), leaveRunner(std::make_shared<std::function<void(const Step &)>>()),
+          damage(game, library, players, caster, card, sourcePermanent, face, spellAscends, steps, leaving, askFn),
+          plannedDamage(damage.plannedDamage), plannedMaxSingle(damage.plannedMaxSingle),
+          plannedCounterLoss(damage.plannedCounterLoss), damageCounterCards(damage.damageCounterCards),
+          damageOrder(damage.damageOrder), damageController(damage.damageController),
+          effectPrevented(damage.effectPrevented), lethalPhase(leavePlanner.lethalPhase),
+          redirectedSteps(leavePlanner.redirectedSteps), nextTokenGroup(seg.nextTokenGroup),
+          supportedEffects(seg.supportedEffects), milledSoFar(libraryLedger.milledSoFar),
+          plannedDrawn(libraryLedger.plannedDrawn), libraryBodyRan(libraryLedger.libraryBodyRan),
+          libraryTouched(libraryLedger.libraryTouched),
+          armContext{library,           card,    caster,           sourcePermanent,  players,
+                     handlerContext,    target,  allTargets,       definedPlayersFn, askFn,
+                     leaveFn,           prompts, remembered,       plannedDrawn,     tokensPlanned,
+                     plannedTokenFacts, steps,   supportedEffects, skippedWarnings},
+          spellSelfExile(seg.spellSelfExile), exileCounters(seg.exileCounters), latestTargets(seg.latestTargets),
+          parentTargets(seg.parentTargets), chainTargets(seg.chainTargets),
+          allowPause(prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() &&
+                     !(card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer) &&
+                     (seg.isResume || pausableChain(face, firstLink, supportedLinks, seg.lateLinks, seg.repeatPass))),
+          tokenBatcher(game, &library, &plannedEffectCopyIds), passFrame{remembered}
+    {
+        for (const QPointer<Server_Card> &priorCard : seg.priorDeathtouch) {
+            if (priorCard) {
+                damage.deathtouchDamaged.insert(priorCard.data());
+            }
+        }
+        leavePlanner.bindPlannedDamage(&plannedDamage);
+        handlerContext.game = game;
+        handlerContext.caster = caster;
+        handlerContext.library = &library;
+        handlerContext.spell = card;
+        if (!seg.isResume) {
+            seg.resolutionNumber = effectsupport::resolutionNumberOf(handlerContext);
+        }
+        handlerContext.resolutionNumber = seg.resolutionNumber;
+        handlerContext.svars = &face.svars;
+        handlerContext.readLibraryCards = &prompts.readLibraryCards;
+        handlerContext.sourcePermanent = sourcePermanent;
+        handlerContext.plannedAscend = spellAscends;
+        handlerContext.triggeredCard = card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventCard() : nullptr;
+        handlerContext.triggeredSpell = card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventSpell() : nullptr;
+        handlerContext.triggeredSourceSa =
+            card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventSourceSa() : nullptr;
+        handlerContext.players = players;
+        handlerContext.definedPlayers = [this](const QString &defined) { return definedPlayers(defined); };
+        handlerContext.targetPlayer = target.player;
+        handlerContext.targetCard = target.card;
+        handlerContext.targetController = target.controller;
+        handlerContext.targetZone = target.zone;
+        handlerContext.targetsKnown = true;
+        handlerContext.arrows = arrowsFrom(caster, card);
+        for (const Target &each : allTargets) {
+            handlerContext.targets.append({each.player, each.card, each.controller, each.zone});
+        }
+        handlerContext.plannedSteps = &steps;
+        handlerContext.divideAmong = [this](const QList<EffectTarget> &hit, int total, const QString &what,
+                                            QList<int> &split) {
+            QList<Target> asTargets;
+            for (const EffectTarget &each : hit) {
+                asTargets.append({each.player, each.card, each.controller, each.zone});
+            }
+            return damage.divideAmong(asTargets, total, what, split, nullptr, 1);
+        };
+        handlerContext.isLeaving = [this](const Server_Card *c) { return leaving.contains(c); };
+        handlerContext.leavingDestination = [this](const Server_Card *c) { return leavingTo.value(c); };
+        returned = std::make_shared<QSet<const Server_Card *>>();
+        handlerContext.comesBack = [this](const Server_Card *c) { return returned->contains(c); };
+        handlerContext.unmarkLeaving = [this](const Server_Card *c) {
+            leaving.remove(c);
+            leavingTo.remove(c);
+            returned->insert(c);
+        };
+        handlerContext.markLeaving = [this](const Server_Card *c, const QString &destination) {
+            leaving.insert(c);
+            leavingTo.insert(c, destination);
+        };
+        handlerContext.isExiledFromGrave = [this](const Server_Card *c) { return exiledFromGrave.contains(c); };
+        handlerContext.markExiledFromGrave = [this](const Server_Card *c) { exiledFromGrave.insert(c); };
+        handlerContext.isDamaged = [this](const Server_Card *c) {
+            return plannedDamage.contains(const_cast<Server_Card *>(c));
+        };
+        handlerContext.markDamaged = [this](Server_Card *c, int amount) { damage.markPlannedDamage(c, amount); };
+        handlerContext.markDeathtouchDamage = [this](Server_Card *c) { damage.markDeathtouchDamage(c); };
+        handlerContext.dealDamage = [this](const QList<EffectPlanContext::DamageBatchHit> &batch,
+                                           const rules::ScriptAbility &link, QList<Step> &out, bool &asking) {
+            return executeFightDamageBatch(damage, steps, handlerContext, prompts, planPreventionStopped, halted, batch,
+                                           link, out, asking);
+        };
+        handlerContext.ask = [&](const PromptSpec &spec, QStringList &keys) {
+            if (ask(spec, keys)) {
+                return true;
+            }
+            prompts.revealsDraw = shownDraw && prompts.needed.valid;
+            return false;
+        };
+        handlerContext.askRevealingDraw = [&](const PromptSpec &spec, QStringList &keys) {
+            if (prompts.truncateAtReveal && prompts.wouldAsk()) {
+                prompts.truncated = true; // the caster never answered: keep the draw, leave the rest to the players
+                halted = true;
+                return false;
+            }
+            shownDraw = true;
+            return handlerContext.ask(spec, keys);
+        };
+        handlerContext.plannedPowerDelta = [this](const Server_Card *c) {
+            return plannedPowerDeltaFromSteps(steps, hiddenFrom, hiddenTo, c);
+        };
+        handlerContext.plannedPtDelta = [this](const Server_Card *c, int &power, int &toughness, bool gainsOnly) {
+            plannedPtDeltaFromSteps(steps, hiddenFrom, hiddenTo, c, power, toughness, gainsOnly);
+        };
+        handlerContext.plannedSourceCounters = [this]() {
+            return plannedSourceCountersFromSteps(steps, hiddenFrom, hiddenTo, sourcePermanent);
+        };
+        handlerContext.plannedPlayerCounters = [this](const Server_Player *player, const QString &kind) {
+            return plannedPlayerCountersFromSteps(steps, hiddenFrom, hiddenTo, player, kind);
+        };
+        // SVars an earlier link or segment stored (ExcessSVar$) stay readable for this segment's links.
+        liveSvars = face.svars;
+        for (auto it = remembered.svars.cbegin(); it != remembered.svars.cend(); ++it) {
+            liveSvars.insert(it.key(), it.value());
+        }
+        // SPLICE: the SVars of the cards spliced onto this spell (prefixed where they clashed) are read by their links.
+        // A value the resolve already stored under the name wins, as for a produced one.
+        for (auto it = seg.splicedSvars.cbegin(); it != seg.splicedSvars.cend(); ++it) {
+            if (!liveSvars.contains(it.key())) {
+                liveSvars.insert(it.key(), it.value());
+            }
+        }
+        handlerContext.remembered = &remembered;
+        handlerContext.svars = &liveSvars;
+        handlerContext.setSVar = [&](const QString &name, const QString &value) {
+            liveSvars.insert(name, value);
+            remembered.svars.insert(name, value);
+        };
+        const auto &paidSacrificed = card->getPaidSacrificed();
+        const auto &paidDiscarded = card->getPaidDiscarded();
+        // A trigger cost that picks which source to sacrifice makes that card the `Sacrificed` one.
+        const bool picksPayment =
+            std::any_of(supportedLinks.cbegin(), supportedLinks.cend(), [](const rules::ScriptAbility &link) {
+                const rules::ResolveSegmentLinkSpec linkSpec{link};
+                const rules::DefinedSpec defined = rules::DefinedSpec::parse(linkSpec.defined());
+                return link.api == QLatin1String("Sacrifice") && linkSpec.hasAmount() &&
+                       defined.kind == rules::DefinedSpec::Kind::TriggeredSource && defined.plural;
+            });
+        if (paidSacrificed || paidDiscarded || usesResolveRefs(face, supportedLinks)) {
+            sharesRefs.emplace(nullptr, false, nullptr, false, &remembered.cards,
+                               paidSacrificed ? &*paidSacrificed
+                               : picksPayment ? &remembered.paymentSacrificed
+                                              : nullptr,
+                               paidDiscarded ? &*paidDiscarded : nullptr, nullptr);
+        }
+        handlerContext.chosenPlayer = chosenPlayer;
+        handlerContext.targetedController = targetedController;
+        handlerContext.targetedOwner = targetedOwner;
+        handlerContext.tokensPlanned = &tokensPlanned;
+        handlerContext.nextTokenGroup = &nextTokenGroup;
+        handlerContext.plannedTokenFacts = &plannedTokenFacts;
+        // What earlier Mill and Draw links take off each library and put into each hand (the library's top cards are
+        // known to the server, so a later Discard can ask about them before anything has moved).
+        handlerContext.libraryPlan = &libraryLedger;
+        handlerContext.chainUse = &chainUse;
+        handlerContext.plannedDrawn = &plannedDrawn;
+        handlerContext.libraryTaken = &milledSoFar;
+        handlerContext.libraryBodyRan = &libraryBodyRan;
+        handlerContext.libraryTouched = &libraryTouched;
+        handlerContext.plannedDiscarded = &plannedDiscarded;
+        handlerContext.plannedSpellController = &plannedSpellController;
+        handlerContext.plannedEffectCopyIds = &plannedEffectCopyIds;
+        handlerContext.markDyingExile = [this](Server_Card *c) { armContext.dyingExile.insert(c); };
+        for (const auto &payment : unlessPayments) {
+            Step step{stepkind::Handler, {}, 0};
+            step.effect = std::make_shared<UnlessPaymentEffect>(payment.first, payment.second);
+            steps.append(step);
+        }
+        // When a permanent's own ability chooses a player, store it on the permanent too so combat statics
+        // (attacking ChosenPlayer) can see it. Undo will restore the previous choice. A choice only read from the
+        // ability on the stack isn't written back: the permanent may be a new object with a choice of its own (CR
+        // 400.7).
+        if (seg.playerPickedHere && chosenPlayer && sourcePermanent && sourcePermanent->getZone() &&
+            sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            Step step{stepkind::Handler, {}, 0};
+            step.effect = effecthandlers::makeChosenPlayerEffect(sourcePermanent, chosenPlayer->getPlayerId());
+            steps.append(step);
+            ++supportedEffects; // a chain that only chooses a player (Beckoning Will-o'-Wisp) is still a resolved
+                                // effect
+        }
+        leavePlanner.bindUmbra({[](Server_Card *c, Server_Player *ctl, Server_Card *aura, bool sac) {
+                                    return umbraStep(c, ctl, aura, sac);
+                                },
+                                [&](const Server_Card *c) { return isIndestructible(library, c); },
+                                [&](Server_Player *ctl, Server_Card *aura) {
+                                    return destructionSave(game, library, ctl, aura, true).kind !=
+                                           DestructionSave::None;
+                                },
+                                [&]() { return pendingGuard.from >= 0; }, [&]() { return halted; }});
+        deferTokenFightGroups = collectDeferTokenFightGroups(seg, supportedLinks, repeatPass);
+    }
+
+    SegmentPlanner(const SegmentPlanner &) = delete;
+    SegmentPlanner &operator=(const SegmentPlanner &) = delete;
+    SegmentPlanner(SegmentPlanner &&) = delete;
+    SegmentPlanner &operator=(SegmentPlanner &&) = delete;
+
+    QList<Server_Player *> definedPlayers(const QString &defined)
+    {
         EffectPlanContext playersContext;
         playersContext.game = game;
         playersContext.caster = caster;
@@ -139,7 +1280,7 @@ QString runResolveSegment(SegmentContext &seg,
         playersContext.players = players;
         playersContext.plannedAscend = spellAscends;
         playersContext.library = &library; // a leaves trigger reads its departed memory through the face
-        playersContext.remembered = rememberedForPlayers;
+        playersContext.remembered = &remembered;
         playersContext.chosenPlayer = chosenPlayer;
         playersContext.targetedController = targetedController;
         playersContext.targetedOwner = targetedOwner;
@@ -156,20 +1297,10 @@ QString runResolveSegment(SegmentContext &seg,
             definedRefusal = refusal;
         }
         return result;
-    };
-    // Every player the link's arrows name, in arrow order; false when one of the arrows names a card.
-    auto targetedPlayers = [&allTargets](QList<Server_Player *> &out) {
-        out.clear();
-        for (const Target &each : allTargets) {
-            if (!each.player) {
-                return false;
-            }
-            out.append(each.player);
-        }
-        return true;
-    };
-    bool halted = false;
-    auto ask = [&](const PromptSpec &spec, QStringList &keys) {
+    }
+
+    bool ask(const PromptSpec &spec, QStringList &keys)
+    {
         if (prompts.ask(spec, keys)) {
             ++seg.answersUsed;
             if (!spec.options.isEmpty() && spec.kind != PromptSpec::Divide && spec.kind != PromptSpec::PickAmounts) {
@@ -190,470 +1321,25 @@ QString runResolveSegment(SegmentContext &seg,
             prompts.refusal = QStringLiteral("this spell needs a choice, which this command can't ask");
         }
         return false;
-    };
+    }
 
-    QList<Step> steps;
-    QSet<const Server_Card *> exiledFromGrave; // cards a link exiles from a graveyard: no evidence any more
-    leaveplanner::LeavePlanner leavePlanner(game, library, players, steps, ask);
-    auto &leaving = leavePlanner.leaving;     // a card can only leave the battlefield once
-    auto &leavingTo = leavePlanner.leavingTo; // and where the first planned move sends it
-    const auto leaveRunner = std::make_shared<std::function<void(const Step &)>>(); // set before the steps run
-    damageplanner::DamagePlanner damage(game, library, players, caster, card, sourcePermanent, face, spellAscends,
-                                        steps, leaving, ask);
-    for (const QPointer<Server_Card> &card : seg.priorDeathtouch) {
-        if (card) {
-            damage.deathtouchDamaged.insert(card.data());
-        }
-    }
-    auto &plannedDamage = damage.plannedDamage;
-    leavePlanner.bindPlannedDamage(&plannedDamage);
-    auto &plannedMaxSingle = damage.plannedMaxSingle;
-    auto &plannedPrevented = damage.plannedPrevented;
-    auto &plannedPlayerPrevented = damage.plannedPlayerPrevented;
-    auto &plannedCounterLoss = damage.plannedCounterLoss;
-    auto &damageCounterCards = damage.damageCounterCards;
-    auto &damageOrder = damage.damageOrder;
-    auto &damageController = damage.damageController;
-    auto &damageKeywords = damage.damageKeywords;
-    auto &effectPrevented = damage.effectPrevented;
-    auto &replacedRefusal = damage.replacedRefusal;
-    bool &lethalPhase = leavePlanner.lethalPhase;
-    QList<Step> regenerateSteps;                          // run after the lethal pass
-    auto &redirectedSteps = leavePlanner.redirectedSteps; // leaving cards a graveyard redirect sends elsewhere
-    // LeavePlanner::leave(); with @p mayAsk, a move that two replacement lines change in different ways asks the
-    // permanent's controller which applies (before anything changes).
-    auto leaveStep = [&](Server_Card *permanent, Server_Player *battlefield, Step &step, bool mayAsk) {
+    QString leaveStep(Server_Card *permanent, Server_Player *battlefield, Step &step, bool mayAsk)
+    {
         return leavePlanner.leave(permanent, battlefield, step, mayAsk);
-    };
-    auto leave = [&](Server_Card *permanent, Server_Player *battlefield, Step &step) {
+    }
+
+    QString leave(Server_Card *permanent, Server_Player *battlefield, Step &step)
+    {
         return leaveStep(permanent, battlefield, step, false);
-    };
-    // The same, for the planners that stop for a question: they check `halted` after it and return prompts.refusal
-    // (empty while the question waits for its answer).
-    auto leaveAsking = [&](Server_Card *permanent, Server_Player *battlefield, Step &step) {
+    }
+
+    QString leaveAsking(Server_Card *permanent, Server_Player *battlefield, Step &step)
+    {
         return leaveStep(permanent, battlefield, step, true);
-    };
-    auto nameEventSource = [&](Step &step) { damage.nameEventSource(step); };
-    // An unconditioned Effect link earlier in this resolve said "damage can't be prevented this turn" (Ready to
-    // Rumble's mode): the damage links after it are dealt in full, although the Effect's own static is not applied
-    // until the plan runs.
-    bool planPreventionStopped = false;
-    // Divided amounts (damage, counters): the caster splits @p total among the targets, at least 1 each, through a
-    // DIVIDE prompt. One target takes it all without asking. False: the prompt is pending or refused (prompts.refusal).
-    // @p responder answers instead of the caster (DividerOnResolution$); @p minEach 0 lets a target get none ("any
-    // number of those Wolves").
-    auto divideAmong = [&](const QList<Target> &hit, int total, const QString &what, QList<int> &split,
-                           Server_Player *responder = nullptr,
-                           int minEach = 1) { return damage.divideAmong(hit, total, what, split, responder, minEach); };
-    auto damageCardDirect = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
-        return damage.damageCardDirect(permanent, battlefield, amount);
-    };
-    // A creature a handler damages joins the lethal-damage pass at the end, like one DealDamage hit.
-    const auto markPlannedDamage = [&damage](Server_Card *c, int amount) { damage.markPlannedDamage(c, amount); };
-    int tokensPlanned = 0;
-    int nextTokenGroup = seg.nextTokenGroup;   // Ids of the token groups a RememberTokens link files its tokens under
-    QList<rules::CardFacts> plannedTokenFacts; // one per token the Token links so far plan (see EffectPlanContext)
-    int supportedEffects = seg.supportedEffects;
-    bool spellPlaced = false; // a handler moves the spell itself (EffectPlan::placesSpell)
-    QString firstUnmodelledReason;
-    QString lastPlannedApi; // the last link the planning loop reached, for a fallback refusal with no reason codes
-    // Picks are asked against the board/hands as they stand at the start of this segment (prior resumed segments
-    // have already committed).
-    QString handChangedBy;
-    QString boardChangedBy;
-    // An earlier link of this segment other than a Sacrifice changed the board. A `Random$ True` Sacrifice
-    // draws its permanents when the chain is planned, so only such a link makes it stale (rules::
-    // randomSacrificeAsksNobody; the support check reads the same). A resumed segment starts clean: what ran before
-    // the pause is on the live board.
-    bool boardChangedByOther = false;
-    // Earlier ChangeZoneAll links that return only basic lands. They leave boardChangedBy alone; a later
-    // Sacrifice is judged against the lands actually on the board (basicLandMoveTouches).
-    QList<rules::ScriptAbility> landMoves;
-    EffectPlanContext handlerContext;
-    handlerContext.game = game;
-    handlerContext.caster = caster;
-    handlerContext.library = &library;
-    handlerContext.spell = card;
-    if (!seg.isResume) {
-        seg.resolutionNumber = effectsupport::resolutionNumberOf(handlerContext);
     }
-    handlerContext.resolutionNumber = seg.resolutionNumber;
-    handlerContext.svars = &face.svars;
-    handlerContext.readLibraryCards = &prompts.readLibraryCards;
-    handlerContext.sourcePermanent = sourcePermanent;
-    handlerContext.plannedAscend = spellAscends;
-    handlerContext.triggeredCard = card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventCard() : nullptr;
-    handlerContext.triggeredSpell = card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventSpell() : nullptr;
-    handlerContext.triggeredSourceSa =
-        card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventSourceSa() : nullptr;
-    handlerContext.players = players;
-    handlerContext.definedPlayers = definedPlayers;
-    handlerContext.targetPlayer = target.player;
-    handlerContext.targetCard = target.card;
-    handlerContext.targetController = target.controller;
-    handlerContext.targetZone = target.zone;
-    handlerContext.targetsKnown = true;
-    handlerContext.arrows = arrowsFrom(caster, card);
-    for (const Target &each : allTargets) {
-        handlerContext.targets.append({each.player, each.card, each.controller, each.zone});
-    }
-    handlerContext.plannedSteps = &steps;
-    handlerContext.divideAmong = [&](const QList<EffectTarget> &hit, int total, const QString &what,
-                                     QList<int> &split) {
-        QList<Target> asTargets;
-        for (const EffectTarget &each : hit) {
-            asTargets.append({each.player, each.card, each.controller, each.zone});
-        }
-        return divideAmong(asTargets, total, what, split);
-    };
-    handlerContext.isLeaving = [&leaving](const Server_Card *c) { return leaving.contains(c); };
-    handlerContext.leavingDestination = [&leavingTo](const Server_Card *c) { return leavingTo.value(c); };
-    const auto returned = std::make_shared<QSet<const Server_Card *>>();
-    handlerContext.comesBack = [returned](const Server_Card *c) { return returned->contains(c); };
-    handlerContext.unmarkLeaving = [&leaving, &leavingTo, returned](const Server_Card *c) {
-        leaving.remove(c);
-        leavingTo.remove(c);
-        returned->insert(c);
-    };
-    handlerContext.markLeaving = [&leaving, &leavingTo](const Server_Card *c, const QString &destination) {
-        leaving.insert(c);
-        leavingTo.insert(c, destination);
-    };
-    handlerContext.isExiledFromGrave = [&exiledFromGrave](const Server_Card *c) { return exiledFromGrave.contains(c); };
-    handlerContext.markExiledFromGrave = [&exiledFromGrave](const Server_Card *c) { exiledFromGrave.insert(c); };
-    handlerContext.isDamaged = [&plannedDamage](const Server_Card *c) {
-        return plannedDamage.contains(const_cast<Server_Card *>(c));
-    };
-    handlerContext.markDamaged = markPlannedDamage;
-    handlerContext.markDeathtouchDamage = [&damage](Server_Card *c) { damage.markDeathtouchDamage(c); };
-    // Fight / EachDamage: one simultaneous batch through the DamagePlanner. Its steps go to the handler's plan so they
-    // carry the link's guard; each source is named to DamageDone triggers, and one lifelink gain per source follows.
-    handlerContext.dealDamage = [&](const QList<EffectPlanContext::DamageBatchHit> &batch,
-                                    const rules::ScriptAbility &link, QList<Step> &out, bool &asking) -> QString {
-        damage.beginLink(link);
-        damage.excessSVar = rules::FightLinkSpec(link).excessSVar().trimmed();
-        damage.excessSVarCondition = rules::FightLinkSpec(link).excessSVarCondition().trimmed();
-        damage.excessDamageTo.clear();
-        damage.excessDamageCondition.clear();
-        damage.dealExcessToPlayer = nullptr;
-        damage.rememberAmountLink = false;
-        damage.damageUnpreventable = planPreventionStopped;
-        damage.damageLinkRetired = damage.retiredEffects;
-        damage.eventSourceNamed = true;
-        damage.plannedPt = handlerContext.plannedPtDelta;
-        damage.clearLifelink();
-        const qsizetype before = steps.size();
-        QList<damageplanner::DamageHit> hits;
-        for (const EffectPlanContext::DamageBatchHit &each : batch) {
-            damageplanner::DamageHit hit;
-            hit.source = each.source;
-            hit.sourceMine = each.sourceMine;
-            hit.card = each.card;
-            hit.player = each.player;
-            hit.amount = each.amount;
-            hits.append(hit);
-        }
-        QString reason = damage.dealBatch(hits);
-        // The link's excess settings end with it: a later damage of this resolve must not store into this SVar.
-        const QString excessSVar = std::exchange(damage.excessSVar, QString());
-        const int excessStored = damage.excessStored;
-        damage.excessSVarCondition.clear();
-        if (reason.isEmpty()) {
-            damage.flushLifelink();
-        }
-        damage.clearLifelink();
-        damage.damageLinkRetired.reset();
-        damage.eventSourceNamed = false;
-        damage.plannedPt = nullptr;
-        damage.damageUnpreventable = false;
-        asking = reason == QLatin1String("asking") && prompts.refusal.isEmpty();
-        while (steps.size() > before) {
-            out.prepend(steps.takeLast());
-        }
-        if (asking) {
-            return {};
-        }
-        if (!reason.isEmpty()) {
-            return halted ? prompts.refusal : reason;
-        }
-        if (!excessSVar.isEmpty() && handlerContext.setSVar) {
-            handlerContext.setSVar(excessSVar, QStringLiteral("Number$%1").arg(excessStored));
-        }
-        return {};
-    };
-    bool shownDraw = false; // a hand pick offered a planned draw: later questions of this plan keep it revealed
-    handlerContext.ask = [&](const PromptSpec &spec, QStringList &keys) {
-        if (ask(spec, keys)) {
-            return true;
-        }
-        prompts.revealsDraw = shownDraw && prompts.needed.valid;
-        return false;
-    };
-    handlerContext.askRevealingDraw = [&](const PromptSpec &spec, QStringList &keys) {
-        if (prompts.truncateAtReveal && prompts.wouldAsk()) {
-            prompts.truncated = true; // the caster never answered: keep the draw, leave the rest to the players
-            halted = true;
-            return false;
-        }
-        shownDraw = true;
-        return handlerContext.ask(spec, keys);
-    };
-    // The steps of a Branch's true arm are invisible to the planning of its false arm (only one of them runs).
-    int hiddenFrom = -1;
-    int hiddenTo = -1;
-    // +1/+1 and -1/-1 counters the chain plans to put on a card change the power an amount reads.
-    handlerContext.plannedPowerDelta = [&steps, &hiddenFrom, &hiddenTo](const Server_Card *c) {
-        int delta = 0;
-        for (int i = 0; i < int(steps.size()); ++i) {
-            const Step &s = steps.at(i);
-            if (i >= hiddenFrom && i < hiddenTo) {
-                continue;
-            }
-            if (s.op == stepkind::NamedCounter && s.card == c) {
-                const QString type = s.counterType.toUpper();
-                delta += type == QLatin1String("P1P1") ? s.amount : type == QLatin1String("M1M1") ? -s.amount : 0;
-            }
-        }
-        return delta;
-    };
-    handlerContext.plannedPtDelta = [&steps, &hiddenFrom, &hiddenTo](const Server_Card *c, int &power, int &toughness,
-                                                                     bool gainsOnly) {
-        for (int i = 0; i < int(steps.size()); ++i) {
-            const Step &s = steps.at(i);
-            if (i >= hiddenFrom && i < hiddenTo) {
-                continue;
-            }
-            if (s.op == stepkind::NamedCounter && s.card == c && !(gainsOnly && s.amount < 0)) {
-                const QString type = s.counterType.toUpper();
-                const int change = type == QLatin1String("P1P1")   ? s.amount
-                                   : type == QLatin1String("M1M1") ? -s.amount
-                                                                   : 0;
-                power += change;
-                toughness += change;
-            } else if (s.op == stepkind::Pump && c && c->getZone()) {
-                for (const EndOfTurnBuff &buff : s.buffs) {
-                    if (buff.targetCardId == c->getId() &&
-                        buff.targetPlayerId == c->getZone()->getPlayer()->getPlayerId()) {
-                        power += buff.addPower;
-                        toughness += buff.addToughness;
-                    }
-                }
-            }
-        }
-    };
-    handlerContext.plannedSourceCounters = [&steps, &hiddenFrom, &hiddenTo, sourcePermanent]() {
-        QMap<QString, int> planned;
-        for (int i = 0; i < int(steps.size()); ++i) {
-            const Step &s = steps.at(i);
-            if (i >= hiddenFrom && i < hiddenTo) {
-                continue;
-            }
-            if (s.op == stepkind::NamedCounter && s.card && s.card == sourcePermanent) {
-                planned[s.counterType.toUpper()] += s.amount;
-            }
-        }
-        return planned;
-    };
-    handlerContext.plannedPlayerCounters = [&steps, &hiddenFrom, &hiddenTo](const Server_Player *player,
-                                                                            const QString &kind) {
-        int total = 0;
-        for (int i = 0; i < int(steps.size()); ++i) {
-            const Step &s = steps.at(i);
-            if (i >= hiddenFrom && i < hiddenTo) {
-                continue;
-            }
-            if (s.op == stepkind::Handler && s.effect) {
-                total += s.effect->plannedPlayerCounter(player, kind);
-            }
-        }
-        return total;
-    };
-    RememberedCards remembered = seg.remembered; // planning-time / segment-local; serialized by ID across pauses
-    const auto clearPileState = qScopeGuard([&remembered] { minigames::TwoPilesHandler::clearPlanState(&remembered); });
-    // EXCESS-DAMAGE: SVars an earlier link or segment stored (ExcessSVar$) stay readable for this segment's links.
-    QMap<QString, QString> liveSvars = face.svars;
-    for (auto it = remembered.svars.cbegin(); it != remembered.svars.cend(); ++it) {
-        liveSvars.insert(it.key(), it.value());
-    }
-    // SPLICE: the SVars of the cards spliced onto this spell (prefixed where they clashed) are read by their links.
-    // A value the resolve already stored under the name wins, as for a produced one.
-    for (auto it = seg.splicedSvars.cbegin(); it != seg.splicedSvars.cend(); ++it) {
-        if (!liveSvars.contains(it.key())) {
-            liveSvars.insert(it.key(), it.value());
-        }
-    }
-    // An earlier Token link of this segment imprints its tokens on the source, so a later link that
-    // reads `Imprinted` is planned after a pause, once they exist.
-    bool tokenImprintPending = false;
-    // An earlier link of this segment shuffles a library, so a later link that reads one is planned after
-    // the shuffle has run (the resumed segment reads the shuffled library).
-    bool libraryShuffled = false;
-    handlerContext.remembered = &remembered;
-    handlerContext.svars = &liveSvars;
-    handlerContext.setSVar = [&](const QString &name, const QString &value) {
-        liveSvars.insert(name, value);
-        remembered.svars.insert(name, value);
-    };
-    rememberedForPlayers = &remembered;
-    // The resolve's memory for `shares...With Remembered|Sacrificed|Discarded|TriggeredCards|TriggeredAttacker`.
-    // The scope turns off the facts fast path, so it is opened only when the chain can name one of those references
-    // (the lists are held by pointer and grow as links are planned, so factsOf reads them live).
-    const auto usesResolveRefs = [&]() {
-        static const char *const words[] = {"Remembered", "Sacrificed",     "Discarded",
-                                            "Exiled",     "TriggeredCards", "TriggeredAttacker"};
-        const auto namesOne = [](const QString &text) {
-            for (const char *word : words) {
-                if (text.contains(QLatin1String(word))) {
-                    return true;
-                }
-            }
-            return false;
-        };
-        for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
-            if (namesOne(it.value())) {
-                return true;
-            }
-        }
-        for (const rules::ScriptAbility &link : supportedLinks) {
-            for (const auto &param : link.params) {
-                if (namesOne(param.second)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    };
-    const auto &paidSacrificed = card->getPaidSacrificed();
-    const auto &paidDiscarded = card->getPaidDiscarded();
-    std::optional<serverrules::RefCardsScope> sharesRefs;
-    // A trigger cost that picks which source to sacrifice makes that card the `Sacrificed` one.
-    const bool picksPayment =
-        std::any_of(supportedLinks.cbegin(), supportedLinks.cend(), [](const rules::ScriptAbility &link) {
-            const rules::ResolveSegmentLinkSpec linkSpec{link};
-            const rules::DefinedSpec defined = rules::DefinedSpec::parse(linkSpec.defined());
-            return link.api == QLatin1String("Sacrifice") && linkSpec.hasAmount() &&
-                   defined.kind == rules::DefinedSpec::Kind::TriggeredSource && defined.plural;
-        });
-    if (paidSacrificed || paidDiscarded || usesResolveRefs()) {
-        sharesRefs.emplace(nullptr, false, nullptr, false, &remembered.cards,
-                           paidSacrificed ? &*paidSacrificed
-                           : picksPayment ? &remembered.paymentSacrificed
-                                          : nullptr,
-                           paidDiscarded ? &*paidDiscarded : nullptr, nullptr);
-    }
-    handlerContext.chosenPlayer = chosenPlayer;
-    handlerContext.targetedController = targetedController;
-    handlerContext.targetedOwner = targetedOwner;
-    handlerContext.tokensPlanned = &tokensPlanned;
-    handlerContext.nextTokenGroup = &nextTokenGroup;
-    handlerContext.plannedTokenFacts = &plannedTokenFacts;
-    // What earlier Mill and Draw links take off each library and put into each hand (the library's top cards are
-    // known to the server, so a later Discard can ask about them before anything has moved).
-    LibraryLedger libraryLedger;
-    auto &milledSoFar = libraryLedger.milledSoFar;
-    auto &plannedDrawn = libraryLedger.plannedDrawn;
-    auto &libraryBodyRan = libraryLedger.libraryBodyRan; // Players whose draw an earlier body replaced (see Dig)
-    auto &libraryTouched = libraryLedger.libraryTouched; // libraries a replacement body may have changed
-    effecthandlers::ChainLibraryUse chainUse;            // What replacement bodies' Draw and Mill links take
-    handlerContext.libraryPlan = &libraryLedger;
-    handlerContext.chainUse = &chainUse;
-    handlerContext.plannedDrawn = &plannedDrawn;
-    handlerContext.libraryTaken = &milledSoFar;
-    handlerContext.libraryBodyRan = &libraryBodyRan;
-    handlerContext.libraryTouched = &libraryTouched;
-    QSet<const Server_Card *> plannedDiscarded; // What earlier Discard links of this plan take from a hand
-    handlerContext.plannedDiscarded = &plannedDiscarded;
-    QHash<const Server_Card *, Server_Player *> plannedSpellController; // spells an earlier ControlSpell hands over
-    handlerContext.plannedSpellController = &plannedSpellController;
-    QSet<int> plannedEffectCopyIds; // one-shot enter-as-a-copy Effects enter batches of this plan already used
-    handlerContext.plannedEffectCopyIds = &plannedEffectCopyIds;
-    // What the Pump and Discard/Sacrifice plan arms (effects/*_arm.cpp) read and change.
-    const std::function<QList<Server_Player *>(const QString &)> definedPlayersFn = definedPlayers;
-    const std::function<bool(const PromptSpec &, QStringList &)> askFn = ask;
-    const std::function<QString(Server_Card *, Server_Player *, Step &)> leaveFn = leave;
-    resolvearms::PlanArmContext armContext{
-        library,           card,    caster,           sourcePermanent,  players,
-        handlerContext,    target,  allTargets,       definedPlayersFn, askFn,
-        leaveFn,           prompts, remembered,       plannedDrawn,     tokensPlanned,
-        plannedTokenFacts, steps,   supportedEffects, skippedWarnings};
-    handlerContext.markDyingExile = [&armContext](Server_Card *c) { armContext.dyingExile.insert(c); };
-    bool spellSelfExile = seg.spellSelfExile;              // an `Origin$ Stack | Destination$ Exile` link
-    rules::ZoneMoveSpec exileCounters = seg.exileCounters; // Its WithCounters* (Arc Blade)
-    bool handChangedByOther = false;
-    // Beside each changed flag, whose hand/board the earlier links changed. A RepeatEach pass acts on one
-    // player, so a change to another player's cards must not block this pass's Discard or Sacrifice. An empty set
-    // with everyone false is unknown, which covers everyone (the behavior before the sets existed).
-    struct ChangedPlayers
+
+    void flushGuard()
     {
-        QSet<int> players;
-        bool everyone = false;
-        void add(const QList<int> &ids)
-        {
-            if (everyone) {
-                return;
-            }
-            if (ids.isEmpty()) {
-                everyone = true;
-                players.clear();
-                return;
-            }
-            for (const int id : ids) {
-                players.insert(id);
-            }
-        }
-        void addEveryone()
-        {
-            everyone = true;
-            players.clear();
-        }
-        bool covers(int id) const
-        {
-            return everyone || players.isEmpty() || players.contains(id);
-        }
-    };
-    ChangedPlayers handChangedPlayers;
-    ChangedPlayers boardChangedPlayers;
-    bool nonDrawStepPlanned = false;
-    bool nonLifeStepPlanned = false;
-    for (const auto &payment : unlessPayments) {
-        Step step{stepkind::Handler, {}, 0};
-        step.effect = std::make_shared<UnlessPaymentEffect>(payment.first, payment.second);
-        steps.append(step);
-    }
-    // When a permanent's own ability chooses a player, store it on the permanent too so combat statics
-    // (attacking ChosenPlayer) can see it. Undo will restore the previous choice. A choice only read from the ability
-    // on the stack isn't written back: the permanent may be a new object with a choice of its own (CR 400.7).
-    if (seg.playerPickedHere && chosenPlayer && sourcePermanent && sourcePermanent->getZone() &&
-        sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-        Step step{stepkind::Handler, {}, 0};
-        step.effect = effecthandlers::makeChosenPlayerEffect(sourcePermanent, chosenPlayer->getPlayerId());
-        steps.append(step);
-        ++supportedEffects; // a chain that only chooses a player (Beckoning Will-o'-Wisp) is still a resolved effect
-    }
-    // The targets of the latest targeted link, and of the one before it.
-    QList<Target> latestTargets = seg.latestTargets;
-    QList<Target> parentTargets = seg.parentTargets;
-    // Every target the chain chose so far, in link order (Forge getAllTargetChoices). It never
-    // shrinks: a targeted link that ends up with no legal target leaves the earlier ones readable.
-    QList<Target> chainTargets = seg.chainTargets;
-    // A built-in link planned as if it will run, whose condition is read when its steps are reached: the steps it
-    // appended from `from` on get the guard (and the amount read late) once the link is planned.
-    struct PendingGuard
-    {
-        int from = -1;
-        guardedeffect::Reader reader;
-        QString label;
-        guardedeffect::AmountReader late;
-    } pendingGuard;
-    // Each guarded link's verdict, shared with a `Defined$ Remembered` tail that moves what it remembered.
-    QMap<int, guardedeffect::Reader> guardsByLink; // by link index
-    // the verdict of the latest guarded link that writes the remembered set; a reflexive trigger gated on
-    // that memory (guardedeffect::reflexiveRememberedGate) runs only when that step ran. It is never reset, and needs
-    // not be: it is set only for a link whose laterLinksAgree passed (rememberedReadersBound), which admits no later
-    // writer of the memory and no bound trigger after a Cleanup$, so a trigger that reaches it is bound to that link.
-    // Branch arms (armGuard) skip laterLinksAgree, so they never set it.
-    guardedeffect::VerdictCell rememberBound;
-    const auto flushGuard = [&]() {
         // The cards a replacement sends elsewhere leave with their own link, under its condition, so the links
         // after it see the board without them.
         for (const Step &redirected : std::as_const(redirectedSteps)) {
@@ -674,44 +1360,10 @@ QString runResolveSegment(SegmentContext &seg,
             }
         }
         pendingGuard = PendingGuard();
-    };
-    leavePlanner.bindUmbra(
-        {[](Server_Card *c, Server_Player *ctl, Server_Card *aura, bool sac) { return umbraStep(c, ctl, aura, sac); },
-         [&](const Server_Card *c) { return isIndestructible(library, c); },
-         [&](Server_Player *ctl, Server_Card *aura) {
-             return destructionSave(game, library, ctl, aura, true).kind != DestructionSave::None;
-         },
-         [&]() { return pendingGuard.from >= 0; }, [&]() { return halted; }});
-    auto saveByUmbra = [&](Server_Card *card, Server_Player *controller, Server_Card *aura, Step &step,
-                           QList<Step> &saves, const QSet<const Server_Card *> &leavingBefore, bool sacrifice) {
-        return leavePlanner.saveByUmbra(card, controller, aura, step, saves, leavingBefore, sacrifice);
-    };
-    // Planning state a Branch's arms must not share (only one runs), and where each arm's steps are.
-    struct ArmSnapshot
+    }
+
+    void restoreArmState()
     {
-        QSet<const Server_Card *> leaving;
-        QSet<const Server_Card *> exiledFromGrave;
-        QMap<Server_Card *, int> plannedDamage;
-        QMap<Server_Card *, int> plannedMaxSingle;
-        QHash<const Server_Player *, int> milledSoFar;
-        QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
-        QSet<const Server_Card *> plannedDiscarded;
-        QHash<const Server_Card *, Server_Player *> plannedSpellController;
-        int tokensPlanned = 0;
-        QList<rules::CardFacts> plannedTokenFacts;
-        QList<int> pendingTokenGroups;   ///< tokens the arm makes that a later link reads
-        QSet<int> plannedEffectCopyIds;  ///< one-shot enter-as-a-copy Effects the arm's enter batches used
-        QList<int> pendingImprintGroups; ///< tokens the arm imprints on the source, read by a later link
-        bool tokenImprintPending = false;
-        bool libraryShuffled = false; ///< a link of the arm shuffles a library
-        effecthandlers::ChainLibraryUse chainUse;
-        QSet<const Server_Card *> dyingExile; ///< creatures a ReplaceDyingDefined$ of the arm marked
-    };
-    std::optional<ArmSnapshot> armSnapshot;
-    int armGroup = -1;
-    bool armIsTrue = true;
-    int armTrueStart = 0;
-    const auto restoreArmState = [&]() {
         leaving = armSnapshot->leaving;
         exiledFromGrave = armSnapshot->exiledFromGrave;
         plannedDamage = armSnapshot->plannedDamage;
@@ -729,117 +1381,15 @@ QString runResolveSegment(SegmentContext &seg,
         libraryShuffled = armSnapshot->libraryShuffled;
         chainUse = armSnapshot->chainUse;
         armContext.dyingExile = armSnapshot->dyingExile;
-    };
-    int pausedAtLink = -1;
-    bool optionalRepeatSeen = false;  // This segment holds a pass of an optional Repeat
-    bool repeatLimitHit = false;      // An optional Repeat stopped at kMaxOptionalPasses
-    bool gateMeasuredAtPause = false; // The paused link's gate was read when the pause was planned
-    QString pauseApiName;
-    // Whether @p link reads the source's imprinted cards, which the tokens an earlier Token link's
-    // `ImprintTokens$ True` adds only join once its CreateTokens step runs.
-    const auto readsImprinted = [](const rules::ScriptAbility &link) {
-        for (const auto &[key, value] : link.params) {
-            if (!rules::isIgnoredParam(key) && value.contains(QLatin1String("Imprinted"))) {
-                return true;
-            }
-        }
-        return false;
-    };
-    QList<int> linkStarts; // where each link's steps begin
-    // the Branch count (BranchSideDescription's count name) -> whether its true side holds, read once at the
-    // first arm link of a Branch planned after a pause.
-    QHash<QString, bool> pausedBranchVerdicts;
-    // A late unless no longer stops the chain from pausing. It asks its payer when the plan
-    // reaches it, before a pause or in the segment a pause resumes (the saved segment carries its LateLink and the
-    // chosen number), so a later question still waits for the steps before it.
-    const bool allowPause =
-        prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() &&
-        !(card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer) &&
-        (seg.isResume || pausableChain(face, firstLink, supportedLinks, seg.lateLinks, seg.repeatPass)); // judged once
-    if (!allowPause) {
-        // A late vote or clash after an earlier link needs the plan to stop before it. Where the chain can't
-        // pause, refuse now, before the earlier link asks its question, rather than after its answer.
-        for (int at = seg.startLinkIndex + 1; at < int(supportedLinks.size()); ++at) {
-            const bool lateClash =
-                resolvesegment::lateLinkIs(seg.lateLinks, at, resolvesegment::LateLink::Why::ClashAfterHandMove);
-            if (!lateClash &&
-                !resolvesegment::lateLinkIs(seg.lateLinks, at, resolvesegment::LateLink::Why::VoteAfterQuestion)) {
-                continue;
-            }
-            const QString lateApi = lateClash ? QStringLiteral("Clash") : QStringLiteral("Vote");
-            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, lateApi,
-                                   lateApi.toLower() + QStringLiteral(":late:no-pause"), QStringLiteral("resolve"));
-            return lateClash ? QStringLiteral("this clash can't wait for the effects before it; resolve it by hand")
-                             : QStringLiteral("this vote can't be asked after the question before it; resolve it by "
-                                              "hand");
-        }
     }
-    // The passes of one RepeatEach that only make tokens enter as one batch (CR 616.1: they are one event), so their
-    // enter plans wait here and commit together once the last pass has made its tokens.
-    resolvearms::TokenBatcher tokenBatcher(game, &library, &plannedEffectCopyIds);
-    const auto flushDeferredTokens = [&]() { tokenBatcher.flush(steps); };
-    // Ezuri's Predation's loop is one Token link (RememberTokens$ True) then one Fight link (Defined$ Imprinted &
-    // Remembered) per pass. Its tokens are all created before any of them fights, and a token that dies in its fight
-    // destroys after every fight (state-based actions wait for the whole spell). Plan the same links in order, but hold
-    // the token-enter commits and fight steps of such a group and append them together at the end of the group:
-    // CreateTokens steps, one commit for their enters, then every fight, then the lethal-token aftermath.
-    QSet<int> deferTokenFightGroups;
+
+    void flushDeferredTokens()
     {
-        QHash<int, QMap<int, QList<int>>> groupPasses;
-        for (auto it = repeatPass.cbegin(); it != repeatPass.cend(); ++it) {
-            if (it.key() < 0 || it.key() >= int(supportedLinks.size())) {
-                continue;
-            }
-            groupPasses[it.value().first][it.value().second].append(it.key());
-        }
-        const auto isImprintedRememberedFight = [](const rules::ScriptAbility &candidate) {
-            if (candidate.api != QLatin1String("Fight")) {
-                return false;
-            }
-            QStringList pieces = rules::splitTrimmed(rules::ResolveSegmentLinkSpec(candidate).defined(),
-                                                     QStringLiteral(" & "), Qt::KeepEmptyParts);
-            pieces.sort();
-            return pieces == QStringList{QStringLiteral("Imprinted"), QStringLiteral("Remembered")};
-        };
-        for (auto git = groupPasses.cbegin(); git != groupPasses.cend(); ++git) {
-            const int group = git.key();
-            if (!seg.repeatPassImprinted.contains(group) || git.value().isEmpty()) {
-                continue;
-            }
-            bool tokenFight = true;
-            for (auto pit = git.value().cbegin(); pit != git.value().cend() && tokenFight; ++pit) {
-                int tokens = 0;
-                int fights = 0;
-                for (int index : pit.value()) {
-                    const rules::ScriptAbility &one = supportedLinks.at(index);
-                    if (one.api == QLatin1String("Cleanup")) {
-                        continue;
-                    }
-                    if (rules::ResolveSegmentLinkSpec(one).hasConditionCheckSVar() ||
-                        rules::ResolveSegmentLinkSpec(one).hasConditionDefined()) {
-                        tokenFight = false;
-                        break;
-                    }
-                    if (one.api == QLatin1String("Token") &&
-                        rules::ResolveSegmentLinkSpec(one).rememberTokens().trimmed() == QLatin1String("True")) {
-                        ++tokens;
-                    } else if (isImprintedRememberedFight(one)) {
-                        ++fights;
-                    } else {
-                        tokenFight = false;
-                        break;
-                    }
-                }
-                tokenFight = tokenFight && tokens == 1 && fights == 1;
-            }
-            if (tokenFight) {
-                deferTokenFightGroups.insert(group);
-            }
-        }
+        tokenBatcher.flush(steps);
     }
-    QHash<int, QList<Step>> deferredTokenFightSteps;
-    QHash<int, QList<int>> deferredTokenFightTokenGroups;
-    const auto flushDeferredTokenFights = [&](int group) {
+
+    void flushDeferredTokenFights(int group)
+    {
         if (!deferredTokenFightSteps.contains(group)) {
             return;
         }
@@ -852,8 +1402,10 @@ QString runResolveSegment(SegmentContext &seg,
             aftermath.effect = effecthandlers::makeTokenFightAftermathEffect(game, library, tokenGroups);
             steps.append(aftermath);
         }
-    };
-    const auto onlyMakesTokens = [&](int group) {
+    }
+
+    bool onlyMakesTokens(int group) const
+    {
         if (deferTokenFightGroups.contains(group)) {
             return true; // defer the enters with the fights; see flushDeferredTokenFights
         }
@@ -863,316 +1415,38 @@ QString runResolveSegment(SegmentContext &seg,
             }
         }
         return true;
-    };
-    // Replaces the marker link at @p marker with @p spliced, moving every index-keyed table after it. @p passOf tags
-    // the spliced links with their RepeatEach pass (null: untagged, as the Repeat passes are).
-    // @p keepAt: which spliced link the marker's own targets follow (the late unless puts its payments in front of the
-    // link they belong to). Nothing follows a marker that is dropped.
-    const auto spliceAt = [&](int marker, const QList<rules::ScriptAbility> &spliced, const QList<int> *passOf,
-                              int group, int keepAt = 0) {
-        const int shift = int(spliced.size()) - 1;
-        const auto moved = [&](int index) { return index > marker ? index + shift : index; };
-        const auto movedKey = [&](int index) { return index == marker ? marker + keepAt : moved(index); };
-        const bool dropped = spliced.isEmpty();
-        QHash<int, QList<Target>> newTargets;
-        for (auto it = seg.linkTargets.cbegin(); it != seg.linkTargets.cend(); ++it) {
-            if (!(dropped && it.key() == marker)) {
-                newTargets.insert(movedKey(it.key()), it.value());
-            }
-        }
-        QHash<int, BranchTag> newBranch;
-        for (auto it = seg.branchTags.cbegin(); it != seg.branchTags.cend(); ++it) {
-            if (!(dropped && it.key() == marker)) {
-                newBranch.insert(moved(it.key()), it.value());
-            }
-        }
-        QHash<int, std::pair<int, int>> newPass;
-        for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
-            if (!(dropped && it.key() == marker)) {
-                newPass.insert(moved(it.key()), it.value());
-            }
-        }
-        const auto markerBranch = seg.branchTags.constFind(marker);
-        const bool skippedBefore = seg.skippedTargetedBefore.at(marker);
-        for (int i = 0; i < spliced.size(); ++i) {
-            if (passOf) {
-                newPass.insert(marker + i, {group, passOf->at(i)});
-            }
-            if (markerBranch != seg.branchTags.constEnd()) {
-                newBranch.insert(marker + i, markerBranch.value()); // a marker inside a Branch arm stays in it
-            }
-        }
-        seg.linkTargets = newTargets;
-        seg.branchTags = newBranch;
-        seg.repeatPass = newPass;
-        resolvesegment::spliceLateLinks(seg.lateLinks, marker, shift);
-        seg.supportedLinks.removeAt(marker);
-        seg.linkGates.removeAt(marker);
-        seg.skippedTargetedBefore.removeAt(marker);
-        for (int i = 0; i < spliced.size(); ++i) {
-            // As the planned chain holds it: the gate is read from linkGates.
-            seg.supportedLinks.insert(marker + i, rules::LinkGate::without(spliced.at(i)));
-            seg.linkGates.insert(marker + i, spliced.at(i));
-            seg.skippedTargetedBefore.insert(marker + i, skippedBefore);
-        }
-    };
-    // During a RepeatEach pass its subject is the remembered one (Forge's
-    // RepeatEachEffect adds the iteration's card or player before the pass and removes it after), so an inner link
-    // that reads `Remembered` (AttachedTo, Object, ...) or `RememberedPlayerCtrl` / `IsRemembered` finds it. The
-    // pass holds its own subject alone: cards an earlier link remembered are put back after it, so a single-object
-    // key never sees them beside the subject. With `UseImprinted$` the subject joins the imprinted set instead and
-    // `Remembered` keeps meaning the real remembered set (Forge imprints the iteration card).
-    struct PassSubjectFrame
+    }
+
+    void spliceAt(int marker,
+                  const QList<rules::ScriptAbility> &spliced,
+                  const QList<int> *passOf,
+                  int group,
+                  int keepAt = 0)
     {
-        RememberedCards &remembered;
-        Server_Card *subject = nullptr;
-        bool subjectImprinted = false;
-        QList<Server_Card *> savedCards;
-        /// `Card.ChosenCard` inside a pass names that pass's card alone (the earlier ChooseCard picked several).
-        QList<Server_Card *> savedChosen;
-        bool chosenNarrowed = false;
-        bool savedProduced = false;
-        /// The remembered amount a player pass cleared (`clearSaved`), put back when the pass ends.
-        std::optional<int> savedAmount;
-        bool amountCleared = false;
-        /// The loop had `ClearRemembered$ True`: the subject list was taken, so the pass starts from an empty memory
-        /// and puts an empty one back afterwards.
-        bool clearSaved = false;
-        bool imprintedAdded = false;
-        Server_Player *playerSubject = nullptr;
-        /// The pass is a player pass whose loop cleared the remembered set around it, so what the body
-        /// remembers (the caster joining the pass player) is the pass's own and is forgotten at its end.
-        [[nodiscard]] bool forgetsPassPlayers() const
-        {
-            return playerSubject && clearSaved;
-        }
-        QList<Server_Player *> savedPlayers;
-        bool savedPlayersProduced = false;
-        bool playerAdded = false;
-        /// A player loop whose body compares against the remembered cards ("shares a card type with it"): every pass
-        /// compares with the cards remembered before the first one, and what the passes remember comes back after
-        /// the loop.
-        bool isolatePasses = false;
-        QList<Server_Card *> loopBase;
-        QList<Server_Card *> held;
-        void endLoop()
-        {
-            for (Server_Card *card : std::as_const(held)) {
-                if (!remembered.cards.contains(card)) {
-                    remembered.cards.append(card);
-                }
-            }
-            held.clear();
-            isolatePasses = false;
-        }
-        ~PassSubjectFrame()
-        {
-            release();
-        }
-        void release()
-        {
-            if (chosenNarrowed) {
-                remembered.chosen = savedChosen;
-                savedChosen.clear();
-                chosenNarrowed = false;
-            }
-            if (subject) {
-                if (subjectImprinted) {
-                    if (imprintedAdded) {
-                        remembered.imprinted.removeAll(subject);
-                    }
-                } else {
-                    // What the pass itself wrote stays for the links after it; what was remembered before the pass
-                    // is put back around it.
-                    QList<Server_Card *> written;
-                    for (Server_Card *card : std::as_const(remembered.cards)) {
-                        if (card != subject && !savedCards.contains(card)) {
-                            written.append(card);
-                        }
-                    }
-                    remembered.cards = savedCards;
-                    for (Server_Card *card : std::as_const(written)) {
-                        if (!remembered.cards.contains(card)) {
-                            remembered.cards.append(card);
-                        }
-                    }
-                    if (remembered.cards == savedCards) {
-                        // The pass itself wrote no cards. A RememberAll that found none still produced a known
-                        // (empty) set: keep that knowledge for the links after the pass.
-                        remembered.produced = savedProduced || remembered.producedExplicitly;
-                    }
-                    savedCards.clear();
-                }
-            }
-            subject = nullptr;
-            subjectImprinted = false;
-            imprintedAdded = false;
-            if (playerSubject) {
-                if (clearSaved) {
-                    remembered.players = savedPlayers;
-                } else if (playerAdded) {
-                    remembered.players.removeAll(playerSubject);
-                }
-                if (remembered.players == savedPlayers) {
-                    remembered.playersProduced = savedPlayersProduced;
-                }
-                if (isolatePasses) {
-                    for (Server_Card *card : std::as_const(remembered.cards)) {
-                        if (!loopBase.contains(card)) {
-                            held.append(card);
-                        }
-                    }
-                    remembered.cards = loopBase;
-                }
-                if (remembered.cards == savedCards) {
-                    // A RememberAll that found nothing still produced a known (empty) set: keep that knowledge.
-                    remembered.produced = savedProduced || remembered.producedExplicitly;
-                }
-                if (amountCleared) {
-                    remembered.amount = savedAmount;
-                }
-                savedPlayers.clear();
-            }
-            amountCleared = false;
-            savedAmount.reset();
-            playerSubject = nullptr;
-            playerAdded = false;
-        }
-        void bind(Server_Card *card, bool imprinted)
-        {
-            if (!card) {
-                return;
-            }
-            subject = card;
-            subjectImprinted = imprinted;
-            if (!imprinted && remembered.chosenProduced && remembered.chosen.contains(card)) {
-                savedChosen = remembered.chosen;
-                remembered.chosen = {card};
-                chosenNarrowed = true;
-            }
-            if (imprinted) {
-                imprintedAdded = !remembered.imprinted.contains(card);
-                if (imprintedAdded) {
-                    remembered.imprinted.append(card);
-                }
-            } else {
-                savedCards = clearSaved ? QList<Server_Card *>() : remembered.cards;
-                savedProduced = clearSaved ? false : remembered.produced;
-                if (clearSaved) {
-                    remembered.amount.reset(); // the loop cleared the remembered set, amount included
-                }
-                remembered.cards = {card};
-                remembered.produced = true;
-            }
-        }
-        void bindPlayer(Server_Player *player)
-        {
-            if (!player) {
-                return;
-            }
-            playerSubject = player;
-            savedCards = clearSaved ? QList<Server_Card *>() : remembered.cards;
-            savedProduced = clearSaved ? false : remembered.produced;
-            if (clearSaved) {
-                savedAmount = remembered.amount;
-                amountCleared = true;
-                remembered.amount.reset();
-            }
-            savedPlayers = remembered.players;
-            savedPlayersProduced = remembered.playersProduced;
-            if (clearSaved) {
-                // The pass starts with itself alone remembered and forgets what it remembered at its end.
-                remembered.players.clear();
-            }
-            playerAdded = !remembered.players.contains(player);
-            if (playerAdded) {
-                remembered.players.append(player);
-            }
-            remembered.playersProduced = true;
-            // The pass starts from what the chain kept so far: `IsRemembered` reads that known set.
-            remembered.produced = true;
-        }
-    } passFrame{remembered};
-    int framedGroup = -1;
-    int framedPass = -1;
-    int gatedOffGroup = -1;
-    // A Cleanup that ends a Branch arm is applied once the arms are planned (see armCleanups).
-    QList<rules::ScriptAbility> armCleanups;
-    const auto applyCleanup = [&](const rules::ScriptAbility &cleanup) {
-        // A spell has no stored memory, so what nothing remembered is known to be empty (Whirlpool Whelm).
-        if (rules::ResolveSegmentLinkSpec(cleanup).emptyRemembered() == QLatin1String("True") && !sourcePermanent &&
-            !remembered.produced) {
-            remembered.cleared = true;
-        }
-        if (rules::ResolveSegmentLinkSpec(cleanup).clearRemembered().trimmed() == QLatin1String("True")) {
-            remembered.cleared = true;
-            remembered.cards.clear();
-            remembered.lkiFacts.clear();
-            remembered.amount.reset();
-            remembered.produced = false;
-            remembered.producedExplicitly = false;
-            remembered.pendingTokenGroups.clear();
-            remembered.predictedTokenSources.clear();
-            remembered.highestDiscarded = -1;
-            // A clash's remembered clasher is forgotten too.
-            remembered.players.clear();
-            remembered.playersProduced = false;
-            remembered.damageSkipped = false;
-        }
-        if (rules::ResolveSegmentLinkSpec(cleanup).clearNamedCard().trimmed() == QLatin1String("True") &&
-            sourcePermanent && sourcePermanent->getZone() &&
-            sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-            // The name a permanent chose ends with the resolve: forget it (and its annotation line) for the next one.
-            Step step{stepkind::Handler, {}, 0};
-            step.effect = effecthandlers::makeClearNameEffect(sourcePermanent);
-            steps.append(step);
-            ++supportedEffects;
-        }
-        if (rules::ResolveSegmentLinkSpec(cleanup).clearImprinted().trimmed() == QLatin1String("True")) {
-            // The source permanent keeps what earlier activations imprinted (and this resolve's dig adds more
-            // when the plan runs), so a clear drops those too: a later activation must not offer them again.
-            QList<Server_Card *> forgetImprint = remembered.imprinted;
-            const bool holdsImprints = sourcePermanent && sourcePermanent->getZone() &&
-                                       sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
-            if (holdsImprints) {
-                for (Server_Card *each : sourcePermanent->getImprintedCards()) {
-                    if (!forgetImprint.contains(each)) {
-                        forgetImprint.append(each);
-                    }
-                }
-            }
-            if (holdsImprints && !forgetImprint.isEmpty()) {
-                Step step{stepkind::Handler, {}, 0};
-                step.effect = effecthandlers::makeImprintEffect(sourcePermanent, forgetImprint, false,
-                                                                effecthandlers::RememberMode::Remove);
-                steps.append(step);
-                ++supportedEffects;
-            }
-            remembered.imprinted.clear(); // A Repeat pass that starts clean
-            remembered.imprintedProduced = false;
-        }
-    };
-    const auto flushArmCleanups = [&]() {
+        spliceSegmentAt(seg, marker, spliced, passOf, group, keepAt);
+    }
+
+    void applyCleanup(const rules::ScriptAbility &cleanup)
+    {
+        applyCleanupLink(cleanup, sourcePermanent, remembered, steps, supportedEffects);
+    }
+
+    void flushArmCleanups()
+    {
         const QList<rules::ScriptAbility> pending = armCleanups;
         armCleanups.clear();
         for (const rules::ScriptAbility &each : pending) {
             applyCleanup(each);
         }
-    };
-    // A link that waits for something planned before it (a vote, a clash, a Repeat gated on a pick, an unless amount
-    // that reads a pick) is expanded again here, once that is known, and the result replaces its marker. @p prepare
-    // may set up the late state and refuse; @p tables (when set) refuses a result that needs the index-keyed tables
-    // (branches, unless ranges, repeat passes), which a late plan can't carry; @p afterExpand takes what the expansion
-    // owes the plan (the unless payments) just before the splice. Returns the refusal, or nothing once spliced.
-    struct LateTablesRefusal
+    }
+
+    template <typename Prepare, typename AfterExpand>
+    std::optional<QString> expandLateLink(int linkIndex,
+                                          const rules::ScriptAbility &lateLink,
+                                          const LateTablesRefusal *tables,
+                                          const Prepare &prepare,
+                                          const AfterExpand &afterExpand)
     {
-        QString api;
-        QString gapKey;
-        QString message;
-    };
-    const auto expandLateLink = [&](int linkIndex, const rules::ScriptAbility &lateLink,
-                                    const LateTablesRefusal *tables, const auto &prepare,
-                                    const auto &afterExpand) -> std::optional<QString> {
         linkexpand::ExpansionState lateState = linkexpand::resumeLate(
             seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
         if (const std::optional<QString> refused = prepare(lateState)) {
@@ -1194,65 +1468,57 @@ QString runResolveSegment(SegmentContext &seg,
         spliceAt(linkIndex, lateState.chain, nullptr, 0, qMax(0, int(lateState.chain.size()) - 1));
         resolvesegment::addLateLinks(seg.lateLinks, lateState.lateLinks, linkIndex);
         return std::nullopt;
-    };
-    // Library cards a Branch arm takes. Both arms are planned, but only one runs, so one arm's move must not
-    // hide the card from the other; the cards count as moved for the links after the arms.
-    QSet<const Server_Card *> armMovedFromLibrary;
-    for (int linkIndex = seg.startLinkIndex; linkIndex < supportedLinks.size(); ++linkIndex) {
-        if (!armMovedFromLibrary.isEmpty() && !branchTags.contains(linkIndex)) {
-            remembered.movedFromLibrary.unite(armMovedFromLibrary);
-            armMovedFromLibrary.clear();
-        }
-        {
-            const auto passNow = repeatPass.constFind(linkIndex);
-            const int groupNow = passNow == repeatPass.constEnd() ? -1 : passNow->first;
-            const int passNowIndex = passNow == repeatPass.constEnd() ? -1 : passNow->second;
-            if (groupNow != framedGroup || passNowIndex != framedPass) {
-                passFrame.release();
-                if (groupNow != framedGroup) {
-                    passFrame.endLoop();
-                    const bool loopStarts =
-                        groupNow >= 0 &&
-                        (linkIndex == 0 || repeatPass.value(linkIndex - 1, {-1, -1}).first != groupNow);
-                    if (loopStarts && seg.repeatLoopGates.contains(groupNow)) {
-                        const QString gate =
-                            linkgate::measureNow({seg.repeatLoopGates.value(groupNow)}, 0, handlerContext);
-                        if (gate == linkgate::skip()) {
-                            gatedOffGroup = groupNow;
-                        } else if (!gate.isEmpty()) {
-                            return gate;
-                        }
-                    }
-                    if (groupNow >= 0 && !seg.repeatPassPlayers.value(groupNow).isEmpty()) {
-                        static const QRegularExpression compares(QStringLiteral("shares\\w*With Remembered"));
-                        for (auto it = repeatPass.cbegin(); it != repeatPass.cend(); ++it) {
-                            if (it->first != groupNow) {
-                                continue;
-                            }
-                            for (const auto &pair : supportedLinks.at(it.key()).params) {
-                                passFrame.isolatePasses = passFrame.isolatePasses || pair.second.contains(compares);
-                            }
-                        }
-                        passFrame.loopBase = remembered.cards;
+    }
+
+    std::optional<QString> updatePassSubjectFrame(int linkIndex)
+    {
+        const auto passNow = repeatPass.constFind(linkIndex);
+        const int groupNow = passNow == repeatPass.constEnd() ? -1 : passNow->first;
+        const int passNowIndex = passNow == repeatPass.constEnd() ? -1 : passNow->second;
+        if (groupNow != framedGroup || passNowIndex != framedPass) {
+            passFrame.release();
+            if (groupNow != framedGroup) {
+                passFrame.endLoop();
+                const bool loopStarts =
+                    groupNow >= 0 && (linkIndex == 0 || repeatPass.value(linkIndex - 1, {-1, -1}).first != groupNow);
+                if (loopStarts && seg.repeatLoopGates.contains(groupNow)) {
+                    const QString gate = linkgate::measureNow({seg.repeatLoopGates.value(groupNow)}, 0, handlerContext);
+                    if (gate == linkgate::skip()) {
+                        gatedOffGroup = groupNow;
+                    } else if (!gate.isEmpty()) {
+                        return QString(gate);
                     }
                 }
-                framedGroup = groupNow;
-                framedPass = passNowIndex;
-                // A count left to the pass (the greatest commander mana value of the remembered player's own
-                // cards) reads who owns each permanent, which the plan only fills in when asked.
-                handlerContext.resolveCardOwners = groupNow >= 0 && !seg.repeatPassPlayers.value(groupNow).isEmpty();
-                if (groupNow >= 0) {
-                    passFrame.clearSaved = seg.repeatPassClear.contains(groupNow);
-                    passFrame.bind(seg.repeatPassCards.value(groupNow).value(passNowIndex, nullptr),
-                                   seg.repeatPassImprinted.contains(groupNow));
-                    passFrame.bindPlayer(seg.repeatPassPlayers.value(groupNow).value(passNowIndex, nullptr));
+                if (groupNow >= 0 && !seg.repeatPassPlayers.value(groupNow).isEmpty()) {
+                    static const QRegularExpression compares(QStringLiteral("shares\\w*With Remembered"));
+                    for (auto it = repeatPass.cbegin(); it != repeatPass.cend(); ++it) {
+                        if (it->first != groupNow) {
+                            continue;
+                        }
+                        for (const auto &pair : supportedLinks.at(it.key()).params) {
+                            passFrame.isolatePasses = passFrame.isolatePasses || pair.second.contains(compares);
+                        }
+                    }
+                    passFrame.loopBase = remembered.cards;
                 }
             }
+            framedGroup = groupNow;
+            framedPass = passNowIndex;
+            // A count left to the pass (the greatest commander mana value of the remembered player's own
+            // cards) reads who owns each permanent, which the plan only fills in when asked.
+            handlerContext.resolveCardOwners = groupNow >= 0 && !seg.repeatPassPlayers.value(groupNow).isEmpty();
+            if (groupNow >= 0) {
+                passFrame.clearSaved = seg.repeatPassClear.contains(groupNow);
+                passFrame.bind(seg.repeatPassCards.value(groupNow).value(passNowIndex, nullptr),
+                               seg.repeatPassImprinted.contains(groupNow));
+                passFrame.bindPlayer(seg.repeatPassPlayers.value(groupNow).value(passNowIndex, nullptr));
+            }
         }
-        if (gatedOffGroup >= 0 && repeatPass.value(linkIndex, {-1, -1}).first == gatedOffGroup) {
-            ++supportedEffects; // The loop's condition failed, so no pass does anything
-            continue;
-        }
+        return std::nullopt;
+    }
+
+    std::optional<QString> checkHandSweepAfterAddedCard(int linkIndex) const
+    {
         // A move of a whole hand picks its cards while it is planned: a card an earlier step of this plan makes or
         // seeks into the hand isn't there yet and would stay behind.
         if (const rules::ScriptAbility &sweep = supportedLinks.at(linkIndex);
@@ -1265,10 +1531,15 @@ QString runResolveSegment(SegmentContext &seg,
                                                        "rest of the hand; resolve it by hand");
                     gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, sweep.api, why,
                                            QStringLiteral("resolve"));
-                    return why;
+                    return QString(why);
                 }
             }
         }
+        return std::nullopt;
+    }
+
+    bool tryPlanLateLink(int linkIndex, LinkOutcome &out)
+    {
         const bool lateClash =
             resolvesegment::lateLinkIs(seg.lateLinks, linkIndex, resolvesegment::LateLink::Why::ClashAfterHandMove);
         if (lateClash ||
@@ -1285,13 +1556,18 @@ QString runResolveSegment(SegmentContext &seg,
                                            lateApi.toLower() + QStringLiteral(":late:no-pause"),
                                            QStringLiteral("resolve"));
                     if (lateClash) {
-                        return QStringLiteral("this clash can't wait for the effects before it; resolve it by hand");
+                        out = LinkOutcome::refuse(
+                            QStringLiteral("this clash can't wait for the effects before it; resolve it by hand"));
+                        return true;
                     }
-                    return QStringLiteral("this vote can't be asked after the question before it; resolve it by hand");
+                    out = LinkOutcome::refuse(
+                        QStringLiteral("this vote can't be asked after the question before it; resolve it by hand"));
+                    return true;
                 }
                 pausedAtLink = linkIndex;
                 pauseApiName = lateApi;
-                break;
+                out = LinkOutcome::stop();
+                return true;
             }
             rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
             if (!lateClash) {
@@ -1308,10 +1584,11 @@ QString runResolveSegment(SegmentContext &seg,
                                            "hand")};
             if (const auto refused = expandLateLink(
                     linkIndex, lateLink, &tables, [](auto &) { return std::optional<QString>(); }, [](auto &) {})) {
-                return *refused;
+                out = LinkOutcome::refuse(*refused);
+                return true;
             }
-            --linkIndex;
-            continue;
+            out = LinkOutcome::redo();
+            return true;
         }
         if (resolvesegment::lateLinkIs(seg.lateLinks, linkIndex, resolvesegment::LateLink::Why::RepeatGateReadsPick)) {
             // A Repeat whose gate reads the number an earlier ChooseNumber link picked. That link is planned by
@@ -1332,10 +1609,11 @@ QString runResolveSegment(SegmentContext &seg,
                         return std::optional<QString>();
                     },
                     [](auto &) {})) {
-                return *refused;
+                out = LinkOutcome::refuse(*refused);
+                return true;
             }
-            --linkIndex;
-            continue;
+            out = LinkOutcome::redo();
+            return true;
         }
         if (resolvesegment::isLateUnless(resolvesegment::lateLinkAt(seg.lateLinks, linkIndex))) {
             // An UnlessCost$ that reads the number an earlier ChooseNumber link picked. That link is planned
@@ -1379,179 +1657,116 @@ QString runResolveSegment(SegmentContext &seg,
                 remembered.damageSkipped = remembered.damageSkipped || lateState.unlessRememberDamaged;
             };
             if (const auto refused = expandLateLink(linkIndex, lateLink, nullptr, prepare, afterExpand)) {
-                return *refused;
+                out = LinkOutcome::refuse(*refused);
+                return true;
             }
-            --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed a dropped marker)
-            continue;
+            out = LinkOutcome::redo(); // the loop's ++ lands on the first spliced link (or on what followed a dropped
+                                       // marker)
+            return true;
         }
         if (supportedLinks.at(linkIndex).api == QLatin1String("Repeat") ||
             supportedLinks.at(linkIndex).api == QLatin1String("RepeatEach")) {
-            laterepeat::Context repeatContext{seg,
-                                              game,
-                                              card,
-                                              caster,
-                                              handlerContext,
-                                              steps,
-                                              remembered,
-                                              prompts,
-                                              ges,
-                                              allowPause,
-                                              choiceResolvedToNoOp,
-                                              optionalRepeatSeen,
-                                              repeatLimitHit,
-                                              pausedAtLink,
-                                              pauseApiName,
-                                              ask,
-                                              [&](int marker, const QList<rules::ScriptAbility> &spliced,
-                                                  const QList<int> *passOf,
-                                                  int group) { spliceAt(marker, spliced, passOf, group); },
-                                              [&](Server_Player *payer, rules::ManaPool spend) {
-                                                  Step payStep{stepkind::Handler, {}, 0};
-                                                  payStep.effect = std::make_shared<UnlessPaymentEffect>(payer, spend);
-                                                  steps.append(payStep);
-                                              },
-                                              players,
-                                              library,
-                                              sourcePermanent,
-                                              spellAscends,
-                                              shownDraw,
-                                              plannedDrawn};
+            laterepeat::Context repeatContext{
+                seg,
+                game,
+                card,
+                caster,
+                handlerContext,
+                steps,
+                remembered,
+                prompts,
+                ges,
+                allowPause,
+                choiceResolvedToNoOp,
+                optionalRepeatSeen,
+                repeatLimitHit,
+                pausedAtLink,
+                pauseApiName,
+                [this](const PromptSpec &spec, QStringList &keys) { return ask(spec, keys); },
+                [&](int marker, const QList<rules::ScriptAbility> &spliced, const QList<int> *passOf, int group) {
+                    spliceAt(marker, spliced, passOf, group);
+                },
+                [&](Server_Player *payer, rules::ManaPool spend) {
+                    Step payStep{stepkind::Handler, {}, 0};
+                    payStep.effect = std::make_shared<UnlessPaymentEffect>(payer, spend);
+                    steps.append(payStep);
+                },
+                players,
+                library,
+                sourcePermanent,
+                spellAscends,
+                shownDraw,
+                plannedDrawn};
             bool stop = false;
             if (const std::optional<QString> refusal = laterepeat::plan(repeatContext, linkIndex, &stop)) {
-                return *refusal;
+                out = LinkOutcome::refuse(*refusal);
+                return true;
             }
             if (stop) {
-                break;
+                out = LinkOutcome::stop();
+                return true;
             }
-            --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed a dropped marker)
-            continue;
+            out = LinkOutcome::redo(); // the loop's ++ lands on the first spliced link (or on what followed a dropped
+                                       // marker)
+            return true;
         }
-        const int currentPassGroup = repeatPass.contains(linkIndex) ? repeatPass.value(linkIndex).first : -1;
-        if (tokenBatcher.group() >= 0 && tokenBatcher.group() != currentPassGroup) {
-            flushDeferredTokens();
+        return false;
+    }
+
+    void updateBranchArmState(int linkIndex)
+    {
+        const auto tagIt = branchTags.constFind(linkIndex);
+        const int group = tagIt == branchTags.constEnd() ? -1 : tagIt->group;
+        if (armGroup != -1 && group != armGroup) {
+            restoreArmState(); // after the Branch: planned as before it (what follows is neutral)
+            hiddenFrom = hiddenTo = -1;
+            armGroup = -1;
+            flushArmCleanups();
         }
-        flushGuard();
-        if (!deferTokenFightGroups.isEmpty()) {
-            QList<int> finishedGroups;
-            for (auto it = deferredTokenFightSteps.cbegin(); it != deferredTokenFightSteps.cend(); ++it) {
-                if (it.key() != currentPassGroup) {
-                    finishedGroups.append(it.key());
-                }
-            }
-            for (int group : finishedGroups) {
-                flushDeferredTokenFights(group);
-            }
-        }
-        linkStarts.append(int(steps.size()));
-        {
-            const auto tagIt = branchTags.constFind(linkIndex);
-            const int group = tagIt == branchTags.constEnd() ? -1 : tagIt->group;
-            if (armGroup != -1 && group != armGroup) {
-                restoreArmState(); // after the Branch: planned as before it (what follows is neutral)
-                hiddenFrom = hiddenTo = -1;
-                armGroup = -1;
-                flushArmCleanups();
-            }
-            if (group != -1) {
-                if (armGroup != group) {
-                    armGroup = group;
-                    armSnapshot = ArmSnapshot{leaving,
-                                              exiledFromGrave,
-                                              plannedDamage,
-                                              plannedMaxSingle,
-                                              milledSoFar,
-                                              plannedDrawn,
-                                              plannedDiscarded,
-                                              plannedSpellController,
-                                              tokensPlanned,
-                                              plannedTokenFacts,
-                                              remembered.pendingTokenGroups,
-                                              plannedEffectCopyIds,
-                                              remembered.pendingImprintGroups,
-                                              tokenImprintPending,
-                                              libraryShuffled,
-                                              chainUse,
-                                              armContext.dyingExile};
-                    armIsTrue = tagIt->trueArm;
-                    armTrueStart = int(steps.size());
-                } else if (armIsTrue && !tagIt->trueArm) {
-                    restoreArmState(); // the false arm starts from the board as the Branch found it
-                    hiddenFrom = armTrueStart;
-                    hiddenTo = int(steps.size());
-                    armIsTrue = false;
-                }
+        if (group != -1) {
+            if (armGroup != group) {
+                armGroup = group;
+                armSnapshot = ArmSnapshot{leaving,
+                                          exiledFromGrave,
+                                          plannedDamage,
+                                          plannedMaxSingle,
+                                          milledSoFar,
+                                          plannedDrawn,
+                                          plannedDiscarded,
+                                          plannedSpellController,
+                                          tokensPlanned,
+                                          plannedTokenFacts,
+                                          remembered.pendingTokenGroups,
+                                          plannedEffectCopyIds,
+                                          remembered.pendingImprintGroups,
+                                          tokenImprintPending,
+                                          libraryShuffled,
+                                          chainUse,
+                                          armContext.dyingExile};
+                armIsTrue = tagIt->trueArm;
+                armTrueStart = int(steps.size());
+            } else if (armIsTrue && !tagIt->trueArm) {
+                restoreArmState(); // the false arm starts from the board as the Branch found it
+                hiddenFrom = armTrueStart;
+                hiddenTo = int(steps.size());
+                armIsTrue = false;
             }
         }
-        if (fizzled) {
-            break; // every target was illegal: the spell does nothing
-        }
-        if (!definedRefusal.isEmpty()) {
-            return definedRefusal;
-        }
-        const rules::ScriptAbility &link = supportedLinks.at(linkIndex);
-        const QString api = link.api;
-        lastPlannedApi = api;
-        // AttachedTo, CloneTarget and Object name one card. A pass frames its subject beside the real
-        // remembered set (`UseImprinted$`) or the source's imprinted cards, so one of them may see several: refuse
-        // instead of acting on all of them.
-        if (repeatPass.contains(linkIndex)) {
-            const auto uniqueCount = [](const QList<Server_Card *> &cards) {
-                QSet<const Server_Card *> unique;
-                for (const Server_Card *each : cards) {
-                    unique.insert(each);
-                }
-                return int(unique.size());
-            };
-            for (const auto &[key, value] : link.params) {
-                if (key != QLatin1String("AttachedTo") && key != QLatin1String("CloneTarget") &&
-                    key != QLatin1String("Object")) {
-                    continue;
-                }
-                const rules::DefinedSpec spec = rules::DefinedSpec::parse(value);
-                int named = -1;
-                if (spec.kind == rules::DefinedSpec::Remembered) {
-                    named = uniqueCount(remembered.cards);
-                } else if (spec.kind == rules::DefinedSpec::Imprinted) {
-                    QList<Server_Card *> cards = remembered.imprinted;
-                    if (sourcePermanent) {
-                        for (Server_Card *each : sourcePermanent->getImprintedCards()) {
-                            if (!cards.contains(each)) {
-                                cards.append(each);
-                            }
-                        }
-                    }
-                    named = uniqueCount(cards);
-                }
-                if (named > 1) {
-                    gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, link.api,
-                                           QStringLiteral("%1:%2").arg(key, value), QStringLiteral("resolve"));
-                    return QStringLiteral("this names more than one card for %1; resolve it by hand").arg(key);
-                }
-            }
-        }
-        const int stepsBeforeLink = int(steps.size());
-        if (!steps.isEmpty()) {
-            for (const Step &s : steps) {
-                if (s.op != stepkind::Draw) {
-                    nonDrawStepPlanned = true;
-                }
-                if (s.op != stepkind::Life) {
-                    nonLifeStepPlanned = true;
-                }
-                if (nonDrawStepPlanned && nonLifeStepPlanned) {
-                    break;
-                }
-            }
-        }
-        const bool isNoOpLink = api == QLatin1String("Nothing") || api == QLatin1String("DamageResolve") ||
-                                api == QLatin1String("Cleanup") || link.isSpellSelfExile();
+    }
+
+    void measureRememberedMoved(int linkIndex, const rules::ScriptAbility &link)
+    {
         // A count of remembered cards in a zone is wrong while an earlier link's move of them is only planned. The
-        // planning board follows permanents that leave, nothing else.
+        // planning board follows permanents that leave, nothing else. A link that picks from a graveyard needs the
+        // destroyed cards to be in it (Glyph of Reincarnation), so a destroy is a move for it too.
         handlerContext.rememberedMoved = false;
         if (!steps.isEmpty()) {
+            const bool picksFromGraveyard = rules::ResolveSegmentLinkSpec(link).choosesFromGraveyard();
             bool moves = false;
             for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
-                moves = moves || rules::linkfacts::movesCardsOffBoard(supportedLinks.at(earlier));
+                const rules::ScriptAbility &before = supportedLinks.at(earlier);
+                moves = moves || rules::linkfacts::movesCardsOffBoard(before) ||
+                        (picksFromGraveyard && before.api.startsWith(QLatin1String("Destroy")));
             }
             for (const Server_Card *each : std::as_const(remembered.cards)) {
                 handlerContext.rememberedMoved =
@@ -1561,11 +1776,18 @@ QString runResolveSegment(SegmentContext &seg,
                       leaving.contains(each)));
             }
         }
+    }
+
+    std::optional<QString> findBranchArmWriter(int linkIndex,
+                                               const rules::ScriptAbility &link,
+                                               const QString &api,
+                                               bool isNoOpLink,
+                                               QString &branchArmWrittenBy)
+    {
         // The first arm link of a pausable Branch (branchPausable) behind an earlier link of this segment that
         // changes what the Branch counts. Planned now it would read the count from before that link (a silent wrong
         // arm), so the plan pauses here; where it can't (no pausing allowed, a repeat pass, a no-op link), the
         // Branch stays manual with the old reason.
-        QString branchArmWrittenBy;
         if (!steps.isEmpty() && rules::ResolveSegmentLinkSpec(link).hasNamed(rules::BranchPlan::sideKey()) &&
             !branchTags.contains(linkIndex)) {
             bool armsBefore = false;
@@ -1580,9 +1802,11 @@ QString runResolveSegment(SegmentContext &seg,
                 written.add(before);
             }
             if (!armsBefore && written.any) {
-                rules::ScriptAbility probe = rules::LinkBuilder::db("Branch").build();
-                probe.params.append({QStringLiteral("BranchConditionSVar"),
-                                     rules::ResolveSegmentLinkSpec(link).conditionCheckSVar().trimmed()});
+                const rules::ScriptAbility probe =
+                    rules::BranchProbeLink{
+                        .branchConditionSVar = rules::ResolveSegmentLinkSpec(link).conditionCheckSVar().trimmed(),
+                    }
+                        .toAbility();
                 // liveSvars, not face.svars: a value an earlier link stored (ExcessSVar$, StoreSVar$) is worked out
                 // when that link is planned, so it already holds the result (the excess of the planned damage) and no
                 // step changes it. The card's own SVars don't name it, so it would read as unknown.
@@ -1594,17 +1818,30 @@ QString runResolveSegment(SegmentContext &seg,
                 gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, api,
                                        QStringLiteral("branch:after-") + branchArmWrittenBy.toLower(),
                                        QStringLiteral("resolve"));
-                return QStringLiteral("this condition depends on what %1 did first (branch:after-%2); resolve it by "
-                                      "hand")
-                    .arg(branchArmWrittenBy, branchArmWrittenBy.toLower());
+                return QString(
+                    QStringLiteral("this condition depends on what %1 did first (branch:after-%2); resolve it by "
+                                   "hand")
+                        .arg(branchArmWrittenBy, branchArmWrittenBy.toLower()));
             }
         }
+        return std::nullopt;
+    }
+
+    bool tryPauseBeforeLink(int linkIndex,
+                            const rules::ScriptAbility &link,
+                            const QString &api,
+                            bool isNoOpLink,
+                            const QString &branchArmWrittenBy,
+                            LinkOutcome &out)
+    {
         // Asked at plan time, the question would name a card no step has shown yet.
         if (!steps.isEmpty() && !allowPause && !isNoOpLink && rules::asksExiledCardMove(link)) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, api,
                                    QStringLiteral("repeat:ask-no-pause"), QStringLiteral("resolve"));
-            return QStringLiteral("you may only choose this once the card is shown, and the server can't stop here to "
-                                  "ask; resolve it by hand");
+            out = LinkOutcome::refuse(
+                QStringLiteral("you may only choose this once the card is shown, and the server can't stop here to "
+                               "ask; resolve it by hand"));
+            return true;
         }
         if (!steps.isEmpty() && allowPause && !isNoOpLink) {
             const QString definedParam = rules::ResolveSegmentLinkSpec(link).defined(QStringLiteral("You")).trimmed();
@@ -1647,7 +1884,8 @@ QString runResolveSegment(SegmentContext &seg,
                         targetedController = savedCtrl;
                         targetedOwner = savedOwn;
                         ++supportedEffects;
-                        continue;
+                        out = LinkOutcome::skip();
+                        return true;
                     } else {
                         definedRefusal = prevRefusal;
                     }
@@ -1730,9 +1968,11 @@ QString runResolveSegment(SegmentContext &seg,
                         // The gate fails as measured now: skip the link here. Never leave it to the reach-time check,
                         // which would read the target after the earlier move (CR 608.2h).
                         ++supportedEffects;
-                        continue;
+                        out = LinkOutcome::skip();
+                        return true;
                     } else if (!now.isEmpty()) {
-                        return now;
+                        out = LinkOutcome::refuse(now);
+                        return true;
                     } else {
                         gateMeasuredAtPause = true;
                     }
@@ -1741,12 +1981,16 @@ QString runResolveSegment(SegmentContext &seg,
             if (shouldPause) {
                 pausedAtLink = linkIndex;
                 pauseApiName = api;
-                break;
+                out = LinkOutcome::stop();
+                return true;
             }
         }
-        if (linkShufflesLibrary(link)) {
-            libraryShuffled = true; // a later link reading a library is planned after this shuffle runs
-        }
+        return false;
+    }
+
+    void resolveLinkTargets(int linkIndex, const rules::ScriptAbility &link, const QString &api, bool &skip)
+    {
+        skip = false;
         if (!rules::ResolveSegmentLinkSpec(link).hasValidTgts()) {
             parentTargets = latestTargets; // an untargeted link's parent is the latest targeted link
             // "Choose up to one target ... create a token that's a copy of it" with no target chosen: nothing to copy.
@@ -1760,7 +2004,8 @@ QString runResolveSegment(SegmentContext &seg,
                                 return rules::ResolveSegmentLinkSpec(each).hasValidTgts();
                             })) {
                 choiceResolvedToNoOp = true;
-                continue;
+                skip = true;
+                return;
             }
             // "Exile up to one target ... return that card": with no target chosen, the delayed trigger has no card
             // or owner to carry and is not set up.
@@ -1777,7 +2022,8 @@ QString runResolveSegment(SegmentContext &seg,
                                 return rules::ResolveSegmentLinkSpec(each).hasValidTgts();
                             })) {
                 choiceResolvedToNoOp = true;
-                continue;
+                skip = true;
+                return;
             }
         }
         if (rules::ResolveSegmentLinkSpec(link).hasValidTgts()) {
@@ -1864,7 +2110,8 @@ QString runResolveSegment(SegmentContext &seg,
                 if (imprintsNothing) {
                     remembered.imprintedProduced = true;
                 }
-                continue;
+                skip = true;
+                return;
             }
         }
         handlerContext.chainTargets.clear();
@@ -1876,8 +2123,8 @@ QString runResolveSegment(SegmentContext &seg,
         QList<Target> effectParentTargets = parentTargets;
         if (effectParentTargets.isEmpty() && api == QLatin1String("Effect") &&
             !rules::ResolveSegmentLinkSpec(link).hasValidTgts()) {
-            const QString remembered = rules::ResolveSegmentLinkSpec(link).rememberObjects().trimmed();
-            if (remembered == QLatin1String("Targeted") || remembered == QLatin1String("ParentTarget") ||
+            const QString rememberedParam = rules::ResolveSegmentLinkSpec(link).rememberObjects().trimmed();
+            if (rememberedParam == QLatin1String("Targeted") || rememberedParam == QLatin1String("ParentTarget") ||
                 rules::ResolveSegmentLinkSpec(link).imprintCards().trimmed() == QLatin1String("Targeted")) {
                 for (int later = linkIndex + 1; later < int(supportedLinks.size()); ++later) {
                     if (rules::ResolveSegmentLinkSpec(supportedLinks.at(later)).hasValidTgts()) {
@@ -1896,156 +2143,95 @@ QString runResolveSegment(SegmentContext &seg,
             handlerContext.parentTargets.append({each.player, each.card, each.controller});
         }
         effectsupport::applyRememberTargets(link, handlerContext);
-        const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
-        // Destroy and DealDamage with neither ValidTgts$ nor Defined$ act on the effect's own permanent (Defined$
-        // Self); every other effect still reads a missing Defined$ as You.
-        QString defined = rules::ResolveSegmentLinkSpec(link)
-                              .defined((api == QLatin1String("Destroy") || api == QLatin1String("DealDamage"))
-                                           ? QStringLiteral("Self")
-                                           : QStringLiteral("You"))
-                              .trimmed();
-        if (defined == QLatin1String("ParentTarget") && rules::playerDefinedApis().contains(api)) {
-            defined = QStringLiteral("Targeted"); // The lone targeting parent is the chain's target
-        }
-        const bool targeted = rules::ResolveSegmentLinkSpec(link).hasValidTgts();
-        if (api == QLatin1String("Nothing")) {
-            choiceResolvedToNoOp = true;
-            continue; // an explicit no-op link
-        }
-        if (api == QLatin1String("DamageResolve")) {
-            continue; // Damage was already dealt link by link inside this resolve
-        }
-        if (api == QLatin1String("Cleanup")) {
-            if (branchTags.contains(linkIndex)) {
-                // The other arm of a gated Branch still reads the cards this one would forget, so the clear
-                // waits until the arms are planned.
-                armCleanups.append(link);
-                continue;
+    }
+
+    std::optional<QString> planBookkeepingLink(const rules::ScriptAbility &link)
+    {
+        // The memory links of a static chain. RememberObjects$ feeds this resolve's
+        // remembered set (later links read it) and is kept on the source permanent so a later line of the card
+        // sees it. RememberAll$ remembers every card of RememberZone$ matching a selector (the battlefield when
+        // no zone is given), ImprintCards$ keeps cards as imprinted. A forget needs no run: a remembered card
+        // that moved is a new object and is already dropped.
+        const QString remember = rules::ResolveSegmentLinkSpec(link).rememberObjects().trimmed();
+        const QString rememberAll = rules::ResolveSegmentLinkSpec(link).rememberAll().trimmed();
+        const QString imprint = rules::ResolveSegmentLinkSpec(link).imprintCards().trimmed();
+        const QString forget = rules::ResolveSegmentLinkSpec(link).forgetObjects().trimmed();
+        // Noted players: `NoteCards$ Self | NoteCardsFor$ <name>` records the Defined$ players under the name;
+        // `ClearNotedCardsFor$ a,b` drops those names (the game keeps them across the chain's links).
+        if (rules::ResolveSegmentLinkSpec(link).hasCardsNotedFor() && handlerContext.game) {
+            QList<Server_Player *> noting;
+            const rules::PlayerSpec noteWho =
+                rules::PlayerSpec::parse(rules::ResolveSegmentLinkSpec(link).defined().trimmed());
+            if (const QString reason = definedresolver::resolvePlayers(noteWho, handlerContext, noting);
+                !reason.isEmpty()) {
+                return reason;
             }
-            applyCleanup(link);
-            continue;
-        }
-        if (api == QLatin1String("Bookkeeping")) {
-            // The memory links of a static chain. RememberObjects$ feeds this resolve's
-            // remembered set (later links read it) and is kept on the source permanent so a later line of the card
-            // sees it. RememberAll$ remembers every card of RememberZone$ matching a selector (the battlefield when
-            // no zone is given), ImprintCards$ keeps cards as imprinted. A forget needs no run: a remembered card
-            // that moved is a new object and is already dropped.
-            const QString remember = rules::ResolveSegmentLinkSpec(link).rememberObjects().trimmed();
-            const QString rememberAll = rules::ResolveSegmentLinkSpec(link).rememberAll().trimmed();
-            const QString imprint = rules::ResolveSegmentLinkSpec(link).imprintCards().trimmed();
-            const QString forget = rules::ResolveSegmentLinkSpec(link).forgetObjects().trimmed();
-            // Noted players: `NoteCards$ Self | NoteCardsFor$ <name>` records the Defined$ players under the name;
-            // `ClearNotedCardsFor$ a,b` drops those names (the game keeps them across the chain's links).
-            if (rules::ResolveSegmentLinkSpec(link).hasCardsNotedFor() && handlerContext.game) {
-                QList<Server_Player *> noting;
-                const rules::PlayerSpec noteWho =
-                    rules::PlayerSpec::parse(rules::ResolveSegmentLinkSpec(link).defined().trimmed());
-                if (const QString reason = definedresolver::resolvePlayers(noteWho, handlerContext, noting);
-                    !reason.isEmpty()) {
-                    return reason;
-                }
-                // __DropNotedFor (set by the choice splice): these players leave the other names first.
-                for (const QString &dropName :
-                     rules::splitTrimmed(rules::ResolveSegmentLinkSpec(link).__DropNotedFor(), QLatin1Char(','))) {
-                    QSet<int> kept = remembered.notedPlanned.contains(dropName)
-                                         ? remembered.notedPlanned.value(dropName)
-                                         : handlerContext.game->notedPlayers(dropName);
-                    QList<int> dropped;
-                    for (const Server_Player *each : noting) {
-                        if (kept.remove(each->getPlayerId())) {
-                            dropped.append(each->getPlayerId());
-                        }
-                    }
-                    if (dropped.isEmpty()) {
-                        continue;
-                    }
-                    remembered.notedPlanned.insert(dropName.trimmed(), kept);
-                    QList<int> keptList = kept.values();
-                    std::sort(keptList.begin(), keptList.end());
-                    Step dropStep{stepkind::Handler, {}, 0};
-                    dropStep.effect =
-                        effecthandlers::makeNotedPlayersEffect(handlerContext.game, dropName.trimmed(), keptList, true);
-                    steps.append(dropStep);
-                    ++supportedEffects;
-                }
-                const QString noteName = rules::ResolveSegmentLinkSpec(link).cardsNotedFor().trimmed();
-                QSet<int> now = remembered.notedPlanned.contains(noteName)
-                                    ? remembered.notedPlanned.value(noteName)
-                                    : handlerContext.game->notedPlayers(noteName);
-                QList<int> ids;
+            // __DropNotedFor (set by the choice splice): these players leave the other names first.
+            for (const QString &dropName :
+                 rules::splitTrimmed(rules::ResolveSegmentLinkSpec(link).__DropNotedFor(), QLatin1Char(','))) {
+                QSet<int> kept = remembered.notedPlanned.contains(dropName)
+                                     ? remembered.notedPlanned.value(dropName)
+                                     : handlerContext.game->notedPlayers(dropName);
+                QList<int> dropped;
                 for (const Server_Player *each : noting) {
-                    ids.append(each->getPlayerId());
-                    now.insert(each->getPlayerId());
+                    if (kept.remove(each->getPlayerId())) {
+                        dropped.append(each->getPlayerId());
+                    }
                 }
-                remembered.notedPlanned.insert(noteName, now);
+                if (dropped.isEmpty()) {
+                    continue;
+                }
+                remembered.notedPlanned.insert(dropName.trimmed(), kept);
+                QList<int> keptList = kept.values();
+                std::sort(keptList.begin(), keptList.end());
+                Step dropStep{stepkind::Handler, {}, 0};
+                dropStep.effect =
+                    effecthandlers::makeNotedPlayersEffect(handlerContext.game, dropName.trimmed(), keptList, true);
+                steps.append(dropStep);
+                ++supportedEffects;
+            }
+            const QString noteName = rules::ResolveSegmentLinkSpec(link).cardsNotedFor().trimmed();
+            QSet<int> now = remembered.notedPlanned.contains(noteName) ? remembered.notedPlanned.value(noteName)
+                                                                       : handlerContext.game->notedPlayers(noteName);
+            QList<int> ids;
+            for (const Server_Player *each : noting) {
+                ids.append(each->getPlayerId());
+                now.insert(each->getPlayerId());
+            }
+            remembered.notedPlanned.insert(noteName, now);
+            Step step{stepkind::Handler, {}, 0};
+            step.effect = effecthandlers::makeNotedPlayersEffect(handlerContext.game, noteName, ids, false);
+            steps.append(step);
+            ++supportedEffects;
+        }
+        if (rules::ResolveSegmentLinkSpec(link).hasClearNotedCardsFor() && handlerContext.game) {
+            for (const QString &name :
+                 rules::splitTrimmed(rules::ResolveSegmentLinkSpec(link).clearNotedCardsFor(), QLatin1Char(','))) {
+                remembered.notedPlanned.insert(name, {});
                 Step step{stepkind::Handler, {}, 0};
-                step.effect = effecthandlers::makeNotedPlayersEffect(handlerContext.game, noteName, ids, false);
+                step.effect = effecthandlers::makeNotedPlayersEffect(handlerContext.game, name, {}, true);
                 steps.append(step);
                 ++supportedEffects;
             }
-            if (rules::ResolveSegmentLinkSpec(link).hasClearNotedCardsFor() && handlerContext.game) {
-                for (const QString &name :
-                     rules::splitTrimmed(rules::ResolveSegmentLinkSpec(link).clearNotedCardsFor(), QLatin1Char(','))) {
-                    remembered.notedPlanned.insert(name, {});
-                    Step step{stepkind::Handler, {}, 0};
-                    step.effect = effecthandlers::makeNotedPlayersEffect(handlerContext.game, name, {}, true);
-                    steps.append(step);
-                    ++supportedEffects;
+        }
+        QList<Server_Card *> cards;
+        QList<Server_Player *> rememberedPlayers;
+        bool boardPlayers = false; // players a board property names, judged now (`Opponent.IsCorrupted`)
+        if (!remember.isEmpty()) {
+            const rules::PlayerSpec who = rules::PlayerSpec::parse(remember);
+            boardPlayers = who.kind == rules::PlayerSpec::Kind::IsCorrupted;
+            // Inside a player pass `You` is the caster, joining the pass player; the pass forgets it.
+            const bool passCaster = who.kind == rules::PlayerSpec::Kind::You && passFrame.forgetsPassPlayers();
+            if (who.usesTriggered() || boardPlayers || passCaster) {
+                if (const QString reason = definedresolver::resolvePlayers(who, handlerContext, rememberedPlayers);
+                    !reason.isEmpty()) {
+                    return reason;
                 }
-            }
-            QList<Server_Card *> cards;
-            QList<Server_Player *> players;
-            bool boardPlayers = false; // players a board property names, judged now (`Opponent.IsCorrupted`)
-            if (!remember.isEmpty()) {
-                const rules::PlayerSpec who = rules::PlayerSpec::parse(remember);
-                boardPlayers = who.kind == rules::PlayerSpec::Kind::IsCorrupted;
-                // Inside a player pass `You` is the caster, joining the pass player; the pass forgets it.
-                const bool passCaster = who.kind == rules::PlayerSpec::Kind::You && passFrame.forgetsPassPlayers();
-                if (who.usesTriggered() || boardPlayers || passCaster) {
-                    if (const QString reason = definedresolver::resolvePlayers(who, handlerContext, players);
-                        !reason.isEmpty()) {
-                        return reason;
-                    }
-                } else {
-                    QList<EffectTarget> found;
-                    if (const QString reason = definedresolver::resolveCardsAnywhere(
-                            rules::DefinedSpec::parse(remember), handlerContext, found);
-                        !reason.isEmpty()) {
-                        return reason;
-                    }
-                    for (const EffectTarget &each : found) {
-                        if (each.card) {
-                            cards.append(each.card);
-                        }
-                    }
-                }
-            }
-            if (!rememberAll.isEmpty()) {
-                const QString zoneWord = rules::ResolveSegmentLinkSpec(link).rememberZone().trimmed();
-                const bool battlefield = zoneWord.isEmpty() || zoneWord == QLatin1String("Battlefield");
-                const QString zoneName =
-                    battlefield ? QString::fromLatin1(ZoneNames::TABLE)
-                                : rules::forgeZoneToServerZoneIn(zoneWord, {"Graveyard", "Exile", "Hand", "Library"});
-                rules::DefinedSpec spec;
-                spec.form = QStringLiteral("RememberAll$ ") + rememberAll;
-                spec.kind = battlefield ? rules::DefinedSpec::ValidCards : rules::DefinedSpec::ValidZone;
-                spec.zone = zoneWord;
-                spec.selector =
-                    rules::ValidSelector::parse(rememberAll, {.allowX = true, .allowY = true, .allowNamedVar = true});
-                spec.selectorErrors = spec.selector.unsupported;
-                if (zoneName.isEmpty() || !spec.selector.isSupported()) {
-                    return QStringLiteral("this remember-all selector can't be read; resolve it by hand");
-                }
-                if (const QString bad = effectsupport::bindSelectorX(spec.selector, rememberAll, handlerContext);
-                    !bad.isEmpty()) {
-                    return bad;
-                }
+            } else {
                 QList<EffectTarget> found;
-                const QString reason = battlefield
-                                           ? definedresolver::resolveCardsAnywhere(spec, handlerContext, found)
-                                           : definedresolver::resolveCards(spec, handlerContext, zoneName, found);
-                if (!reason.isEmpty()) {
+                if (const QString reason = definedresolver::resolveCardsAnywhere(rules::DefinedSpec::parse(remember),
+                                                                                 handlerContext, found);
+                    !reason.isEmpty()) {
                     return reason;
                 }
                 for (const EffectTarget &each : found) {
@@ -2054,169 +2240,212 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
             }
-            QList<Server_Card *> imprinted;
-            if (!imprint.isEmpty()) {
+        }
+        if (!rememberAll.isEmpty()) {
+            const QString zoneWord = rules::ResolveSegmentLinkSpec(link).rememberZone().trimmed();
+            const bool battlefield = zoneWord.isEmpty() || zoneWord == QLatin1String("Battlefield");
+            const QString zoneName =
+                battlefield ? QString::fromLatin1(ZoneNames::TABLE)
+                            : rules::forgeZoneToServerZoneIn(zoneWord, {"Graveyard", "Exile", "Hand", "Library"});
+            rules::DefinedSpec spec;
+            spec.form = QStringLiteral("RememberAll$ ") + rememberAll;
+            spec.kind = battlefield ? rules::DefinedSpec::ValidCards : rules::DefinedSpec::ValidZone;
+            spec.zone = zoneWord;
+            spec.selector =
+                rules::ValidSelector::parse(rememberAll, {.allowX = true, .allowY = true, .allowNamedVar = true});
+            spec.selectorErrors = spec.selector.unsupported;
+            if (zoneName.isEmpty() || !spec.selector.isSupported()) {
+                return QStringLiteral("this remember-all selector can't be read; resolve it by hand");
+            }
+            if (const QString bad = effectsupport::bindSelectorX(spec.selector, rememberAll, handlerContext);
+                !bad.isEmpty()) {
+                return bad;
+            }
+            QList<EffectTarget> found;
+            const QString reason = battlefield ? definedresolver::resolveCardsAnywhere(spec, handlerContext, found)
+                                               : definedresolver::resolveCards(spec, handlerContext, zoneName, found);
+            if (!reason.isEmpty()) {
+                return reason;
+            }
+            for (const EffectTarget &each : found) {
+                if (each.card) {
+                    cards.append(each.card);
+                }
+            }
+        }
+        QList<Server_Card *> imprinted;
+        if (!imprint.isEmpty()) {
+            QList<EffectTarget> found;
+            if (const QString reason =
+                    definedresolver::resolveCardsAnywhere(rules::DefinedSpec::parse(imprint), handlerContext, found);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            for (const EffectTarget &each : found) {
+                if (each.card) {
+                    imprinted.append(each.card);
+                }
+            }
+        }
+        for (Server_Card *each : cards) {
+            if (!remembered.cards.contains(each)) {
+                remembered.cards.append(each);
+            }
+        }
+        if (!remember.isEmpty() || !rememberAll.isEmpty()) {
+            remembered.produced = true;
+            remembered.producedExplicitly = true;
+        }
+        for (Server_Player *each : rememberedPlayers) {
+            if (!remembered.players.contains(each)) {
+                remembered.players.append(each);
+            }
+        }
+        remembered.playersProduced = remembered.playersProduced || !rememberedPlayers.isEmpty();
+        // The later links of this plan read the imprinted cards now; the source keeps them once the plan runs.
+        if (!imprint.isEmpty()) {
+            remembered.imprintedProduced = true; // known even when nothing was chosen
+        }
+        for (Server_Card *each : imprinted) {
+            if (!remembered.imprinted.contains(each)) {
+                remembered.imprinted.append(each);
+            }
+        }
+        // ForgetObjects$: the named objects leave this resolve's memory (and the source permanent's). The
+        // ChosenCard / Imprinted forms read the sets the earlier links of this plan produced.
+        QList<Server_Card *> forgotten;
+        QList<Server_Player *> forgottenPlayers;
+        bool forgetChosen = false;
+        if (!forget.isEmpty()) {
+            const rules::DefinedSpec spec = rules::DefinedSpec::parse(forget);
+            const rules::PlayerSpec who = rules::PlayerSpec::parse(forget);
+            if (spec.kind == rules::DefinedSpec::Imprinted) {
+                // The imprinted cards are forgotten; they stay imprinted (Forge's removeRemembered), so a
+                // later `sharesCardTypeWith Imprinted` still reads them.
+                forgotten = remembered.imprinted;
+                if (sourcePermanent) {
+                    for (Server_Card *each : sourcePermanent->getImprintedCards()) {
+                        if (!forgotten.contains(each)) {
+                            forgotten.append(each);
+                        }
+                    }
+                }
+            } else if (spec.kind == rules::DefinedSpec::ChosenCard) {
+                forgetChosen = true;
+            } else if (who.usesTriggered()) {
+                if (const QString reason = definedresolver::resolvePlayers(who, handlerContext, forgottenPlayers);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+            } else {
                 QList<EffectTarget> found;
-                if (const QString reason = definedresolver::resolveCardsAnywhere(rules::DefinedSpec::parse(imprint),
-                                                                                 handlerContext, found);
+                if (const QString reason = definedresolver::resolveCardsAnywhere(spec, handlerContext, found);
                     !reason.isEmpty()) {
                     return reason;
                 }
                 for (const EffectTarget &each : found) {
                     if (each.card) {
-                        imprinted.append(each.card);
+                        forgotten.append(each.card);
                     }
                 }
             }
+        }
+        for (Server_Card *each : forgotten) {
+            remembered.cards.removeAll(each);
+        }
+        for (Server_Player *each : forgottenPlayers) {
+            remembered.players.removeAll(each);
+        }
+        const bool holdsSource =
+            sourcePermanent && sourcePermanent->getZone() &&
+            (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ||
+             // A conspiracy or commander in the command zone keeps memory too (Hold the
+             // Perimeter remembers each player's first upkeep). Only players: a card
+             // remembered there has no battlefield lifetime to be dropped by.
+             (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::COMMAND) &&
+              !rememberedPlayers.isEmpty()) ||
+             // A spell keeps the players its own cast trigger named until it resolves. An empty set is
+             // kept too: it says no player qualified when the spell was cast.
+             (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::STACK) && boardPlayers));
+        const bool writesMemory = !remember.isEmpty() || !rememberAll.isEmpty() || !rememberedPlayers.isEmpty();
+        if (holdsSource && !sourcePermanent->isRememberedMissed() && writesMemory && !passFrame.forgetsPassPlayers()) {
+            // A known set is added to; an unknown one (nothing automated wrote it) is the visible set, so it
+            // is written out with the new objects and becomes known.
+            const bool known = sourcePermanent->isRememberedKnown();
+            QList<Server_Card *> kept = known ? QList<Server_Card *>() : sourcePermanent->getRememberedCards();
+            QList<int> ids = known ? QList<int>() : sourcePermanent->getRememberedPlayers();
             for (Server_Card *each : cards) {
-                if (!remembered.cards.contains(each)) {
-                    remembered.cards.append(each);
+                if (!kept.contains(each)) {
+                    kept.append(each);
                 }
             }
-            if (!remember.isEmpty() || !rememberAll.isEmpty()) {
-                remembered.produced = true;
-                remembered.producedExplicitly = true;
-            }
-            for (Server_Player *each : players) {
-                if (!remembered.players.contains(each)) {
-                    remembered.players.append(each);
-                }
-            }
-            remembered.playersProduced = remembered.playersProduced || !players.isEmpty();
-            // The later links of this plan read the imprinted cards now; the source keeps them once the plan runs.
-            if (!imprint.isEmpty()) {
-                remembered.imprintedProduced = true; // known even when nothing was chosen
-            }
-            for (Server_Card *each : imprinted) {
-                if (!remembered.imprinted.contains(each)) {
-                    remembered.imprinted.append(each);
-                }
-            }
-            // ForgetObjects$: the named objects leave this resolve's memory (and the source permanent's). The
-            // ChosenCard / Imprinted forms read the sets the earlier links of this plan produced.
-            QList<Server_Card *> forgotten;
-            QList<Server_Player *> forgottenPlayers;
-            bool forgetChosen = false;
-            if (!forget.isEmpty()) {
-                const rules::DefinedSpec spec = rules::DefinedSpec::parse(forget);
-                const rules::PlayerSpec who = rules::PlayerSpec::parse(forget);
-                if (spec.kind == rules::DefinedSpec::Imprinted) {
-                    // The imprinted cards are forgotten; they stay imprinted (Forge's removeRemembered), so a
-                    // later `sharesCardTypeWith Imprinted` still reads them.
-                    forgotten = remembered.imprinted;
-                    if (sourcePermanent) {
-                        for (Server_Card *each : sourcePermanent->getImprintedCards()) {
-                            if (!forgotten.contains(each)) {
-                                forgotten.append(each);
-                            }
-                        }
-                    }
-                } else if (spec.kind == rules::DefinedSpec::ChosenCard) {
-                    forgetChosen = true;
-                } else if (who.usesTriggered()) {
-                    if (const QString reason = definedresolver::resolvePlayers(who, handlerContext, forgottenPlayers);
-                        !reason.isEmpty()) {
-                        return reason;
-                    }
-                } else {
-                    QList<EffectTarget> found;
-                    if (const QString reason = definedresolver::resolveCardsAnywhere(spec, handlerContext, found);
-                        !reason.isEmpty()) {
-                        return reason;
-                    }
-                    for (const EffectTarget &each : found) {
-                        if (each.card) {
-                            forgotten.append(each.card);
-                        }
-                    }
-                }
-            }
-            for (Server_Card *each : forgotten) {
-                remembered.cards.removeAll(each);
-            }
-            for (Server_Player *each : forgottenPlayers) {
-                remembered.players.removeAll(each);
-            }
-            const bool holdsSource =
-                sourcePermanent && sourcePermanent->getZone() &&
-                (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ||
-                 // A conspiracy or commander in the command zone keeps memory too (Hold the
-                 // Perimeter remembers each player's first upkeep). Only players: a card
-                 // remembered there has no battlefield lifetime to be dropped by.
-                 (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::COMMAND) && !players.isEmpty()) ||
-                 // A spell keeps the players its own cast trigger named until it resolves. An empty set is
-                 // kept too: it says no player qualified when the spell was cast.
-                 (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::STACK) && boardPlayers));
-            const bool writesMemory = !remember.isEmpty() || !rememberAll.isEmpty() || !players.isEmpty();
-            if (holdsSource && !sourcePermanent->isRememberedMissed() && writesMemory &&
-                !passFrame.forgetsPassPlayers()) {
-                // A known set is added to; an unknown one (nothing automated wrote it) is the visible set, so it
-                // is written out with the new objects and becomes known.
-                const bool known = sourcePermanent->isRememberedKnown();
-                QList<Server_Card *> kept = known ? QList<Server_Card *>() : sourcePermanent->getRememberedCards();
-                QList<int> ids = known ? QList<int>() : sourcePermanent->getRememberedPlayers();
-                for (Server_Card *each : cards) {
-                    if (!kept.contains(each)) {
-                        kept.append(each);
-                    }
-                }
-                for (const Server_Player *each : players) {
-                    if (!ids.contains(each->getPlayerId())) {
-                        ids.append(each->getPlayerId());
-                    }
-                }
-                Step step{stepkind::Handler, {}, 0};
-                step.effect = effecthandlers::makeRememberEffect(sourcePermanent, kept, ids,
-                                                                 known ? effecthandlers::RememberMode::Append
-                                                                       : effecthandlers::RememberMode::Replace);
-                steps.append(step);
-                ++supportedEffects;
-            }
-            if (holdsSource && !imprinted.isEmpty()) {
-                Step step{stepkind::Handler, {}, 0};
-                step.effect = effecthandlers::makeImprintEffect(sourcePermanent, imprinted);
-                steps.append(step);
-                ++supportedEffects;
-            }
-            if (holdsSource && forgetChosen && !remembered.chosen.isEmpty()) {
-                Step step{stepkind::Handler, {}, 0};
-                step.effect = effecthandlers::makeForgetChosenEffect(sourcePermanent, remembered.chosen);
-                steps.append(step);
-                ++supportedEffects;
-            }
-            if (holdsSource && (!forgotten.isEmpty() || !forgottenPlayers.isEmpty())) {
-                QList<int> ids;
-                for (const Server_Player *each : forgottenPlayers) {
+            for (const Server_Player *each : rememberedPlayers) {
+                if (!ids.contains(each->getPlayerId())) {
                     ids.append(each->getPlayerId());
                 }
-                Step step{stepkind::Handler, {}, 0};
-                step.effect = effecthandlers::makeRememberEffect(sourcePermanent, forgotten, ids,
-                                                                 effecthandlers::RememberMode::Remove);
-                steps.append(step);
-                ++supportedEffects;
             }
-            continue;
+            Step step{stepkind::Handler, {}, 0};
+            step.effect = effecthandlers::makeRememberEffect(sourcePermanent, kept, ids,
+                                                             known ? effecthandlers::RememberMode::Append
+                                                                   : effecthandlers::RememberMode::Replace);
+            steps.append(step);
+            ++supportedEffects;
         }
+        if (holdsSource && !imprinted.isEmpty()) {
+            Step step{stepkind::Handler, {}, 0};
+            step.effect = effecthandlers::makeImprintEffect(sourcePermanent, imprinted);
+            steps.append(step);
+            ++supportedEffects;
+        }
+        if (holdsSource && forgetChosen && !remembered.chosen.isEmpty()) {
+            Step step{stepkind::Handler, {}, 0};
+            step.effect = effecthandlers::makeForgetChosenEffect(sourcePermanent, remembered.chosen);
+            steps.append(step);
+            ++supportedEffects;
+        }
+        if (holdsSource && (!forgotten.isEmpty() || !forgottenPlayers.isEmpty())) {
+            QList<int> ids;
+            for (const Server_Player *each : forgottenPlayers) {
+                ids.append(each->getPlayerId());
+            }
+            Step step{stepkind::Handler, {}, 0};
+            step.effect = effecthandlers::makeRememberEffect(sourcePermanent, forgotten, ids,
+                                                             effecthandlers::RememberMode::Remove);
+            steps.append(step);
+            ++supportedEffects;
+        }
+        return std::nullopt;
+    }
+
+    bool evaluateLinkGuards(int linkIndex,
+                            const rules::ScriptAbility &link,
+                            const QString &api,
+                            LinkGuardState &gs,
+                            LinkOutcome &out)
+    {
         // A registered family's condition behind an earlier effect is read when its step runs (GuardedEffect).
-        bool guardCheckSvar = false;
-        bool guardGate = false;
-        bool expectedToFail = false; // the guarded condition reads false now: its step must ask nothing
+        gs.guardCheckSvar = false;
+        gs.guardGate = false;
+        gs.expectedToFail = false; // the guarded condition reads false now: its step must ask nothing
         // A link of a Branch arm whose condition is measured once for both arms (guardedeffect::BranchGate).
-        guardedeffect::Reader armGuard;
+        gs.armGuard = {};
         if (const auto tagIt = branchTags.constFind(linkIndex); tagIt != branchTags.constEnd()) {
             const std::shared_ptr<guardedeffect::BranchGate> &gate = branchGates.at(tagIt->group);
             if (!guardedeffect::canGuardArm(link, &face.svars, gate->memoryReadable)) {
-                return QStringLiteral(
-                           "this condition depends on what the spell did first (branch:after-%1); resolve it "
-                           "by hand")
-                    .arg(api.toLower());
+                out = LinkOutcome::refuse(
+                    QStringLiteral("this condition depends on what the spell did first (branch:after-%1); resolve it "
+                                   "by hand")
+                        .arg(api.toLower()));
+                return true;
             }
             for (int later = linkIndex + 1; later < supportedLinks.size(); ++later) {
                 if (!branchTags.contains(later) && !rules::linkfacts::Writes::isNeutral(supportedLinks.at(later).api) &&
                     !rules::linkfacts::Writes::isImprintedRest(supportedLinks.at(later))) {
-                    return QStringLiteral("this condition depends on what the spell did first (branch:after-%1); "
-                                          "resolve it by hand")
-                        .arg(api.toLower());
+                    out = LinkOutcome::refuse(
+                        QStringLiteral("this condition depends on what the spell did first (branch:after-%1); "
+                                       "resolve it by hand")
+                            .arg(api.toLower()));
+                    return true;
                 }
             }
             rules::ScriptAbility probe = link;
@@ -2230,21 +2459,26 @@ QString runResolveSegment(SegmentContext &seg,
                 if (!gate->cached) {
                     int left = 0;
                     if (!guardedeffect::conditionAmount(probe, handlerContext, &left)) {
-                        return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+                        out = LinkOutcome::refuse(
+                            QStringLiteral("this effect's condition can't be counted; resolve it by hand"));
+                        return true;
                     }
                     const std::optional<bool> holds = guardedeffect::svarGateResult(probe, left, handlerContext);
                     if (!holds) {
-                        return QStringLiteral("this effect has a condition the server can't read; resolve it by hand");
+                        out = LinkOutcome::refuse(
+                            QStringLiteral("this effect has a condition the server can't read; resolve it by hand"));
+                        return true;
                     }
                     gate->cached = *holds ? guardedeffect::Verdict::Run : guardedeffect::Verdict::Skip;
                 }
                 // Only the arm the Branch chose is planned: the other one asks nothing and builds no steps.
                 if (((*gate->cached == guardedeffect::Verdict::Run) != tagIt->trueArm)) {
                     ++supportedEffects;
-                    continue;
+                    out = LinkOutcome::skip();
+                    return true;
                 }
             }
-            armGuard = guardedeffect::armReader(gate, tagIt->trueArm);
+            gs.armGuard = guardedeffect::armReader(gate, tagIt->trueArm);
         }
         // An arm link of a Branch planned after a pause (rules::branchPausable). The Branch is one condition
         // (CR 608.2c): it is read once, at the first arm link the plan reaches (on the live board, the pause has run
@@ -2264,18 +2498,23 @@ QString runResolveSegment(SegmentContext &seg,
                 const rules::ScriptAbility branchGate = rules::BranchPlan::withoutArmGate(link);
                 int left = 0;
                 if (!guardedeffect::conditionAmount(branchGate, handlerContext, &left)) {
-                    return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+                    out = LinkOutcome::refuse(
+                        QStringLiteral("this effect's condition can't be counted; resolve it by hand"));
+                    return true;
                 }
                 const std::optional<bool> holds = guardedeffect::svarGateResult(branchGate, left, handlerContext);
                 if (!holds) {
-                    return QStringLiteral("this effect has a condition the server can't read; resolve it by hand");
+                    out = LinkOutcome::refuse(
+                        QStringLiteral("this effect has a condition the server can't read; resolve it by hand"));
+                    return true;
                 }
                 branchHolds = trueSide ? *holds : !*holds;
                 pausedBranchVerdicts.insert(branchId, branchHolds);
             }
             if (branchHolds != trueSide) {
                 ++supportedEffects;
-                continue;
+                out = LinkOutcome::skip();
+                return true;
             }
             pausedBranchRead = true;
         }
@@ -2284,60 +2523,74 @@ QString runResolveSegment(SegmentContext &seg,
             const rules::ScriptAbility own = rules::BranchPlan::armGateAsPlain(link);
             int ownLeft = 0;
             if (!guardedeffect::conditionAmount(own, handlerContext, &ownLeft)) {
-                return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+                out =
+                    LinkOutcome::refuse(QStringLiteral("this effect's condition can't be counted; resolve it by hand"));
+                return true;
             }
             const std::optional<bool> ownHolds = guardedeffect::svarGateResult(own, ownLeft, handlerContext);
             if (!ownHolds) {
-                return QStringLiteral("this effect has a condition the server can't read; resolve it by hand");
+                out = LinkOutcome::refuse(
+                    QStringLiteral("this effect has a condition the server can't read; resolve it by hand"));
+                return true;
             }
             if (!*ownHolds) {
                 ++supportedEffects;
-                continue;
+                out = LinkOutcome::skip();
+                return true;
             }
         }
         // A link gated on the size of what a guarded remembering step remembers follows that step's verdict: when the
         // step was skipped the set is empty, and the guard measures its size as 0.
-        const bool followsRememberedStep = rememberBound && guardedeffect::rememberedSizeGate(link, &face.svars);
+        gs.followsRememberedStep = rememberBound && guardedeffect::rememberedSizeGate(link, &face.svars);
         if (rules::ResolveSegmentLinkSpec(link).hasConditionCheckSVar() && !pausedBranchRead) {
             int left = 0;
             if (!guardedeffect::conditionAmount(link, handlerContext, &left)) {
-                return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+                out =
+                    LinkOutcome::refuse(QStringLiteral("this effect's condition can't be counted; resolve it by hand"));
+                return true;
             }
             const std::optional<bool> holds = guardedeffect::svarGateResult(link, left, handlerContext);
             if (!holds) {
-                return QStringLiteral("this effect has a condition the server can't read; resolve it by hand");
+                out = LinkOutcome::refuse(
+                    QStringLiteral("this effect has a condition the server can't read; resolve it by hand"));
+                return true;
             }
-            if (steps.isEmpty() && !armGuard) {
+            if (steps.isEmpty() && !gs.armGuard) {
                 if (!*holds) {
                     ++supportedEffects;
-                    continue;
+                    out = LinkOutcome::skip();
+                    return true;
                 }
-            } else if (armGuard || (guardedeffect::canGuard(link, &face.svars) &&
-                                    guardedeffect::earlierLinkWrites(supportedLinks, linkIndex) &&
-                                    guardedeffect::laterLinksAgree(supportedLinks, linkIndex, &face.svars))) {
-                guardCheckSvar = true; // readable now; measured again when the step runs
-                expectedToFail = !*holds;
+            } else if (gs.armGuard || (guardedeffect::canGuard(link, &face.svars) &&
+                                       guardedeffect::earlierLinkWrites(supportedLinks, linkIndex) &&
+                                       guardedeffect::laterLinksAgree(supportedLinks, linkIndex, &face.svars))) {
+                gs.guardCheckSvar = true; // readable now; measured again when the step runs
+                gs.expectedToFail = !*holds;
             } else if (!*holds) {
                 ++supportedEffects;
-                continue;
+                out = LinkOutcome::skip();
+                return true;
             }
         }
         // A step gated on what the guarded step remembered runs under that step's verdict; its gate is
         // not measured here, where the memory is only the planned one.
-        const bool boundStep = rememberBound && guardedeffect::boundRememberedStep(linkGates.at(linkIndex));
-        if (boundStep) {
+        gs.boundStep = rememberBound && guardedeffect::boundRememberedStep(linkGates.at(linkIndex));
+        if (gs.boundStep) {
             if (linkgate::check(linkGates, linkIndex, handlerContext) == linkgate::skip()) {
                 ++supportedEffects; // the step planned before it remembers nothing at all
-                continue;
+                out = LinkOutcome::skip();
+                return true;
             }
         } else if (seg.isResume && steps.isEmpty()) {
             const QString now = linkgate::measureNow(linkGates, linkIndex, handlerContext);
             if (now == linkgate::skip()) {
                 ++supportedEffects;
-                continue;
+                out = LinkOutcome::skip();
+                return true;
             }
             if (!now.isEmpty()) {
-                return now;
+                out = LinkOutcome::refuse(now);
+                return true;
             }
         } else if (const QString gate = linkgate::check(linkGates, linkIndex, handlerContext);
                    gate == linkgate::skip()) {
@@ -2347,7 +2600,8 @@ QString runResolveSegment(SegmentContext &seg,
             if (guardedeffect::remembersCards(link) && !remembered.produced) {
                 remembered.produced = true;
             }
-            continue;
+            out = LinkOutcome::skip();
+            return true;
         } else if (gate == linkgate::dependsOnEarlier() && guardedeffect::canGuard(link, &face.svars, true, true) &&
                    guardedeffect::laterLinksAgree(linkGates, linkIndex, &face.svars,
                                                   true)) { // The gates as written; Remembered ones too
@@ -2355,12 +2609,19 @@ QString runResolveSegment(SegmentContext &seg,
             // step runs.
             if (const QString now = linkgate::measureNow(linkGates, linkIndex, handlerContext);
                 !now.isEmpty() && now != linkgate::skip()) {
-                return now;
+                out = LinkOutcome::refuse(now);
+                return true;
             }
-            guardGate = true;
+            gs.guardGate = true;
         } else if (!gate.isEmpty()) {
-            return gate;
+            out = LinkOutcome::refuse(gate);
+            return true;
         }
+        return false;
+    }
+
+    bool askOptionalLateConfirmation(const rules::ScriptAbility &link, const QString &api, LinkOutcome &out)
+    {
         if (rules::ResolveSegmentLinkSpec(link).hasOptionalLateDescription()) {
             // The "you may" of an arm link of a Branch planned after a pause (rules::lateOptionalArmForm). Its
             // gates have held above, on the board the earlier links left (CR 608.2c), so the caster is asked now (CR
@@ -2375,129 +2636,135 @@ QString runResolveSegment(SegmentContext &seg,
                            : QStringLiteral("put %1 counters on %2").arg(kind, where);
             }
             if (!caster) {
-                return QStringLiteral("no player can answer this \"you may\"; resolve it by hand");
+                out = LinkOutcome::refuse(QStringLiteral("no player can answer this \"you may\"; resolve it by hand"));
+                return true;
             }
             const PromptSpec may = confirmPrompt(caster->getPlayerId(),
                                                  QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? api : desc));
             QStringList mayKeys;
             if (!ask(may, mayKeys)) {
-                return prompts.refusal; // the question is open: the resolve is planned again with the answer
+                out = LinkOutcome::refuse(prompts.refusal);
+                return true; // the question is open: the resolve is planned again with the answer
             }
             if (mayKeys.value(0) != QLatin1String("yes")) {
                 choiceResolvedToNoOp = true;
                 ++supportedEffects;
-                continue;
+                out = LinkOutcome::skip();
+                return true;
             }
         }
-        if (api == QLatin1String("GenericChoice")) {
-            // A GenericChoice that follows a PeekAndReveal was left in the chain. The reveal has
-            // run (the segment paused before this link), so each chooser is asked now, one after another, and the
-            // branches they pick replace the link. The choice's own gate was read above on the live board.
-            if (!steps.isEmpty()) {
-                return QStringLiteral("this choice follows a reveal the server can't stop at; resolve it by hand");
-            }
-            const rules::ScriptAbility choice = link;
-            const QString whoChooses = rules::ResolveSegmentLinkSpec(choice).defined().trimmed();
-            const QList<Server_Player *> choosers =
-                whoChooses.isEmpty() ? QList<Server_Player *>{caster} : definedPlayers(whoChooses);
-            if (!definedRefusal.isEmpty()) {
-                return definedRefusal;
-            }
-            const bool tempRemember = rules::ResolveSegmentLinkSpec(choice).hasTempRemember();
-            const QStringList choiceNames =
-                rules::ResolveSegmentLinkSpec(choice).choices().split(',', Qt::SkipEmptyParts);
-            // A card the choice is gated on (ConditionDefined$ Imprinted) is spent once a picked branch clears or moves
-            // it; the choosers after that one have nothing left to decide.
-            const bool gatedOnImprinted =
-                rules::ResolveSegmentLinkSpec(linkGates.at(linkIndex)).conditionDefined().trimmed() ==
-                QLatin1String("Imprinted");
-            QList<rules::ScriptAbility> spliced;
-            for (Server_Player *chooser : choosers) {
-                PromptSpec spec;
-                spec.kind = PromptSpec::PickMode;
-                spec.responderId = chooser->getPlayerId();
-                spec.text = rules::ResolveSegmentLinkSpec(choice).choicePrompt(
-                    QStringLiteral("Choose one for %1").arg(nameOf(card)));
-                for (const QString &name : choiceNames) {
-                    const QString key = name.trimmed();
-                    const rules::ScriptAbility option = rules::ScriptAbility::parse(face.svars.value(key));
-                    spec.options.append({key, rules::ResolveSegmentLinkSpec(option).spellDescription(key)});
-                }
-                spec.min = 1;
-                spec.max = 1;
-                QStringList keys;
-                if (spec.options.isEmpty() || !ask(spec, keys)) {
-                    return spec.options.isEmpty()
-                               ? QStringLiteral("this effect's choices can't be read; resolve it by hand")
-                               : prompts.refusal;
-                }
-                // Noted when the segment commits, so a later chooser's open question faces no dilemma yet
-                seg.deferredNotes.append({[game, chooserId = chooser->getPlayerId()](GameEventStorage &) {
-                                              game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooserId);
-                                          },
-                                          /*keepOnFizzle=*/false});
-                bool spent = false;
-                int links = 0;
-                for (QString key = keys.value(0); !key.isEmpty(); ++links) {
-                    const rules::ScriptAbility parsed = rules::ScriptAbility::parse(face.svars.value(key));
-                    if (!parsed.isValid() || links >= 8) {
-                        return QStringLiteral("this effect's choices can't be read; resolve it by hand");
-                    }
-                    spent = spent ||
-                            rules::ResolveSegmentLinkSpec(parsed).clearImprinted().trimmed() == QLatin1String("True") ||
-                            (parsed.api == QLatin1String("ChangeZone") &&
-                             rules::ResolveSegmentLinkSpec(parsed).defined().trimmed() == QLatin1String("Imprinted"));
-                    rules::ScriptAbility bound =
-                        rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
-                    if (tempRemember && links == 0 && rules::ResolveSegmentLinkSpec(bound).hasCardsNotedFor()) {
-                        // Stale notes: the chooser's pick replaces what they chose before, so a note an earlier cast
-                        // left under another branch's name does not count again (Seize the Spotlight never clears).
-                        QStringList others;
-                        for (const QString &other : choiceNames) {
-                            const rules::ScriptAbility sibling =
-                                rules::ScriptAbility::parse(face.svars.value(other.trimmed()));
-                            const QString siblingName =
-                                rules::ResolveSegmentLinkSpec(sibling).cardsNotedFor().trimmed();
-                            if (!siblingName.isEmpty() &&
-                                siblingName != rules::ResolveSegmentLinkSpec(bound).cardsNotedFor().trimmed()) {
-                                others << siblingName;
-                            }
-                        }
-                        if (!others.isEmpty()) {
-                            bound.params.append({QStringLiteral("__DropNotedFor"), others.join(QLatin1Char(','))});
-                        }
-                    }
-                    spliced.append(bound);
-                    key = rules::ResolveSegmentLinkSpec(parsed).subAbility().trimmed();
-                }
-                if (gatedOnImprinted && spent) {
-                    break;
-                }
-            }
-            if (spliced.isEmpty()) {
-                spliced.append(rules::LinkBuilder::db("Nothing").build());
-            }
-            spliceAt(linkIndex, spliced, nullptr, 0);
-            --linkIndex; // the loop's ++ lands on the first spliced link
-            continue;
+        return false;
+    }
+
+    std::optional<QString> planGenericChoiceLink(int linkIndex, const rules::ScriptAbility &link)
+    {
+        // A GenericChoice that follows a PeekAndReveal was left in the chain. The reveal has
+        // run (the segment paused before this link), so each chooser is asked now, one after another, and the
+        // branches they pick replace the link. The choice's own gate was read above on the live board.
+        if (!steps.isEmpty()) {
+            return QStringLiteral("this choice follows a reveal the server can't stop at; resolve it by hand");
         }
+        const rules::ScriptAbility choice = link;
+        const QString whoChooses = rules::ResolveSegmentLinkSpec(choice).defined().trimmed();
+        const QList<Server_Player *> choosers =
+            whoChooses.isEmpty() ? QList<Server_Player *>{caster} : definedPlayers(whoChooses);
+        if (!definedRefusal.isEmpty()) {
+            return definedRefusal;
+        }
+        const bool tempRemember = rules::ResolveSegmentLinkSpec(choice).hasTempRemember();
+        const QStringList choiceNames = rules::ResolveSegmentLinkSpec(choice).choices().split(',', Qt::SkipEmptyParts);
+        // A card the choice is gated on (ConditionDefined$ Imprinted) is spent once a picked branch clears or moves
+        // it; the choosers after that one have nothing left to decide.
+        const bool gatedOnImprinted =
+            rules::ResolveSegmentLinkSpec(linkGates.at(linkIndex)).conditionDefined().trimmed() ==
+            QLatin1String("Imprinted");
+        QList<rules::ScriptAbility> spliced;
+        for (Server_Player *chooser : choosers) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickMode;
+            spec.responderId = chooser->getPlayerId();
+            spec.text = rules::ResolveSegmentLinkSpec(choice).choicePrompt(
+                QStringLiteral("Choose one for %1").arg(nameOf(card)));
+            for (const QString &name : choiceNames) {
+                const QString key = name.trimmed();
+                const rules::ScriptAbility option = rules::ScriptAbility::parse(face.svars.value(key));
+                spec.options.append({key, rules::ResolveSegmentLinkSpec(option).spellDescription(key)});
+            }
+            spec.min = 1;
+            spec.max = 1;
+            QStringList keys;
+            if (spec.options.isEmpty() || !ask(spec, keys)) {
+                return spec.options.isEmpty()
+                           ? QStringLiteral("this effect's choices can't be read; resolve it by hand")
+                           : prompts.refusal;
+            }
+            // Noted when the segment commits, so a later chooser's open question faces no dilemma yet
+            seg.deferredNotes.append({[g = game, chooserId = chooser->getPlayerId()](GameEventStorage &) {
+                                          g->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooserId);
+                                      },
+                                      /*keepOnFizzle=*/false});
+            bool spent = false;
+            int links = 0;
+            for (QString key = keys.value(0); !key.isEmpty(); ++links) {
+                const rules::ScriptAbility parsed = rules::ScriptAbility::parse(face.svars.value(key));
+                if (!parsed.isValid() || links >= 8) {
+                    return QStringLiteral("this effect's choices can't be read; resolve it by hand");
+                }
+                spent = spent ||
+                        rules::ResolveSegmentLinkSpec(parsed).clearImprinted().trimmed() == QLatin1String("True") ||
+                        (parsed.api == QLatin1String("ChangeZone") &&
+                         rules::ResolveSegmentLinkSpec(parsed).defined().trimmed() == QLatin1String("Imprinted"));
+                rules::ScriptAbility bound =
+                    rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
+                if (tempRemember && links == 0 && rules::ResolveSegmentLinkSpec(bound).hasCardsNotedFor()) {
+                    // Stale notes: the chooser's pick replaces what they chose before, so a note an earlier cast
+                    // left under another branch's name does not count again (Seize the Spotlight never clears).
+                    QStringList others;
+                    for (const QString &other : choiceNames) {
+                        const rules::ScriptAbility sibling =
+                            rules::ScriptAbility::parse(face.svars.value(other.trimmed()));
+                        const QString siblingName = rules::ResolveSegmentLinkSpec(sibling).cardsNotedFor().trimmed();
+                        if (!siblingName.isEmpty() &&
+                            siblingName != rules::ResolveSegmentLinkSpec(bound).cardsNotedFor().trimmed()) {
+                            others << siblingName;
+                        }
+                    }
+                    if (!others.isEmpty()) {
+                        bound.params.append({QStringLiteral("__DropNotedFor"), others.join(QLatin1Char(','))});
+                    }
+                }
+                spliced.append(bound);
+                key = rules::ResolveSegmentLinkSpec(parsed).subAbility().trimmed();
+            }
+            if (gatedOnImprinted && spent) {
+                break;
+            }
+        }
+        if (spliced.isEmpty()) {
+            spliced.append(rules::NothingLink{}.toAbility());
+        }
+        spliceAt(linkIndex, spliced, nullptr, 0);
+        return std::nullopt;
+    }
+
+    void buildSharedGuard(int linkIndex, const rules::ScriptAbility &link, LinkGuardState &gs)
+    {
         // One reading of the guard serves the guarded link and a tail that only moves the cards it remembered: a
         // skipped guard moves nothing, so the tail (planned from the same remembered cards) must not run either
-        guardedeffect::Reader sharedGuard;
-        guardedeffect::VerdictCell sharedMeasured; // the guarded link's own reading; empty for a tail
-        if (guardCheckSvar || guardGate) {
+        if (gs.guardCheckSvar || gs.guardGate) {
             const guardedeffect::Reader checkReader =
-                armGuard         ? armGuard
-                : guardCheckSvar ? guardedeffect::checkSvarReader(link, handlerContext,
-                                                                  followsRememberedStep ? rememberBound : nullptr)
-                                 : guardedeffect::Reader();
+                gs.armGuard         ? gs.armGuard
+                : gs.guardCheckSvar ? guardedeffect::checkSvarReader(link, handlerContext,
+                                                                     gs.followsRememberedStep ? rememberBound : nullptr)
+                                    : guardedeffect::Reader();
             const guardedeffect::Reader gateReaderNow =
-                guardGate ? guardedeffect::gateReader(linkGates, linkIndex, handlerContext) : guardedeffect::Reader();
+                gs.guardGate ? guardedeffect::gateReader(linkGates, linkIndex, handlerContext)
+                             : guardedeffect::Reader();
             // Read once, at the link's first step: that step can change what the condition counts. An unreadable
             // condition is reported by that step only.
             const auto measured = std::make_shared<std::optional<guardedeffect::Verdict>>();
-            sharedMeasured = measured;
-            sharedGuard = [checkReader, gateReaderNow, measured](GameEventStorage &ges) {
+            gs.sharedMeasured = measured;
+            gs.sharedGuard = [checkReader, gateReaderNow, measured](GameEventStorage &ges) {
                 if (*measured) {
                     return **measured == guardedeffect::Verdict::Run ? guardedeffect::Verdict::Run
                                                                      : guardedeffect::Verdict::Skip;
@@ -2510,38 +2777,28 @@ QString runResolveSegment(SegmentContext &seg,
                 *measured = verdict;
                 return verdict;
             };
-            guardsByLink.insert(linkIndex, sharedGuard);
+            guardsByLink.insert(linkIndex, gs.sharedGuard);
         } else {
             // An intervening guarded link must not hide the guard whose remembered cards this link moves.
             for (auto it = guardsByLink.constEnd(); it != guardsByLink.constBegin();) {
                 --it;
                 if (it.key() < linkIndex && guardedeffect::rememberedTailOf(supportedLinks, it.key(), linkIndex)) {
-                    sharedGuard = it.value();
-                    guardCheckSvar = true;
+                    gs.sharedGuard = it.value();
+                    gs.guardCheckSvar = true;
                     break;
                 }
             }
         }
-        if ((tokenImprintPending || !remembered.pendingImprintGroups.isEmpty()) && readsImprinted(link)) {
-            // The tokens an earlier Token link imprints exist only once its CreateTokens step runs,
-            // and this link is planned before that. The pause above is where they become readable; without one (an
-            // ImmediateTrigger offer, a RepeatEach pass, a chain with a Branch) the reader would silently find none
-            // of them, so the resolve stays manual instead.
-            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
-                                   QStringLiteral("a later link reads the tokens an earlier link imprints"),
-                                   QStringLiteral("resolve"));
-            return QStringLiteral("this effect reads the tokens an earlier effect imprints, before they are made; "
-                                  "resolve it by hand");
-        }
-        if (link.isSpellSelfExile()) {
-            if (card->isOfferedTrigger()) {
-                return QStringLiteral(
-                    "exiling an ability's source is not resolved by the server yet; resolve it by hand");
-            }
-            exileCounters = rules::ZoneMoveSpec::parse(link);
-            spellSelfExile = true; // applied where the spell leaves the stack
-            continue;
-        }
+    }
+
+    bool tryPlanBlockedPickAsUnprompted(int linkIndex,
+                                        const rules::ScriptAbility &link,
+                                        const QString &api,
+                                        const QString &defined,
+                                        bool targeted,
+                                        const LinkGuardState &gs,
+                                        LinkOutcome &out)
+    {
         // Inside a RepeatEach pass only a change to the pass player's own cards blocks the pick: the earlier
         // passes act on other players, so their changes don't make this pass's pick stale.
         const auto passHere = repeatPass.constFind(linkIndex);
@@ -2586,7 +2843,8 @@ QString runResolveSegment(SegmentContext &seg,
                 (!discardLink && (!sourcePermanent || !sourcePermanent->getZone() ||
                                   sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
                                   sourcePermanent->getZone()->getPlayer() != caster))) {
-                return dependsOn;
+                out = LinkOutcome::refuse(dependsOn);
+                return true;
             }
             QList<int> pickPlayers;
             if (discardLink) {
@@ -2594,18 +2852,21 @@ QString runResolveSegment(SegmentContext &seg,
                     pickPlayers.append(p->getPlayerId());
                 }
                 if (pickPlayers.isEmpty()) {
-                    return dependsOn;
+                    out = LinkOutcome::refuse(dependsOn);
+                    return true;
                 }
             } else {
                 pickPlayers.append(caster->getPlayerId());
                 // The same refusals a planned sacrifice gives, judged on the board as planning sees it.
                 if (leaving.contains(sourcePermanent) || plannedDamage.contains(sourcePermanent)) {
-                    return QStringLiteral("%1 would leave the battlefield twice; resolve it by hand")
-                        .arg(nameOf(sourcePermanent));
+                    out = LinkOutcome::refuse(QStringLiteral("%1 would leave the battlefield twice; resolve it by hand")
+                                                  .arg(nameOf(sourcePermanent)));
+                    return true;
                 }
                 Server_Player *sourceOwner = nullptr;
                 if (const QString reason = findOwner(game, sourcePermanent, caster, sourceOwner); !reason.isEmpty()) {
-                    return reason;
+                    out = LinkOutcome::refuse(reason);
+                    return true;
                 }
                 effectsupport::AutomatedMoveOptions moveOptions;
                 moveOptions.sacrifice = true;
@@ -2613,17 +2874,21 @@ QString runResolveSegment(SegmentContext &seg,
                     library, players, sourcePermanent, caster, sourceOwner, QStringLiteral("Battlefield"),
                     QStringLiteral("Graveyard"), moveOptions);
                 if (!move.refusal.isEmpty()) {
-                    return move.refusal;
+                    out = LinkOutcome::refuse(move.refusal);
+                    return true;
                 }
                 if (move.verdict.blocker || move.verdict.redirector) {
-                    return QStringLiteral("%1 changes where cards go; resolve it by hand")
-                        .arg(nameOf(move.verdict.blocker ? move.verdict.blocker : move.verdict.redirector));
+                    out = LinkOutcome::refuse(
+                        QStringLiteral("%1 changes where cards go; resolve it by hand")
+                            .arg(nameOf(move.verdict.blocker ? move.verdict.blocker : move.verdict.redirector)));
+                    return true;
                 }
-                if (guardCheckSvar || guardGate) {
+                if (gs.guardCheckSvar || gs.guardGate) {
                     // The sacrifice runs only if its condition reads true when the step is reached, so a later link
                     // can't be planned as if the permanent had left.
                     if (linkIndex + 1 < int(supportedLinks.size())) {
-                        return dependsOn;
+                        out = LinkOutcome::refuse(dependsOn);
+                        return true;
                     }
                 } else {
                     leaving.insert(sourcePermanent);
@@ -2674,11 +2939,11 @@ QString runResolveSegment(SegmentContext &seg,
                 pickPlayers, pickAmount, sourcePermanent ? sourcePermanent->getId() : -1,
                 sourcePermanent ? sourcePermanent->getZoneChanges() : 0, nameOf(card), caster->getPlayerId(),
                 leaveRunner);
-            if (guardCheckSvar || guardGate) {
+            if (gs.guardCheckSvar || gs.guardGate) {
                 // The late pick carries the link's condition, read when its step is reached (flushGuard).
                 pendingGuard.from = int(steps.size());
                 pendingGuard.label = QStringLiteral("the %1 step").arg(api);
-                pendingGuard.reader = sharedGuard;
+                pendingGuard.reader = gs.sharedGuard;
             }
             steps.append(late);
             if (discardLink && !randomLink) {
@@ -2702,14 +2967,25 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
             ++supportedEffects;
-            continue;
+            out = LinkOutcome::skip();
+            return true;
         }
-        const bool prevHandChangedByOther = handChangedByOther;
-        const QString prevHandChangedBy = handChangedBy;
-        const QString prevBoardChangedBy = boardChangedBy;
-        const bool prevBoardChangedByOther = boardChangedByOther;
-        const ChangedPlayers prevHandChangedPlayers = handChangedPlayers;
-        const ChangedPlayers prevBoardChangedPlayers = boardChangedPlayers;
+        return false;
+    }
+
+    void recordLinkBoardChanges(const rules::ScriptAbility &link,
+                                const QString &api,
+                                const QString &defined,
+                                const rules::EffectCheck *registeredCheck,
+                                const LinkGuardState &gs,
+                                SavedBoardChangeState &prev)
+    {
+        prev.handChangedByOther = handChangedByOther;
+        prev.handChangedBy = handChangedBy;
+        prev.boardChangedBy = boardChangedBy;
+        prev.boardChangedByOther = boardChangedByOther;
+        prev.handChangedPlayers = handChangedPlayers;
+        prev.boardChangedPlayers = boardChangedPlayers;
         // Only notes whose cards change, so it never refuses the link: `Defined$` may name a card ("sacrifice this")
         // or a player an earlier answer still has to give. Empty when it can't tell, which covers everyone. Only a
         // RepeatEach pass reads the set, and a card target is not looked up as a player (that records a gap).
@@ -2752,7 +3028,7 @@ QString runResolveSegment(SegmentContext &seg,
             api == QLatin1String("DestroyAll") || api == QLatin1String("Token") || api == QLatin1String("DealDamage") ||
             api == QLatin1String("DamageAll") || api == QLatin1String("Sacrifice") ||
             (registeredCheck && registeredCheck->changesBoard)) {
-            if (!rules::linkfacts::basicLandsMoved(link).isEmpty() && !guardCheckSvar && !guardGate) {
+            if (!rules::linkfacts::basicLandsMoved(link).isEmpty() && !gs.guardCheckSvar && !gs.guardGate) {
                 landMoves.append(link); // Judged against the Sacrifice that follows, not a board change
             } else {
                 if (api == QLatin1String("Sacrifice")) {
@@ -2768,51 +3044,59 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
         }
-        const auto restoreChangedIfNoStep = [&]() {
-            if (int(steps.size()) == stepsBeforeLink && redirectedSteps.isEmpty()) {
-                handChangedByOther = prevHandChangedByOther;
-                handChangedBy = prevHandChangedBy;
-                boardChangedBy = prevBoardChangedBy;
-                boardChangedByOther = prevBoardChangedByOther;
-                handChangedPlayers = prevHandChangedPlayers;
-                boardChangedPlayers = prevBoardChangedPlayers;
-            }
-        };
-        // A token-fight loop plans its passes in order but executes all its Token steps first, then one enter commit,
-        // then all its Fight steps, then the lethal-token aftermath (see deferTokenFightGroups above). Collect the
-        // token groups of a Token link and hold a Fight link's steps until the group ends.
-        const auto deferTokenFightLinkSteps = [&]() {
-            const auto deferredPass = repeatPass.constFind(linkIndex);
-            if (deferTokenFightGroups.isEmpty() || deferredPass == repeatPass.constEnd() ||
-                !deferTokenFightGroups.contains(deferredPass->first) || int(steps.size()) <= stepsBeforeLink) {
-                return;
-            }
-            const int group = deferredPass->first;
-            if (api == QLatin1String("Fight")) {
-                for (int i = stepsBeforeLink; i < int(steps.size()); ++i) {
-                    deferredTokenFightSteps[group].append(steps.at(i));
-                }
-                steps.resize(stepsBeforeLink);
-            } else if (api == QLatin1String("Token")) {
-                for (int i = stepsBeforeLink; i < int(steps.size()); ++i) {
-                    if (steps.at(i).op == stepkind::CreateTokens && steps.at(i).tokenGroup >= 0) {
-                        deferredTokenFightTokenGroups[group].append(steps.at(i).tokenGroup);
-                    }
-                }
-            }
-        };
-        // Registered families (effect_handler.h) first; the built-in effects below are the fallback.
-        const EffectHandler *handler = EffectHandlerRegistry::instance().find(api);
-        if (handler && !handler->handles(link)) {
-            handler = nullptr; // the family covers only part of this API; the built-in effect resolves the rest
+    }
+
+    void restoreChangedIfNoStep(int stepsBeforeLink, const SavedBoardChangeState &prev)
+    {
+        if (int(steps.size()) == stepsBeforeLink && redirectedSteps.isEmpty()) {
+            handChangedByOther = prev.handChangedByOther;
+            handChangedBy = prev.handChangedBy;
+            boardChangedBy = prev.boardChangedBy;
+            boardChangedByOther = prev.boardChangedByOther;
+            handChangedPlayers = prev.handChangedPlayers;
+            boardChangedPlayers = prev.boardChangedPlayers;
         }
-        if (!handler && (guardCheckSvar || guardGate)) {
+    }
+
+    void deferTokenFightLinkSteps(int linkIndex, const QString &api, int stepsBeforeLink)
+    {
+        const auto deferredPass = repeatPass.constFind(linkIndex);
+        if (deferTokenFightGroups.isEmpty() || deferredPass == repeatPass.constEnd() ||
+            !deferTokenFightGroups.contains(deferredPass->first) || int(steps.size()) <= stepsBeforeLink) {
+            return;
+        }
+        const int group = deferredPass->first;
+        if (api == QLatin1String("Fight")) {
+            for (int i = stepsBeforeLink; i < int(steps.size()); ++i) {
+                deferredTokenFightSteps[group].append(steps.at(i));
+            }
+            steps.resize(stepsBeforeLink);
+        } else if (api == QLatin1String("Token")) {
+            for (int i = stepsBeforeLink; i < int(steps.size()); ++i) {
+                if (steps.at(i).op == stepkind::CreateTokens && steps.at(i).tokenGroup >= 0) {
+                    deferredTokenFightTokenGroups[group].append(steps.at(i).tokenGroup);
+                }
+            }
+        }
+    }
+
+    bool tryPlanRegisteredHandler(int linkIndex,
+                                  const rules::ScriptAbility &link,
+                                  const QString &api,
+                                  bool targeted,
+                                  bool countsTargetedPlayers,
+                                  int stepsBeforeLink,
+                                  LinkGuardState &gs,
+                                  const EffectHandler *handler,
+                                  LinkOutcome &out)
+    {
+        if (!handler && (gs.guardCheckSvar || gs.guardGate)) {
             // A built-in step is planned as if it will run and carries the guard (checked when it is reached).
             pendingGuard.from = int(steps.size());
             pendingGuard.label = QStringLiteral("the %1 step").arg(api);
-            pendingGuard.reader = sharedGuard;
-            if (!armGuard && guardedeffect::remembersCards(link)) {
-                rememberBound = sharedMeasured; // The link's steps run exactly when this reads Run
+            pendingGuard.reader = gs.sharedGuard;
+            if (!gs.armGuard && guardedeffect::remembersCards(link)) {
+                rememberBound = gs.sharedMeasured; // The link's steps run exactly when this reads Run
             }
             int sign = 1;
             const QString amountKey = guardedeffect::lateAmountKey(api, sign);
@@ -2825,22 +3109,24 @@ QString runResolveSegment(SegmentContext &seg,
                 const bool lateOk = api == QLatin1String("Draw") || api == QLatin1String("GainLife") ||
                                     api == QLatin1String("LoseLife") || api == QLatin1String("Mill");
                 if (!lateOk) {
-                    return QStringLiteral("%1 counts something an earlier effect changes (amount:after-%2); resolve "
-                                          "it by hand")
-                        .arg(api, api.toLower());
+                    out = LinkOutcome::refuse(
+                        QStringLiteral("%1 counts something an earlier effect changes (amount:after-%2); resolve "
+                                       "it by hand")
+                            .arg(api, api.toLower()));
+                    return true;
                 }
                 pendingGuard.late = guardedeffect::amountReader(
                     link, amountKey, amountKey == QLatin1String("NumCards") ? QStringLiteral("1") : QString(), sign,
                     handlerContext);
             }
         }
-        const bool countsTargetedPlayers =
-            handlerContext.svars && rules::tokenCountsTargetedPlayers(link, *handlerContext.svars);
         if (targeted && allTargets.size() > 1 && !countsTargetedPlayers &&
             !(handler ? handler->multipleTargets() : isMultiTargetBuiltin(api))) {
-            return QStringLiteral("%1 takes one target here, but this spell has %2 arrows; resolve it by hand")
-                .arg(api)
-                .arg(allTargets.size());
+            out = LinkOutcome::refuse(
+                QStringLiteral("%1 takes one target here, but this spell has %2 arrows; resolve it by hand")
+                    .arg(api)
+                    .arg(allTargets.size()));
+            return true;
         }
         handlerContext.targeted = targeted;
         if (handler) {
@@ -2856,7 +3142,8 @@ QString runResolveSegment(SegmentContext &seg,
             handlerContext.libraryChangedBefore = libraryMovedAlready;
             handlerContext.libraryTouchedLater = false;
             handlerContext.linkFollows = linkIndex + 1 < supportedLinks.size();
-            handlerContext.canPauseAfter = allowPause && !guardCheckSvar && !guardGate && seg.repeatPass.isEmpty();
+            handlerContext.canPauseAfter =
+                allowPause && !gs.guardCheckSvar && !gs.guardGate && seg.repeatPass.isEmpty();
             for (int earlier = 0; earlier < linkIndex && earlier < supportedLinks.size(); ++earlier) {
                 handlerContext.libraryChangedBefore =
                     handlerContext.libraryChangedBefore || linkTouchesLibrary(supportedLinks.at(earlier));
@@ -2869,7 +3156,7 @@ QString runResolveSegment(SegmentContext &seg,
             bool askedAnyway = false;
             QString planReason;
             const QSet<const Server_Card *> movedBeforeArm = remembered.movedFromLibrary;
-            if (expectedToFail && guardCheckSvar) {
+            if (gs.expectedToFail && gs.guardCheckSvar) {
                 // The step is expected to be skipped: plan with a copy whose questions are only noted, so nothing is
                 // asked, queued or halted. The shared context keeps its normal callbacks for later links.
                 EffectPlanContext quiet = handlerContext;
@@ -2885,32 +3172,33 @@ QString runResolveSegment(SegmentContext &seg,
                                                         : decltype(handlerContext.remembered->movedFromLibrary)();
                 planReason = handler->plan(link, quiet, plan);
                 // An arm's own additions are collected and restored below, once armMovedFromLibrary has them.
-                if (handlerContext.remembered && !armGuard) {
+                if (handlerContext.remembered && !gs.armGuard) {
                     handlerContext.remembered->movedFromLibrary = movedFromLibraryBefore;
                 }
             } else {
                 planReason = handler->plan(link, handlerContext, plan);
             }
-            if (armGuard) {
+            if (gs.armGuard) {
                 QSet<const Server_Card *> added = remembered.movedFromLibrary;
                 added.subtract(movedBeforeArm);
                 remembered.movedFromLibrary = movedBeforeArm;
                 armMovedFromLibrary.unite(added);
             }
-            if (expectedToFail && guardCheckSvar && (askedAnyway || !planReason.isEmpty())) {
+            if (gs.expectedToFail && gs.guardCheckSvar && (askedAnyway || !planReason.isEmpty())) {
                 // Guard it with nothing inside: if the condition unexpectedly holds, the step is reported as
                 // "do it by hand" and never skipped silently.
                 plan = EffectPlan();
                 plan.counts = true;
                 guardedeffect::Reader emptyGuard =
-                    [reader = armGuard ? armGuard
-                                       : guardedeffect::checkSvarReader(
-                                             link, handlerContext, followsRememberedStep ? rememberBound : nullptr)](
+                    [reader = gs.armGuard
+                                  ? gs.armGuard
+                                  : guardedeffect::checkSvarReader(link, handlerContext,
+                                                                   gs.followsRememberedStep ? rememberBound : nullptr)](
                         GameEventStorage &ges) {
                         return reader(ges) == guardedeffect::Verdict::Skip ? guardedeffect::Verdict::Skip
                                                                            : guardedeffect::Verdict::Unreadable;
                     };
-                if (!armGuard && guardedeffect::remembersCards(link)) {
+                if (!gs.armGuard && guardedeffect::remembersCards(link)) {
                     rememberBound = std::make_shared<std::optional<guardedeffect::Verdict>>();
                     emptyGuard = guardedeffect::noting(std::move(emptyGuard), rememberBound);
                 }
@@ -2923,45 +3211,50 @@ QString runResolveSegment(SegmentContext &seg,
                     steps.append(step);
                 }
                 ++supportedEffects;
-                continue;
+                out = LinkOutcome::skip();
+                return true;
             }
             if (!planReason.isEmpty()) {
-                return planReason;
+                out = LinkOutcome::refuse(planReason);
+                return true;
             }
-            if (plan.continuation && (!allowPause || guardCheckSvar || guardGate || !seg.repeatPass.isEmpty())) {
+            if (plan.continuation && (!allowPause || gs.guardCheckSvar || gs.guardGate || !seg.repeatPass.isEmpty())) {
                 gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, api,
                                        plan.continuationRefusal, QStringLiteral("resolve"));
-                return plan.continuationRefusal;
+                out = LinkOutcome::refuse(plan.continuationRefusal);
+                return true;
             }
             if (prompts.truncated) {
-                break;
+                out = LinkOutcome::stop();
+                return true;
             }
             if (halted) {
-                return prompts.refusal; // the handler asked a question; empty when cursor->needed holds it
+                out = LinkOutcome::refuse(prompts.refusal);
+                return true; // the handler asked a question; empty when cursor->needed holds it
             }
             // The chosen card this link really moves onto the battlefield (not a declined or guarded one):
             // note it, so a later gate on it and a later sweep of the library read it as gone. The move itself is
             // undone with the resolve by its own effect.
-            if (rules::isRecordedChosenMove(link) && !plan.effects.isEmpty() && !guardCheckSvar && !guardGate &&
+            if (rules::isRecordedChosenMove(link) && !plan.effects.isEmpty() && !gs.guardCheckSvar && !gs.guardGate &&
                 remembered.chosenProduced) {
                 for (const Server_Card *moved : std::as_const(remembered.chosen)) {
                     remembered.movedFromLibrary.insert(moved);
                 }
             }
-            if (api == QLatin1String("Effect") && !guardCheckSvar && !guardGate && handlerContext.svars &&
+            if (api == QLatin1String("Effect") && !gs.guardCheckSvar && !gs.guardGate && handlerContext.svars &&
                 rules::effectStopsAllPrevention(link, *handlerContext.svars)) {
                 planPreventionStopped = true;
             }
-            if (plan.effects.isEmpty() && !plan.steps.isEmpty() && (guardCheckSvar || guardGate) && !armGuard &&
-                sharedMeasured && guardedeffect::remembersCards(link)) {
+            if (plan.effects.isEmpty() && !plan.steps.isEmpty() && (gs.guardCheckSvar || gs.guardGate) &&
+                !gs.armGuard && gs.sharedMeasured && guardedeffect::remembersCards(link)) {
                 // A handler that plans only steps (a plain counter) binds like a built-in step does.
-                rememberBound = sharedMeasured;
+                rememberBound = gs.sharedMeasured;
             }
-            if (!plan.effects.isEmpty() && (guardCheckSvar || guardGate)) {
+            if (!plan.effects.isEmpty() && (gs.guardCheckSvar || gs.guardGate)) {
                 const QString what = QStringLiteral("the %1 step").arg(api);
                 // A remembering step notes whether it ran, for the reflexive trigger bound to it.
                 guardedeffect::VerdictCell cell;
-                if (!armGuard && guardedeffect::remembersCards(link)) {
+                if (!gs.armGuard && guardedeffect::remembersCards(link)) {
                     cell = std::make_shared<std::optional<guardedeffect::Verdict>>();
                     plan.effects.append(std::make_shared<guardedeffect::RanMarker>(cell));
                     rememberBound = cell;
@@ -2969,13 +3262,14 @@ QString runResolveSegment(SegmentContext &seg,
                 const auto noted = [&cell](guardedeffect::Reader reader) {
                     return cell ? guardedeffect::noting(std::move(reader), cell) : reader;
                 };
-                plan.effects = {std::make_shared<GuardedEffect>(noted(sharedGuard), plan.effects, caster->getPlayerId(),
-                                                                nameOf(card), what, game)};
-            } else if (boundStep || (rememberBound && guardedeffect::reflexiveRememberedGate(link, &face.svars))) {
+                plan.effects = {std::make_shared<GuardedEffect>(noted(gs.sharedGuard), plan.effects,
+                                                                caster->getPlayerId(), nameOf(card), what, game)};
+            } else if (gs.boundStep || (rememberBound && guardedeffect::reflexiveRememberedGate(link, &face.svars))) {
                 // Planned as if the guarded step ran (its memory is the planned one), put on the stack
                 // only if it did; when it was skipped the memory is empty and the condition fails, so this is skipped.
                 if (!remembered.produced) {
-                    return linkgate::dependsOnEarlier();
+                    out = LinkOutcome::refuse(linkgate::dependsOnEarlier());
+                    return true;
                 }
                 if (!plan.effects.isEmpty()) {
                     plan.effects = {std::make_shared<GuardedEffect>(guardedeffect::boundReader(rememberBound),
@@ -2991,9 +3285,10 @@ QString runResolveSegment(SegmentContext &seg,
             if (!plan.steps.isEmpty()) {
                 // The steps a handler plans carry the link's guard and late amount, like a built-in step.
                 guardedeffect::Reader stepGuard;
-                if (guardCheckSvar || guardGate) {
-                    stepGuard = sharedGuard;
-                } else if (boundStep || (rememberBound && guardedeffect::reflexiveRememberedGate(link, &face.svars))) {
+                if (gs.guardCheckSvar || gs.guardGate) {
+                    stepGuard = gs.sharedGuard;
+                } else if (gs.boundStep ||
+                           (rememberBound && guardedeffect::reflexiveRememberedGate(link, &face.svars))) {
                     stepGuard = guardedeffect::boundReader(rememberBound);
                 }
                 guardedeffect::AmountReader stepLate;
@@ -3031,7 +3326,8 @@ QString runResolveSegment(SegmentContext &seg,
                 spellPlaced = true;
             }
             if (plan.endsChain) {
-                break;
+                out = LinkOutcome::stop();
+                return true;
             }
             if (plan.continuation) {
                 // The handler's second half becomes the next link; the loop pauses before it. `link` is not read
@@ -3049,11 +3345,25 @@ QString runResolveSegment(SegmentContext &seg,
                 seg.linkGates.insert(at, next);
                 seg.skippedTargetedBefore.insert(at, skippedBefore);
             }
-            deferTokenFightLinkSteps();
-            continue;
+            deferTokenFightLinkSteps(linkIndex, api, stepsBeforeLink);
+            out = LinkOutcome::skip();
+            return true;
         }
+        return false;
+    }
+
+    void planFallbackArm(int linkIndex,
+                         const rules::ScriptAbility &link,
+                         const QString &api,
+                         const QString &defined,
+                         bool targeted,
+                         bool countsTargetedPlayers,
+                         int stepsBeforeLink,
+                         const resolvearms::ArmHandler *arm,
+                         const SavedBoardChangeState &prev,
+                         LinkOutcome &out)
+    {
         // The plan arms, behind the registry: one lookup for what no registered handler covers.
-        const resolvearms::ArmHandler *arm = EffectHandlerRegistry::instance().findArm(api);
         const resolvearms::MillDeps millDeps{milledSoFar, handChangedBy, [&](const Server_Player *p) {
                                                  handChangedByOther = true;
                                                  handChangedPlayers.add({p->getPlayerId()});
@@ -3085,7 +3395,7 @@ QString runResolveSegment(SegmentContext &seg,
                                                      leaving,
                                                      planPreventionStopped,
                                                      [&]() { return halted; }};
-        const std::function<bool(int)> onlyMakesTokensFn = onlyMakesTokens;
+        const std::function<bool(int)> onlyMakesTokensFn = [this](int group) { return onlyMakesTokens(group); };
         resolvearms::TokenArmState tokenState{tokenBatcher, leaving, repeatPass, onlyMakesTokensFn,
                                               tokenImprintPending};
         resolvearms::ArmLink armLink{armContext,
@@ -3113,553 +3423,772 @@ QString runResolveSegment(SegmentContext &seg,
             const QString armReason = arm->plan(link, handlerContext, armPlan);
             handlerContext.arm = nullptr;
             if (armLink.returns) {
-                return armReason;
+                out = LinkOutcome::refuse(armReason);
+                return;
             }
             if (armLink.skipLink) {
-                continue;
+                out = LinkOutcome::skip();
+                return;
             }
             if (armPlan.counts) {
                 ++supportedEffects;
             }
             if (armPlan.endsChain) {
-                restoreChangedIfNoStep();
-                break;
+                restoreChangedIfNoStep(stepsBeforeLink, prev);
+                out = LinkOutcome::stop();
+                return;
             }
         } else if (targeted) {
-            return QStringLiteral("%1 with a target is not resolved by the server yet").arg(api);
+            out = LinkOutcome::refuse(QStringLiteral("%1 with a target is not resolved by the server yet").arg(api));
+            return;
         } else if (api != QLatin1String("Cleanup")) {
-            return QStringLiteral("%1 is not resolved by the server yet").arg(api);
+            out = LinkOutcome::refuse(QStringLiteral("%1 is not resolved by the server yet").arg(api));
+            return;
         }
-        restoreChangedIfNoStep();
-        deferTokenFightLinkSteps();
+        restoreChangedIfNoStep(stepsBeforeLink, prev);
+        deferTokenFightLinkSteps(linkIndex, api, stepsBeforeLink);
     }
-    flushDeferredTokens();
-    flushGuard(); // The last link's steps get their guard
-    const QList<int> pendingFightGroups = deferredTokenFightSteps.keys();
-    for (int group : pendingFightGroups) {
-        flushDeferredTokenFights(group);
-    }
-    flushArmCleanups();
-    // The Effect exiles itself after its static body ran; undo puts the Effect back.
-    if (seg.retireOfferedEffect && pausedAtLink < 0) {
-        Step retire{stepkind::Handler, {}, 0};
-        retire.effect = std::make_shared<RetireEffectEffect>(game, rules::effectIdOfOffer(card->getOfferedTrigger()));
-        steps.append(retire);
-        ++supportedEffects;
-    }
-    // A permanent whose other ability reads what this chain remembered keeps it. The write is the last planned
-    // step, so the cards are recorded where this resolve left them. Refused chains never get here (see
-    // noteRefusedRemember).
-    if (!seg.planOnly && pausedAtLink < 0 && !syntheticInitiativeOffer && sourcePermanent &&
-        sourcePermanent->getZone() && sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
-        !conditionLapsed && !fizzled && !choiceResolvedToNoOp) {
-        const rules::MemoryUse use = rules::memoryUseOf(face);
-        // A `Static$ True` TurnBegin chain of Cleanup links forgets what the permanent kept (the parser lets it
-        // through only when the face reads stored memory, see clearsStoredMemory).
-        bool forgetsStoredMemory = false;
-        const int offeredLine = card->isOfferedTrigger() && !card->isOfferedAbility() ? card->getOfferedTrigger() : -1;
-        const bool printedTurnBeginLine = offeredLine >= 0 && offeredLine < face.triggers.size() &&
-                                          face.triggers[offeredLine].api == QLatin1String("TurnBegin");
-        if (use.persistsRemembered && remembered.cleared && !remembered.produced && printedTurnBeginLine &&
-            firstLink.api == QLatin1String("Cleanup")) {
-            forgetsStoredMemory = true;
+
+    LinkOutcome planLink(int linkIndex)
+    {
+        if (!armMovedFromLibrary.isEmpty() && !branchTags.contains(linkIndex)) {
+            remembered.movedFromLibrary.unite(armMovedFromLibrary);
+            armMovedFromLibrary.clear();
         }
-        if (use.persistsRemembered && (forgetsStoredMemory || rules::chainRemembers(face, firstLink))) {
-            if (sourcePermanent->isRememberedMissed() || use.writerUnsupported) {
-                // already unknown for good: nothing to write, and forgetting it again changes nothing
-                if (forgetsStoredMemory) {
-                    ++supportedEffects;
+        if (const std::optional<QString> refusal = updatePassSubjectFrame(linkIndex)) {
+            return LinkOutcome::refuse(*refusal);
+        }
+        if (gatedOffGroup >= 0 && repeatPass.value(linkIndex, {-1, -1}).first == gatedOffGroup) {
+            ++supportedEffects; // The loop's condition failed, so no pass does anything
+            return LinkOutcome::skip();
+        }
+        if (const std::optional<QString> refusal = checkHandSweepAfterAddedCard(linkIndex)) {
+            return LinkOutcome::refuse(*refusal);
+        }
+        LinkOutcome out;
+        if (tryPlanLateLink(linkIndex, out)) {
+            return out;
+        }
+        const int currentPassGroup = repeatPass.contains(linkIndex) ? repeatPass.value(linkIndex).first : -1;
+        if (tokenBatcher.group() >= 0 && tokenBatcher.group() != currentPassGroup) {
+            flushDeferredTokens();
+        }
+        flushGuard();
+        if (!deferTokenFightGroups.isEmpty()) {
+            QList<int> finishedGroups;
+            for (auto it = deferredTokenFightSteps.cbegin(); it != deferredTokenFightSteps.cend(); ++it) {
+                if (it.key() != currentPassGroup) {
+                    finishedGroups.append(it.key());
                 }
-            } else {
-                const auto addStep = [&steps](const std::shared_ptr<PlannedEffect> &effect) {
-                    Step step{stepkind::Handler, {}, 0};
-                    step.effect = effect;
-                    steps.append(step);
-                };
-                if (remembered.cleared) {
-                    addStep(effecthandlers::makeRememberEffect(sourcePermanent, {}, {},
-                                                               effecthandlers::RememberMode::Clear));
+            }
+            for (int group : finishedGroups) {
+                flushDeferredTokenFights(group);
+            }
+        }
+        linkStarts.append(int(steps.size()));
+        updateBranchArmState(linkIndex);
+        if (fizzled) {
+            return LinkOutcome::stop(); // every target was illegal: the spell does nothing
+        }
+        if (!definedRefusal.isEmpty()) {
+            return LinkOutcome::refuse(definedRefusal);
+        }
+        const rules::ScriptAbility &link = supportedLinks.at(linkIndex);
+        const QString api = link.api;
+        lastPlannedApi = api;
+        if (repeatPass.contains(linkIndex)) {
+            if (const QString refusal =
+                    checkRepeatPassSingleObjectParams(game, card, link, remembered, sourcePermanent);
+                !refusal.isEmpty()) {
+                return LinkOutcome::refuse(refusal);
+            }
+        }
+        const int stepsBeforeLink = int(steps.size());
+        if (!steps.isEmpty()) {
+            for (const Step &s : steps) {
+                if (s.op != stepkind::Draw) {
+                    nonDrawStepPlanned = true;
+                }
+                if (s.op != stepkind::Life) {
+                    nonLifeStepPlanned = true;
+                }
+                if (nonDrawStepPlanned && nonLifeStepPlanned) {
+                    break;
+                }
+            }
+        }
+        const bool isNoOpLink = api == QLatin1String("Nothing") || api == QLatin1String("DamageResolve") ||
+                                api == QLatin1String("Cleanup") || link.isSpellSelfExile();
+        measureRememberedMoved(linkIndex, link);
+        QString branchArmWrittenBy;
+        if (const std::optional<QString> refusal =
+                findBranchArmWriter(linkIndex, link, api, isNoOpLink, branchArmWrittenBy)) {
+            return LinkOutcome::refuse(*refusal);
+        }
+        if (tryPauseBeforeLink(linkIndex, link, api, isNoOpLink, branchArmWrittenBy, out)) {
+            return out;
+        }
+        if (linkShufflesLibrary(link)) {
+            libraryShuffled = true; // a later link reading a library is planned after this shuffle runs
+        }
+        bool skipTargetless = false;
+        resolveLinkTargets(linkIndex, link, api, skipTargetless);
+        if (skipTargetless) {
+            return LinkOutcome::skip();
+        }
+        const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
+        // Destroy and DealDamage with neither ValidTgts$ nor Defined$ act on the effect's own permanent (Defined$
+        // Self); every other effect still reads a missing Defined$ as You.
+        QString defined = rules::ResolveSegmentLinkSpec(link)
+                              .defined((api == QLatin1String("Destroy") || api == QLatin1String("DealDamage"))
+                                           ? QStringLiteral("Self")
+                                           : QStringLiteral("You"))
+                              .trimmed();
+        if (defined == QLatin1String("ParentTarget") && rules::playerDefinedApis().contains(api)) {
+            defined = QStringLiteral("Targeted"); // The lone targeting parent is the chain's target
+        }
+        const bool targeted = rules::ResolveSegmentLinkSpec(link).hasValidTgts();
+        if (api == QLatin1String("Nothing")) {
+            choiceResolvedToNoOp = true;
+            return LinkOutcome::skip(); // an explicit no-op link
+        }
+        if (api == QLatin1String("DamageResolve")) {
+            return LinkOutcome::skip(); // Damage was already dealt link by link inside this resolve
+        }
+        if (api == QLatin1String("Cleanup")) {
+            if (branchTags.contains(linkIndex)) {
+                // The other arm of a gated Branch still reads the cards this one would forget, so the clear
+                // waits until the arms are planned.
+                armCleanups.append(link);
+                return LinkOutcome::skip();
+            }
+            applyCleanup(link);
+            return LinkOutcome::skip();
+        }
+        if (api == QLatin1String("Bookkeeping")) {
+            if (const std::optional<QString> refusal = planBookkeepingLink(link)) {
+                return LinkOutcome::refuse(*refusal);
+            }
+            return LinkOutcome::skip();
+        }
+        LinkGuardState gs;
+        if (evaluateLinkGuards(linkIndex, link, api, gs, out)) {
+            return out;
+        }
+        if (askOptionalLateConfirmation(link, api, out)) {
+            return out;
+        }
+        if (api == QLatin1String("GenericChoice")) {
+            if (const std::optional<QString> refusal = planGenericChoiceLink(linkIndex, link)) {
+                return LinkOutcome::refuse(*refusal);
+            }
+            return LinkOutcome::redo(); // the loop's ++ lands on the first spliced link
+        }
+        buildSharedGuard(linkIndex, link, gs);
+        if ((tokenImprintPending || !remembered.pendingImprintGroups.isEmpty()) && readsImprinted(link)) {
+            // The tokens an earlier Token link imprints exist only once its CreateTokens step runs,
+            // and this link is planned before that. The pause above is where they become readable; without one (an
+            // ImmediateTrigger offer, a RepeatEach pass, a chain with a Branch) the reader would silently find none
+            // of them, so the resolve stays manual instead.
+            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                   QStringLiteral("a later link reads the tokens an earlier link imprints"),
+                                   QStringLiteral("resolve"));
+            return LinkOutcome::refuse(
+                QStringLiteral("this effect reads the tokens an earlier effect imprints, before they are made; "
+                               "resolve it by hand"));
+        }
+        if (link.isSpellSelfExile()) {
+            if (card->isOfferedTrigger()) {
+                return LinkOutcome::refuse(QStringLiteral(
+                    "exiling an ability's source is not resolved by the server yet; resolve it by hand"));
+            }
+            exileCounters = rules::ZoneMoveSpec::parse(link);
+            spellSelfExile = true; // applied where the spell leaves the stack
+            return LinkOutcome::skip();
+        }
+        if (tryPlanBlockedPickAsUnprompted(linkIndex, link, api, defined, targeted, gs, out)) {
+            return out;
+        }
+        SavedBoardChangeState prev;
+        recordLinkBoardChanges(link, api, defined, registeredCheck, gs, prev);
+        // Registered families (effect_handler.h) first; the built-in effects below are the fallback.
+        const EffectHandler *handler = EffectHandlerRegistry::instance().find(api);
+        if (handler && !handler->handles(link)) {
+            handler = nullptr; // the family covers only part of this API; the built-in effect resolves the rest
+        }
+        const bool countsTargetedPlayers =
+            handlerContext.svars && rules::tokenCountsTargetedPlayers(link, *handlerContext.svars);
+        if (tryPlanRegisteredHandler(linkIndex, link, api, targeted, countsTargetedPlayers, stepsBeforeLink, gs,
+                                     handler, out)) {
+            return out;
+        }
+        const resolvearms::ArmHandler *arm = EffectHandlerRegistry::instance().findArm(api);
+        planFallbackArm(linkIndex, link, api, defined, targeted, countsTargetedPlayers, stepsBeforeLink, arm, prev,
+                        out);
+        return out;
+    }
+
+    std::optional<QString> planAllLinks()
+    {
+        if (!allowPause) {
+            if (const QString refusal = checkNoPauseLateLinks(seg, supportedLinks, game, card); !refusal.isEmpty()) {
+                return refusal;
+            }
+        }
+        for (int linkIndex = seg.startLinkIndex; linkIndex < supportedLinks.size(); ++linkIndex) {
+            const LinkOutcome outcome = planLink(linkIndex);
+            if (outcome.step == LinkStep::Return) {
+                return outcome.refusal;
+            }
+            if (outcome.step == LinkStep::Break) {
+                break;
+            }
+            if (outcome.step == LinkStep::RedoLink) {
+                --linkIndex;
+            }
+        }
+        return std::nullopt;
+    }
+
+    void finalizePlan()
+    {
+        flushDeferredTokens();
+        flushGuard(); // The last link's steps get their guard
+        const QList<int> pendingFightGroups = deferredTokenFightSteps.keys();
+        for (int group : pendingFightGroups) {
+            flushDeferredTokenFights(group);
+        }
+        flushArmCleanups();
+        // The Effect exiles itself after its static body ran; undo puts the Effect back.
+        if (seg.retireOfferedEffect && pausedAtLink < 0) {
+            Step retire{stepkind::Handler, {}, 0};
+            retire.effect =
+                std::make_shared<RetireEffectEffect>(game, rules::effectIdOfOffer(card->getOfferedTrigger()));
+            steps.append(retire);
+            ++supportedEffects;
+        }
+        // A permanent whose other ability reads what this chain remembered keeps it. The write is the last planned
+        // step, so the cards are recorded where this resolve left them. Refused chains never get here (see
+        // noteRefusedRemember).
+        if (!seg.planOnly && pausedAtLink < 0 && !syntheticInitiativeOffer && sourcePermanent &&
+            sourcePermanent->getZone() && sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+            !conditionLapsed && !fizzled && !choiceResolvedToNoOp) {
+            const rules::MemoryUse use = rules::memoryUseOf(face);
+            // A `Static$ True` TurnBegin chain of Cleanup links forgets what the permanent kept (the parser lets it
+            // through only when the face reads stored memory, see clearsStoredMemory).
+            bool forgetsStoredMemory = false;
+            const int offeredLine =
+                card->isOfferedTrigger() && !card->isOfferedAbility() ? card->getOfferedTrigger() : -1;
+            const bool printedTurnBeginLine = offeredLine >= 0 && offeredLine < face.triggers.size() &&
+                                              face.triggers[offeredLine].api == QLatin1String("TurnBegin");
+            if (use.persistsRemembered && remembered.cleared && !remembered.produced && printedTurnBeginLine &&
+                firstLink.api == QLatin1String("Cleanup")) {
+                forgetsStoredMemory = true;
+            }
+            if (use.persistsRemembered && (forgetsStoredMemory || rules::chainRemembers(face, firstLink))) {
+                if (sourcePermanent->isRememberedMissed() || use.writerUnsupported) {
+                    // already unknown for good: nothing to write, and forgetting it again changes nothing
                     if (forgetsStoredMemory) {
                         ++supportedEffects;
                     }
-                }
-                if (remembered.produced || !remembered.pendingTokenGroups.isEmpty()) {
-                    QList<int> playerIds;
-                    for (const Server_Player *each : remembered.players) {
-                        playerIds.append(each->getPlayerId());
+                } else {
+                    const auto addStep = [this](const std::shared_ptr<PlannedEffect> &effect) {
+                        Step step{stepkind::Handler, {}, 0};
+                        step.effect = effect;
+                        steps.append(step);
+                    };
+                    if (remembered.cleared) {
+                        addStep(effecthandlers::makeRememberEffect(sourcePermanent, {}, {},
+                                                                   effecthandlers::RememberMode::Clear));
+                        if (forgetsStoredMemory) {
+                            ++supportedEffects;
+                        }
                     }
-                    const bool known = sourcePermanent->isRememberedKnown() || remembered.cleared;
-                    const effecthandlers::RememberMode mode =
-                        known ? effecthandlers::RememberMode::Append : effecthandlers::RememberMode::Replace;
-                    if (remembered.pendingTokenGroups.isEmpty()) {
-                        addStep(effecthandlers::makeRememberEffect(sourcePermanent, remembered.cards, playerIds, mode));
-                    } else { // the tokens exist only once the plan runs
-                        addStep(std::make_shared<RememberWithTokensEffect>(sourcePermanent, remembered.cards, playerIds,
-                                                                           remembered.pendingTokenGroups, mode));
+                    if (remembered.produced || !remembered.pendingTokenGroups.isEmpty()) {
+                        QList<int> playerIds;
+                        for (const Server_Player *each : remembered.players) {
+                            playerIds.append(each->getPlayerId());
+                        }
+                        const bool known = sourcePermanent->isRememberedKnown() || remembered.cleared;
+                        const effecthandlers::RememberMode mode =
+                            known ? effecthandlers::RememberMode::Append : effecthandlers::RememberMode::Replace;
+                        if (remembered.pendingTokenGroups.isEmpty()) {
+                            addStep(
+                                effecthandlers::makeRememberEffect(sourcePermanent, remembered.cards, playerIds, mode));
+                        } else { // the tokens exist only once the plan runs
+                            addStep(std::make_shared<RememberWithTokensEffect>(
+                                sourcePermanent, remembered.cards, playerIds, remembered.pendingTokenGroups, mode));
+                        }
                     }
                 }
             }
         }
+        plannedLinkSteps = int(steps.size()); // the lethal pass and what follows it come after these
+        pausing = pausedAtLink >= 0;
+        seg.pausedOut = pausing;
     }
-    const int plannedLinkSteps = int(steps.size()); // the lethal pass and what follows it come after these
-    const bool pausing = pausedAtLink >= 0;
-    seg.pausedOut = pausing;
 
-    if (seg.isResume || seg.planOnly || optionalRepeatSeen) {
-        for (Step &step : steps) {
-            if (step.op != stepkind::Discard || step.players.isEmpty()) {
-                continue;
-            }
-            Server_Player *picker = step.players.first();
-            for (const Server_Card *c : step.discarded) {
-                if (step.discardRedirects.contains(c->getId())) {
+    QString checkDiscardRedirectsAfterPlan()
+    {
+        if (seg.isResume || seg.planOnly || optionalRepeatSeen) {
+            for (Step &step : steps) {
+                if (step.op != stepkind::Discard || step.players.isEmpty()) {
                     continue;
                 }
-                effectsupport::AutomatedMoveOptions moveOptions;
-                moveOptions.cause = step.causeControllerId >= 0 ? effectsupport::DiscardCause::Effect
-                                                                : effectsupport::DiscardCause::Unknown;
-                moveOptions.causeControllerId = step.causeControllerId;
-                const effectsupport::AutomatedMoveResult discardMove =
-                    effectsupport::automatedMove(library, players, c, picker, picker, QStringLiteral("Hand"),
-                                                 QStringLiteral("Graveyard"), moveOptions);
-                const effectsupport::MoveVerdict &verdict = discardMove.verdict;
-                const bool madness = verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE);
-                if (!verdict.blocker && verdict.redirector && !madness &&
-                    verdict.zone == QLatin1String(ZoneNames::EXILE)) {
-                    // A plain "exile it instead" (Rest in Peace) is followed, so the resolve isn't left half done.
-                    resolvearms::DiscardRedirect redirect;
-                    redirect.zone = verdict.zone;
-                    redirect.madness = false;
-                    step.discardRedirects.insert(c->getId(), redirect);
-                    continue;
-                }
-                if (verdict.blocker || (verdict.redirector && !madness)) {
-                    if (seg.paused) {
-                        seg.paused->redirected = true;
+                Server_Player *picker = step.players.first();
+                for (const Server_Card *c : step.discarded) {
+                    if (step.discardRedirects.contains(c->getId())) {
+                        continue;
                     }
-                    return QStringLiteral("a replacement effect changes where discarded cards go");
+                    effectsupport::AutomatedMoveOptions moveOptions;
+                    moveOptions.cause = step.causeControllerId >= 0 ? effectsupport::DiscardCause::Effect
+                                                                    : effectsupport::DiscardCause::Unknown;
+                    moveOptions.causeControllerId = step.causeControllerId;
+                    const effectsupport::AutomatedMoveResult discardMove =
+                        effectsupport::automatedMove(library, players, c, picker, picker, QStringLiteral("Hand"),
+                                                     QStringLiteral("Graveyard"), moveOptions);
+                    const effectsupport::MoveVerdict &verdict = discardMove.verdict;
+                    const bool madness = verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE);
+                    if (!verdict.blocker && verdict.redirector && !madness &&
+                        verdict.zone == QLatin1String(ZoneNames::EXILE)) {
+                        // A plain "exile it instead" (Rest in Peace) is followed, so the resolve isn't left half done.
+                        resolvearms::DiscardRedirect redirect;
+                        redirect.zone = verdict.zone;
+                        redirect.madness = false;
+                        step.discardRedirects.insert(c->getId(), redirect);
+                        continue;
+                    }
+                    if (verdict.blocker || (verdict.redirector && !madness)) {
+                        if (seg.paused) {
+                            seg.paused->redirected = true;
+                        }
+                        return QStringLiteral("a replacement effect changes where discarded cards go");
+                    }
                 }
-            }
-        }
-    }
-
-    if (!definedRefusal.isEmpty()) {
-        return definedRefusal;
-    }
-    if (supportedEffects == 0 && !choiceResolvedToNoOp && !fizzled) {
-        if (!firstUnmodelledReason.isEmpty()) {
-            return firstUnmodelledReason;
-        }
-        if (support.vetoed) {
-            gaplog::noteResolveGaps(game, support.vetoReasons, card->getName(), QStringLiteral("veto"), {},
-                                    QStringLiteral("resolve"));
-            return QStringLiteral("this card has effects the server does not automate (%1)")
-                .arg(support.vetoReasons.join(QStringLiteral(", ")));
-        }
-        // A chain made only of TargetOnly links chooses its targets and has nothing left to do: it resolves as a
-        // no-op (Indicate). A later link that needs the choice but is unsupported leaves reasons or skipped warnings,
-        // so it is refused below with that link named instead of being treated as a no-op.
-        const rules::ScriptAbility &stalled = supportedLinks.isEmpty() ? seg.firstLink : supportedLinks.first();
-        const QString stalledKind = stalled.kind.isEmpty() ? QStringLiteral("link") : stalled.kind;
-        const QString fullReasonText = fullReasons.join(QStringLiteral(", "));
-        const bool onlyTargetOnlyLinks =
-            fullReasonText.isEmpty() && skippedWarnings.isEmpty() && !supportedLinks.isEmpty() &&
-            std::all_of(supportedLinks.cbegin(), supportedLinks.cend(),
-                        [](const rules::ScriptAbility &each) { return each.api == QLatin1String("TargetOnly"); });
-        if (onlyTargetOnlyLinks) {
-            ++supportedEffects;
-        } else if (!fullReasonText.isEmpty()) {
-            gaplog::noteResolveGaps(game, fullReasons, card->getName(), stalledKind, {}, QStringLiteral("resolve"));
-            return QStringLiteral("not automated yet (%1)").arg(fullReasonText);
-        } else {
-            const QString why = !skippedWarnings.isEmpty() ? skippedWarnings.join(QStringLiteral("; "))
-                                : lastPlannedApi.isEmpty() ? QStringLiteral("no supported effect was planned")
-                                                           : QStringLiteral("%1 planned no step").arg(lastPlannedApi);
-            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), stalledKind,
-                                   lastPlannedApi, why, QStringLiteral("resolve"));
-            return QStringLiteral("not automated yet (%1)").arg(why);
-        }
-    }
-    if (pausing && spellPlaced) {
-        return QStringLiteral("%1 puts itself onto the battlefield; resolve it by hand").arg(nameOf(card));
-    }
-
-    if (seg.planOnly) {
-        if (!pausing && !card->isOfferedTrigger() && !spellPlaced) {
-            Server_Player *spellOwner = caster;
-            if (!card->getDestroyOnZoneChange()) {
-                if (const QString reason = findOwner(game, card, caster, spellOwner); !reason.isEmpty()) {
-                    return reason;
-                }
-            }
-            QList<std::shared_ptr<PlannedEffect>> checkFollowUp;
-            effectsupport::AutomatedMoveOptions checkOptions;
-            checkOptions.cause =
-                fizzled ? effectsupport::DiscardCause::Countered : effectsupport::DiscardCause::Unknown;
-            checkOptions.planFollowUp = [&](const effectsupport::MoveFollowUp &body) {
-                return effecthandlers::planMoveBodyFollowUp(game, library, players, {}, body, caster, spellOwner,
-                                                            checkFollowUp);
-            };
-            checkOptions.chooserId = caster ? caster->getPlayerId() : -1; // CR 616.1: the spell's controller chooses
-            const effectsupport::AutomatedMoveResult checkMove =
-                effectsupport::automatedMove(library, players, card, caster, spellOwner, QStringLiteral("Stack"),
-                                             QStringLiteral("Graveyard"), checkOptions);
-            const effectsupport::MoveVerdict &checkVerdict = checkMove.verdict;
-            if (const Server_Card *replacer = checkVerdict.blocker ? checkVerdict.blocker
-                                              : checkVerdict.zone == QLatin1String(ZoneNames::DECK)
-                                                  ? checkVerdict.redirector
-                                                  : nullptr) {
-                return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
             }
         }
         return {};
     }
 
-    // Lethal damage: state-based actions are only checked once the whole chain is done, so creatures with
-    // marked + new damage at or above their toughness leave in one last step, which undo brings back.
-    struct Flag
+    QString unsupportedPlanRefusal()
     {
-        Server_Card *card;
-        QString reason;
-    };
-    QList<Flag> flags;
-    QSet<const Server_Card *> killed;
-    QHash<const Server_Card *, int> lethalAt; // The damage each creature planned to die needs
-    if (!pausing) {
-        if (seg.isResume) {
-            for (const auto &prior : seg.priorDealt) {
-                Server_Card *creature = prior.first.data();
-                if (!creature || !creature->getZone() ||
-                    creature->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
-                    continue;
-                }
-                auto *ctrl = qobject_cast<Server_Player *>(creature->getZone()->getPlayer());
-                if (ctrl && !damageOrder.contains(creature)) {
-                    damageOrder.append(creature);
-                    damageController.insert(creature, ctrl);
-                }
+        if (!definedRefusal.isEmpty()) {
+            return definedRefusal;
+        }
+        if (supportedEffects == 0 && !choiceResolvedToNoOp && !fizzled) {
+            if (!firstUnmodelledReason.isEmpty()) {
+                return firstUnmodelledReason;
+            }
+            if (support.vetoed) {
+                gaplog::noteResolveGaps(game, support.vetoReasons, card->getName(), QStringLiteral("veto"), {},
+                                        QStringLiteral("resolve"));
+                return QStringLiteral("this card has effects the server does not automate (%1)")
+                    .arg(support.vetoReasons.join(QStringLiteral(", ")));
+            }
+            // A chain made only of TargetOnly links chooses its targets and has nothing left to do: it resolves as a
+            // no-op (Indicate). A later link that needs the choice but is unsupported leaves reasons or skipped
+            // warnings, so it is refused below with that link named instead of being treated as a no-op.
+            const rules::ScriptAbility &stalled = supportedLinks.isEmpty() ? seg.firstLink : supportedLinks.first();
+            const QString stalledKind = stalled.kind.isEmpty() ? QStringLiteral("link") : stalled.kind;
+            const QString fullReasonText = fullReasons.join(QStringLiteral(", "));
+            const bool onlyTargetOnlyLinks =
+                fullReasonText.isEmpty() && skippedWarnings.isEmpty() && !supportedLinks.isEmpty() &&
+                std::all_of(supportedLinks.cbegin(), supportedLinks.cend(),
+                            [](const rules::ScriptAbility &each) { return each.api == QLatin1String("TargetOnly"); });
+            if (onlyTargetOnlyLinks) {
+                ++supportedEffects;
+            } else if (!fullReasonText.isEmpty()) {
+                gaplog::noteResolveGaps(game, fullReasons, card->getName(), stalledKind, {}, QStringLiteral("resolve"));
+                return QStringLiteral("not automated yet (%1)").arg(fullReasonText);
+            } else {
+                const QString why = !skippedWarnings.isEmpty() ? skippedWarnings.join(QStringLiteral("; "))
+                                    : lastPlannedApi.isEmpty()
+                                        ? QStringLiteral("no supported effect was planned")
+                                        : QStringLiteral("%1 planned no step").arg(lastPlannedApi);
+                gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), stalledKind,
+                                       lastPlannedApi, why, QStringLiteral("resolve"));
+                return QStringLiteral("not automated yet (%1)").arg(why);
             }
         }
-        lethalPhase = true;
-        Step lethal{stepkind::LeaveBattlefield, {}, 0};
-        lethal.destroyed = true; // Lethal damage or deathtouch destroys (CR 704.5g-h)
-        for (Server_Card *creature : damageOrder) {
-            int toughness = 0;
-            const int total = creature->getDamage() + plannedDamage.value(creature);
-            const bool toughnessKnown = toughnessOf(library, creature, toughness);
-            const bool deathtouch = damage.deathtouchDamaged.contains(creature);
-            // A damage replacement that put -1/-1 counters on the creature leaves it with no marked damage but can
-            // still bring its toughness to 0; plannedPtDelta has already counted those counters.
-            int effectiveToughness = toughness;
-            const creaturedamage::PlannedToughness plannedToughness{handlerContext.plannedPtDelta,
-                                                                    plannedCounterLoss.value(creature)};
-            const creaturedamage::LethalVerdict verdict =
-                toughnessKnown && (total > 0 || deathtouch || damageCounterCards.contains(creature))
-                    ? creaturedamage::lethalVerdict(library, creature, total, toughness,
-                                                    plannedMaxSingle.value(creature), deathtouch, creature->getDamage(),
-                                                    &plannedToughness, &effectiveToughness)
-                    : creaturedamage::LethalVerdict::Survives;
-            if (!toughnessKnown) {
-                flags.append({creature, QStringLiteral("its toughness is not known")});
-            } else if (verdict == creaturedamage::LethalVerdict::SourceUnknown) {
-                // Ogre Enforcer: only one source's damage counts, and damage marked before this plan may be from the
-                // same source, so that case is left to the players with a notice.
-                flags.append({creature, QStringLiteral("the source of the damage already on it is not known")});
-            } else if (verdict == creaturedamage::LethalVerdict::Lethal) {
-                // The toughness shown still counts the +1/+1 counters this plan takes off.
-                // For Deathtouch lethal damage any damage dealt is enough; keep the threshold at the damage this
-                // plan added so an unexecuted guarded step still leaves the creature alive.
-                lethalAt.insert(creature, deathtouch ? qMax(1, total) : effectiveToughness);
-                if (isIndestructible(library, creature)) {
-                    flags.append({creature, QStringLiteral("it is indestructible")});
-                } else if (const DestructionSave save =
-                               destructionSave(game, library, damageController.value(creature), creature, true, false);
-                           save.kind == DestructionSave::Ambiguous) {
-                    return save.reason;
-                } else if (save.kind == DestructionSave::Umbra) {
-                    if (const QString twice = leavePlanner.claimSave(creature, false); !twice.isEmpty()) {
-                        return twice;
+        if (pausing && spellPlaced) {
+            return QStringLiteral("%1 puts itself onto the battlefield; resolve it by hand").arg(nameOf(card));
+        }
+        return {};
+    }
+
+    QString checkPlanOnlySpellMove()
+    {
+        if (seg.planOnly) {
+            if (!pausing && !card->isOfferedTrigger() && !spellPlaced) {
+                Server_Player *spellOwner = caster;
+                if (!card->getDestroyOnZoneChange()) {
+                    if (const QString reason = findOwner(game, card, caster, spellOwner); !reason.isEmpty()) {
+                        return reason;
                     }
-                    regenerateSteps.append(
-                        umbraStep(creature, damageController.value(creature), save.umbra, save.sacrifice));
-                } else if (save.kind == DestructionSave::Regenerate) {
-                    if (const QString twice = leavePlanner.claimSave(creature, false, true); !twice.isEmpty()) {
-                        return twice;
+                }
+                QList<std::shared_ptr<PlannedEffect>> checkFollowUp;
+                effectsupport::AutomatedMoveOptions checkOptions;
+                checkOptions.cause =
+                    fizzled ? effectsupport::DiscardCause::Countered : effectsupport::DiscardCause::Unknown;
+                checkOptions.planFollowUp = [&](const effectsupport::MoveFollowUp &body) {
+                    return effecthandlers::planMoveBodyFollowUp(game, library, players, {}, body, caster, spellOwner,
+                                                                checkFollowUp);
+                };
+                checkOptions.chooserId =
+                    caster ? caster->getPlayerId() : -1; // CR 616.1: the spell's controller chooses
+                const effectsupport::AutomatedMoveResult checkMove =
+                    effectsupport::automatedMove(library, players, card, caster, spellOwner, QStringLiteral("Stack"),
+                                                 QStringLiteral("Graveyard"), checkOptions);
+                const effectsupport::MoveVerdict &checkVerdict = checkMove.verdict;
+                if (const Server_Card *replacer = checkVerdict.blocker ? checkVerdict.blocker
+                                                  : checkVerdict.zone == QLatin1String(ZoneNames::DECK)
+                                                      ? checkVerdict.redirector
+                                                      : nullptr) {
+                    return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+                }
+            }
+            return QString();
+        }
+        return {};
+    }
+
+    std::optional<QString> planLethalDamageAndSaves(QList<Flag> &flags,
+                                                    QSet<const Server_Card *> &killed,
+                                                    QHash<const Server_Card *, int> &lethalAt)
+    {
+        // Lethal damage: state-based actions are only checked once the whole chain is done, so creatures with
+        // marked + new damage at or above their toughness leave in one last step, which undo brings back.
+        if (!pausing) {
+            if (seg.isResume) {
+                for (const auto &prior : seg.priorDealt) {
+                    Server_Card *creature = prior.first.data();
+                    if (!creature || !creature->getZone() ||
+                        creature->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                        continue;
                     }
-                    Step regen{stepkind::Regenerate, {}, 0};
-                    regen.card = creature;
-                    regen.controller = damageController.value(creature);
-                    regenerateSteps.append(regen);
-                } else if (hasRegenerate(library, creature)) {
-                    flags.append({creature, QStringLiteral("it can regenerate")});
-                } else {
-                    const QString reason =
-                        resolvearms::leaveOrExile(armContext, creature, damageController.value(creature), lethal);
-                    if (reason.isEmpty()) {
-                        killed.insert(creature);
-                        lethal.dying.append(handlerContext.plannedPermanent(creature));
+                    auto *ctrl = qobject_cast<Server_Player *>(creature->getZone()->getPlayer());
+                    if (ctrl && !damageOrder.contains(creature)) {
+                        damageOrder.append(creature);
+                        damageController.insert(creature, ctrl);
+                    }
+                }
+            }
+            lethalPhase = true;
+            Step lethal{stepkind::LeaveBattlefield, {}, 0};
+            lethal.destroyed = true; // Lethal damage or deathtouch destroys (CR 704.5g-h)
+            for (Server_Card *creature : damageOrder) {
+                int toughness = 0;
+                const int total = creature->getDamage() + plannedDamage.value(creature);
+                const bool toughnessKnown = toughnessOf(library, creature, toughness);
+                const bool deathtouch = damage.deathtouchDamaged.contains(creature);
+                // A damage replacement that put -1/-1 counters on the creature leaves it with no marked damage but can
+                // still bring its toughness to 0; plannedPtDelta has already counted those counters.
+                int effectiveToughness = toughness;
+                const creaturedamage::PlannedToughness plannedToughness{handlerContext.plannedPtDelta,
+                                                                        plannedCounterLoss.value(creature)};
+                const creaturedamage::LethalVerdict verdict =
+                    toughnessKnown && (total > 0 || deathtouch || damageCounterCards.contains(creature))
+                        ? creaturedamage::lethalVerdict(library, creature, total, toughness,
+                                                        plannedMaxSingle.value(creature), deathtouch,
+                                                        creature->getDamage(), &plannedToughness, &effectiveToughness)
+                        : creaturedamage::LethalVerdict::Survives;
+                if (!toughnessKnown) {
+                    flags.append({creature, QStringLiteral("its toughness is not known")});
+                } else if (verdict == creaturedamage::LethalVerdict::SourceUnknown) {
+                    // Ogre Enforcer: only one source's damage counts, and damage marked before this plan may be from
+                    // the same source, so that case is left to the players with a notice.
+                    flags.append({creature, QStringLiteral("the source of the damage already on it is not known")});
+                } else if (verdict == creaturedamage::LethalVerdict::Lethal) {
+                    // The toughness shown still counts the +1/+1 counters this plan takes off.
+                    // For Deathtouch lethal damage any damage dealt is enough; keep the threshold at the damage this
+                    // plan added so an unexecuted guarded step still leaves the creature alive.
+                    lethalAt.insert(creature, deathtouch ? qMax(1, total) : effectiveToughness);
+                    if (isIndestructible(library, creature)) {
+                        flags.append({creature, QStringLiteral("it is indestructible")});
+                    } else if (const DestructionSave save = destructionSave(
+                                   game, library, damageController.value(creature), creature, true, false);
+                               save.kind == DestructionSave::Ambiguous) {
+                        return save.reason;
+                    } else if (save.kind == DestructionSave::Umbra) {
+                        if (const QString twice = leavePlanner.claimSave(creature, false); !twice.isEmpty()) {
+                            return twice;
+                        }
+                        regenerateSteps.append(
+                            umbraStep(creature, damageController.value(creature), save.umbra, save.sacrifice));
+                    } else if (save.kind == DestructionSave::Regenerate) {
+                        if (const QString twice = leavePlanner.claimSave(creature, false, true); !twice.isEmpty()) {
+                            return twice;
+                        }
+                        Step regen{stepkind::Regenerate, {}, 0};
+                        regen.card = creature;
+                        regen.controller = damageController.value(creature);
+                        regenerateSteps.append(regen);
+                    } else if (hasRegenerate(library, creature)) {
+                        flags.append({creature, QStringLiteral("it can regenerate")});
                     } else {
-                        flags.append({creature, reason});
+                        const QString reason =
+                            resolvearms::leaveOrExile(armContext, creature, damageController.value(creature), lethal);
+                        if (reason.isEmpty()) {
+                            killed.insert(creature);
+                            lethal.dying.append(handlerContext.plannedPermanent(creature));
+                        } else {
+                            flags.append({creature, reason});
+                        }
                     }
                 }
             }
-        }
-        if (!lethal.cards.isEmpty()) {
-            steps.append(lethal);
-        }
-        for (const Step &regen : regenerateSteps) {
-            steps.append(regen);
-        }
-    }
-
-    for (const Step &redirected : redirectedSteps) { // the lethal pass's; each link's went with the link
-        steps.append(redirected);
-    }
-    // BOON: the trigger of a boon Effect has resolved; the Effect is used up with its last use (BoonAmount$ N
-    // offers N times, and the offer marks the entry fired when it spends the last one). The step is last, so undo
-    // restores the Effect after the trigger's own steps are taken back.
-    if (!pausing && card->isOfferedTrigger() && rules::isEffectTriggerOffer(card->getOfferedTrigger())) {
-        const int boonId = rules::effectIdOfOffer(card->getOfferedTrigger());
-        for (const EffectStatic &entry : game->getEffectStatics()) {
-            if (entry.id == boonId && entry.boon && entry.fired) {
-                Step retire{stepkind::Handler, {}, 0};
-                retire.effect = std::make_shared<RetireEffectEffect>(game, boonId);
-                steps.append(retire);
-                break;
+            if (!lethal.cards.isEmpty()) {
+                steps.append(lethal);
+            }
+            for (const Step &regen : regenerateSteps) {
+                steps.append(regen);
             }
         }
+
+        for (const Step &redirected : redirectedSteps) { // the lethal pass's; each link's went with the link
+            steps.append(redirected);
+        }
+        // BOON: the trigger of a boon Effect has resolved; the Effect is used up with its last use (BoonAmount$ N
+        // offers N times, and the offer marks the entry fired when it spends the last one). The step is last, so undo
+        // restores the Effect after the trigger's own steps are taken back.
+        if (!pausing && card->isOfferedTrigger() && rules::isEffectTriggerOffer(card->getOfferedTrigger())) {
+            const int boonId = rules::effectIdOfOffer(card->getOfferedTrigger());
+            for (const EffectStatic &entry : game->getEffectStatics()) {
+                if (entry.id == boonId && entry.boon && entry.fired) {
+                    Step retire{stepkind::Handler, {}, 0};
+                    retire.effect = std::make_shared<RetireEffectEffect>(game, boonId);
+                    steps.append(retire);
+                    break;
+                }
+            }
+        }
+        return std::nullopt;
     }
 
-    // The spell itself goes from the stack to the graveyard (offered triggers are ability tokens, not spells).
-    effectsupport::MoveVerdict spellVerdict;
-    bool flashbackExile = false;
-    bool omenToLibrary = false;  // CR 702.177: a resolved Omen goes to its owner's library, nothing else moves it
-    bool adventureExile = false; // An adventure half that resolved is exiled "on an adventure"
-    Server_Player *spellOwner = caster; // A card cast from another player's exile goes back to them
-    if (!card->isOfferedTrigger() && !spellPlaced && !card->getDestroyOnZoneChange()) {
-        if (const QString reason = findOwner(game, card, caster, spellOwner); !reason.isEmpty()) {
-            return reason;
-        }
-    }
-    QList<std::shared_ptr<PlannedEffect>> spellFollowUp;
-    if (!pausing && !card->isOfferedTrigger()) {
-        const effectsupport::MoveFollowUpPlanner planSpellFollowUp = [&](const effectsupport::MoveFollowUp &body) {
-            return effecthandlers::planMoveBodyFollowUp(game, library, players, ask, body, caster, spellOwner,
-                                                        spellFollowUp);
-        };
-        effectsupport::AutomatedMoveOptions moveOptions;
-        moveOptions.cause = fizzled ? effectsupport::DiscardCause::Countered : effectsupport::DiscardCause::Unknown;
-        moveOptions.planFollowUp = planSpellFollowUp;
-        moveOptions.ask = ask;
-        moveOptions.chooserId = caster ? caster->getPlayerId() : -1; // CR 616.1: the spell's controller chooses
-        const effectsupport::AutomatedMoveResult spellMove = effectsupport::automatedMove(
-            library, players, card, caster, spellOwner, QStringLiteral("Stack"),
-            spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"), moveOptions);
-        if (spellMove.pending) {
-            return prompts.refusal;
-        }
-        spellVerdict = spellMove.verdict;
-        if (!spellMove.refusal.isEmpty()) {
-            return spellMove.refusal;
-        }
-        // A spell put on the top or bottom of its library is found again by its new id; one shuffled in stays manual.
-        if (const Server_Card *replacer = spellVerdict.zone == QLatin1String(ZoneNames::DECK) && spellVerdict.shuffle
-                                              ? spellVerdict.redirector
-                                              : nullptr) {
-            return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
-        }
-        // A spell whose chosen option exiles it as it leaves the stack (Flashback, Harmonize, Jump-start,
-        // Aftermath, Beam me up), or one a Play marked ReplaceGraveyard$ Exile, is exiled instead of going to the
-        // graveyard. The record on the spell decides; the card's keywords are not read here.
-        if (!spellPlaced && (card->getCastOptionExilesOnLeave() || card->getExileInsteadOfGrave()) &&
-            !(spellVerdict.redirector && spellVerdict.zone == QLatin1String(ZoneNames::EXILE))) {
-            spellVerdict.redirector = nullptr;
-            spellVerdict.zone = ZoneNames::EXILE;
-            spellFollowUp.clear();
-            flashbackExile = true;
-        }
-        if (!spellPlaced && !fizzled && !flashbackExile && !card->getDestroyOnZoneChange() && !card->getFaceDown() &&
-            seg.choiceAlternateMode == QLatin1String("Adventure") && seg.choiceFaceIndex == 1 &&
-            !spellVerdict.redirector) {
-            spellVerdict.zone = ZoneNames::EXILE;
-            spellFollowUp.clear();
-            adventureExile = true;
-        }
-        if (!spellPlaced && !fizzled && !flashbackExile && !card->getDestroyOnZoneChange() && !card->getFaceDown() &&
-            seg.choiceAlternateMode == QLatin1String("Omen") && seg.choiceFaceIndex == 1 && !spellVerdict.redirector) {
-            omenIntoLibrary(spellVerdict); // CR 702.177: the resolved Omen is shuffled into its owner's library
-            spellFollowUp = {effecthandlers::makeShuffleEffect(spellOwner)};
-            omenToLibrary = true;
-        }
-    }
-
-    // A stored answer whose question was skipped (the offered target is gone, so no prompt was built) is stale:
-    // refuse it at pick time instead of leaving it unused or resolving past it. Checked after the spell's own
-    // replacement question above has had its chance to consume an answer.
-    if (prompts.hasUnusedAnswers()) {
-        return QStringLiteral("an earlier answer no longer fits the board; resolve it by hand");
-    }
-
-    // A spell whose Buyback cost was paid returns to its owner's hand instead of the graveyard. Flashback's
-    // exile wins; a spell that is a copy has nothing to return; a replacement that already moves it is left to the
-    // player.
-    bool buybackToHand = false;
-    if (!pausing && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !omenToLibrary &&
-        !fizzled && card->isBuybackPaid() && !card->getDestroyOnZoneChange()) {
-        if (spellVerdict.redirector) {
-            return QStringLiteral("%1 changes where the spell goes and it has Buyback; resolve it by hand")
-                .arg(nameOf(spellVerdict.redirector));
-        }
-        buybackToHand = true;
-        spellVerdict.zone = ZoneNames::HAND;
-    }
-
-    // "Exile CARDNAME" as the last link: the resolved spell goes to exile instead of the graveyard. Flashback
-    // already exiles it; Buyback's hand return wins over nothing (the script exiles it, so the two are manual
-    // together).
-    bool spellToExile = false;
-    if (!pausing && spellSelfExile && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile &&
-        !omenToLibrary && !fizzled && !card->getDestroyOnZoneChange()) {
-        if (buybackToHand) {
-            return QStringLiteral("%1 exiles itself and it has Buyback; resolve it by hand").arg(nameOf(card));
-        }
-        const effectsupport::AutomatedMoveResult selfExileMove = effectsupport::automatedMove(
-            library, players, card, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
-        spellVerdict = selfExileMove.verdict;
-        if (spellVerdict.blocker || spellVerdict.redirector) {
-            const Server_Card *replacer = spellVerdict.blocker ? spellVerdict.blocker : spellVerdict.redirector;
-            return QStringLiteral("%1 changes where the spell goes and it exiles itself; resolve it by hand")
-                .arg(nameOf(replacer));
-        }
-        spellToExile = true;
-        spellVerdict.zone = ZoneNames::EXILE;
-    }
-
-    // CR 702.88: a spell cast from its caster's hand that resolves is exiled with a REBOUND counter; the
-    // card's own upkeep trigger (CardScript::parse) offers the free cast. A countered or fizzled spell, a copy, and a
-    // spell cast from another zone take the usual route. Another exile or a Buyback return stays manual.
-    // CR 702.192a: any resolving Paradigm spell (a cast copy too, whoever owns the card) arms the
-    // caster's rest-of-game trigger for its name, unless the caster already has it; a real card is also exiled.
-    // A Flashback/Harmonize/Jump-start or ReplaceGraveyard$ Exile cast still arms it (that exile is already done).
-    const bool paradigmArm = !pausing && !card->isOfferedTrigger() && !spellPlaced && !adventureExile &&
-                             !omenToLibrary && !fizzled && !card->getFaceDown() &&
-                             face.keywords.contains(QStringLiteral("Paradigm"));
-    if (!pausing && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !omenToLibrary &&
-        !fizzled && !card->getDestroyOnZoneChange() && !card->getFaceDown() &&
-        ((card->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
-          face.keywords.contains(QStringLiteral("Rebound"))) ||
-         paradigmArm)) {
-        // The same exile, from any zone, into its owner's exile.
-        const bool paradigmExile = paradigmArm;
-        const char *keywordName = paradigmExile ? "Paradigm" : "Rebound";
-        if (buybackToHand || spellToExile) {
-            return QStringLiteral("%1 has %2 and also moves itself; resolve it by hand")
-                .arg(nameOf(card), QString::fromLatin1(keywordName));
-        }
-        const effectsupport::AutomatedMoveResult reboundMove = effectsupport::automatedMove(
-            library, players, card, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
-        const effectsupport::MoveVerdict &reboundVerdict = reboundMove.verdict;
-        if (reboundVerdict.blocker || reboundVerdict.redirector) {
-            const Server_Card *replacer = reboundVerdict.blocker ? reboundVerdict.blocker : reboundVerdict.redirector;
-            return QStringLiteral("%1 changes where the spell goes and it has %2; resolve it by hand")
-                .arg(nameOf(replacer), QString::fromLatin1(keywordName));
-        }
-        spellVerdict = reboundVerdict;
-        spellVerdict.zone = ZoneNames::EXILE;
-        spellToExile = true;
-        exileCounters = rules::ZoneMoveSpec();
-        if (!paradigmExile) {
-            exileCounters.withCountersType = QStringLiteral("REBOUND");
-            exileCounters.withCountersAmount = 1;
-        }
-    }
-
-    evalScope.reset();
-    ResolveRecord localRecord;
-    ResolveRecord &record = seg.existingRecord ? *seg.existingRecord : localRecord;
-    struct ActiveResolveRecordScope
+    std::optional<QString> planSpellExit(SpellExitState &exit)
     {
-        Server_Game *game;
-        ResolveRecord *previous;
-        ActiveResolveRecordScope(Server_Game *_game, ResolveRecord *_record)
-            : game(_game), previous(_game ? _game->getActiveResolveRecord() : nullptr)
-        {
-            if (game) {
-                game->setActiveResolveRecord(_record);
+        exit.spellOwner = caster; // A card cast from another player's exile goes back to them
+        // The spell itself goes from the stack to the graveyard (offered triggers are ability tokens, not spells).
+        if (!card->isOfferedTrigger() && !spellPlaced && !card->getDestroyOnZoneChange()) {
+            if (const QString reason = findOwner(game, card, caster, exit.spellOwner); !reason.isEmpty()) {
+                return reason;
             }
         }
-        ~ActiveResolveRecordScope()
-        {
-            if (game) {
-                game->setActiveResolveRecord(previous);
+        if (!pausing && !card->isOfferedTrigger()) {
+            const effectsupport::MoveFollowUpPlanner planSpellFollowUp = [&](const effectsupport::MoveFollowUp &body) {
+                return effecthandlers::planMoveBodyFollowUp(game, library, players, askFn, body, caster,
+                                                            exit.spellOwner, exit.spellFollowUp);
+            };
+            effectsupport::AutomatedMoveOptions moveOptions;
+            moveOptions.cause = fizzled ? effectsupport::DiscardCause::Countered : effectsupport::DiscardCause::Unknown;
+            moveOptions.planFollowUp = planSpellFollowUp;
+            moveOptions.ask = askFn;
+            moveOptions.chooserId = caster ? caster->getPlayerId() : -1; // CR 616.1: the spell's controller chooses
+            const effectsupport::AutomatedMoveResult spellMove = effectsupport::automatedMove(
+                library, players, card, caster, exit.spellOwner, QStringLiteral("Stack"),
+                spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"), moveOptions);
+            if (spellMove.pending) {
+                return prompts.refusal;
+            }
+            exit.spellVerdict = spellMove.verdict;
+            if (!spellMove.refusal.isEmpty()) {
+                return spellMove.refusal;
+            }
+            // A spell put on the top or bottom of its library is found again by its new id; one shuffled in stays
+            // manual.
+            if (const Server_Card *replacer =
+                    exit.spellVerdict.zone == QLatin1String(ZoneNames::DECK) && exit.spellVerdict.shuffle
+                        ? exit.spellVerdict.redirector
+                        : nullptr) {
+                return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+            }
+            // A spell whose chosen option exiles it as it leaves the stack (Flashback, Harmonize, Jump-start,
+            // Aftermath, Beam me up), or one a Play marked ReplaceGraveyard$ Exile, is exiled instead of going to the
+            // graveyard. The record on the spell decides; the card's keywords are not read here.
+            if (!spellPlaced && (card->getCastOptionExilesOnLeave() || card->getExileInsteadOfGrave()) &&
+                !(exit.spellVerdict.redirector && exit.spellVerdict.zone == QLatin1String(ZoneNames::EXILE))) {
+                exit.spellVerdict.redirector = nullptr;
+                exit.spellVerdict.zone = ZoneNames::EXILE;
+                exit.spellFollowUp.clear();
+                exit.flashbackExile = true;
+            }
+            if (!spellPlaced && !fizzled && !exit.flashbackExile && !card->getDestroyOnZoneChange() &&
+                !card->getFaceDown() && seg.choiceAlternateMode == QLatin1String("Adventure") &&
+                seg.choiceFaceIndex == 1 && !exit.spellVerdict.redirector) {
+                exit.spellVerdict.zone = ZoneNames::EXILE;
+                exit.spellFollowUp.clear();
+                exit.adventureExile = true;
+            }
+            if (!spellPlaced && !fizzled && !exit.flashbackExile && !card->getDestroyOnZoneChange() &&
+                !card->getFaceDown() && seg.choiceAlternateMode == QLatin1String("Omen") && seg.choiceFaceIndex == 1 &&
+                !exit.spellVerdict.redirector) {
+                omenIntoLibrary(
+                    exit.spellVerdict); // CR 702.177: the resolved Omen is shuffled into its owner's library
+                exit.spellFollowUp = {effecthandlers::makeShuffleEffect(exit.spellOwner)};
+                exit.omenToLibrary = true;
             }
         }
-    } activeResolveRecordScope(game, &record);
-    const Server_Game::UndoStepsScope undoScope(game, &record.steps);
-    if (!seg.isResume) {
-        Server_Player *stackOwner = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
-        if (!stackOwner) {
-            stackOwner = caster;
-        }
-        record.casterPlayerId = caster->getPlayerId();
-        record.stackOwnerPlayerId = stackOwner->getPlayerId();
-        record.spellCardId = card->getId();
-        record.spellName = card->getName(); // The real name, hidden per viewer by spellNameHidden
-        record.spellNameHidden = card->getFaceDown();
-        record.entryCardName = card->getName();
-        record.entryCardProviderId = card->getProviderId();
-        record.spellWasToken = card->getDestroyOnZoneChange();
-        record.spellPlaced = spellPlaced;
-        record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
-        record.globalStackIndex = game->stack().globalStackIndexOf(stackOwner->getPlayerId(), card->getId());
-        record.spellOwnerPlayerId = spellOwner != caster ? spellOwner->getPlayerId() : -1;
-        record.spellSnapshot =
-            snapshotCard(card, stackOwner->getPlayerId(), stackOwner->getPlayerId(), ZoneNames::GRAVE, 0);
-        // Restore the pre-resolve state on undo (keeps what the payment recorded, clears a resolve-time answer).
-        record.spellSnapshot.rules.bargained = seg.bargainedBefore;
-        record.spellSnapshot.rules.teamwork = seg.teamworkBefore;
-        // And so are the optional-cost answer and an unless cost's X (resolve asks them again after undo)
-        record.spellSnapshot.rules.optionalCostPaid = seg.optionalCostBefore;
-        record.spellSnapshot.rules.xPaid = seg.xPaidBefore;
-        seg.bargainedCommitted = true;
-        record.tableSlots = undoslots::capture(game);
-        record.spellVanishedTargets = card->getVanishedTargets();
-        record.spellVanishedFacts = card->getVanishedFacts();
-        record.spellBestowed = card->castAs().mode == CastMode::Bestow;
-        snapshotArrowsOf(game, card, record.spellArrows);
-        if (spellVerdict.redirector || flashbackExile || adventureExile || buybackToHand || spellToExile) {
-            record.spellZone = spellVerdict.zone;
-        }
-    }
 
-    if (seg.isResume && spellPlaced) {
-        record.spellPlaced = true; // A link behind the pause moved the spell; undo must not look for it
-    }
-    // The plan is final: what planning noted for the table (trigger events, a random pick's chat line) happens
-    // now, once, before any step runs, and the answers planning wrote on the card stay. A fizzled or Ward-countered
-    // spell drops resolution-only notes (e.g. GiveGift, PayCumulativeUpkeep) while keeping cast-time choice notes
-    // (FacesDilemma and random Charm mode announcements, CR 601.2b).
-    planCommitted = true;
-    resolvesegment::flushDeferredNotes(seg.deferredNotes, ges, fizzled);
+        // A stored answer whose question was skipped (the offered target is gone, so no prompt was built) is stale:
+        // refuse it at pick time instead of leaving it unused or resolving past it. Checked after the spell's own
+        // replacement question above has had its chance to consume an answer.
+        if (prompts.hasUnusedAnswers()) {
+            return QStringLiteral("an earlier answer no longer fits the board; resolve it by hand");
+        }
 
-    QMap<const Server_Card *, int> dealt; // damage actually marked by this resolve, per card
-    QSet<const Server_Card *> undealt;    // A damage step planned for it was skipped
+        // A spell whose Buyback cost was paid returns to its owner's hand instead of the graveyard. Flashback's
+        // exile wins; a spell that is a copy has nothing to return; a replacement that already moves it is left to the
+        // player.
+        if (!pausing && !card->isOfferedTrigger() && !spellPlaced && !exit.flashbackExile && !exit.adventureExile &&
+            !exit.omenToLibrary && !fizzled && card->isBuybackPaid() && !card->getDestroyOnZoneChange()) {
+            if (exit.spellVerdict.redirector) {
+                return QStringLiteral("%1 changes where the spell goes and it has Buyback; resolve it by hand")
+                    .arg(nameOf(exit.spellVerdict.redirector));
+            }
+            exit.buybackToHand = true;
+            exit.spellVerdict.zone = ZoneNames::HAND;
+        }
+
+        // "Exile CARDNAME" as the last link: the resolved spell goes to exile instead of the graveyard. Flashback
+        // already exiles it; Buyback's hand return wins over nothing (the script exiles it, so the two are manual
+        // together).
+        if (!pausing && spellSelfExile && !card->isOfferedTrigger() && !spellPlaced && !exit.flashbackExile &&
+            !exit.adventureExile && !exit.omenToLibrary && !fizzled && !card->getDestroyOnZoneChange()) {
+            if (exit.buybackToHand) {
+                return QStringLiteral("%1 exiles itself and it has Buyback; resolve it by hand").arg(nameOf(card));
+            }
+            const effectsupport::AutomatedMoveResult selfExileMove = effectsupport::automatedMove(
+                library, players, card, caster, exit.spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
+            exit.spellVerdict = selfExileMove.verdict;
+            if (exit.spellVerdict.blocker || exit.spellVerdict.redirector) {
+                const Server_Card *replacer =
+                    exit.spellVerdict.blocker ? exit.spellVerdict.blocker : exit.spellVerdict.redirector;
+                return QStringLiteral("%1 changes where the spell goes and it exiles itself; resolve it by hand")
+                    .arg(nameOf(replacer));
+            }
+            exit.spellToExile = true;
+            exit.spellVerdict.zone = ZoneNames::EXILE;
+        }
+
+        // CR 702.88: a spell cast from its caster's hand that resolves is exiled with a REBOUND counter; the
+        // card's own upkeep trigger (CardScript::parse) offers the free cast. A countered or fizzled spell, a copy, and
+        // a spell cast from another zone take the usual route. Another exile or a Buyback return stays manual. CR
+        // 702.192a: any resolving Paradigm spell (a cast copy too, whoever owns the card) arms the caster's
+        // rest-of-game trigger for its name, unless the caster already has it; a real card is also exiled. A
+        // Flashback/Harmonize/Jump-start or ReplaceGraveyard$ Exile cast still arms it (that exile is already done).
+        exit.paradigmArm = !pausing && !card->isOfferedTrigger() && !spellPlaced && !exit.adventureExile &&
+                           !exit.omenToLibrary && !fizzled && !card->getFaceDown() &&
+                           face.keywords.contains(QStringLiteral("Paradigm"));
+        if (!pausing && !card->isOfferedTrigger() && !spellPlaced && !exit.flashbackExile && !exit.adventureExile &&
+            !exit.omenToLibrary && !fizzled && !card->getDestroyOnZoneChange() && !card->getFaceDown() &&
+            ((card->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
+              face.keywords.contains(QStringLiteral("Rebound"))) ||
+             exit.paradigmArm)) {
+            // The same exile, from any zone, into its owner's exile.
+            const bool paradigmExile = exit.paradigmArm;
+            const char *keywordName = paradigmExile ? "Paradigm" : "Rebound";
+            if (exit.buybackToHand || exit.spellToExile) {
+                return QStringLiteral("%1 has %2 and also moves itself; resolve it by hand")
+                    .arg(nameOf(card), QString::fromLatin1(keywordName));
+            }
+            const effectsupport::AutomatedMoveResult reboundMove = effectsupport::automatedMove(
+                library, players, card, caster, exit.spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
+            const effectsupport::MoveVerdict &reboundVerdict = reboundMove.verdict;
+            if (reboundVerdict.blocker || reboundVerdict.redirector) {
+                const Server_Card *replacer =
+                    reboundVerdict.blocker ? reboundVerdict.blocker : reboundVerdict.redirector;
+                return QStringLiteral("%1 changes where the spell goes and it has %2; resolve it by hand")
+                    .arg(nameOf(replacer), QString::fromLatin1(keywordName));
+            }
+            exit.spellVerdict = reboundVerdict;
+            exit.spellVerdict.zone = ZoneNames::EXILE;
+            exit.spellToExile = true;
+            exileCounters = rules::ZoneMoveSpec();
+            if (!paradigmExile) {
+                exileCounters.withCountersType = QStringLiteral("REBOUND");
+                exileCounters.withCountersAmount = 1;
+            }
+        }
+        return std::nullopt;
+    }
+};
+
+void initResolveRecord(SegmentPlanner &p, const SpellExitState &exit, ResolveRecord &record)
+{
+    SegmentContext &seg = p.seg;
+    Server_Game *game = p.game;
+    Server_Player *caster = p.caster;
+    Server_Card *card = p.card;
+    Server_CardZone *stack = p.stack;
+    Server_Player *spellOwner = exit.spellOwner;
+    const bool spellPlaced = p.spellPlaced;
+    const auto &spellVerdict = exit.spellVerdict;
+    const bool flashbackExile = exit.flashbackExile;
+    const bool adventureExile = exit.adventureExile;
+    const bool buybackToHand = exit.buybackToHand;
+    const bool spellToExile = exit.spellToExile;
+    Server_Player *stackOwner = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
+    if (!stackOwner) {
+        stackOwner = caster;
+    }
+    record.casterPlayerId = caster->getPlayerId();
+    record.stackOwnerPlayerId = stackOwner->getPlayerId();
+    record.spellCardId = card->getId();
+    record.spellName = card->getName(); // The real name, hidden per viewer by spellNameHidden
+    record.spellNameHidden = card->getFaceDown();
+    record.entryCardName = card->getName();
+    record.entryCardProviderId = card->getProviderId();
+    record.spellWasToken = card->getDestroyOnZoneChange();
+    record.spellPlaced = spellPlaced;
+    record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
+    record.globalStackIndex = game->stack().globalStackIndexOf(stackOwner->getPlayerId(), card->getId());
+    record.spellOwnerPlayerId = spellOwner != caster ? spellOwner->getPlayerId() : -1;
+    record.spellSnapshot =
+        snapshotCard(card, stackOwner->getPlayerId(), stackOwner->getPlayerId(), ZoneNames::GRAVE, 0);
+    // Restore the pre-resolve state on undo (keeps what the payment recorded, clears a resolve-time answer).
+    record.spellSnapshot.rules.bargained = seg.bargainedBefore;
+    record.spellSnapshot.rules.teamwork = seg.teamworkBefore;
+    // And so are the optional-cost answer and an unless cost's X (resolve asks them again after undo)
+    record.spellSnapshot.rules.optionalCostPaid = seg.optionalCostBefore;
+    record.spellSnapshot.rules.xPaid = seg.xPaidBefore;
+    seg.bargainedCommitted = true;
+    record.tableSlots = undoslots::capture(game);
+    record.spellVanishedTargets = card->getVanishedTargets();
+    record.spellVanishedFacts = card->getVanishedFacts();
+    record.spellBestowed = card->castAs().mode == CastMode::Bestow;
+    snapshotArrowsOf(game, card, record.spellArrows);
+    if (spellVerdict.redirector || flashbackExile || adventureExile || buybackToHand || spellToExile) {
+        record.spellZone = spellVerdict.zone;
+    }
+}
+
+void executePlannedSteps(SegmentPlanner &p,
+                         ResolveRecord &record,
+                         QSet<const Server_Card *> &killed,
+                         const QHash<const Server_Card *, int> &lethalAt,
+                         StepExecutionResult &exec)
+{
+    SegmentContext &seg = p.seg;
+    GameEventStorage &ges = p.ges;
+    const bool pausing = p.pausing;
+
+    QSet<const Server_Card *> undealt; // A damage step planned for it was skipped
     for (const auto &prior : seg.priorDealt) {
         if (prior.first) {
-            dealt[prior.first.data()] = prior.second;
+            exec.dealt[prior.first.data()] = prior.second;
         }
     }
-    QList<Event_GameLogNotice> notices;
+
     // DamageDone triggers: what dealt the damage (the permanent an offered trigger came from, else the spell) and
     // its controller. A trigger whose source left the battlefield names the departed card (CR 113.7a / 608.2h); one
     // whose source ceased to exist or is a new object has no known source: nothing is offered.
-    QList<TriggerEvent> damageEvents;
-    Server_Card *damageSource = card->isOfferedTrigger() ? sourcePermanent : card;
-    if (card->isOfferedTrigger() && !damageSource) {
-        damageSource = effectsupport::departedOfferedSource(card);
+
+    Server_Card *damageSource = p.card->isOfferedTrigger() ? p.sourcePermanent : p.card;
+    if (p.card->isOfferedTrigger() && !damageSource) {
+        damageSource = effectsupport::departedOfferedSource(p.card);
     }
-    int damageSourceController = caster->getPlayerId();
-    if (damageSource && damageSource != card) {
+    int damageSourceController = p.caster->getPlayerId();
+    if (damageSource && damageSource != p.card) {
         auto *sourceOwner = damageSource->getZone() ? damageSource->getZone()->getPlayer() : nullptr;
         damageSourceController = sourceOwner ? sourceOwner->getPlayerId() : -1;
     }
@@ -3673,44 +4202,40 @@ QString runResolveSegment(SegmentContext &seg,
         Server_Card *by = step.dealtBy ? step.dealtBy : damageSource;
         const int byController = step.dealtBy ? step.dealtByController : damageSourceController;
         if (by && byController != -1 && victim) {
-            damageEvents.append(
-                effectsupport::damageEvent(library, by, byController, victim, victimCard, false, false, amount));
-        } else if (victim && !victimCard && game->getAutomateCardEffects()) {
-            game->notePlayerDamage(victim->getPlayerId(), amount, false); // no known source, still damage
+            exec.damageEvents.append(
+                effectsupport::damageEvent(p.library, by, byController, victim, victimCard, false, false, amount));
+        } else if (victim && !victimCard && p.game->getAutomateCardEffects()) {
+            p.game->notePlayerDamage(victim->getPlayerId(), amount, false); // no known source, still damage
         }
     };
-    for (const auto &[preventedCard, preventedAmount, preventedBy, preventedPlayer] : effectPrevented) {
-        effectsupport::noticeEffectPrevented(ges, caster->getPlayerId(), preventedCard, preventedAmount, preventedBy);
+    for (const auto &[preventedCard, preventedAmount, preventedBy, preventedPlayer] : p.effectPrevented) {
+        effectsupport::noticeEffectPrevented(ges, p.caster->getPlayerId(), preventedCard, preventedAmount, preventedBy);
         if (preventedPlayer >= 0) {
-            game->notePlayerDamagePrevented(preventedPlayer, preventedAmount); // Mode$ DamagePreventedOnce
+            p.game->notePlayerDamagePrevented(preventedPlayer, preventedAmount); // Mode$ DamagePreventedOnce
         }
     }
-    const int stepsBefore = record.steps.size(); // The tokens this resolve creates are noted below
-    QHash<int, QList<Server_Card *>> tokenGroupCards = seg.tokenGroupCards;
-    QList<PreCardSnap> preRememberedCards;
-    QList<PreCardSnap> preChosenCards;
-    QList<PreCardSnap> preImprintedCards;
-    QList<PreCardSnap> preMovedFromLib;
-    QHash<const Server_Card *, resolvepause::SavedCardRef> stepRemaps;
+    exec.stepsBefore = record.steps.size(); // The tokens this resolve creates are noted below
+    exec.tokenGroupCards = seg.tokenGroupCards;
+
     if (pausing) {
-        for (const Server_Card *c : remembered.cards) {
-            preRememberedCards.append(snapPreCard(game, c));
+        for (const Server_Card *c : p.remembered.cards) {
+            exec.preRememberedCards.append(snapPreCard(p.game, c));
         }
-        for (const Server_Card *c : remembered.chosen) {
-            preChosenCards.append(snapPreCard(game, c));
+        for (const Server_Card *c : p.remembered.chosen) {
+            exec.preChosenCards.append(snapPreCard(p.game, c));
         }
-        for (const Server_Card *c : remembered.imprinted) {
-            preImprintedCards.append(snapPreCard(game, c));
+        for (const Server_Card *c : p.remembered.imprinted) {
+            exec.preImprintedCards.append(snapPreCard(p.game, c));
         }
-        for (const Server_Card *c : remembered.movedFromLibrary) {
-            preMovedFromLib.append(snapPreCard(game, c));
+        for (const Server_Card *c : p.remembered.movedFromLibrary) {
+            exec.preMovedFromLib.append(snapPreCard(p.game, c));
         }
     }
-    if (spellAscends && !fizzled) {
-        game->grantDesignation(Command_SetDesignation::CITYS_BLESSING, caster->getPlayerId(), ges, &record.steps);
+    if (p.spellAscends && !p.fizzled) {
+        p.game->grantDesignation(Command_SetDesignation::CITYS_BLESSING, p.caster->getPlayerId(), ges, &record.steps);
     }
     // The LeaveBattlefield step, also run by an unprompted sacrifice when its turn comes.
-    *leaveRunner = [&](const Step &plannedLeave) {
+    *p.leaveRunner = [&](const Step &plannedLeave) {
         const int before = int(record.steps.size());
         // CantExile / CantSacrifice: a covered permanent stays where it is. Filtered here through the shared
         // prohibition check, before the move and its undo record are made, so undo restores exactly what moved.
@@ -3720,16 +4245,16 @@ QString runResolveSegment(SegmentContext &seg,
                 it.value().erase(std::remove_if(it.value().begin(), it.value().end(),
                                                 [&](Server_Card *moved) {
                                                     return !effectsupport::moveProhibitedRefusal(
-                                                                moved, step.sacrificed, step.destination, caster,
-                                                                game->isResolvingTriggered())
+                                                                moved, step.sacrificed, step.destination, p.caster,
+                                                                p.game->isResolvingTriggered())
                                                                 .isEmpty();
                                                 }),
                                  it.value().end());
             }
         }
         resolvearms::runLeaveStep(
-            game, library, step, nameOf(card), [&](Server_Card *permanent) { return dealt.value(permanent, 0); }, ges,
-            record.steps, notices,
+            p.game, p.library, step, nameOf(p.card),
+            [&](Server_Card *permanent) { return exec.dealt.value(permanent, 0); }, ges, record.steps, exec.notices,
             [&](int controllerId, int cardId) {
                 return resolvepause::forgetOwnToken(record.steps, controllerId, cardId);
             });
@@ -3745,64 +4270,30 @@ QString runResolveSegment(SegmentContext &seg,
             resolvepause::erasePriorDamageSteps(record.steps, pair.first, pair.second);
         }
     };
-    int tokensNotedTo = stepsBefore;
-    const auto noteCreatedTokens = [&]() {
-        bool hasTokens = false;
-        for (int i = tokensNotedTo; i < record.steps.size(); ++i) {
-            if (record.steps[i].kind == ResolveUndoStep::CreateTokens && !record.steps[i].createdTokenIds.isEmpty()) {
-                hasTokens = true;
-                break;
-            }
-        }
-        if (!hasTokens) {
-            tokensNotedTo = record.steps.size();
-            return;
-        }
-        QSet<const QObject *> alreadyEntered;
-        for (const QPointer<QObject> &ptr : game->enteredCards()) {
-            if (const QObject *obj = ptr.data()) {
-                alreadyEntered.insert(obj);
-            }
-        }
-        serverrules::BoardEvalScope evalScope(game, library);
-        for (; tokensNotedTo < record.steps.size(); ++tokensNotedTo) {
-            const ResolveUndoStep &created = record.steps[tokensNotedTo];
-            if (created.kind != ResolveUndoStep::CreateTokens) {
-                continue;
-            }
-            auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(created.playerId, nullptr));
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            for (int tokenId : created.createdTokenIds) {
-                if (Server_Card *token = table ? table->getCard(tokenId) : nullptr) {
-                    if (!alreadyEntered.contains(token)) {
-                        alreadyEntered.insert(token);
-                        game->noteEntered(token);
-                    }
-                }
-            }
-        }
-    };
+    exec.tokensNotedTo = exec.stepsBefore;
     // What one part of the resolve put onto the battlefield gets its enters replacements before the next part runs.
     // The passes of one RepeatEach are one part. Cards still waiting from before this resolve: all of it waits.
-    const bool settlesParts = game->enteredCards().isEmpty();
-    int settledEntries = 0;
+    const bool settlesParts = p.game->enteredCards().isEmpty();
+
     int partLink = -1;
     int stepIndex = -1;
-    resolvearms::StepRun run{killed,      game,       ges,     record,          caster,
-                             card,        library,    players, sourcePermanent, pausing,
-                             damageOrder, dealt,      notices, stepRemaps,      tokenGroupCards,
-                             noteDamage,  leaveRunner};
+    resolvearms::StepRun run{killed,       p.game,          ges,
+                             record,       p.caster,        p.card,
+                             p.library,    p.players,       p.sourcePermanent,
+                             pausing,      p.damageOrder,   exec.dealt,
+                             exec.notices, exec.stepRemaps, exec.tokenGroupCards,
+                             noteDamage,   p.leaveRunner};
     const auto recordPumped = [&](Step &pump, int playerId, int cardId) {
         const RememberedObject planned =
-            handlerContext.plannedPermanent(cardId >= 0 ? serverrules::tableCard(game, playerId, cardId) : nullptr);
+            p.handlerContext.plannedPermanent(cardId >= 0 ? serverrules::tableCard(p.game, playerId, cardId) : nullptr);
         if (planned.recorded) {
             pump.pumped.insert({playerId, cardId}, planned);
         }
     };
-    for (Step &plannedStep : steps) {
+    for (Step &plannedStep : p.steps) {
         if (plannedStep.op == stepkind::NamedCounter || plannedStep.op == stepkind::Damage ||
             plannedStep.op == stepkind::CardCounter) {
-            plannedStep.subject = handlerContext.plannedPermanent(plannedStep.card);
+            plannedStep.subject = p.handlerContext.plannedPermanent(plannedStep.card);
         } else if (plannedStep.op == stepkind::Pump && plannedStep.tokenGroup < 0) {
             for (const EndOfTurnBuff &buff : std::as_const(plannedStep.buffs)) {
                 recordPumped(plannedStep, buff.targetPlayerId, buff.targetCardId);
@@ -3812,19 +4303,19 @@ QString runResolveSegment(SegmentContext &seg,
             }
         }
     }
-    for (const Step &plannedStep : steps) {
+    for (const Step &plannedStep : p.steps) {
         ++stepIndex;
-        const auto nextStart = std::upper_bound(linkStarts.cbegin(), linkStarts.cend(), stepIndex);
-        const int link = seg.startLinkIndex + int(nextStart - linkStarts.cbegin()) - 1;
-        if (settlesParts && link != partLink && stepIndex < plannedLinkSteps) {
-            const auto before = repeatPass.constFind(partLink);
-            const auto now = repeatPass.constFind(link);
-            const bool nextPass = before != repeatPass.constEnd() && now != repeatPass.constEnd() &&
+        const auto nextStart = std::upper_bound(p.linkStarts.cbegin(), p.linkStarts.cend(), stepIndex);
+        const int link = seg.startLinkIndex + int(nextStart - p.linkStarts.cbegin()) - 1;
+        if (settlesParts && link != partLink && stepIndex < p.plannedLinkSteps) {
+            const auto before = p.repeatPass.constFind(partLink);
+            const auto now = p.repeatPass.constFind(link);
+            const bool nextPass = before != p.repeatPass.constEnd() && now != p.repeatPass.constEnd() &&
                                   before->first == now->first && before->second != now->second;
             partLink = link;
             if (!nextPass) {
-                noteCreatedTokens();
-                settleEarlierEntries(game, library, settledEntries, ges);
+                noteCreatedTokensInRecord(p.game, p.library, record, exec.tokensNotedTo);
+                settleEarlierEntries(p.game, p.library, exec.settledEntries, ges);
             }
         }
         Step step = plannedStep; // A late amount replaces the planned one for this run only
@@ -3853,14 +4344,14 @@ QString runResolveSegment(SegmentContext &seg,
                 if (step.op->isDamage()) {
                     undealt.insert(step.card);
                 }
-                gaplog::noteResolveGap(game, QStringLiteral("partial:step-skipped"), nameOf(card), {}, {},
+                gaplog::noteResolveGap(p.game, QStringLiteral("partial:step-skipped"), nameOf(p.card), {}, {},
                                        step.guardLabel, QStringLiteral("resolve"));
                 Event_GameLogNotice notice = effecthandlers::makeNotice(
-                    Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, nameOf(card),
+                    Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, nameOf(p.card),
                     QStringLiteral("%1 could not be checked when it was reached; do it by hand")
                         .arg(step.guardLabel.isEmpty() ? QStringLiteral("a step") : step.guardLabel),
                     0);
-                ges.enqueueGameEvent(notice, caster->getPlayerId());
+                ges.enqueueGameEvent(notice, p.caster->getPlayerId());
                 continue;
             }
         }
@@ -3881,12 +4372,12 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                     dropped = true;
                     it.value().removeAt(i);
-                    if (killed.remove(creature) && dealt.value(creature) > 0) {
+                    if (killed.remove(creature) && exec.dealt.value(creature) > 0) {
                         ResolveUndoStep marked; // the creature's own move would have taken this damage back
                         marked.kind = ResolveUndoStep::Damage;
                         marked.playerId = it.key().first->getPlayerId();
                         marked.cardId = creature->getId();
-                        marked.delta = dealt.value(creature);
+                        marked.delta = exec.dealt.value(creature);
                         // The total covers what a part before a pause, or a handler, has already noted.
                         resolvepause::erasePriorDamageSteps(record.steps, marked.playerId, marked.cardId);
                         record.steps.append(marked);
@@ -3903,16 +4394,30 @@ QString runResolveSegment(SegmentContext &seg,
         step.op->execute(step, run);
     }
     // A once-only chosen-source shield covered every victim of the damage this resolve dealt; it is used up now.
-    effectsupport::retireSpentPreventShields(game, record);
+    effectsupport::retireSpentPreventShields(p.game, record);
     // The `RegenerationAbility$` follow-ups of the shields used above run now, after the destroy finished.
-    runRegenFollowUps(game, library, record, ges);
+    runRegenFollowUps(p.game, p.library, record, ges);
     // A card a later link moved is still the one this resolve imprinted (CR 400.7 is for later resolves).
-    for (const Step &plannedStep : steps) {
+    for (const Step &plannedStep : p.steps) {
         if (plannedStep.op == stepkind::Handler && plannedStep.effect) {
             plannedStep.effect->finish();
         }
     }
+    *p.leaveRunner = {};
+}
 
+void appendResolutionNotices(const SegmentPlanner &p, const QList<Flag> &flags, StepExecutionResult &exec)
+{
+    const SegmentContext &seg = p.seg;
+    Server_Game *game = p.game;
+    Server_Player *caster = p.caster;
+    Server_Card *card = p.card;
+    const bool repeatLimitHit = p.repeatLimitHit;
+    const bool fizzled = p.fizzled;
+    const bool conditionLapsed = p.conditionLapsed;
+    const QStringList &droppedTargets = p.droppedTargets;
+    auto &notices = exec.notices;
+    GameEventStorage &ges = p.ges;
     for (const Flag &flag : flags) {
         Event_GameLogNotice notice =
             effecthandlers::makeNotice(Event_GameLogNotice::LETHAL_DAMAGE, nameOf(flag.card), flag.reason,
@@ -3948,229 +4453,395 @@ QString runResolveSegment(SegmentContext &seg,
     for (const Event_GameLogNotice &notice : notices) {
         ges.enqueueGameEvent(notice, caster->getPlayerId());
     }
+}
+
+void savePausedState(SegmentPlanner &p, const ResolveRecord &record, const StepExecutionResult &exec)
+{
+    SegmentContext &seg = p.seg;
+    PromptCursor &prompts = p.prompts;
+    Server_Game *game = p.game;
+    Server_Card *sourcePermanent = p.sourcePermanent;
+    const QString &faceName = p.faceName;
+    const rules::CardFace &face = p.face;
+    const QList<rules::ScriptAbility> &supportedLinks = p.supportedLinks;
+    const QList<rules::ScriptAbility> &linkGates = p.linkGates;
+    const QHash<int, QList<Target>> &linkTargets = p.linkTargets;
+    const QList<Target> &latestTargets = p.latestTargets;
+    const QList<Target> &parentTargets = p.parentTargets;
+    const QList<Target> &chainTargets = p.chainTargets;
+    const Server_Player *targetedController = p.targetedController;
+    const Server_Player *targetedOwner = p.targetedOwner;
+    const Server_Player *chosenPlayer = p.chosenPlayer;
+    const bool choiceResolvedToNoOp = p.choiceResolvedToNoOp;
+    const bool fizzled = p.fizzled;
+    const bool conditionLapsed = p.conditionLapsed;
+    const int supportedEffects = p.supportedEffects;
+    const bool handChangedByOther = p.handChangedByOther;
+    const QString &handChangedBy = p.handChangedBy;
+    const QString &boardChangedBy = p.boardChangedBy;
+    const QList<rules::ScriptAbility> &landMoves = p.landMoves;
+    const bool nonDrawStepPlanned = p.nonDrawStepPlanned;
+    const int nextTokenGroup = p.nextTokenGroup;
+    const bool spellSelfExile = p.spellSelfExile;
+    const rules::ZoneMoveSpec &exileCounters = p.exileCounters;
+    const bool wardOffer = p.wardOffer;
+    Server_Card *wardedSpell = p.wardedSpell;
+    const bool auraSpell = p.auraSpell;
+    const bool charmModeChosen = p.charmModeChosen;
+    const bool spellAscends = p.spellAscends;
+    const int readAheadChapter = p.readAheadChapter;
+    const int resolvedLimitPlayerId = p.resolvedLimitPlayerId;
+    const QString &resolvedLimitZone = p.resolvedLimitZone;
+    const int resolvedLimitCardId = p.resolvedLimitCardId;
+    const int resolvedLimitKey = p.resolvedLimitKey;
+    const RememberedCards &remembered = p.remembered;
+    const int pausedAtLink = p.pausedAtLink;
+    const bool gateMeasuredAtPause = p.gateMeasuredAtPause;
+    const QString &pauseApiName = p.pauseApiName;
+    const auto &damage = p.damage;
+    const auto &damageEvents = exec.damageEvents;
+    const auto &dealt = exec.dealt;
+    const int stepsBefore = exec.stepsBefore;
+    const auto &preRememberedCards = exec.preRememberedCards;
+    const auto &preChosenCards = exec.preChosenCards;
+    const auto &preImprintedCards = exec.preImprintedCards;
+    const auto &preMovedFromLib = exec.preMovedFromLib;
+    const auto &stepRemaps = exec.stepRemaps;
+    const auto &tokenGroupCards = exec.tokenGroupCards;
+    if (!seg.paused) {
+        seg.paused = std::make_shared<resolvepause::PausedResolve>();
+    }
+    seg.paused->discard = (pauseApiName == QLatin1String("Discard"));
+    seg.paused->pauseApi = pauseApiName;
+    seg.paused->pauseNoun = pauseApiName == QLatin1String("Repeat")          ? QStringLiteral("repeat choice")
+                            : pauseApiName == QLatin1String("RingTemptsYou") ? QStringLiteral("choice of a Ring-bearer")
+                                                                             : pauseApiName.toLower();
+    seg.paused->source = sourcePermanent;
+    seg.paused->damageEvents.append(damageEvents);
+    seg.paused->dealt.clear();
+    for (auto it = dealt.cbegin(); it != dealt.cend(); ++it) {
+        seg.paused->dealt.append({const_cast<Server_Card *>(it.key()), it.value()});
+    }
+    seg.paused->deathtouchDealt.clear();
+    for (Server_Card *hit : damage.deathtouchDamaged) {
+        seg.paused->deathtouchDealt.append(hit);
+    }
+    auto resume = seg.paused->resume ? seg.paused->resume : std::make_shared<resolvepause::PauseResumeState>();
+    resume->faceName = faceName;
+    resume->face = face;
+    resume->choiceFaceIndex = seg.choiceFaceIndex;
+    resume->choiceAlternateMode = seg.choiceAlternateMode;
+    const resolvepause::SavedCardRef srcRef = cardRefOf(sourcePermanent);
+    resume->sourcePlayerId = srcRef.playerId;
+    resume->sourceZone = srcRef.zone;
+    resume->sourceCardId = srcRef.cardId;
+    resume->links = supportedLinks;
+    resume->gates = linkGates;
+    if (gateMeasuredAtPause && pausedAtLink >= 0 && pausedAtLink < resume->gates.size()) {
+        resume->gates[pausedAtLink] = rules::LinkGate::without(resume->gates.at(pausedAtLink));
+    }
+    resume->nextLinkIndex = pausedAtLink;
+    resume->segmentAnswers.clear();
+    resume->linkTargets.clear();
+    for (auto it = linkTargets.cbegin(); it != linkTargets.cend(); ++it) {
+        QList<resolvepause::SavedTarget> saved;
+        for (const Target &each : it.value()) {
+            saved.append(saveTargetValue(game, each));
+        }
+        resume->linkTargets.insert(it.key(), saved);
+    }
+    resume->latestTargets.clear();
+    for (const Target &each : latestTargets) {
+        resume->latestTargets.append(saveTargetValue(game, each));
+    }
+    resume->parentTargets.clear();
+    for (const Target &each : parentTargets) {
+        resume->parentTargets.append(saveTargetValue(game, each));
+    }
+    resume->chainTargets.clear();
+    for (const Target &each : std::as_const(chainTargets)) {
+        resume->chainTargets.append(saveTargetValue(game, each));
+    }
+    resume->targetedControllerId = targetedController ? targetedController->getPlayerId() : -1;
+    resume->targetedOwnerId = targetedOwner ? targetedOwner->getPlayerId() : -1;
+    resume->chosenPlayerId = chosenPlayer ? chosenPlayer->getPlayerId() : -1;
+    resume->playerWasChosen = seg.playerWasChosen;
+    resume->choiceResolvedToNoOp = choiceResolvedToNoOp;
+    resume->fizzled = fizzled;
+    resume->conditionLapsed = conditionLapsed;
+    resume->supportedEffects = supportedEffects;
+    resume->handChangedByOther = handChangedByOther;
+    resume->handChangedBy = handChangedBy;
+    // The lands a return took are not carried over a pause, so a resumed pick treats it as a board change.
+    resume->boardChangedBy =
+        boardChangedBy.isEmpty() && !landMoves.isEmpty() ? QStringLiteral("changezoneall") : boardChangedBy;
+    resume->nonDrawStepPlanned = nonDrawStepPlanned;
+    resume->nextTokenGroup = nextTokenGroup;
+    resume->spellSelfExile = spellSelfExile;
+    resume->exileCounters = exileCounters;
+    resume->wardOffer = wardOffer;
+    resume->wardedSpell = cardRefOf(wardedSpell);
+    resume->auraSpell = auraSpell;
+    resume->charmModeChosen = charmModeChosen;
+    resume->spellAscends = spellAscends;
+    resume->readAheadChapter = readAheadChapter;
+    resume->chapterResolvedNoted = seg.chapterResolvedNoted;
+    resume->resolutionNumber = seg.resolutionNumber;
+    resume->resolvedLimitPlayerId = resolvedLimitPlayerId;
+    resume->resolvedLimitZone = resolvedLimitZone;
+    resume->resolvedLimitCardId = resolvedLimitCardId;
+    resume->resolvedLimitKey = resolvedLimitKey;
+
+    const QList<ResolveUndoStep> newSteps = record.steps.mid(stepsBefore);
+    resume->remembered = resolvepause::SavedRemembered{};
+    resume->remembered.amount = remembered.amount;
+    resume->remembered.produced = remembered.produced;
+    resume->remembered.highestDiscarded = remembered.highestDiscarded;
+    resume->remembered.cleared = remembered.cleared;
+    resume->remembered.revealed = remembered.revealed;
+    resume->remembered.chosenProduced = remembered.chosenProduced;
+    resume->remembered.imprintedProduced = remembered.imprintedProduced;
+    resume->remembered.pendingTokenGroups = remembered.pendingTokenGroups;
+    resume->remembered.pendingImprintGroups = remembered.pendingImprintGroups;
+    resume->remembered.chosenRight = remembered.chosenRight;
+    resume->remembered.chosenEvenOdd = remembered.chosenEvenOdd;
+    resume->remembered.chosenNumber = remembered.chosenNumber;
+    resume->remembered.svars = remembered.svars;
+    resume->remembered.playersProduced = remembered.playersProduced;
+    for (const Server_Player *each : std::as_const(remembered.players)) {
+        resume->remembered.playerIds.append(each->getPlayerId());
+    }
+    resume->splicedSvars = seg.splicedSvars;
+    resume->rollsPlanned = seg.rollsPlanned;
+    resume->offersPlanned = seg.offersPlanned;
+    resume->randomCharmsPlanned = seg.randomCharmsPlanned;
+    resume->lateLinks = seg.lateLinks;
+    for (const PreCardSnap &pre : preRememberedCards) {
+        const auto ref = resolveMovedSnap(game, pre, newSteps, stepRemaps);
+        if (ref.cardId >= 0) {
+            resume->remembered.cards.append(ref);
+        }
+    }
+    for (const PreCardSnap &pre : preChosenCards) {
+        const auto ref = resolveMovedSnap(game, pre, newSteps, stepRemaps);
+        if (ref.cardId >= 0) {
+            resume->remembered.chosen.append(ref);
+        }
+    }
+    for (const PreCardSnap &pre : preImprintedCards) {
+        const auto ref = resolveMovedSnap(game, pre, newSteps, stepRemaps);
+        if (ref.cardId >= 0) {
+            resume->remembered.imprinted.append(ref);
+        }
+    }
+    for (const PreCardSnap &pre : preMovedFromLib) {
+        const auto ref = resolveMovedSnap(game, pre, newSteps, stepRemaps);
+        // A card back in a library after these steps can be found there again.
+        if (ref.cardId >= 0 && ref.zone != ZoneNames::DECK) {
+            resume->remembered.movedFromLibrary.append(ref);
+        }
+    }
+    for (auto it = tokenGroupCards.cbegin(); it != tokenGroupCards.cend(); ++it) {
+        QList<resolvepause::SavedCardRef> refs;
+        for (const Server_Card *tok : it.value()) {
+            const auto ref = cardRefOf(tok);
+            if (ref.cardId >= 0) {
+                refs.append(ref);
+            }
+        }
+        resume->remembered.tokenGroups.insert(it.key(), refs);
+    }
+    seg.paused->resume = resume;
+    prompts.paused = seg.paused;
+}
+
+void updateResumedPausedState(SegmentPlanner &p, const StepExecutionResult &exec)
+{
+    SegmentContext &seg = p.seg;
+    const bool spellSelfExile = p.spellSelfExile;
+    const rules::ZoneMoveSpec &exileCounters = p.exileCounters;
+    const auto &damage = p.damage;
+    const auto &damageEvents = exec.damageEvents;
+    const auto &dealt = exec.dealt;
+    if (seg.paused->resume) {
+        // A self-exile link behind the pause was read here; finishSpellOffStack reads it from the state.
+        seg.paused->resume->spellSelfExile = spellSelfExile;
+        seg.paused->resume->exileCounters = exileCounters;
+    }
+    seg.paused->damageEvents.append(damageEvents);
+    seg.paused->dealt.clear();
+    for (auto it = dealt.cbegin(); it != dealt.cend(); ++it) {
+        seg.paused->dealt.append({const_cast<Server_Card *>(it.key()), it.value()});
+    }
+    seg.paused->deathtouchDealt.clear();
+    for (Server_Card *hit : damage.deathtouchDamaged) {
+        seg.paused->deathtouchDealt.append(hit);
+    }
+}
+
+void recordResolvedLimitUse(const SegmentPlanner &p, ResolveRecord &record)
+{
+    Server_Game *game = p.game;
+    const int resolvedLimitPlayerId = p.resolvedLimitPlayerId;
+    const QString &resolvedLimitZone = p.resolvedLimitZone;
+    const int resolvedLimitCardId = p.resolvedLimitCardId;
+    const int resolvedLimitKey = p.resolvedLimitKey;
+    Server_Player *holder = findLivePlayer(game, resolvedLimitPlayerId);
+    Server_CardZone *zone = holder ? holder->getZones().value(resolvedLimitZone) : nullptr;
+    Server_Card *watcher = zone ? zone->getCard(resolvedLimitCardId) : nullptr;
+    if (watcher && watcher->getZone()) {
+        const int epoch = game->getTurnEpoch();
+        watcher->addActivation(resolvedLimitKey, epoch);
+        ResolvedLimitUse use;
+        use.playerId = watcher->getZone()->getPlayer()->getPlayerId();
+        use.zone = watcher->getZone()->getName();
+        use.cardId = watcher->getId();
+        use.key = resolvedLimitKey;
+        use.epoch = epoch;
+        record.resolvedLimitUses.append(use);
+    }
+}
+
+} // namespace
+
+namespace resolveinternal
+{
+
+QString runResolveSegment(SegmentContext &seg,
+                          GameEventStorage &ges,
+                          ResolveRecord *recordOut,
+                          QString *warningOut,
+                          PromptCursor &prompts)
+{
+    Server_Game *game = seg.game;
+    Server_Player *caster = seg.caster;
+    const ResolvingScope resolvingScope(game, caster ? caster->getPlayerId() : -1);
+    const TriggeredScope triggeredScope(game,
+                                        seg.card && seg.card->isOfferedTrigger() && !seg.card->isOfferedAbility());
+    const rules::CardScriptLibrary &library = seg.library;
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    evalScope.emplace(game, library);
+    Server_Card *card = seg.card;
+    // The X a late unless cost's "Choose X" sets (link_expand.cpp) stays only once this segment commits; a
+    // resumed segment that pauses or refuses again is planned again and asks again. (CardEffectResolver::resolveImpl
+    // keeps the same for the first segment.)
+    bool planCommitted = false;
+    struct XPaidGuard
+    {
+        QPointer<Server_Card> card;
+        int before;
+        const bool &committed;
+        ~XPaidGuard()
+        {
+            if (card && !committed) {
+                card->setXPaid(before);
+            }
+        }
+    } xPaidGuard{card, card ? card->getXPaid() : -1, planCommitted};
+    RememberedCards remembered = seg.remembered; // planning-time / segment-local; serialized by ID across pauses
+    const auto clearPileState = qScopeGuard([&remembered] { minigames::TwoPilesHandler::clearPlanState(&remembered); });
+    SegmentPlanner planner(seg, prompts, ges, remembered);
+
+    if (const std::optional<QString> refusal = planner.planAllLinks()) {
+        return *refusal;
+    }
+    planner.finalizePlan();
+    if (const QString refusal = planner.checkDiscardRedirectsAfterPlan(); !refusal.isEmpty()) {
+        return refusal;
+    }
+    if (const QString refusal = planner.unsupportedPlanRefusal(); !refusal.isEmpty()) {
+        return refusal;
+    }
+    if (seg.planOnly) {
+        return planner.checkPlanOnlySpellMove();
+    }
+
+    QList<Flag> flags;
+    QSet<const Server_Card *> killed;
+    QHash<const Server_Card *, int> lethalAt; // The damage each creature planned to die needs
+    if (const std::optional<QString> refusal = planner.planLethalDamageAndSaves(flags, killed, lethalAt)) {
+        return *refusal;
+    }
+    SpellExitState exit;
+    if (const std::optional<QString> refusal = planner.planSpellExit(exit)) {
+        return *refusal;
+    }
+
+    evalScope.reset();
+    ResolveRecord localRecord;
+    ResolveRecord &record = seg.existingRecord ? *seg.existingRecord : localRecord;
+    const ActiveResolveRecordScope activeResolveRecordScope(game, &record);
+    const Server_Game::UndoStepsScope undoScope(game, &record.steps);
+    if (!seg.isResume) {
+        initResolveRecord(planner, exit, record);
+    }
+    if (seg.isResume && planner.spellPlaced) {
+        record.spellPlaced = true; // A link behind the pause moved the spell; undo must not look for it
+    }
+    // The plan is final: what planning noted for the table (trigger events, a random pick's chat line) happens
+    // now, once, before any step runs, and the answers planning wrote on the card stay. A fizzled or Ward-countered
+    // spell drops resolution-only notes (e.g. GiveGift, PayCumulativeUpkeep) while keeping cast-time choice notes
+    // (FacesDilemma and random Charm mode announcements, CR 601.2b).
+    planCommitted = true;
+    resolvesegment::flushDeferredNotes(seg.deferredNotes, ges, planner.fizzled);
+
+    StepExecutionResult exec;
+    executePlannedSteps(planner, record, killed, lethalAt, exec);
+    appendResolutionNotices(planner, flags, exec);
 
     const QString resolvedDungeonScript =
         (card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
-         !syntheticInitiativeOffer)
+         !planner.syntheticInitiativeOffer)
             ? card->getTokenScript()
             : QString();
 
     if (prompts.truncated) {
         record.noSpell = true; // the spell stays on the stack for the players to finish by hand
-    } else if (!spellPlaced && !pausing && !seg.isResume) { // paused spells wait on the stack (finishPausedResolve)
-        moveSpellOffStack(game, library, card, stack, caster, spellOwner, resolvedDungeonScript, flashbackExile,
-                          adventureExile, buybackToHand, spellToExile, exileCounters, spellVerdict, record, ges,
-                          spellFollowUp, paradigmArm, !fizzled);
+    } else if (!planner.spellPlaced && !planner.pausing &&
+               !seg.isResume) { // paused spells wait on the stack (finishPausedResolve)
+        moveSpellOffStack(game, library, card, planner.stack, caster, exit.spellOwner, resolvedDungeonScript,
+                          exit.flashbackExile, exit.adventureExile, exit.buybackToHand, exit.spellToExile,
+                          planner.exileCounters, exit.spellVerdict, record, ges, exit.spellFollowUp, exit.paradigmArm,
+                          !planner.fizzled);
     }
 
     // Every token this resolve created (Token, fixed-token and copy APIs all record a CreateTokens step)
     // entered the battlefield, so the command handler offers its enters triggers like a card's (noteEntered does
     // nothing when automation is off).
-    noteCreatedTokens();
-    if (settledEntries > 0) {
+    noteCreatedTokensInRecord(game, library, record, exec.tokensNotedTo);
+    if (exec.settledEntries > 0) {
         game->recomputeStatics(ges); // the enters triggers see the battlefield as the whole resolve left it
     }
 
     // The chosen chapter of a Read ahead Saga: the lore counters just put on it skip the chapters before it.
-    if (!seg.isResume && readAheadChapter > 0 && sourcePermanent) {
-        game->noteSagaReadAhead(sourcePermanent, readAheadChapter - 1);
+    if (!seg.isResume && planner.readAheadChapter > 0 && planner.sourcePermanent) {
+        game->noteSagaReadAhead(planner.sourcePermanent, planner.readAheadChapter - 1);
     }
     // "Whenever the final chapter ability of a Saga you control resolves": the Saga it came from, if still around. One
     // whose every target is illegal does not resolve (CR 608.2b).
-    if (!fizzled && !seg.chapterResolvedNoted && !seg.isResume && card->isOfferedTrigger() && sourcePermanent &&
-        rules::isFinalChapterOffer(face, card->getOfferedTrigger())) {
+    if (!planner.fizzled && !seg.chapterResolvedNoted && !seg.isResume && card->isOfferedTrigger() &&
+        planner.sourcePermanent && rules::isFinalChapterOffer(planner.face, card->getOfferedTrigger())) {
         TriggerEvent chapterEvent;
         chapterEvent.kind = rules::TriggerSpec::Event::ChapterResolved;
-        chapterEvent.subject = sourcePermanent;
-        serverrules::applyPublicIdentity(chapterEvent, sourcePermanent);
+        chapterEvent.subject = planner.sourcePermanent;
+        serverrules::applyPublicIdentity(chapterEvent, planner.sourcePermanent);
         chapterEvent.controllerId = caster->getPlayerId();
-        chapterEvent.facts = factsOf(library, sourcePermanent, true); // TriggeredSpellAbility$CardManaCost
-        damageEvents.append(chapterEvent);
+        chapterEvent.facts = factsOf(library, planner.sourcePermanent, true); // TriggeredSpellAbility$CardManaCost
+        exec.damageEvents.append(chapterEvent);
         seg.chapterResolvedNoted = true;
     }
     // Offered last, so the board the triggers see is the one after the spell and what died of the damage.
-    if (pausing) {
-        if (!seg.paused) {
-            seg.paused = std::make_shared<resolvepause::PausedResolve>();
-        }
-        seg.paused->discard = (pauseApiName == QLatin1String("Discard"));
-        seg.paused->pauseApi = pauseApiName;
-        seg.paused->pauseNoun = pauseApiName == QLatin1String("Repeat") ? QStringLiteral("repeat choice")
-                                : pauseApiName == QLatin1String("RingTemptsYou")
-                                    ? QStringLiteral("choice of a Ring-bearer")
-                                    : pauseApiName.toLower();
-        seg.paused->source = sourcePermanent;
-        seg.paused->damageEvents.append(damageEvents);
-        seg.paused->dealt.clear();
-        for (auto it = dealt.cbegin(); it != dealt.cend(); ++it) {
-            seg.paused->dealt.append({const_cast<Server_Card *>(it.key()), it.value()});
-        }
-        seg.paused->deathtouchDealt.clear();
-        for (Server_Card *hit : damage.deathtouchDamaged) {
-            seg.paused->deathtouchDealt.append(hit);
-        }
-        auto resume = seg.paused->resume ? seg.paused->resume : std::make_shared<resolvepause::PauseResumeState>();
-        resume->faceName = faceName;
-        resume->face = face;
-        resume->choiceFaceIndex = seg.choiceFaceIndex;
-        resume->choiceAlternateMode = seg.choiceAlternateMode;
-        const resolvepause::SavedCardRef srcRef = cardRefOf(sourcePermanent);
-        resume->sourcePlayerId = srcRef.playerId;
-        resume->sourceZone = srcRef.zone;
-        resume->sourceCardId = srcRef.cardId;
-        resume->links = supportedLinks;
-        resume->gates = linkGates;
-        if (gateMeasuredAtPause && pausedAtLink >= 0 && pausedAtLink < resume->gates.size()) {
-            resume->gates[pausedAtLink] = rules::LinkGate::without(resume->gates.at(pausedAtLink));
-        }
-        resume->nextLinkIndex = pausedAtLink;
-        resume->segmentAnswers.clear();
-        resume->linkTargets.clear();
-        for (auto it = linkTargets.cbegin(); it != linkTargets.cend(); ++it) {
-            QList<resolvepause::SavedTarget> saved;
-            for (const Target &each : it.value()) {
-                saved.append(saveTargetValue(game, each));
-            }
-            resume->linkTargets.insert(it.key(), saved);
-        }
-        resume->latestTargets.clear();
-        for (const Target &each : latestTargets) {
-            resume->latestTargets.append(saveTargetValue(game, each));
-        }
-        resume->parentTargets.clear();
-        for (const Target &each : parentTargets) {
-            resume->parentTargets.append(saveTargetValue(game, each));
-        }
-        resume->chainTargets.clear();
-        for (const Target &each : std::as_const(chainTargets)) {
-            resume->chainTargets.append(saveTargetValue(game, each));
-        }
-        resume->targetedControllerId = targetedController ? targetedController->getPlayerId() : -1;
-        resume->targetedOwnerId = targetedOwner ? targetedOwner->getPlayerId() : -1;
-        resume->chosenPlayerId = chosenPlayer ? chosenPlayer->getPlayerId() : -1;
-        resume->playerWasChosen = seg.playerWasChosen;
-        resume->choiceResolvedToNoOp = choiceResolvedToNoOp;
-        resume->fizzled = fizzled;
-        resume->conditionLapsed = conditionLapsed;
-        resume->supportedEffects = supportedEffects;
-        resume->handChangedByOther = handChangedByOther;
-        resume->handChangedBy = handChangedBy;
-        // The lands a return took are not carried over a pause, so a resumed pick treats it as a board change.
-        resume->boardChangedBy =
-            boardChangedBy.isEmpty() && !landMoves.isEmpty() ? QStringLiteral("changezoneall") : boardChangedBy;
-        resume->nonDrawStepPlanned = nonDrawStepPlanned;
-        resume->nextTokenGroup = nextTokenGroup;
-        resume->spellSelfExile = spellSelfExile;
-        resume->exileCounters = exileCounters;
-        resume->wardOffer = wardOffer;
-        resume->wardedSpell = cardRefOf(wardedSpell);
-        resume->auraSpell = auraSpell;
-        resume->charmModeChosen = charmModeChosen;
-        resume->spellAscends = spellAscends;
-        resume->readAheadChapter = readAheadChapter;
-        resume->chapterResolvedNoted = seg.chapterResolvedNoted;
-        resume->resolutionNumber = seg.resolutionNumber;
-        resume->resolvedLimitPlayerId = resolvedLimitPlayerId;
-        resume->resolvedLimitZone = resolvedLimitZone;
-        resume->resolvedLimitCardId = resolvedLimitCardId;
-        resume->resolvedLimitKey = resolvedLimitKey;
-
-        const QList<ResolveUndoStep> newSteps = record.steps.mid(stepsBefore);
-        resume->remembered = resolvepause::SavedRemembered{};
-        resume->remembered.amount = remembered.amount;
-        resume->remembered.produced = remembered.produced;
-        resume->remembered.highestDiscarded = remembered.highestDiscarded;
-        resume->remembered.cleared = remembered.cleared;
-        resume->remembered.revealed = remembered.revealed;
-        resume->remembered.chosenProduced = remembered.chosenProduced;
-        resume->remembered.imprintedProduced = remembered.imprintedProduced;
-        resume->remembered.pendingTokenGroups = remembered.pendingTokenGroups;
-        resume->remembered.pendingImprintGroups = remembered.pendingImprintGroups;
-        resume->remembered.chosenRight = remembered.chosenRight;
-        resume->remembered.chosenEvenOdd = remembered.chosenEvenOdd;
-        resume->remembered.chosenNumber = remembered.chosenNumber;
-        resume->remembered.svars = remembered.svars;
-        resume->remembered.playersProduced = remembered.playersProduced;
-        for (const Server_Player *each : std::as_const(remembered.players)) {
-            resume->remembered.playerIds.append(each->getPlayerId());
-        }
-        resume->splicedSvars = seg.splicedSvars;
-        resume->rollsPlanned = seg.rollsPlanned;
-        resume->offersPlanned = seg.offersPlanned;
-        resume->randomCharmsPlanned = seg.randomCharmsPlanned;
-        resume->lateLinks = seg.lateLinks;
-        for (const PreCardSnap &pre : preRememberedCards) {
-            const auto ref = resolveMovedSnap(game, pre, newSteps, stepRemaps);
-            if (ref.cardId >= 0) {
-                resume->remembered.cards.append(ref);
-            }
-        }
-        for (const PreCardSnap &pre : preChosenCards) {
-            const auto ref = resolveMovedSnap(game, pre, newSteps, stepRemaps);
-            if (ref.cardId >= 0) {
-                resume->remembered.chosen.append(ref);
-            }
-        }
-        for (const PreCardSnap &pre : preImprintedCards) {
-            const auto ref = resolveMovedSnap(game, pre, newSteps, stepRemaps);
-            if (ref.cardId >= 0) {
-                resume->remembered.imprinted.append(ref);
-            }
-        }
-        for (const PreCardSnap &pre : preMovedFromLib) {
-            const auto ref = resolveMovedSnap(game, pre, newSteps, stepRemaps);
-            // A card back in a library after these steps can be found there again.
-            if (ref.cardId >= 0 && ref.zone != ZoneNames::DECK) {
-                resume->remembered.movedFromLibrary.append(ref);
-            }
-        }
-        for (auto it = tokenGroupCards.cbegin(); it != tokenGroupCards.cend(); ++it) {
-            QList<resolvepause::SavedCardRef> refs;
-            for (const Server_Card *tok : it.value()) {
-                const auto ref = cardRefOf(tok);
-                if (ref.cardId >= 0) {
-                    refs.append(ref);
-                }
-            }
-            resume->remembered.tokenGroups.insert(it.key(), refs);
-        }
-        seg.paused->resume = resume;
-        prompts.paused = seg.paused;
+    if (planner.pausing) {
+        savePausedState(planner, record, exec);
     } else if (seg.isResume && seg.paused) {
-        if (seg.paused->resume) {
-            // A self-exile link behind the pause was read here; finishSpellOffStack reads it from the state.
-            seg.paused->resume->spellSelfExile = spellSelfExile;
-            seg.paused->resume->exileCounters = exileCounters;
-        }
-        seg.paused->damageEvents.append(damageEvents);
-        seg.paused->dealt.clear();
-        for (auto it = dealt.cbegin(); it != dealt.cend(); ++it) {
-            seg.paused->dealt.append({const_cast<Server_Card *>(it.key()), it.value()});
-        }
-        seg.paused->deathtouchDealt.clear();
-        for (Server_Card *hit : damage.deathtouchDamaged) {
-            seg.paused->deathtouchDealt.append(hit);
-        }
+        updateResumedPausedState(planner, exec);
     } else {
-        record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
+        record.offeredTokens = effectsupport::offerDamage(game, exec.damageEvents, ges);
     }
     serverrules::checkPermanentAscend(game, library, ges); // records its grants in record.steps (UndoStepsScope)
 
-    if (!seg.isResume && resolvedLimitCardId >= 0 && !fizzled) {
-        Server_Player *holder = findLivePlayer(game, resolvedLimitPlayerId);
-        Server_CardZone *zone = holder ? holder->getZones().value(resolvedLimitZone) : nullptr;
-        Server_Card *watcher = zone ? zone->getCard(resolvedLimitCardId) : nullptr;
-        if (watcher && watcher->getZone()) {
-            const int epoch = game->getTurnEpoch();
-            watcher->addActivation(resolvedLimitKey, epoch);
-            ResolvedLimitUse use;
-            use.playerId = watcher->getZone()->getPlayer()->getPlayerId();
-            use.zone = watcher->getZone()->getName();
-            use.cardId = watcher->getId();
-            use.key = resolvedLimitKey;
-            use.epoch = epoch;
-            record.resolvedLimitUses.append(use);
-        }
+    if (!seg.isResume && planner.resolvedLimitCardId >= 0 && !planner.fizzled) {
+        recordResolvedLimitUse(planner, record);
     }
     serverrules::DurationMoment sourceCheck;
     sourceCheck.kind = serverrules::DurationMoment::SourceCheck;
@@ -4178,8 +4849,8 @@ QString runResolveSegment(SegmentContext &seg,
     if (!seg.isResume && recordOut) {
         *recordOut = std::move(record);
     }
-    if (warningOut && !skippedWarnings.isEmpty()) {
-        *warningOut = QStringLiteral("finish by hand: %1").arg(skippedWarnings.join(QStringLiteral("; ")));
+    if (warningOut && !planner.skippedWarnings.isEmpty()) {
+        *warningOut = QStringLiteral("finish by hand: %1").arg(planner.skippedWarnings.join(QStringLiteral("; ")));
     }
     return {};
 }

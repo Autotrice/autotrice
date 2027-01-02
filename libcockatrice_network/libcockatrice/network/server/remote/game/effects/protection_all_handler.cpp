@@ -22,8 +22,8 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/protection_all_spec.h>
 #include <libcockatrice/rules/gap_report.h>
-#include <libcockatrice/rules/link_specs/protection_all_link_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -80,8 +80,8 @@ public:
         QList<EndOfTurnBuff> buffs;
         for (const Entry &entry : entries) {
             Server_CardZone *table = entry.controller->getZones().value(ZoneNames::TABLE);
-            if (entry.cardId != kPlayerBuff && (!table || !table->getCard(entry.cardId))) {
-                continue; // it left since the plan: skip, never refuse
+            if (entry.cardId != kPlayerBuff && (!table || !serverrules::exists(table->getCard(entry.cardId)))) {
+                continue; // it left or phased out since the plan: skip, never refuse
             }
             EndOfTurnBuff buff;
             buff.targetPlayerId = entry.controller->getPlayerId();
@@ -125,8 +125,8 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const QString gains = rules::ProtectionAllLinkSpec(link).gains().trimmed();
-        const bool colorsOfTarget = gains == QLatin1String("TargetedCardColor");
+        const std::shared_ptr<const rules::ProtectionAllSpec> protSpec = rules::ProtectionAllSpec::cached(link);
+        const bool colorsOfTarget = protSpec->gainsKind == rules::ProtectionAllSpec::GainsKind::TargetedCardColor;
         if ((ctx.targeted && !colorsOfTarget) || !ctx.library || !ctx.caster) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
@@ -135,10 +135,10 @@ public:
         }
         QStringList colors;
         Server_Card *chooser = nullptr;
-        const bool everything = gains == QLatin1String("Everything");
+        const bool everything = protSpec->gainsKind == rules::ProtectionAllSpec::GainsKind::Everything;
         if (everything) {
             // Players only: the support side refuses Everything with ValidCards$.
-        } else if (gains == QLatin1String("Choice")) {
+        } else if (protSpec->gainsKind == rules::ProtectionAllSpec::GainsKind::Choice) {
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickMode;
             prompt.responderId = ctx.caster->getPlayerId();
@@ -156,7 +156,7 @@ public:
                 return {};
             }
             colors = keys.mid(0, 1);
-        } else if (gains == QLatin1String("ChosenColor")) {
+        } else if (protSpec->gainsKind == rules::ProtectionAllSpec::GainsKind::ChosenColor) {
             if (ctx.remembered && ctx.remembered->spellChosenColor && !ctx.sourcePermanent) {
                 // An instant or sorcery's own ChooseColor: the colour lasts for this resolve.
                 colors = {ctx.remembered->spellChosenColor->toLower()};
@@ -180,18 +180,16 @@ public:
             }
             colors = facts.colors;
         } else {
-            for (const QString &part : rules::splitTrimmed(gains, QLatin1Char(','), Qt::KeepEmptyParts)) {
-                colors.append(part);
-            }
+            colors = protSpec->fixedColors;
         }
         if (!everything && !chooser && (colors.isEmpty() || colors.first().isEmpty())) {
             return QStringLiteral("no color was chosen; give protection by hand");
         }
-        const QString valid = rules::ProtectionAllLinkSpec(link).validCards();
+        const QString &valid = protSpec->validCards;
         const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
         QList<ProtectionAllEffect::Entry> entries;
-        if (rules::ProtectionAllLinkSpec(link).hasValidPlayers()) {
-            const QString who = rules::ProtectionAllLinkSpec(link).validPlayers().trimmed();
+        if (protSpec->hasValidPlayers) {
+            const QString &who = protSpec->validPlayers;
             for (Server_Player *p : ctx.players) {
                 if (who == QLatin1String("Player") || (who == QLatin1String("You")) == (p == ctx.caster)) {
                     entries.append({p, kPlayerBuff});

@@ -17,8 +17,8 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/effects/link_condition_gate_spec.h>
 #include <libcockatrice/rules/link_condition.h>
-#include <libcockatrice/rules/link_specs/link_condition_gate_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
@@ -364,17 +364,19 @@ bool optionalTargetOnly(const QList<rules::ScriptAbility> &links, int index)
     int targeting = 0;
     bool optional = false;
     for (int i = 0; i < index && i < links.size(); ++i) {
-        if (rules::LinkConditionGateLinkSpec(links.at(i)).hasValidTgts()) {
+        const auto spec = rules::LinkConditionGateSpec::cached(links.at(i));
+        if (spec->hasValidTgts) {
             ++targeting;
-            optional = rules::LinkConditionGateLinkSpec(links.at(i)).targetMin().trimmed() == QLatin1String("0");
+            optional = spec->targetMinIsZero;
         }
     }
-    return targeting == 1 && optional && !rules::LinkConditionGateLinkSpec(links.at(index)).hasValidTgts();
+    return targeting == 1 && optional && !rules::LinkConditionGateSpec::cached(links.at(index))->hasValidTgts;
 }
 
 QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier, const EffectPlanContext &ctx)
 {
     const rules::ScriptAbility &link = links.at(index);
+    const auto linkSpec = rules::LinkConditionGateSpec::cached(link);
     rules::linkfacts::Writes writes; // what the earlier links write (link_facts.h, shared with the support check)
     bool effectEarlier = false;
     bool nonMoveEarlier = false;
@@ -394,8 +396,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (!((rules::readsChosenMoves(link) && rules::leavesChosenCardZone(links.at(i))) ||
               (rules::readsChosenCard(link) && lookOrChoice) ||
               // A gate on the remembered cards reads the same after a look: the card stays in its zone (CR 701.20).
-              (lookOrChoice &&
-               rules::LinkConditionGateLinkSpec(link).conditionDefined().trimmed() == QLatin1String("Remembered")))) {
+              (lookOrChoice && linkSpec->conditionDefined == QLatin1String("Remembered")))) {
             writes.add(links.at(i));
         }
     }
@@ -405,11 +406,10 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     }
     // A look earlier in the chain that imprints what it reveals fixes the imprinted set of a spell's resolve,
     // also when its own gate skipped it (nothing imprinted): the later gate on `Imprinted` reads that set.
-    if (ctx.remembered && !ctx.sourcePermanent &&
-        rules::LinkConditionGateLinkSpec(link).conditionDefined().trimmed() == QLatin1String("Imprinted")) {
+    if (ctx.remembered && !ctx.sourcePermanent && linkSpec->conditionDefined == QLatin1String("Imprinted")) {
         for (int i = 0; i < earlier && i < links.size(); ++i) {
             if (links.at(i).api == QLatin1String("PeekAndReveal") &&
-                rules::LinkConditionGateLinkSpec(links.at(i)).imprintRevealed().trimmed() == QLatin1String("True")) {
+                rules::LinkConditionGateSpec::cached(links.at(i))->imprintRevealed) {
                 ctx.remembered->imprintedProduced = true;
             }
         }
@@ -422,18 +422,15 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     // (script_support.cpp). Only when it is the one link that chooses targets, and the target holds no regeneration
     // shield (a regenerated permanent stays, tapped, out of combat and without damage).
     if (earlier > 0 && !gate.onBattlefield && gate.defined.kind == rules::DefinedSpec::Kind::Targeted &&
-        !gate.parentTarget && !rules::LinkConditionGateLinkSpec(link).hasValidTgts()) {
+        !gate.parentTarget && !linkSpec->hasValidTgts) {
         int destroys = 0;
         int targeting = 0;
         rules::linkfacts::Writes beside;
         for (int i = 0; i < earlier && i < links.size(); ++i) {
+            const auto earlierSpec = rules::LinkConditionGateSpec::cached(links.at(i));
             // Neutral links (TargetOnly) don't count, as in Writes::add (link_facts.h).
-            targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) &&
-                          rules::LinkConditionGateLinkSpec(links.at(i)).hasValidTgts())
-                             ? 1
-                             : 0;
-            if (links.at(i).api == QLatin1String("Destroy") &&
-                rules::LinkConditionGateLinkSpec(links.at(i)).hasValidTgts()) {
+            targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) && earlierSpec->hasValidTgts) ? 1 : 0;
+            if (links.at(i).api == QLatin1String("Destroy") && earlierSpec->hasValidTgts) {
                 ++destroys;
             } else {
                 beside.add(links.at(i));
@@ -1008,19 +1005,14 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         }
         return {};
     };
-    const QString presence = rules::LinkConditionGateLinkSpec(link).hasIsPresent()
-                                 ? rules::LinkConditionGateLinkSpec(link).isPresent()
-                             : rules::LinkConditionGateLinkSpec(link).hasConditionPresent()
-                                 ? rules::LinkConditionGateLinkSpec(link).conditionPresent()
-                                 : rules::LinkConditionGateLinkSpec(link).conditionNotPresent();
+    const QString presence = linkSpec->presenceRaw();
     if (const QString reason = countWith(gate.selector, presence, count); !reason.isEmpty()) {
         return reason;
     }
     if (gate.hasSecondPresence) {
         // `ConditionPresent2$`: a second count over the same zone set, ANDed with the first (Forge's isPresent2).
         int second = 0;
-        if (const QString reason =
-                countWith(gate.selector2, rules::LinkConditionGateLinkSpec(link).conditionPresent2(), second);
+        if (const QString reason = countWith(gate.selector2, linkSpec->conditionPresent2Raw, second);
             !reason.isEmpty()) {
             return reason;
         }
@@ -1060,11 +1052,9 @@ bool typeGrantsReadable(const EffectPlanContext &ctx)
     static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
                                           "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
     for (const Server_Player *player : ctx.players) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *face = (card->getFaceDown() || !serverrules::exists(card))
-                                              ? nullptr
-                                              : serverrules::printedFaceOf(*ctx.library, card);
+        for (const Server_Card *card : serverrules::permanentsOf(player)) {
+            const rules::CardFace *face =
+                card->getFaceDown() ? nullptr : serverrules::printedFaceOf(*ctx.library, card);
             for (const rules::ScriptAbility &ability : face ? face->statics : QList<rules::ScriptAbility>()) {
                 if (!rules::changesTypes(ability)) {
                     continue;
@@ -1098,6 +1088,7 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
     // A gate on the spell's own target, behind a link that may have moved it, can't be read at step time: the
     // guard would see the card where it is now (a destroyed tapped creature, untapped in the graveyard), not as it was
     // when it left (CR 608.2h). It stays with the players.
+    const auto indexSpec = rules::LinkConditionGateSpec::cached(links.at(index));
     if (const rules::LinkGate gate = rules::LinkGate::parse(links.at(index));
         gate.present && !gate.onBattlefield && gate.defined.kind == rules::DefinedSpec::Kind::Targeted) {
         // A gate on the chain's target reads it where the earlier links left it. That is only wrong when it may
@@ -1106,16 +1097,15 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
         // mana value) gives the same answer after a move. More than one targeting link makes "the target"
         // ambiguous. A link that takes its own target is read live instead: the target is chosen when it runs, so
         // no earlier link can have moved it.
-        const bool ownTarget = !gate.parentTarget && rules::LinkConditionGateLinkSpec(links.at(index)).hasValidTgts();
+        const bool ownTarget = !gate.parentTarget && indexSpec->hasValidTgts;
         if (!ownTarget) {
-            const bool moveStable = rules::linkfacts::selectorSurvivesMove(
-                rules::LinkConditionGateLinkSpec(links.at(index)).conditionPresent());
-            int targeting = rules::LinkConditionGateLinkSpec(links.at(index)).hasValidTgts() ? 1 : 0;
+            const bool moveStable = rules::linkfacts::selectorSurvivesMove(indexSpec->conditionPresentRaw);
+            int targeting = indexSpec->hasValidTgts ? 1 : 0;
             rules::linkfacts::Writes writes;
             for (int i = 0; i < index; ++i) {
                 // Neutral links (TargetOnly) don't count, as in Writes::add (link_facts.h).
                 targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) &&
-                              rules::LinkConditionGateLinkSpec(links.at(i)).hasValidTgts())
+                              rules::LinkConditionGateSpec::cached(links.at(i))->hasValidTgts)
                                  ? 1
                                  : 0;
                 writes.add(links.at(i));
@@ -1134,7 +1124,7 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
         }
     }
     // The guard reads types at step time, which is only right when the statics that give them can be read.
-    if (rules::LinkConditionGateLinkSpec(links.at(index)).hasConditionPresent() && !typeGrantsReadable(ctx)) {
+    if (indexSpec->hasConditionPresent && !typeGrantsReadable(ctx)) {
         return manual;
     }
     return measure(links, index, 0, ctx);

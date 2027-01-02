@@ -358,11 +358,26 @@ QString copyOriginBlock(const rules::CardScriptLibrary &library, const Server_Ca
     return {};
 }
 
-/// Whether @p card, a battlefield permanent, can be copied by copyOriginBlock.
-bool canCopyOrigin(const rules::CardScriptLibrary &library, const Server_Card *card)
+/// Adds the battlefield permanent @p card to a `Choices$` pick when the selector takes it and the server can copy it.
+/// Returns why not when it matches (or may) but can't be offered: the pick must never be narrowed silently, so the
+/// caller refuses, as populate does.
+QString offerCopyChoice(const rules::CardScriptLibrary &library,
+                        Server_Card *card,
+                        rules::Match match,
+                        QList<Server_Card *> &candidates)
 {
+    if (match == rules::Match::No) {
+        return {};
+    }
+    if (match == rules::Match::Unknown) {
+        return QStringLiteral("can't tell whether %1 matches; copy it by hand").arg(nameOf(card));
+    }
     CopyOrigin origin;
-    return copyOriginBlock(library, card, origin).isEmpty();
+    const QString reason = copyOriginBlock(library, card, origin);
+    if (reason.isEmpty()) {
+        candidates.append(card);
+    }
+    return reason;
 }
 
 /// The same for a card in a public zone (a graveyard, exile or library): only a plain printed card's script, whose
@@ -1740,12 +1755,10 @@ QString planChoicesCopy(const rules::CopySpec &spec, const EffectPlanContext &ct
     for (Server_Player *player : ctx.players) {
         for (Server_Card *card : serverrules::permanentsOf(player)) {
             const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, ctx.sourcePermanent);
-            const rules::Match match = spec.choicesSelector.matches(facts);
-            if (match == rules::Match::Unknown) {
-                return QStringLiteral("can't tell whether %1 matches; copy it by hand").arg(nameOf(card));
-            }
-            if (match == rules::Match::Yes && canCopyOrigin(*ctx.library, card)) {
-                candidates.append(card);
+            if (const QString reason =
+                    offerCopyChoice(*ctx.library, card, spec.choicesSelector.matches(facts), candidates);
+                !reason.isEmpty()) {
+                return reason;
             }
         }
     }
@@ -2014,20 +2027,22 @@ QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ct
     // The copied permanent is picked from `Choices$` (Forge offers every matching permanent, including the target
     // itself: choosing it changes nothing).
     QList<Server_Card *> candidates;
-    bool blocked = false;
+    QString blocked;
     for (Server_Player *player : ctx.players) {
         for (Server_Card *card : serverrules::permanentsOf(player)) {
             const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, ctx.sourcePermanent);
-            const rules::Match match = spec.choicesSelector.matches(facts);
-            if (match == rules::Match::Yes && canCopyOrigin(*ctx.library, card)) {
-                candidates.append(card);
-            } else if (match != rules::Match::No) {
-                blocked = true;
+            if (const QString reason =
+                    offerCopyChoice(*ctx.library, card, spec.choicesSelector.matches(facts), candidates);
+                !reason.isEmpty()) {
+                blocked = reason;
             }
         }
     }
     if (candidates.isEmpty()) {
-        return planNothingToCopy(spec, ctx, becomer, blocked);
+        return planNothingToCopy(spec, ctx, becomer, !blocked.isEmpty());
+    }
+    if (!blocked.isEmpty()) {
+        return blocked;
     }
     if (candidates.size() == 1 && !spec.optional) {
         copied = candidates.first(); // only one legal pick: no question needed
@@ -2183,8 +2198,10 @@ QString planChosenCloneOntoAll(const rules::CopySpec &spec, const EffectPlanCont
     for (Server_Player *player : ctx.players) {
         for (Server_Card *card : serverrules::permanentsOf(player)) {
             const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, ctx.sourcePermanent);
-            if (spec.choicesSelector.matches(facts) == rules::Match::Yes && canCopyOrigin(*ctx.library, card)) {
-                candidates.append(card);
+            if (const QString reason =
+                    offerCopyChoice(*ctx.library, card, spec.choicesSelector.matches(facts), candidates);
+                !reason.isEmpty()) {
+                return reason;
             }
         }
     }
@@ -2904,7 +2921,8 @@ public:
         const bool picked = !copied && !origin; // from Choices$: that pick can take none, so it is the "may" as well
         if (picked) {
             QList<Server_Card *> candidates;
-            bool blocked = false;
+            bool blocked = false; // an exile card that can't be offered
+            QString blockedPermanent;
             const bool fromExile = spec.choiceZone == QLatin1String("Exile");
             if (fromExile) {
                 if (const QString reason = exileCloneCandidates(spec, ctx, source, candidates, blocked);
@@ -2915,17 +2933,24 @@ public:
                 for (Server_Player *player : ctx.players) {
                     for (Server_Card *card : serverrules::permanentsOf(player)) {
                         const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, source);
-                        const rules::Match match = spec.choicesSelector.matches(facts);
-                        if (match == rules::Match::Yes && canCopyOrigin(*ctx.library, card)) {
-                            candidates.append(card);
-                        } else if (match != rules::Match::No) {
+                        if (const QString reason =
+                                offerCopyChoice(*ctx.library, card, spec.choicesSelector.matches(facts), candidates);
+                            !reason.isEmpty()) {
+                            blockedPermanent = reason;
                             blocked = true;
                         }
                     }
                 }
             }
-            if (candidates.isEmpty()) {
-                const QString reason = planNothingToCopy(spec, ctx, source, blocked);
+            if (!candidates.isEmpty() && blocked && !fromExile) {
+                return blockedPermanent;
+            }
+            if (candidates.isEmpty() || blocked) {
+                const QString reason = candidates.isEmpty()
+                                           ? planNothingToCopy(spec, ctx, source, blocked)
+                                           : QStringLiteral("the server can't copy every card %1 could copy; copy by "
+                                                            "hand")
+                                                 .arg(nameOf(source));
                 if (fromExile && blocked && ctx.linkFollows && !reason.isEmpty() && ctx.game && ctx.caster) {
                     // Cards are exiled with it but the server can't copy any: the copy is left to the players, and the
                     // links after it (Olag's counters) still happen (CR 608.2c).

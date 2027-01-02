@@ -477,4 +477,66 @@ ColorStatic ColorStatic::parse(const ScriptAbility &ability, const QMap<QString,
     return result;
 }
 
+AddColorStatic AddColorStatic::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    AddColorStatic result;
+    if (!ability.isValid() || ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("AddColor"))) {
+        return result;
+    }
+    // Layer 5 is applied on its own: the other keys of the line are read by their own readers (P/T, types, keywords,
+    // grants), so a line that changes several layers still adds its colour. Only a defining colour (layer 5a) or a
+    // second SetColor$ (taken by the branch above) is not this reader's.
+    static const QSet<QString> forbidden = {QStringLiteral("SetColor"), QStringLiteral("CharacteristicDefining")};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (forbidden.contains(key)) {
+            return result;
+        }
+    }
+    result.present = true;
+    result.zones = AffectedZones::parse(ability);
+    if (!result.zones.isSupported() || !result.zones.names(QStringLiteral("Battlefield"))) {
+        return result; // the battlefield reader, and the cross-zone one reads All on the card's facts
+    }
+    if (!effectZoneNames(ability, QStringLiteral("Battlefield"))) {
+        return result;
+    }
+    const QStringList &known = wubrgNames();
+    const QString text = ability.param(QStringLiteral("AddColor")).trimmed();
+    if (text == QLatin1String("All")) {
+        result.all = true;
+    } else if (text == QLatin1String("ChosenColor")) {
+        result.chosen = true;
+    } else {
+        for (const QString &name : splitTrimmed(text, QLatin1Char('&'))) {
+            if (!known.contains(name)) {
+                return result;
+            }
+            if (!result.colors.contains(name)) {
+                result.colors.append(name);
+            }
+        }
+        if (result.colors.isEmpty()) {
+            return result;
+        }
+    }
+    QStringList why;
+    if (ability.has(QStringLiteral("AffectedDefined"))) {
+        result.affected = ValidSelector::parse(continuousAffectedSelector(ability, why));
+    } else if (ability.has(QStringLiteral("Affected"))) {
+        result.affected = ValidSelector::parse(ability.param(QStringLiteral("Affected")));
+    } else {
+        return result;
+    }
+    if (!why.isEmpty() || !result.affected.isSupported()) {
+        return result;
+    }
+    result.condition = StaticCondition::parse(ability);
+    if (result.condition.conditional && !result.condition.measurable(svars)) {
+        return result;
+    }
+    result.supported = true;
+    return result;
+}
+
 } // namespace rules

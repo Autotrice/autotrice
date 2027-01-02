@@ -20,7 +20,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/link_specs/exchange_text_box_link_spec.h>
+#include <libcockatrice/rules/effects/exchange_text_box_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -29,7 +29,6 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("ExchangeTextBox");
-const QString kSwapId = QStringLiteral("swapId");
 
 class ExchangeTextBoxEffect : public PlannedEffect
 {
@@ -38,17 +37,15 @@ public:
     {
     }
 
-    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &) override
     {
-        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
-        step.data.insert(kSwapId, store(swap));
-        undoSteps.append(step);
+        store(swap);
     }
 
     Server_Game *gameOf = nullptr;
 
 private:
-    int store(TextBoxSwap record) const
+    void store(TextBoxSwap record) const
     {
         QList<TextBoxSwap> &all = gameOf->textBoxSwaps();
         int id = 0;
@@ -58,7 +55,6 @@ private:
         record.id = id;
         all.append(record);
         serverrules::invalidateActiveEvalCache(gameOf);
-        return id;
     }
 
     TextBoxSwap swap;
@@ -111,7 +107,7 @@ public:
             return {}; // with fewer than two creatures there is nothing to exchange
         }
         const bool lastsWithSource =
-            rules::ExchangeTextBoxLinkSpec(link).duration().trimmed() == QLatin1String("AsLongAsInPlay");
+            rules::ExchangeTextBoxSpec::cached(link)->duration == rules::ExchangeTextBoxSpec::Duration::AsLongAsInPlay;
         Server_Card *source = ctx.sourcePermanent;
         if (lastsWithSource && (!serverrules::onBattlefield(source) || (ctx.leaving(source)))) {
             return {}; // the source left already: "for as long as" it remains is over
@@ -147,18 +143,6 @@ public:
         effect->gameOf = ctx.game;
         out.effects.append(effect);
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
-    {
-        const int id = step.data.value(kSwapId).toInt();
-        QList<TextBoxSwap> &all = game->textBoxSwaps();
-        for (int i = all.size() - 1; i >= 0; --i) {
-            if (all[i].id == id) {
-                all.removeAt(i);
-            }
-        }
-        serverrules::invalidateActiveEvalCache(game);
     }
 };
 

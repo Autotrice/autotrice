@@ -17,9 +17,68 @@
 #include "../effect_registry.h"
 #include "../player_spec.h"
 #include "../target_spec.h"
+#include "each_damage_spec.h"
+#include "effect_spec_cache.h"
 
 namespace rules
 {
+
+EachDamageSpec EachDamageSpec::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+{
+    EachDamageSpec spec;
+    spec.hasDefinedDamagers = ability.has(QStringLiteral("DefinedDamagers"));
+    spec.definedDamagersRaw = ability.param(QStringLiteral("DefinedDamagers")).trimmed();
+    spec.hasValidCards = ability.has(QStringLiteral("ValidCards"));
+    spec.validCardsRaw = ability.param(QStringLiteral("ValidCards")).trimmed();
+    spec.damagerSpec =
+        spec.hasDefinedDamagers ? spec.definedDamagersRaw : QStringLiteral("Valid ") + spec.validCardsRaw;
+
+    spec.hasEachToItself = ability.has(QStringLiteral("EachToItself"));
+    spec.eachToItselfRaw = ability.param(QStringLiteral("EachToItself")).trimmed();
+    spec.hasToEachOther = ability.has(QStringLiteral("ToEachOther"));
+    spec.toEachOtherRaw = ability.param(QStringLiteral("ToEachOther")).trimmed();
+
+    spec.hasValidTgts = ability.has(QStringLiteral("ValidTgts"));
+    spec.validTgtsRaw = ability.param(QStringLiteral("ValidTgts"));
+    if (spec.hasValidTgts) {
+        spec.validTgts = TargetSpec::parse(spec.validTgtsRaw);
+    }
+    spec.targetMin = ability.param(QStringLiteral("TargetMin")).trimmed();
+
+    spec.hasDefined = ability.has(QStringLiteral("Defined"));
+    spec.definedRaw = ability.param(QStringLiteral("Defined")).trimmed();
+    if (spec.hasDefined) {
+        spec.definedPlayer = PlayerSpec::parse(spec.definedRaw);
+        spec.definedIsPlayerRecipient = spec.definedPlayer.kind == PlayerSpec::Kind::You ||
+                                        spec.definedPlayer.kind == PlayerSpec::Kind::Opponents ||
+                                        spec.definedPlayer.kind == PlayerSpec::Kind::TargetedPlayer;
+    }
+
+    spec.numDmgRaw = ability.param(QStringLiteral("NumDmg")).trimmed();
+    bool integer = false;
+    const int fixed = spec.numDmgRaw.toInt(&integer);
+    if (integer) {
+        spec.fixedNumDmg = fixed;
+        spec.numDmgSupported = true;
+    } else if (spec.numDmgRaw == QLatin1String("Count$CardPower") ||
+               spec.numDmgRaw == QLatin1String("Count$CardToughness")) {
+        spec.numDmgSupported = true;
+    } else if (svars) {
+        CountExpr expr = CountExpr::parseAmount(spec.numDmgRaw, *svars);
+        spec.numDmgSupported = expr.isSupported();
+        spec.numDmgExpr = std::move(expr);
+    }
+    return spec;
+}
+
+std::shared_ptr<const EachDamageSpec> EachDamageSpec::cached(const ScriptAbility &ability,
+                                                             const QMap<QString, QString> *svars)
+{
+    return detail::cachedLinkSpecWithSVars<EachDamageSpec>(
+        ability, svars, false, [](const ScriptAbility &item, const QMap<QString, QString> *map, bool) {
+            return EachDamageSpec::parse(item, map);
+        });
+}
 
 namespace
 {
@@ -53,66 +112,52 @@ QStringList checkEachDamage(const ScriptAbility &ability, bool playerChosen, con
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return mine.contains(pair.first); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen, svars);
+    const std::shared_ptr<const EachDamageSpec> spec = EachDamageSpec::cached(ability, svars);
     const QString api = QStringLiteral("EachDamage");
 
-    const bool hasDamagers = ability.has(QStringLiteral("DefinedDamagers"));
-    const bool hasValidCards = ability.has(QStringLiteral("ValidCards"));
-    const bool eachOther = ability.has(QStringLiteral("ToEachOther"));
-    if (eachOther) {
+    if (spec->hasToEachOther) {
         // The damagers are the two targeted creatures themselves.
-        const QString form = ability.param(QStringLiteral("ToEachOther")).trimmed();
-        if ((form != QLatin1String("True") && form != QLatin1String("Targeted")) || hasDamagers || hasValidCards ||
-            ability.has(QStringLiteral("EachToItself")) || ability.has(QStringLiteral("Defined")) ||
-            !ability.has(QStringLiteral("ValidTgts"))) {
+        if ((spec->toEachOtherRaw != QLatin1String("True") && spec->toEachOtherRaw != QLatin1String("Targeted")) ||
+            spec->hasDefinedDamagers || spec->hasValidCards || spec->hasEachToItself || spec->hasDefined ||
+            !spec->hasValidTgts) {
             reasons.append(QStringLiteral("param:EachDamage.ToEachOther"));
-        } else if (const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
-                   spec.players != TargetSpec::None) {
+        } else if (spec->validTgts.players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
         }
-    } else if (hasDamagers == hasValidCards) {
+    } else if (spec->hasDefinedDamagers == spec->hasValidCards) {
         reasons.append(QStringLiteral("defined:EachDamage.damagers"));
     }
-    if (hasDamagers && !eachOther) {
-        reasons.append(
-            DefinedSpec::parse(ability.param(QStringLiteral("DefinedDamagers")).trimmed()).reasons(api, true));
+    if (spec->hasDefinedDamagers && !spec->hasToEachOther) {
+        reasons.append(DefinedSpec::parse(spec->definedDamagersRaw).reasons(api, true));
     }
 
-    const QString itself = ability.param(QStringLiteral("EachToItself")).trimmed();
-    if (eachOther) {
+    if (spec->hasToEachOther) {
         // checked above
-    } else if (ability.has(QStringLiteral("EachToItself"))) {
-        if (itself != QLatin1String("True") || !hasValidCards || ability.has(QStringLiteral("ValidTgts")) ||
-            ability.has(QStringLiteral("Defined"))) {
+    } else if (spec->hasEachToItself) {
+        if (spec->eachToItselfRaw != QLatin1String("True") || !spec->hasValidCards || spec->hasValidTgts ||
+            spec->hasDefined) {
             reasons.append(QStringLiteral("param:EachDamage.EachToItself"));
         }
-    } else if (ability.has(QStringLiteral("ValidTgts"))) {
+    } else if (spec->hasValidTgts) {
         // `Defined$ Targeted` names the very card the arrow chose (each_damage_handler reads ctx.targets);
         // any other Defined$ beside ValidTgts$ names a second subject the handler would ignore.
-        if (ability.has(QStringLiteral("Defined")) &&
-            ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Targeted")) {
+        if (spec->hasDefined && spec->definedRaw != QLatin1String("Targeted")) {
             reasons.append(QStringLiteral("targets:EachDamage.defined"));
-        } else if (const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
-                   spec.players != TargetSpec::None && (!playerOrWalkerTargets(spec) || spec.activeOnly)) {
+        } else if (spec->validTgts.players != TargetSpec::None &&
+                   (!playerOrWalkerTargets(spec->validTgts) || spec->validTgts.activeOnly)) {
             reasons.append(QStringLiteral("valid:Player"));
         }
-    } else if (ability.has(QStringLiteral("Defined"))) {
-        const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-        const PlayerSpec::Kind kind = PlayerSpec::parse(defined).kind;
-        if (kind == PlayerSpec::Kind::You || kind == PlayerSpec::Kind::Opponents ||
-            kind == PlayerSpec::Kind::TargetedPlayer) {
+    } else if (spec->hasDefined) {
+        if (spec->definedIsPlayerRecipient) {
             // a player recipient; the server resolves it
         } else {
-            reasons.append(DefinedSpec::parse(defined).reasons(api, true));
+            reasons.append(DefinedSpec::parse(spec->definedRaw).reasons(api, true));
         }
     } else {
         reasons.append(QStringLiteral("defined:EachDamage.recipients"));
     }
 
-    const QString amount = ability.param(QStringLiteral("NumDmg")).trimmed();
-    bool integer = false;
-    amount.toInt(&integer);
-    if (!integer && amount != QLatin1String("Count$CardPower") && amount != QLatin1String("Count$CardToughness") &&
-        !(svars && CountExpr::parseAmount(amount, *svars).isSupported())) {
+    if (!spec->numDmgSupported) {
         reasons.append(QStringLiteral("expr:EachDamage.NumDmg"));
     }
     reasons.removeDuplicates();

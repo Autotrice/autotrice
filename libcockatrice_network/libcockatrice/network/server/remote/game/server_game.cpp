@@ -2879,6 +2879,7 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
                                       card ? card->getZoneChanges() : event.subjectZoneChanges);
             attacker.facts = event.facts;
             attacker.combat = history.combatsBegun;
+            attacker.attackedBattle = event.defenderIsBattle;
             history.addAttacker(attacker);
             break;
         }
@@ -9878,7 +9879,7 @@ ResolveRecord Server_Game::takeResolveRecord()
     // A record with its own delta already had the turn history put back by reconciling against it.
     if (!last.delta && last.turnHistoryBefore && last.turnHistoryEpoch == rules->turnHistoryEpoch) {
         auto restored = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
-        restored->keepAttackersOf(*rules->turnHistory);
+        restored->keepDeclarationsOf(*rules->turnHistory);
         rules->turnHistory = std::move(restored);
     }
     if (last.kind != ResolveRecord::Snapshot) {
@@ -10256,6 +10257,7 @@ void Server_Game::noteBlocksLocked(bool locked)
     };
     if (!locked) {
         history.blockersByCombat.remove(combat);
+        history.blockPairsByCombat.remove(combat);
         eachBlocked([&history](int playerId, QPair<quintptr, int> key) {
             auto it = history.blockedSinceUpkeep.find(playerId);
             if (it != history.blockedSinceUpkeep.end()) {
@@ -10273,12 +10275,30 @@ void Server_Game::noteBlocksLocked(bool locked)
     for (const auto &attack : getCombat().getAttacks()) {
         for (const auto &entry : attack.blockers) {
             if (Server_Card *blocker = onTable(entry.first, entry.second)) {
-                blockers.insert(qMakePair(blocker->getSerial(), blocker->getZoneChanges()));
+                const auto blockerKey = qMakePair(blocker->getSerial(), blocker->getZoneChanges());
+                blockers.insert(blockerKey);
+                if (const Server_Card *attacker = onTable(attack.attackerPlayerId, attack.attackerCardId)) {
+                    history.blockPairsByCombat[combat].insert(
+                        qMakePair(qMakePair(attacker->getSerial(), attacker->getZoneChanges()), blockerKey));
+                }
             }
         }
     }
     eachBlocked(
         [&history](int playerId, QPair<quintptr, int> key) { history.blockedSinceUpkeep[playerId].insert(key); });
+    serverrules::invalidateActiveEvalCache(this);
+}
+
+std::shared_ptr<const rules::TurnHistory> Server_Game::noteEffectBlocks()
+{
+    const auto before = getTurnHistory(); // holding it makes the edit copy
+    noteBlocksLocked(true);
+    return std::make_shared<const rules::TurnHistory>(getTurnHistory()->blocksAddedSince(*before));
+}
+
+void Server_Game::forgetEffectBlocks(const rules::TurnHistory &added)
+{
+    editTurnHistory().forgetBlocks(added);
     serverrules::invalidateActiveEvalCache(this);
 }
 
@@ -10305,7 +10325,7 @@ void Server_Game::restoreTurnHistory(const std::shared_ptr<const rules::TurnHist
     if (snapshot && epoch == rules->turnHistoryEpoch) {
         auto restored = std::make_shared<rules::TurnHistory>(*snapshot);
         // A payment can be undone after a later combat began and its attackers were confirmed or unconfirmed.
-        restored->keepAttackersOf(*rules->turnHistory);
+        restored->keepDeclarationsOf(*rules->turnHistory);
         restored->combatsBegun = rules->turnHistory->combatsBegun;
         restored->combatLog = rules->turnHistory->combatLog;
         rules->turnHistory = std::move(restored);
