@@ -6,6 +6,7 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
@@ -203,9 +204,11 @@ TEST_F(CloneGainAbilityTest, TheCopyKeepsTheAbilityThatMadeItAndUndoGivesItBack)
     EffectPlan plan;
     ASSERT_EQ(planClone(*this, kStageLine, stage, forest, plan).toStdString(), std::string());
     ASSERT_EQ(plan.effects.size(), 1);
+    const gamestate::GameStateSnapshot before1 = gamestate::GameStateSnapshot::capture(game);
     GameEventStorage ges;
     QList<ResolveUndoStep> steps;
     plan.effects.first()->execute(ges, steps);
+    const gamestate::GameStateSnapshot after1 = gamestate::GameStateSnapshot::capture(game);
     ASSERT_EQ(steps.size(), 1);
 
     EXPECT_EQ(stage->getCopyOf(), QString("Test Forest"));
@@ -220,21 +223,25 @@ TEST_F(CloneGainAbilityTest, TheCopyKeepsTheAbilityThatMadeItAndUndoGivesItBack)
 
     // The copy can become a copy again, and still has the ability afterwards.
     Server_Card *plains = put(players[2], "Test Plains");
+    const gamestate::GameStateSnapshot before2 = gamestate::GameStateSnapshot::capture(game);
     EffectPlan second;
     ASSERT_EQ(planClone(*this, kStageLine, stage, plains, second).toStdString(), std::string());
     QList<ResolveUndoStep> steps2;
     second.effects.first()->execute(ges, steps2);
+    const gamestate::GameStateSnapshot after2 = gamestate::GameStateSnapshot::capture(game);
     EXPECT_EQ(stage->getCopyOf(), QString("Test Plains"));
     EXPECT_EQ(abilityCount(*this, stage, "Clone"), 1);
 
     const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
     ASSERT_EQ(steps2.size(), 1);
     EXPECT_TRUE(handler->checkUndo(game, steps2.first()).isEmpty());
-    handler->undo(game, steps2.first(), ges);
+    QString reason;
+    ASSERT_TRUE(gamestate::GameStateDelta::diff(before2, after2).reconcile(game, &reason)) << reason.toStdString();
     EXPECT_EQ(stage->getCopyOf(), QString("Test Forest"));
     EXPECT_EQ(stage->getCopyMods().grantedAbility, kStageLine);
 
-    handler->undo(game, steps.first(), ges);
+    EXPECT_TRUE(handler->checkUndo(game, steps.first()).isEmpty());
+    ASSERT_TRUE(gamestate::GameStateDelta::diff(before1, after1).reconcile(game, &reason)) << reason.toStdString();
     EXPECT_TRUE(stage->getCopyOf().isEmpty());
     EXPECT_TRUE(stage->getCopyMods().isEmpty());
     EXPECT_EQ(abilityCount(*this, stage, "Clone"), 1);
@@ -349,9 +356,11 @@ TEST_F(CloneGainAbilityTest, TriggeredFormKeepsTheTriggerAndItsSvarsAndUndoGives
     EffectPlan plan;
     ASSERT_EQ(planClone(*this, line, shifter, forest, plan).toStdString(), std::string());
     ASSERT_EQ(plan.effects.size(), 1);
+    const gamestate::GameStateSnapshot before1 = gamestate::GameStateSnapshot::capture(game);
     GameEventStorage ges;
     QList<ResolveUndoStep> steps;
     plan.effects.first()->execute(ges, steps);
+    const gamestate::GameStateSnapshot after1 = gamestate::GameStateSnapshot::capture(game);
     ASSERT_EQ(steps.size(), 1);
 
     EXPECT_EQ(shifter->getCopyOf(), QString("Test Forest"));
@@ -369,18 +378,23 @@ TEST_F(CloneGainAbilityTest, TriggeredFormKeepsTheTriggerAndItsSvarsAndUndoGives
 
     // It can become a copy again and still has the trigger.
     Server_Card *plains = put(players[2], "Test Plains");
+    const gamestate::GameStateSnapshot before2 = gamestate::GameStateSnapshot::capture(game);
     EffectPlan second;
     ASSERT_EQ(planClone(*this, line, shifter, plains, second).toStdString(), std::string());
     QList<ResolveUndoStep> steps2;
     second.effects.first()->execute(ges, steps2);
+    const gamestate::GameStateSnapshot after2 = gamestate::GameStateSnapshot::capture(game);
     EXPECT_EQ(shifter->getCopyOf(), QString("Test Plains"));
     EXPECT_EQ(serverrules::printedFaceOf(server.library, shifter)->triggers.size(), 1);
 
     const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
     ASSERT_EQ(steps2.size(), 1);
-    handler->undo(game, steps2.first(), ges);
+    EXPECT_TRUE(handler->checkUndo(game, steps2.first()).isEmpty());
+    QString reason;
+    ASSERT_TRUE(gamestate::GameStateDelta::diff(before2, after2).reconcile(game, &reason)) << reason.toStdString();
     EXPECT_EQ(shifter->getCopyOf(), QString("Test Forest"));
-    handler->undo(game, steps.first(), ges);
+    EXPECT_TRUE(handler->checkUndo(game, steps.first()).isEmpty());
+    ASSERT_TRUE(gamestate::GameStateDelta::diff(before1, after1).reconcile(game, &reason)) << reason.toStdString();
     EXPECT_TRUE(shifter->getCopyOf().isEmpty());
     EXPECT_TRUE(shifter->getCopyMods().isEmpty());
     EXPECT_TRUE(serverrules::printedFaceOf(server.library, shifter)->triggers.size() == 1); // its own, unchanged
