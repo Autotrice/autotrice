@@ -172,7 +172,7 @@ public:
         EffectPlanContext tapContext = ctx;
         tapContext.sourcePermanent = chosen;
         if (const QString reason =
-                tap->plan(rules::LinkBuilder::db("Tap").param("Defined", "Self").build(), tapContext, out);
+                tap->plan(rules::TapLink{.defined = QStringLiteral("Self")}.toAbility(), tapContext, out);
             !reason.isEmpty()) {
             return reason;
         }

@@ -15,6 +15,7 @@
 #include "keyword_grant.h"
 #include "keyword_registry.h"
 #include "keyword_registry_handlers.h"
+#include "link_builder.h"
 #include "roll_adjust_static.h"
 #include "rules_primitives.h"
 #include "target_spec.h"
@@ -329,6 +330,16 @@ static void applyForecastTiming(ScriptAbility &ability)
     add(QStringLiteral("PlayerTurn"), QStringLiteral("True"));
 }
 
+namespace detail
+{
+void normalizeScriptAbility(ScriptAbility &ability)
+{
+    canonicalizeAlias(ability);
+    addImplicitSelf(ability);
+    applyForecastTiming(ability);
+}
+} // namespace detail
+
 ScriptAbility ScriptAbility::parse(const QString &text)
 {
     ScriptAbility result;
@@ -357,9 +368,7 @@ ScriptAbility ScriptAbility::parse(const QString &text)
             result.params.append({key, value});
         }
     }
-    canonicalizeAlias(result);
-    addImplicitSelf(result);
-    applyForecastTiming(result);
+    detail::normalizeScriptAbility(result);
     return result;
 }
 
