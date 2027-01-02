@@ -3797,12 +3797,19 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
         // Tell clients when the lasting effects in force (emblems, until-end-of-turn effects) change.
         const bool anyEffect =
             !rules->effectStatics.isEmpty() || !rules->endStepDuties.isEmpty() || !buffs().getEotBuffs().isEmpty();
-        const QStringList lines = anyEffect ? serverrules::effectDescriptions(this, *library) : QStringList();
+        const QList<serverrules::EffectStaticLine> effectLines =
+            anyEffect ? serverrules::effectStaticLines(this, *library) : QList<serverrules::EffectStaticLine>();
+        QStringList lines;
+        lines.reserve(effectLines.size());
+        for (const serverrules::EffectStaticLine &line : effectLines) {
+            lines.append(line.text);
+        }
         if (lines != rules->sentEffectLines) {
             rules->sentEffectLines = lines;
             Event_EffectsChanged event;
-            for (const QString &line : lines) {
-                event.add_effects(line.toStdString());
+            for (const serverrules::EffectStaticLine &line : effectLines) {
+                event.add_effects(line.text.toStdString());
+                *event.add_effect_static_details() = line.info;
             }
             ges.enqueueGameEvent(event, -1);
         }
@@ -8789,6 +8796,7 @@ void Server_Game::flushRulesState(GameEventStorage &ges)
     if (rules->extraPhasesDirty) {
         rules->extraPhasesDirty = false;
         Event_GameStateChanged stateEvent;
+        stateEvent.set_is_full_state(false); // web#856: partial refresh of turn/phase queue fields only
         stateEvent.set_turn_order_reversed(turnOrderReversed);
         for (int i = rules->extraTurnQueue.size() - 1; i >= 0; --i) {
             stateEvent.add_extra_turn_players(rules->extraTurnQueue.at(i).playerId);

@@ -2417,6 +2417,8 @@ here: check open PRs before picking one.
 - 14 `ability_index`
 - 15 `token_script`
 - 16 `types`
+- 17 `offer_count`
+- 18 `owner_player_id`
 
 ### `Event_DelCounter`
 
@@ -2471,6 +2473,7 @@ here: check open PRs before picking one.
 ### `Event_EffectsChanged`
 
 - 1 `effects`
+- 2 `effect_static_details`
 
 ### `Event_FlipCard`
 
@@ -3743,6 +3746,7 @@ here: check open PRs before picking one.
 - 6 `description`
 - 7 `raw`
 - 8 `text`
+- 9 `selector_text`
 
 ### `ServerInfo_Counter`
 
