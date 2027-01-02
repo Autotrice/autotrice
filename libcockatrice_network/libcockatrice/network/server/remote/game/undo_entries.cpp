@@ -665,6 +665,28 @@ void finishRecordCapture(Server_Game *game)
                                                              open->paused->committedDelta->mergedWith(*prefix))
                                                        : prefix;
                 }
+                // Cards moved (or killed by SBAs) during this other player's command cannot be undone by the paused
+                // resolve's record, whose capture is being rebased past it; drop them so reconcile does not wedge.
+                const QSet<const Server_Card *> moved = commandDelta->movedCards();
+                if (!moved.isEmpty()) {
+                    if (open->paused->committedDelta) {
+                        open->paused->committedDelta = std::make_shared<const gamestate::GameStateDelta>(
+                            open->paused->committedDelta->withoutMoved(moved));
+                    }
+                    if (open->paused->pausedDelta && open->paused->pausedDelta->delta) {
+                        auto filtered = std::make_shared<const gamestate::GameStateDelta>(
+                            open->paused->pausedDelta->delta->withoutMoved(moved));
+                        auto hold = std::make_shared<resolvepause::PausedDeltaHold>();
+                        hold->game = game;
+                        hold->delta = filtered;
+                        game->snapshotRegistry().hold(filtered.get(), filtered->referencedCards());
+                        open->paused->pausedDelta = hold;
+                    }
+                    if (open->paused->record.delta) {
+                        open->paused->record.delta = std::make_shared<const gamestate::GameStateDelta>(
+                            open->paused->record.delta->withoutMoved(moved));
+                    }
+                }
                 auto fresh = std::make_shared<const gamestate::GameStateSnapshot>(now);
                 game->snapshotRegistry().hold(fresh.get(), fresh->referencedCards());
                 PendingResolve *mutableOpen = const_cast<PendingResolve *>(game->getPendingResolve());

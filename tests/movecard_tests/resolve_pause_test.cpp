@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -132,17 +133,21 @@ const char *kScripts[][2] = {
                 "SVar:DBPick:DB$ Sacrifice | Defined$ You | SacValid$ Creature | Amount$ 1 | SubAbility$ DBWreck\n"
                 "SVar:DBWreck:DB$ DestroyAll | ValidCards$ Enchantment | RememberDestroyed$ True\n"
                 "A:AB$ GainLife | Cost$ 0 | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
+    {"drown", "Name:Test Drown\nManaCost:1 B B\nTypes:Sorcery\n"
+              "A:SP$ PumpAll | ValidCards$ Creature | NumAtt$ -2 | NumDef$ -2 | SubAbility$ DBScry\n"
+              "SVar:DBScry:DB$ Scry | ScryNum$ 1\n"},
+    {"land", "Name:Test Land\nTypes:Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Archive", "Test Recoil",    "Test Levy",  "Test Study", "Test Barrow",   "Test Kiln",
-          "Test Witness", "Test Rock",      "Test Leaf",  "Test Bear",  "Test Snake",    "Test Ogre",
-          "Test Piercing", "Test Husk",     "Test Herald", "Test Raise", "Test Chronicle", "Test Saga",
-          "Test Ahead",   "Test Twofold",   "Test Manifold", "Test Mind Aura", "Test Command",
-          "Test Crawler"}) {
+         {"Test Archive",  "Test Recoil",  "Test Levy",     "Test Study",     "Test Barrow",    "Test Kiln",
+          "Test Witness",  "Test Rock",    "Test Leaf",     "Test Bear",      "Test Snake",     "Test Ogre",
+          "Test Piercing", "Test Husk",    "Test Herald",   "Test Raise",     "Test Chronicle", "Test Saga",
+          "Test Ahead",    "Test Twofold", "Test Manifold", "Test Mind Aura", "Test Command",   "Test Crawler",
+          "Test Drown",    "Test Land"}) {
         for (int i = 0; i < 8; ++i) {
             deck.addCard(name, "main");
         }
@@ -1511,6 +1516,157 @@ TEST_F(ResolvePauseTest, ALinkAfterRepeatedCharmModesPicksAfterTheyHaveRun)
     ASSERT_EQ(answer(players[0], named(players[0], ZoneNames::TABLE, "Test Bear")->getId(), done), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(names(players[0], ZoneNames::GRAVE), (QStringList{"Test Bear", "Test Manifold"}));
+}
+
+/// Drown in Sorrow shape: opponent tapping a land while scry is paused triggers SBAs killing 2/2s. Undo must not wedge
+/// either after answering the scry or while the scry is still open.
+TEST_F(ResolvePauseTest, DrownPauseOpponentTapTriggersSbaThenUndoWorks)
+{
+    const auto tapLand = [this](Server_Player *player, Server_Card *land) {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_id(land->getId());
+        cmd->set_attribute(AttrTapped);
+        cmd->set_attr_value("1");
+        GameEventStorage ges;
+        ASSERT_EQ(run(player, command, ges), Response::RespOk);
+    };
+
+    // (1) Answer scry, then undo.
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *ogre = put(players[1], "Test Ogre", ZoneNames::TABLE);
+    Server_Card *land = put(players[1], "Test Land", ZoneNames::TABLE);
+    Server_Card *drown = put(players[0], "Test Drown", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], drown, ges), Response::RespOk);
+    const PendingResolve *scry = game->getPendingResolve();
+    ASSERT_NE(scry, nullptr);
+    EXPECT_EQ(ogre->getPT(), QStringLiteral("3/3"));
+    EXPECT_EQ(bear->getPT(), QStringLiteral("0/0"));
+    tapLand(players[1], land);
+    EXPECT_TRUE(land->getTapped());
+    EXPECT_EQ(bear->getZone(), players[1]->getZones().value(ZoneNames::GRAVE));
+    GameCommand keepTop;
+    auto *resp = keepTop.MutableExtension(Command_PromptResponse::ext);
+    resp->set_prompt_id(scry->promptId);
+    ASSERT_EQ(run(players[0], keepTop, ges), Response::RespOk);
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(drown->getZone(), players[0]->getZones().value(ZoneNames::GRAVE));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(drown->getZone(), players[0]->getZones().value(ZoneNames::STACK));
+    EXPECT_EQ(ogre->getPT(), QStringLiteral("5/5"));
+    EXPECT_EQ(bear->getZone(), players[1]->getZones().value(ZoneNames::GRAVE));
+
+    // (2) Undo while the scry is still open.
+    delete game;
+    startGame();
+    bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ogre = put(players[1], "Test Ogre", ZoneNames::TABLE);
+    land = put(players[1], "Test Land", ZoneNames::TABLE);
+    drown = put(players[0], "Test Drown", ZoneNames::STACK);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], drown, ges2), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    tapLand(players[1], land);
+    EXPECT_EQ(bear->getZone(), players[1]->getZones().value(ZoneNames::GRAVE));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(drown->getZone(), players[0]->getZones().value(ZoneNames::STACK));
+    EXPECT_EQ(ogre->getPT(), QStringLiteral("5/5"));
+    EXPECT_EQ(bear->getZone(), players[1]->getZones().value(ZoneNames::GRAVE));
+}
+
+/// Opponent manually moving a creature during a paused resolve leaves no undo entry underneath, so the paused
+/// resolve drops that moved card from its delta while still refusing post-resolve moves.
+TEST_F(ResolvePauseTest, DrownPauseOpponentManualMoveThenUndoWorksAndPostResolveMoveStillRefuses)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *ogre = put(players[1], "Test Ogre", ZoneNames::TABLE);
+    Server_Card *drown = put(players[0], "Test Drown", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], drown, ges), Response::RespOk);
+    const PendingResolve *scry = game->getPendingResolve();
+    ASSERT_NE(scry, nullptr);
+    ASSERT_EQ(moveByHand(players[1], ZoneNames::TABLE, ZoneNames::EXILE, bear->getId()), Response::RespOk);
+    EXPECT_EQ(bear->getZone(), players[1]->getZones().value(ZoneNames::EXILE));
+    GameCommand keepTop;
+    auto *resp = keepTop.MutableExtension(Command_PromptResponse::ext);
+    resp->set_prompt_id(scry->promptId);
+    ASSERT_EQ(run(players[0], keepTop, ges), Response::RespOk);
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    // Moving the surviving ogre *after* the resolve finishes (outside undo history) must still refuse undo cleanly.
+    CardToMove moveOgre;
+    moveOgre.set_card_id(ogre->getId());
+    GameEventStorage moveGes;
+    ASSERT_EQ(players[1]->moveCard(moveGes, players[1]->getZones().value(ZoneNames::TABLE), {&moveOgre},
+                                   players[1]->getZones().value(ZoneNames::EXILE), 0, 0),
+              Response::RespOk);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespContextError);
+
+    // Without that post-resolve move, undoing the resolved spell succeeds even though the bear moved during the pause.
+    delete game;
+    startGame();
+    bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ogre = put(players[1], "Test Ogre", ZoneNames::TABLE);
+    drown = put(players[0], "Test Drown", ZoneNames::STACK);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], drown, ges2), Response::RespOk);
+    scry = game->getPendingResolve();
+    ASSERT_NE(scry, nullptr);
+    ASSERT_EQ(moveByHand(players[1], ZoneNames::TABLE, ZoneNames::EXILE, bear->getId()), Response::RespOk);
+    GameCommand keepTop2;
+    auto *resp2 = keepTop2.MutableExtension(Command_PromptResponse::ext);
+    resp2->set_prompt_id(scry->promptId);
+    ASSERT_EQ(run(players[0], keepTop2, ges2), Response::RespOk);
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(drown->getZone(), players[0]->getZones().value(ZoneNames::STACK));
+    EXPECT_EQ(ogre->getPT(), QStringLiteral("5/5"));
+    EXPECT_EQ(bear->getZone(), players[1]->getZones().value(ZoneNames::EXILE));
+}
+
+/// An arrow in the paused resolve's delta that named a card moved by another player during the pause must be dropped
+/// when rebasing the delta so undo does not wedge on "a card named by an arrow has moved since this resolve".
+TEST_F(ResolvePauseTest, RecoilPauseOpponentMovesArrowTargetThenUndoWorks)
+{
+    startGame();
+    Server_Card *rock = put(players[1], "Test Rock", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Leaf", ZoneNames::HAND);
+    Command_CreateArrow tableArrow;
+    tableArrow.set_start_player_id(players[1]->getPlayerId());
+    tableArrow.set_start_zone(ZoneNames::TABLE);
+    tableArrow.set_start_card_id(rock->getId());
+    tableArrow.set_target_player_id(players[1]->getPlayerId());
+    tableArrow.set_target_zone(ZoneNames::TABLE);
+    tableArrow.set_target_card_id(bear->getId());
+    ResponseContainer rc(0);
+    GameEventStorage arrowGes;
+    ASSERT_EQ(players[0]->cmdCreateArrow(tableArrow, rc, arrowGes), Response::RespOk);
+    ASSERT_EQ(players[0]->getArrows().size(), 1);
+
+    Server_Card *recoil = put(players[0], "Test Recoil", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], recoil, rock), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], recoil, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(rock->getZone(), players[1]->getZones().value(ZoneNames::HAND));
+
+    ASSERT_EQ(moveByHand(players[1], ZoneNames::TABLE, ZoneNames::EXILE, bear->getId()), Response::RespOk);
+    EXPECT_EQ(bear->getZone(), players[1]->getZones().value(ZoneNames::EXILE));
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(recoil->getZone(), players[0]->getZones().value(ZoneNames::STACK));
+    EXPECT_EQ(rock->getZone(), players[1]->getZones().value(ZoneNames::TABLE));
+    EXPECT_EQ(bear->getZone(), players[1]->getZones().value(ZoneNames::EXILE));
+    for (const Server_Arrow *remaining : players[0]->getArrows()) {
+        EXPECT_NE(remaining->getStartCard(), bear);
+        EXPECT_NE(remaining->getTargetItem(), static_cast<Server_ArrowTarget *>(bear));
+    }
 }
 
 } // namespace
