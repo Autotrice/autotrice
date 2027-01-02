@@ -5486,6 +5486,28 @@ QString ManaTapper::undo(Server_Game *game,
                 restoredIds.insert(idIt.key(), idIt.value());
             }
         }
+        // Sacrificing a token as a cost destroys its Server_Card (immediately or via deleteLater), leaving the stack
+        // ability's source pointer null or pointing at the retired object; re-link it to the recreated token so
+        // re-paying the cost or resolving still finds the live permanent.
+        if (!restoredIds.isEmpty()) {
+            if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
+                if (Server_Card *spell = stack->getCard(record.cardId);
+                    spell && spell->isOfferedAbility() && spell->getOfferedSourceSerial() != 0) {
+                    for (auto idIt = restoredIds.cbegin(); idIt != restoredIds.cend(); ++idIt) {
+                        auto *ownerPlayer =
+                            qobject_cast<Server_Player *>(game->getPlayers().value(idIt.key().first, nullptr));
+                        Server_CardZone *ownerTable =
+                            ownerPlayer ? ownerPlayer->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
+                        if (Server_Card *restored = ownerTable ? ownerTable->getCard(idIt.value()) : nullptr;
+                            restored && restored != spell->getOfferedTriggerSource() &&
+                            restored->getSerial() == spell->getOfferedSourceSerial()) {
+                            spell->setOfferedAbility(spell->getOfferedAbility(), restored, true);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
         if (record.ninjaRecorded) {
             // KW-NINJUTSU: the returned attacker is back on the battlefield; it attacks the same defender again.
             CombatAttack attack;
