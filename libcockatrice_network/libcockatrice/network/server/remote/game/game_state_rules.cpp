@@ -378,6 +378,24 @@ G pickHistoryGroup(const G &before, const G &after, const G &base, const G &now,
              : reconcileHistoryField(std::get<I>(before), std::get<I>(after), std::get<I>(base), std::get<I>(now)))...);
 }
 
+static_assert(std::is_same_v<std::tuple_element_t<0, marksGroup>, serverrules::PlayPermissionBook>,
+              "RuleFields::marks index 0 must be playBook for pickMarksGroup");
+
+template <class G, size_t... I>
+G pickMarksGroup(const G &before, const G &after, const G &base, const G &now, std::index_sequence<I...>)
+{
+    const auto pick = [&](auto idx) {
+        constexpr size_t K = decltype(idx)::value;
+        if constexpr (K == 0) {
+            return RulesAccess::reconcileBook(std::get<K>(before), std::get<K>(after), std::get<K>(base),
+                                              std::get<K>(now));
+        } else {
+            return reconcileField(std::get<K>(before), std::get<K>(after), std::get<K>(base), std::get<K>(now));
+        }
+    };
+    return G(pick(std::integral_constant<size_t, I>{})...);
+}
+
 int lastMomentId(const RulesCapture &rules)
 {
     if (!rules.moments) {
@@ -461,6 +479,34 @@ bool dutyDueSince(const EndStepDuty &duty, const QList<PassedMoment> &moments, i
 }
 } // namespace
 
+serverrules::PlayPermissionBook RulesAccess::reconcileBook(const serverrules::PlayPermissionBook &before,
+                                                           const serverrules::PlayPermissionBook &after,
+                                                           const serverrules::PlayPermissionBook &base,
+                                                           const serverrules::PlayPermissionBook &now)
+{
+    // Binds every field, so one added or removed fails to compile here: reconcile each game-state field independently
+    // so read-side updates (such as fillPlayState() writing spendOffers/exileOffers/liveGroups) do not suppress rolling
+    // back unrelated fields like grants. sent and lastEpoch are live bookkeeping and stay at now.
+    [[maybe_unused]] const auto &[castSources_, grants_, lastEpoch_, lastLimitGroup_, spendOffers_, castSpends_,
+                                  exileOffers_, castKeywords_, lastCastKeyword_, sent_, liveGroups_, limitBudget_,
+                                  limitMembers_] = before;
+    serverrules::PlayPermissionBook out = now;
+    out.castSources = reconcileField(before.castSources, after.castSources, base.castSources, now.castSources);
+    out.grants = reconcileField(before.grants, after.grants, base.grants, now.grants);
+    out.lastLimitGroup =
+        reconcileField(before.lastLimitGroup, after.lastLimitGroup, base.lastLimitGroup, now.lastLimitGroup);
+    out.spendOffers = reconcileField(before.spendOffers, after.spendOffers, base.spendOffers, now.spendOffers);
+    out.castSpends = reconcileField(before.castSpends, after.castSpends, base.castSpends, now.castSpends);
+    out.exileOffers = reconcileField(before.exileOffers, after.exileOffers, base.exileOffers, now.exileOffers);
+    out.castKeywords = reconcileField(before.castKeywords, after.castKeywords, base.castKeywords, now.castKeywords);
+    out.lastCastKeyword =
+        reconcileField(before.lastCastKeyword, after.lastCastKeyword, base.lastCastKeyword, now.lastCastKeyword);
+    out.liveGroups = reconcileField(before.liveGroups, after.liveGroups, base.liveGroups, now.liveGroups);
+    out.limitBudget = reconcileField(before.limitBudget, after.limitBudget, base.limitBudget, now.limitBudget);
+    out.limitMembers = reconcileField(before.limitMembers, after.limitMembers, base.limitMembers, now.limitMembers);
+    return out;
+}
+
 std::shared_ptr<const RulesCapture> reconcileRuleGroups(const RulesCapture &before,
                                                         const RulesCapture &after,
                                                         const RulesCapture &base,
@@ -494,7 +540,14 @@ std::shared_ptr<const RulesCapture> reconcileRuleGroups(const RulesCapture &befo
     }
     RECONCILE_RULE_GROUP(turn)
     RECONCILE_RULE_GROUP(moments)
-    RECONCILE_RULE_GROUP(marks)
+    if (before.marks && after.marks && base.marks && now.marks) {
+        const marksGroup target = pickMarksGroup(*before.marks, *after.marks, *base.marks, *now.marks,
+                                                 std::make_index_sequence<std::tuple_size_v<marksGroup>>{});
+        if (!rsame(target, *now.marks)) {
+            out->marks = target;
+            any = true;
+        }
+    }
     if (before.history && after.history && base.history && now.history) {
         const historyGroup target = pickHistoryGroup(*before.history, *after.history, *base.history, *now.history,
                                                      std::make_index_sequence<std::tuple_size_v<historyGroup>>{});

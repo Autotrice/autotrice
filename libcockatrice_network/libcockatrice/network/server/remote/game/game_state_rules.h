@@ -57,6 +57,10 @@ struct RulesAccess
     static GameScalars captureGame(const Server_Game &game);
     static void restoreGame(Server_Game &game, const GameScalars &state);
     static bool sameBook(const serverrules::PlayPermissionBook &a, const serverrules::PlayPermissionBook &b);
+    static serverrules::PlayPermissionBook reconcileBook(const serverrules::PlayPermissionBook &before,
+                                                         const serverrules::PlayPermissionBook &after,
+                                                         const serverrules::PlayPermissionBook &base,
+                                                         const serverrules::PlayPermissionBook &now);
     static bool sameCombat(const CombatState &a, const CombatState &b);
     static bool sameEnterQueue(const EnterPromptQueue &a, const EnterPromptQueue &b);
     /// Puts @p state back into @p book, keeping the live delivery-dedupe map @p sent (what clients were last told).
