@@ -4,7 +4,7 @@
 #include "damage_planner.h"
 #include "resolve_internal.h"
 
-#include <libcockatrice/rules/link_specs/creature_damage_link_spec.h>
+#include <libcockatrice/rules/effects/creature_damage_spec.h>
 
 using namespace resolveinternal;
 
@@ -365,7 +365,7 @@ void runRegenFollowUps(Server_Game *game,
             for (const auto &effect : plan.effects) {
                 effect->execute(ges, record.steps);
             }
-            next = rules::CreatureDamageLinkSpec(link).subAbility().trimmed();
+            next = rules::CreatureDamageSpec::cached(link)->subAbility;
         }
     }
 }

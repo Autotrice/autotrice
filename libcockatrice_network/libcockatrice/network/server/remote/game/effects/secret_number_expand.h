@@ -19,7 +19,7 @@
 #include <algorithm>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/choose_spec.h>
-#include <libcockatrice/rules/link_specs/secret_number_link_spec.h>
+#include <libcockatrice/rules/effects/secret_number_spec.h>
 
 namespace secretnumberexpand
 {
@@ -77,10 +77,10 @@ bool expand(const rules::ScriptAbility &link,
             bool &halted,
             QString &refusal)
 {
-    const rules::SecretNumberLinkSpec linkSpec{link};
     if (link.api != QLatin1String("ChooseNumber")) {
         return false;
     }
+    const auto linkSpec = rules::SecretNumberSpec::cached(link);
     const rules::ChooseNumberSpec spec = rules::ChooseNumberSpec::parse(link, &face.svars);
     if (!spec.group) {
         return false;
@@ -101,7 +101,7 @@ bool expand(const rules::ScriptAbility &link,
     if (choosers.isEmpty() || !spec.reasons.isEmpty()) {
         return refuse(QStringLiteral("nobody can choose a number here; resolve it by hand"));
     }
-    const QString title = linkSpec.listTitle().trimmed();
+    const QString &title = linkSpec->listTitle;
     QList<int> numbers;
     for (Server_Player *chooser : choosers) {
         PromptSpec prompt;
@@ -149,7 +149,7 @@ bool expand(const rules::ScriptAbility &link,
 
     const int lowest = *std::min_element(numbers.cbegin(), numbers.cend());
     const int highest = *std::max_element(numbers.cbegin(), numbers.cend());
-    if (linkSpec.rememberHighest().trimmed() == QLatin1String("True")) {
+    if (linkSpec->rememberHighest) {
         QList<Server_Player *> top;
         for (int i = 0; i < choosers.size(); ++i) {
             if (numbers.at(i) == highest) {
@@ -158,9 +158,7 @@ bool expand(const rules::ScriptAbility &link,
         }
         remember(top);
     }
-    const QString matched =
-        linkSpec.named(lowest == highest ? QStringLiteral("MatchedAbility") : QStringLiteral("UnmatchedAbility"))
-            .trimmed();
+    const QString &matched = lowest == highest ? linkSpec->matchedAbility : linkSpec->unmatchedAbility;
     if (!matched.isEmpty()) {
         const rules::ScriptAbility sub = rules::ScriptAbility::parse(face.svars.value(matched));
         if (!sub.isValid()) {
@@ -172,18 +170,17 @@ bool expand(const rules::ScriptAbility &link,
         }
     }
     QList<Pass> passes;
-    const auto add = [&](const QString &param, auto &&qualifies) {
-        const QString key = rules::SecretNumberLinkSpec(link).named(param).trimmed();
+    const auto add = [&](const QString &key, auto &&qualifies) {
         for (int i = 0; !key.isEmpty() && i < choosers.size(); ++i) {
             if (qualifies(numbers.at(i))) {
                 passes.append({choosers.at(i), key, numbers.at(i)});
             }
         }
     };
-    add(QStringLiteral("ChooseNumberSubAbility"), [](int) { return true; });
-    add(QStringLiteral("Highest"), [&](int n) { return n == highest; });
-    add(QStringLiteral("Lowest"), [&](int n) { return n == lowest; });
-    add(QStringLiteral("NotLowest"), [&](int n) { return n != lowest; });
+    add(linkSpec->chooseNumberSubAbility, [](int) { return true; });
+    add(linkSpec->highest, [&](int n) { return n == highest; });
+    add(linkSpec->lowest, [&](int n) { return n == lowest; });
+    add(linkSpec->notLowest, [&](int n) { return n != lowest; });
     splicePasses(passes);
     return true;
 }

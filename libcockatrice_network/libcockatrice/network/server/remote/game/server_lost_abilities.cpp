@@ -14,8 +14,8 @@
 #include <QSet>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/lost_abilities_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
-#include <libcockatrice/rules/link_specs/lost_abilities_link_spec.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/static_condition.h>
@@ -110,8 +110,7 @@ bool anyKeywordModifiersOnBoard(Server_Game *game,
             if (!perm->getFaceDown()) {
                 if (const rules::CardFace *face = serverrules::printedFaceOf(library, perm)) {
                     for (const rules::ScriptAbility &line : face->statics) {
-                        if (rules::LostAbilitiesLinkSpec(line).hasAddKeyword() ||
-                            rules::LostAbilitiesLinkSpec(line).hasAddStaticAbility()) {
+                        if (rules::LostAbilitiesSpec::cached(line)->grantsKeywordOrStatic()) {
                             return true;
                         }
                     }
@@ -142,7 +141,7 @@ rules::Match evalRemoverOn(const Remover &r,
     }
     if (r.spec.supported() && !r.effect && r.source) {
         // An Aura's or Equipment's line, or one about its own permanent, is about that one permanent.
-        const QString defined = rules::LostAbilitiesLinkSpec(*r.ability).affectedDefined().trimmed();
+        const QString &defined = rules::LostAbilitiesSpec::cached(*r.ability)->affectedDefined;
         if ((defined == QLatin1String("Self") && r.source != target) ||
             ((defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")) &&
              r.source->getParentCard() != target)) {
@@ -259,11 +258,12 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
         auto collectRemovers = [&](const Server_Player *player, const Server_Card *source,
                                    const rules::CardFace *face) {
             for (const rules::ScriptAbility &ability : face->statics) {
-                if (!rules::LostAbilitiesLinkSpec(ability).hasRemoveAllAbilities() ||
+                const auto abilitySpec = rules::LostAbilitiesSpec::cached(ability);
+                if (!abilitySpec->hasRemoveAllAbilities ||
                     !rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
                     continue; // hosted elsewhere (EffectZone$ Command): read from that zone, below
                 }
-                rules::LoseAbilitiesStatic spec = rules::LostAbilitiesLinkSpec(ability).hasAffectedZone()
+                rules::LoseAbilitiesStatic spec = abilitySpec->hasAffectedZone
                                                       ? rules::LoseAbilitiesStatic::parse(ability, face->svars, true)
                                                       : rules::cachedLoseAbilitiesStatic(*face, ability);
                 if (spec.present) {
@@ -278,8 +278,8 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
         auto collectOffBoardRemovers = [&](const Server_Player *player, const Server_Card *source,
                                            const rules::CardFace *face, const QString &zoneWord) {
             for (const rules::ScriptAbility &ability : face->statics) {
-                if (!rules::LostAbilitiesLinkSpec(ability).hasRemoveAllAbilities() ||
-                    !rules::LostAbilitiesLinkSpec(ability).hasEffectZone() ||
+                const auto abilitySpec = rules::LostAbilitiesSpec::cached(ability);
+                if (!abilitySpec->hasRemoveAllAbilities || !abilitySpec->hasEffectZone ||
                     !rules::effectZoneNames(ability, zoneWord)) {
                     continue;
                 }
@@ -331,7 +331,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
         }
         builtRemovers->effectSources = serverrules::effectStaticSources(game, library);
         for (const serverrules::EffectStaticSource &effect : builtRemovers->effectSources) {
-            if (!rules::LostAbilitiesLinkSpec(effect.ability).hasRemoveAllAbilities()) {
+            if (!rules::LostAbilitiesSpec::cached(effect.ability)->hasRemoveAllAbilities) {
                 continue;
             }
             rules::LoseAbilitiesStatic spec = rules::LoseAbilitiesStatic::parse(effect.ability, effect.face->svars);

@@ -6,7 +6,7 @@
 #include <QList>
 #include <QString>
 #include <libcockatrice/rules/card_script.h>
-#include <libcockatrice/rules/link_specs/defined_resolver_link_spec.h>
+#include <libcockatrice/rules/effects/defined_resolver_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <optional>
 
@@ -79,7 +79,7 @@ QString resolveImprintedHolders(bool owner, const EffectPlanContext &ctx, QList<
 inline QString
 affectedPlayers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, QList<Server_Player *> &out)
 {
-    const rules::DefinedResolverLinkSpec linkSpec{link};
+    const auto linkSpec = rules::DefinedResolverSpec::cached(link);
     out.clear();
     if (ctx.targeted) {
         for (const EffectTarget &each : ctx.targets) {
@@ -91,7 +91,7 @@ affectedPlayers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, 
         }
         return {};
     }
-    QString defined = linkSpec.defined(QStringLiteral("You")).trimmed();
+    QString defined = linkSpec->definedOrYou;
     if (defined == QLatin1String("ParentTarget") && rules::playerDefinedApis().contains(link.api)) {
         defined = QStringLiteral("Targeted");
     }

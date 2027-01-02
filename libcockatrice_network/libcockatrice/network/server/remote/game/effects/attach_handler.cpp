@@ -36,7 +36,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_limits.h>
-#include <libcockatrice/rules/link_specs/attach_link_spec.h>
+#include <libcockatrice/rules/effects/attach_effect_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -783,8 +783,8 @@ public:
     /// nothing while planning.
     static QString planUnattach(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
-        const rules::AttachLinkSpec linkSpec{link};
-        const QString defined = linkSpec.defined().trimmed();
+        const auto linkSpec = rules::AttachEffectSpec::cached(link);
+        const QString &defined = linkSpec->defined;
         if (!defined.isEmpty() && defined != QLatin1String("Self")) {
             QList<EffectTarget> cards;
             if (const QString reason =
@@ -834,11 +834,11 @@ public:
                                       Server_Player *&hostController,
                                       bool &none)
     {
-        const rules::AttachLinkSpec linkSpec{link};
+        const auto linkSpec = rules::AttachEffectSpec::cached(link);
         QList<Server_Card *> hosts;
         // No `Defined$` (and no target): the host is the source permanent.
-        if (!linkSpec.hasDefined()) {
-            if (linkSpec.hasValidTgts() || ctx.targeted) {
+        if (!linkSpec->hasDefined) {
+            if (linkSpec->hasValidTgts || ctx.targeted) {
                 return QStringLiteral(
                     "this attach names no host; attach by hand"); // a targeted step's host is its target
             }
@@ -855,7 +855,7 @@ public:
             }
             return {};
         }
-        const rules::DefinedSpec spec = rules::DefinedSpec::parse(linkSpec.defined());
+        const rules::DefinedSpec &spec = linkSpec->definedSpec;
         if (spec.kind == rules::DefinedSpec::Remembered && ctx.remembered && ctx.remembered->produced &&
             ctx.remembered->pendingTokenGroups.isEmpty()) {
             hosts = ctx.remembered->cards; // possibly still on their way to the battlefield
@@ -891,8 +891,8 @@ public:
                                   bool targetIsObject,
                                   QList<EffectTarget> &objects)
     {
-        const rules::AttachLinkSpec linkSpec{link};
-        const QString objectForm = linkSpec.object(QStringLiteral("Self")).trimmed();
+        const auto linkSpec = rules::AttachEffectSpec::cached(link);
+        const QString &objectForm = linkSpec->objectOrSelf;
         if (targetIsObject) {
             objects.append({nullptr, ctx.targetCard, ctx.targetController});
         } else if (ctx.targeted && objectForm == QLatin1String("ParentTarget")) {
@@ -935,8 +935,7 @@ public:
     /// `RememberAttached$ True` remembers the attached permanent for the later links of this resolve.
     static bool remembersAttached(const rules::ScriptAbility &link, const EffectPlanContext &ctx)
     {
-        const rules::AttachLinkSpec linkSpec{link};
-        return ctx.remembered && linkSpec.rememberAttached().trimmed() == QLatin1String("True");
+        return ctx.remembered && rules::AttachEffectSpec::cached(link)->rememberAttached;
     }
 
     static void rememberAttached(const EffectPlanContext &ctx, Server_Card *attached)
@@ -953,11 +952,11 @@ public:
                                       QList<Server_Player *> &out,
                                       bool &shape)
     {
-        const rules::AttachLinkSpec linkSpec{link};
+        const auto linkSpec = rules::AttachEffectSpec::cached(link);
         shape = false;
         QString value;
-        if (linkSpec.hasDefined()) {
-            const QString defined = linkSpec.defined().trimmed();
+        if (linkSpec->hasDefined) {
+            const QString &defined = linkSpec->defined;
             if (defined == QLatin1String("Targeted")) {
                 // A player target: the host is that player (a card target stays with the card reader).
                 if (ctx.targetPlayer && !ctx.targetCard) {
@@ -988,7 +987,7 @@ public:
                              bool targetIsObject,
                              EffectPlan &out) const
     {
-        const rules::AttachLinkSpec linkSpec{link};
+        const auto linkSpec = rules::AttachEffectSpec::cached(link);
         // The picking player (Kudzu's TriggeredCardController), else the caster.
         Server_Player *chooser = ctx.caster;
         bool chooserPending = false;
@@ -1025,7 +1024,7 @@ public:
         const int attacherController =
             objects.first().controller ? objects.first().controller->getPlayerId() : ctx.caster->getPlayerId();
         QList<Server_Player *> candidates;
-        const rules::PlayerSpec who = rules::PlayerSpec::parse(linkSpec.playerChoices());
+        const rules::PlayerSpec &who = linkSpec->playerChoices;
         if (const QString reason = definedresolver::resolvePlayers(who, ctx, candidates); !reason.isEmpty()) {
             return reason;
         }
@@ -1042,7 +1041,7 @@ public:
             prompt.min = 1;
             prompt.max = 1;
             prompt.text =
-                linkSpec.hasChoiceTitle() ? linkSpec.choiceTitle() : QStringLiteral("Choose a player to attach to");
+                linkSpec->hasChoiceTitle ? linkSpec->choiceTitleRaw : QStringLiteral("Choose a player to attach to");
             for (Server_Player *p : candidates) {
                 prompt.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
                                        QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
@@ -1196,7 +1195,7 @@ public:
                        bool targetIsObject,
                        EffectPlan &out) const
     {
-        const rules::AttachLinkSpec linkSpec{link};
+        const auto linkSpec = rules::AttachEffectSpec::cached(link);
         // The picking player (Kudzu's TriggeredCardController), else the caster.
         Server_Player *chooser = ctx.caster;
         bool chooserPending = false;
@@ -1207,7 +1206,7 @@ public:
         if (chooserPending) {
             return {}; // asked: the resolver reports the question
         }
-        const QString valid = linkSpec.choices();
+        const QString &valid = linkSpec->choicesRaw;
         static const QString kSharesControllerWithTarget = QStringLiteral(".sharesControllerWith Targeted");
         if (valid.endsWith(kSharesControllerWithTarget)) {
             return planMoveAllChoice(link, ctx, chooser, valid.chopped(kSharesControllerWithTarget.size()), out);
@@ -1235,11 +1234,11 @@ public:
         for (const rules::ValidSelector &alt : altSelectors) {
             selectorsOk = selectorsOk && alt.unsupported.isEmpty();
         }
-        if (!selectorsOk || (!sameTypeAsHost.isEmpty() && linkSpec.hasDefined())) {
+        if (!selectorsOk || (!sameTypeAsHost.isEmpty() && linkSpec->hasDefined)) {
             return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
         }
-        const bool pickAttacher = !linkSpec.hasObject() && linkSpec.hasDefined();
-        const bool moving = linkSpec.move().trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+        const bool pickAttacher = !linkSpec->hasObject && linkSpec->hasDefined;
+        const bool moving = linkSpec->move;
 
         Server_Card *fixed = nullptr; // the host (pickAttacher) or the attached card
         Server_Player *fixedController = nullptr;
@@ -1292,7 +1291,7 @@ public:
         prompt.min = 1; // `Optional$ True` is the resolver's own yes/no question, asked before this pick
         prompt.max = 1;
         prompt.text =
-            linkSpec.hasChoiceTitle() ? linkSpec.choiceTitle() : QStringLiteral("Choose a permanent to attach");
+            linkSpec->hasChoiceTitle ? linkSpec->choiceTitleRaw : QStringLiteral("Choose a permanent to attach");
         for (Server_Player *p : ctx.players) {
             for (Server_Card *card : effectsupport::livePermanentsOf(ctx, p)) {
                 if (card == fixed || card->isOfferedTrigger() || card->getFaceDown()) {
@@ -1375,8 +1374,8 @@ public:
         }
         // A deferred RepeatEach pass skips expandLink, so its `Optional$ True` was not asked yet; ask now that a legal
         // choice exists (no pointless question when nothing can be attached).
-        if (linkSpec.hasOptionalChoiceUnasked()) {
-            const QString desc = linkSpec.spellDescription().trimmed();
+        if (linkSpec->hasOptionalChoiceUnasked) {
+            const QString &desc = linkSpec->spellDescription;
             const PromptSpec may = confirmPrompt(
                 chooser ? chooser->getPlayerId() : ctx.caster->getPlayerId(),
                 QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? QStringLiteral("attach") : desc));
@@ -1413,7 +1412,7 @@ public:
             }
         } else {
             auto attach = std::make_shared<EquipEffect>(fixedController, fixed, chosen.card, chosen.controller);
-            if (linkSpec.object().trimmed() == QLatin1String("ParentTarget")) {
+            if (linkSpec->object == QLatin1String("ParentTarget")) {
                 attach->followSource();
             }
             if (const QString reason = appendEquip(ctx, out, attach); !reason.isEmpty()) {
@@ -1429,7 +1428,7 @@ public:
     /// A `DB$ Attach` step. Plans one attach per object; changes nothing.
     QString planStep(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        const rules::AttachLinkSpec linkSpec{link};
+        const auto linkSpec = rules::AttachEffectSpec::cached(link);
         if (remembersAttached(link, ctx)) {
             ctx.remembered->produced = true; // even when nothing ends up attached, the remembering is known (empty)
             if (!ctx.remembered->pendingTokenGroups.isEmpty()) {
@@ -1437,11 +1436,11 @@ public:
             }
         }
         // Attaches the token an earlier `RememberTokens$` Token link of this resolve makes.
-        const bool tokenIsHost = linkSpec.defined().trimmed() == QLatin1String("Remembered");
-        const bool tokenIsObject = linkSpec.object().trimmed() == QLatin1String("Remembered");
+        const bool tokenIsHost = linkSpec->defined == QLatin1String("Remembered");
+        const bool tokenIsObject = linkSpec->object == QLatin1String("Remembered");
         if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty() && (tokenIsHost || tokenIsObject)) {
             if (ctx.remembered->pendingTokenGroups.size() != 1 || !ctx.remembered->cards.isEmpty() ||
-                tokenIsHost == tokenIsObject || linkSpec.hasValidTgts() || linkSpec.hasChoices()) {
+                tokenIsHost == tokenIsObject || linkSpec->hasValidTgts || linkSpec->hasChoices) {
                 return QStringLiteral("this attaches tokens made earlier in this resolve; attach by hand");
             }
             QList<EffectTarget> fixedCards;
@@ -1477,11 +1476,11 @@ public:
         }
         // `TargetMin$ 0` is "up to one target": with none chosen the step does nothing. `Object$
         // Targeted` makes the target the attached card and `Defined$` names the host.
-        const bool hasTargetClause = linkSpec.hasValidTgts();
-        if (hasTargetClause && !ctx.targetCard && linkSpec.targetMin().trimmed() == QLatin1String("0")) {
+        const bool hasTargetClause = linkSpec->hasValidTgts;
+        if (hasTargetClause && !ctx.targetCard && linkSpec->targetMin == QLatin1String("0")) {
             return {};
         }
-        const QString objectParam = linkSpec.object().trimmed();
+        const QString &objectParam = linkSpec->object;
         const bool targetIsObject = hasTargetClause && (objectParam == QLatin1String("Targeted") ||
                                                         objectParam == QLatin1String("ThisTargetedCard"));
         if (targetIsObject && (!ctx.targetCard || !ctx.targetController ||
@@ -1489,10 +1488,10 @@ public:
             return QStringLiteral("this ability needs a permanent as its target");
         }
 
-        if (linkSpec.hasPlayerChoices()) {
+        if (linkSpec->hasPlayerChoices) {
             return planPlayerChoice(link, ctx, targetIsObject, out);
         }
-        if (linkSpec.hasChoices()) {
+        if (linkSpec->hasChoices) {
             return planChoice(link, ctx, targetIsObject, out);
         }
         // The host may be a player (a Curse) rather than a permanent.
@@ -1607,7 +1606,7 @@ public:
     /// battlefield.
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
-        if (rules::AttachLinkSpec(link).tgtZone().trimmed() == QLatin1String("Graveyard")) {
+        if (rules::AttachEffectSpec::cached(link)->tgtZone == QLatin1String("Graveyard")) {
             return {ZoneNames::GRAVE};
         }
         return targetZones();
@@ -1619,11 +1618,11 @@ public:
             return planUnattach(link, ctx, out);
         }
         // An `AB$ Attach` with only `Defined$` is a step too (mirrors attach.cpp checkAttach).
-        const bool untargetedAbility = link.kind == QLatin1String("AB") &&
-                                       !rules::AttachLinkSpec(link).hasValidTgts() &&
-                                       rules::AttachLinkSpec(link).hasDefined();
-        if (link.kind == QLatin1String("DB") || rules::AttachLinkSpec(link).hasChoices() ||
-            rules::AttachLinkSpec(link).hasPlayerChoices() || untargetedAbility) {
+        const auto linkSpec = rules::AttachEffectSpec::cached(link);
+        const bool untargetedAbility =
+            link.kind == QLatin1String("AB") && !linkSpec->hasValidTgts && linkSpec->hasDefined;
+        if (link.kind == QLatin1String("DB") || linkSpec->hasChoices || linkSpec->hasPlayerChoices ||
+            untargetedAbility) {
             return planStep(link, ctx, out);
         }
         if (ctx.sourcePermanent) {
@@ -2117,7 +2116,7 @@ public:
 
     bool handles(const rules::ScriptAbility &link) const override
     {
-        return rules::AttachLinkSpec(link).hasAttachedTo();
+        return rules::AttachEffectSpec::cached(link)->hasAttachedTo;
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override

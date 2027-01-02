@@ -19,7 +19,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/link_specs/counter_spell_link_spec.h>
+#include <libcockatrice/rules/effects/counter_spell_spec.h>
 #include <libcockatrice/rules/link_specs/resolve_segment_link_spec.h>
 #include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -43,7 +43,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
                             bool targeted,
                             bool &skipLink)
 {
-    const rules::CounterSpellLinkSpec linkSpec{link};
+    const auto linkSpec = rules::CounterSpellSpec::cached(link);
     Server_Game *game = arm.handlerContext.game;
     const rules::CardScriptLibrary &library = arm.library;
     Server_Card *card = arm.card;
@@ -60,7 +60,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
     // RememberSplicedOntoCounteredSpell$ True (Minamo's Meddling): the cards spliced onto the spell, filled in
     // below. Set before any target is judged: with nothing spliced the set is a known empty one, so a later
     // `sharesNameWith Remembered` matches nothing.
-    const bool rememberSpliced = linkSpec.rememberSplicedOntoCounteredSpell().trimmed() == QLatin1String("True");
+    const bool rememberSpliced = linkSpec->rememberSplicedOntoCounteredSpell;
     if (rememberSpliced) {
         remembered.produced = true;
     }
@@ -68,10 +68,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
     // objects are the chain's remembered set. Mark it produced even when nothing on the stack is countered:
     // the set is then a known empty one, so a later `Remembered$Amount` reads 0 instead of refusing (Swift
     // Silence with no other spell on the stack).
-    const bool remembersCounter = linkSpec.rememberTargets().trimmed() == QLatin1String("True") ||
-                                  linkSpec.rememberCountered().trimmed() == QLatin1String("True") ||
-                                  linkSpec.rememberForCounter().trimmed() == QLatin1String("True") ||
-                                  linkSpec.rememberCounteredSA().trimmed() == QLatin1String("True");
+    const bool remembersCounter = linkSpec->remembersCountered();
     if (remembersCounter) {
         remembered.produced = true;
     }
@@ -304,9 +301,8 @@ QString planCounterSpellArm(PlanArmContext &arm,
             !gate.allowed()) {
             return gate.reason;
         }
-        QString destination =
-            linkSpec.hasDestination() ? linkSpec.destination().trimmed() : QStringLiteral("Graveyard");
-        int destinationX = linkSpec.libraryPosition().trimmed() == QLatin1String("-1") ? -1 : 0;
+        QString destination = linkSpec->destination;
+        int destinationX = linkSpec->libraryPosition;
         // TopOfLibrary / BottomOfLibrary name the library's top and bottom without a LibraryPosition$.
         if (destination == QLatin1String("TopOfLibrary")) {
             destination = QStringLiteral("Library");
@@ -316,7 +312,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
             destinationX = -1;
         }
         Step step{stepkind::Counter, {}, 0};
-        if (linkSpec.rememberCounteredCMC().trimmed() == QLatin1String("True")) {
+        if (linkSpec->rememberCounteredCMC) {
             // The countered spell's mana value, read while it is still on the stack, for
             // `Count$RememberedNumber`. An ability on the stack has none, so the number stays unrecorded and a
             // later read refuses.
