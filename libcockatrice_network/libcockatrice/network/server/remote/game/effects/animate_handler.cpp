@@ -36,8 +36,6 @@ std::shared_ptr<const EffectHandler> makePermanentCreatureHandler();
 } // namespace effecthandlers
 
 using effecthandlers::nameOf;
-using effectsupport::cardRefs;
-using effectsupport::cardsFromRefs;
 
 namespace
 {
@@ -83,9 +81,8 @@ public:
     {
     }
 
-    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &) override
     {
-        QVariantList undo;
         for (Server_Card *permanent : animated) {
             Server_CardZone *zone = permanent->getZone();
             auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
@@ -93,9 +90,6 @@ public:
                 continue;
             }
             QList<Server_Card *> after = permanent->getImprintedCards();
-            undo.append(QVariantMap{{QStringLiteral("player"), holder->getPlayerId()},
-                                    {QStringLiteral("card"), permanent->getId()},
-                                    {QStringLiteral("before"), cardRefs(after)}});
             for (Server_Card *card : cards) {
                 if (!after.contains(card)) {
                     after.append(card);
@@ -103,12 +97,6 @@ public:
             }
             permanent->setImprintedCards(after);
         }
-        if (undo.isEmpty()) {
-            return;
-        }
-        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
-        step.data.insert(QStringLiteral("imprints"), undo);
-        undoSteps.append(step);
     }
 
 private:
@@ -174,11 +162,10 @@ public:
             }
         }
         followControlChanges();
-        ResolveUndoStep &undoStep = effecthandlers::addBuffsWithUndo(game, buffs, kFamily, undoSteps);
+        effecthandlers::addBuffsWithUndo(game, buffs, kFamily, undoSteps);
         if (atEot != rules::TokenEffect::EndStep::None) {
             // One duty per animated permanent. A permanent that already has one (a second animation, a
-            // pump) keeps it, and undo leaves it alone: only the duties added here are recorded.
-            QVariantList added;
+            // pump) keeps it, and undo leaves it alone.
             for (const EndOfTurnBuff &buff : buffs) {
                 Server_Player *owner = effecthandlers::findLivePlayer(game, buff.targetPlayerId);
                 Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
@@ -193,11 +180,6 @@ public:
                 duty.action = static_cast<int>(atEot);
                 duty.source = buff.sourceName;
                 game->addEndStepDuty(duty);
-                added.append(QVariantMap{{QStringLiteral("player"), buff.targetPlayerId},
-                                         {QStringLiteral("card"), buff.targetCardId}});
-            }
-            if (!added.isEmpty()) {
-                undoStep.data.insert(QStringLiteral("endStepDuties"), added);
             }
         }
     }
@@ -883,32 +865,6 @@ public:
                                                            readsPermanent ? ctx.sourcePermanent : nullptr, spec.atEot,
                                                            spec.chosenColor && !spellColor, ctx.players, aimed));
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
-    {
-        game->buffs().removeEotBuffs(step.addedBuffs);
-        for (const QVariant &entry : step.data.value(QStringLiteral("endStepDuties")).toList()) {
-            const QVariantMap duty = entry.toMap();
-            game->removeEndStepDuty(duty.value(QStringLiteral("player")).toInt(),
-                                    duty.value(QStringLiteral("card")).toInt());
-        }
-        for (const QVariant &entry : step.data.value(QStringLiteral("imprints")).toList()) {
-            const QVariantMap one = entry.toMap();
-            Server_Player *p = effecthandlers::findLivePlayer(game, one.value(QStringLiteral("player")).toInt());
-            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (Server_Card *card = table ? table->getCard(one.value(QStringLiteral("card")).toInt()) : nullptr) {
-                card->setImprintedCards(cardsFromRefs(game, one.value(QStringLiteral("before")).toStringList()));
-            }
-        }
-        for (const QVariant &entry : step.data.value(QStringLiteral("notes")).toList()) {
-            const QVariantMap note = entry.toMap();
-            Server_Player *p = effecthandlers::findLivePlayer(game, note.value(QStringLiteral("player")).toInt());
-            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (Server_Card *card = table ? table->getCard(note.value(QStringLiteral("card")).toInt()) : nullptr) {
-                card->setNotedCards(note.value(QStringLiteral("before")).toStringList());
-            }
-        }
     }
 };
 

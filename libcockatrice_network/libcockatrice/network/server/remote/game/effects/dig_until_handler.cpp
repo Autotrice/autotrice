@@ -132,8 +132,7 @@ public:
         }
         effectsupport::addRevealedCards(notice, deck, result.revealed); // before anything moves
         QList<int> rest = result.revealed;
-        QList<int> movedFound;      // their ids where they went
-        QList<int> foundLibraryIds; // the ids they had in the library, in the same order
+        QList<int> movedFound; // their ids where they went
         for (int foundId : result.foundIds) {
             rest.removeAll(foundId);
             if (result.foundStays) {
@@ -147,7 +146,6 @@ public:
             // Card ids are per player: a card that changed hands has a new one on the taker's battlefield.
             const int newId = card->getId();
             movedFound.append(newId);
-            foundLibraryIds.append(foundId);
             if (result.foundZone == QLatin1String(ZoneNames::TABLE)) {
                 Server_Card *entered = foundTo->getCard(newId);
                 if (result.tapped && entered && !entered->getTapped()) {
@@ -192,12 +190,10 @@ public:
 
         ResolveUndoStep step = effecthandlers::handlerStep(kFamily, player->getPlayerId(), -1);
         step.data.insert(QStringLiteral("shuffled"), result.shuffle);
-        step.data.insert(QStringLiteral("revealed"), toVariants(result.revealed));
         step.data.insert(QStringLiteral("foundIds"), toVariants(movedFound));
         step.data.insert(QStringLiteral("foundZone"), result.foundZone);
         if (taker != player) {
             step.data.insert(QStringLiteral("foundPlayerId"), taker->getPlayerId());
-            step.data.insert(QStringLiteral("foundLibraryIds"), toVariants(foundLibraryIds));
         }
         step.data.insert(QStringLiteral("rest"), toVariants(placed));
         step.data.insert(QStringLiteral("restZone"), result.restZone);
@@ -751,48 +747,6 @@ public:
             }
         }
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_Player *holder = foundHolder(game, step);
-        QList<int> revealed = fromVariants(step.data.value(QStringLiteral("revealed")));
-        const QList<int> foundIds = fromVariants(step.data.value(QStringLiteral("foundIds")));
-        const QList<int> libraryIdsBefore = fromVariants(step.data.value(QStringLiteral("foundLibraryIds")));
-        for (int i = 0; i < foundIds.size(); ++i) {
-            Server_CardZone *zone = holder->getZones().value(step.data.value(QStringLiteral("foundZone")).toString());
-            if (zone && zone->getName() == QLatin1String(ZoneNames::DECK)) {
-                continue; // already in the library; arrangeTop puts it back in order
-            }
-            if (holder == p) {
-                moveToLibrary(p, ges, zone, foundIds[i], 0);
-                continue;
-            }
-            // Only the battlefield can change controllers: back to the library player's battlefield first, where the
-            // card has a new id, then into the library. arrangeTop must look for it under that id.
-            const Server_Card *card = zone->getCard(foundIds[i]);
-            Server_CardZone *ownTable = p->getZones().value(ZoneNames::TABLE);
-            CardToMove hop;
-            hop.set_card_id(foundIds[i]);
-            if (!card || mutators::moveCard(holder, ges, zone, {&hop}, ownTable, 0, 0) != Response::RespOk) {
-                continue;
-            }
-            const int newId = card->getId();
-            moveToLibrary(p, ges, ownTable, newId, 0);
-            const qsizetype at = revealed.indexOf(libraryIdsBefore.value(i, -1));
-            if (at >= 0) {
-                revealed[at] = newId;
-            }
-        }
-        const QString restZone = step.data.value(QStringLiteral("restZone")).toString();
-        if (restZone != QLatin1String(ZoneNames::DECK)) {
-            Server_CardZone *rest = p->getZones().value(restZone);
-            for (int id : fromVariants(step.data.value(QStringLiteral("rest")))) {
-                moveToLibrary(p, ges, rest, id, 0);
-            }
-        }
-        arrangeTop(p, ges, revealed);
     }
 };
 

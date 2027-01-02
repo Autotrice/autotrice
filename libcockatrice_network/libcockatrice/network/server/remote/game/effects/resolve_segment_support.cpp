@@ -1046,13 +1046,7 @@ void moveSpellOffStack(Server_Game *game,
     }
     // The caster's trigger for this name, armed once however the spell (or its copy) left the stack.
     if (paradigmArm) {
-        const int effectId = armParadigm(game, caster, armedName, armedProviderId, armedFace);
-        if (effectId >= 0) {
-            ResolveUndoStep undoStep = effecthandlers::handlerStep(
-                QStringLiteral("DelayedTrigger"), caster->getPlayerId(), -1); // its undo removes the effect by id
-            undoStep.data.insert(QStringLiteral("effectId"), effectId);
-            record.steps.append(undoStep);
-        }
+        (void)armParadigm(game, caster, armedName, armedProviderId, armedFace);
     }
     // The links after the move (their undo steps follow the move's, so undo takes them back first).
     for (const auto &followUp : followUps) {

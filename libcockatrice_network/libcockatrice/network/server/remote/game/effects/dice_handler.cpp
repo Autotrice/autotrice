@@ -91,13 +91,6 @@ public:
                     }
                 }
                 host->setStoredDice(after);
-                ResolveUndoStep step = effecthandlers::handlerStep(QStringLiteral("Dice"), hostPlayerId, hostCardId);
-                QVariantList old;
-                for (const int one : before) {
-                    old.append(one);
-                }
-                step.data.insert(QStringLiteral("storedBefore"), old);
-                undo.append(step);
             }
         }
         // The base P/T an exchanged die result set (one buff per card, so each can carry its own player).
@@ -172,12 +165,7 @@ private:
                 mutators::changeLife(roller, ges, -1, &undo);
             }
             if (holder && parts.at(3) == QLatin1String("1")) {
-                const int epoch = game->getTurnEpoch();
-                holder->addActivation(rules::rollAdjustActivationKey(), epoch, 1);
-                ResolveUndoStep step =
-                    effecthandlers::handlerStep(QStringLiteral("Dice"), owner->getPlayerId(), holder->getId());
-                step.data.insert(QStringLiteral("adjustEpoch"), epoch);
-                undo.append(step);
+                holder->addActivation(rules::rollAdjustActivationKey(), game->getTurnEpoch(), 1);
             }
         }
     }
@@ -357,29 +345,6 @@ public:
             rules::DiceLinkSpec(link).noCall().trimmed() != QLatin1String("True"), hasHighest ? highest : -1, basePt,
             hostPlayerId, hostCardId, dice.storeResults, rerolls, adjusts));
         return {};
-    }
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
-    {
-        game->buffs().removeEotBuffs(step.addedBuffs);
-        if (step.data.contains(QStringLiteral("adjustEpoch"))) {
-            Server_AbstractPlayer *owner = game->getPlayer(step.playerId);
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (Server_Card *holder = table ? table->getCard(step.cardId, nullptr) : nullptr) {
-                holder->addActivation(rules::rollAdjustActivationKey(),
-                                      step.data.value(QStringLiteral("adjustEpoch")).toInt(), -1);
-            }
-        }
-        if (step.data.contains(QStringLiteral("storedBefore"))) {
-            Server_AbstractPlayer *owner = game->getPlayer(step.playerId);
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (Server_Card *host = table ? table->getCard(step.cardId, nullptr) : nullptr) {
-                QList<int> before;
-                for (const QVariant &one : step.data.value(QStringLiteral("storedBefore")).toList()) {
-                    before.append(one.toInt());
-                }
-                host->setStoredDice(before);
-            }
-        }
     }
 };
 

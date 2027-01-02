@@ -298,15 +298,6 @@ public:
         }
         return QStringLiteral("the goad has already lapsed or been undone");
     }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
-    {
-        if (!step.endedBuffs.isEmpty()) {
-            effecthandlers::detail::addEotBuffs(game, step.endedBuffs);
-            return;
-        }
-        game->buffs().removeEotBuffs(step.addedBuffs);
-    }
 };
 
 } // namespace

@@ -140,7 +140,6 @@ public:
             owner->cmdShuffle(command, shuffleRc, ges);
         }
         ResolveUndoStep step = effecthandlers::handlerStep(kFamily, owner->getPlayerId(), -1);
-        step.data.insert(QStringLiteral("looked"), toVariants(looked));
         step.data.insert(QStringLiteral("ordered"), toVariants(ordered));
         step.data.insert(QStringLiteral("shuffled"), shuffle);
         undoSteps.append(step);
@@ -324,7 +323,6 @@ public:
         ResolveUndoStep step = effecthandlers::handlerStep(kFamily, owner->getPlayerId(), -1);
         step.data.insert(QStringLiteral("zoneOrder"), true);
         step.data.insert(QStringLiteral("zoneName"), zoneName);
-        step.data.insert(QStringLiteral("before"), toVariants(before));
         step.data.insert(QStringLiteral("after"), toVariants(final));
         undoSteps.append(step);
     }
@@ -405,21 +403,6 @@ public:
                 .arg(p->getPlayerName());
         }
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        if (!p) {
-            return;
-        }
-        if (step.data.contains(QStringLiteral("zoneOrder"))) {
-            if (Server_CardZone *zone = p->getZones().value(step.data.value(QStringLiteral("zoneName")).toString())) {
-                applyOrder(p, ges, zone, fromVariants(step.data.value(QStringLiteral("before"))));
-            }
-            return;
-        }
-        arrangeTop(p, ges, fromVariants(step.data.value(QStringLiteral("looked"))));
     }
 
 private:

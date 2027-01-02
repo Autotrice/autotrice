@@ -344,11 +344,6 @@ public:
     {
         return exileuntil::checkUndo(game, step, QStringLiteral("cascaded"), QStringLiteral("cascade"));
     }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        exileuntil::undo(game, step, ges);
-    }
 };
 
 } // namespace
