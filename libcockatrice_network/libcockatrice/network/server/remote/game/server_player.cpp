@@ -3377,6 +3377,15 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
         }
+        if (pending->altCostRequest) {
+            // CR 601.2h, 602.2b: the cost is paid before anything can resolve. Cancelling the question leaves the
+            // payment to the player, and the spell or ability then resolves as one paid by hand does.
+            const Event_GameLogNotice event = gaplog::resolveRefusedNotice(
+                -1, serverrules::publicIdentityOf(card).name, {},
+                QStringLiteral("choose what pays the cost first (or cancel the question to pay by hand)"), true);
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
         if (pending->castChoice != PendingResolve::NoCastChoice && pending->cardId == card->getId()) {
             // The spell's modes are chosen as it is cast, before anything can resolve it.
             const Event_GameLogNotice event = gaplog::resolveRefusedNotice(
@@ -4776,7 +4785,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     }
     // Cycling is an activated ability, so CantBeActivated (split second) reaches it in the hand.
     {
-        static const rules::ScriptAbility cyclingAbility = rules::LinkBuilder("AB", "Cycling").build();
+        static const rules::ScriptAbility cyclingAbility = rules::CyclingAbilityLink{}.toAbility();
         if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, &cyclingAbility);
             !forbidden.isEmpty()) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:cycling"), cardName, {},
@@ -5009,7 +5018,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     }
     // Unearth is an activated ability, so CantBeActivated (split second) reaches it in the graveyard.
     {
-        static const rules::ScriptAbility unearthAbility = rules::LinkBuilder("AB", "Unearth").build();
+        static const rules::ScriptAbility unearthAbility = rules::UnearthAbilityLink{}.toAbility();
         if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, &unearthAbility);
             !forbidden.isEmpty()) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:unearth"), cardName, {},
@@ -5511,10 +5520,16 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
             game->offerTriggers(ges, &paymentOffers);
             addOffersToLastMana(paymentOffers);
             paymentOffered = true;
+            issues << texts(paid.issues);
+        } else if (paid.outcome == CostPayResult::NotPaid && paid.altPick.needed && result.crewNeeded < 0 &&
+                   openCostPrompt(result.token, paid, payRequest, ges)) {
+            // Only the pick is missing (which land to sacrifice): it is asked for as the ability is activated
+            // (CR 602.2b), as Command_PayCost asks. The answer makes the payment.
+            issues << QStringLiteral("choose what pays the cost");
         } else {
             issues << QStringLiteral("cost not paid; pay it by hand or with Command_PayCost");
+            issues << texts(paid.issues);
         }
-        issues << texts(paid.issues);
         if (!paymentOffered) {
             game->setTriggerEvents(activationEvents + game->takeTriggerEvents()); // the command offers them as before
             activationEvents.clear();

@@ -6,13 +6,17 @@
 #include "ability_change.h"
 #include "ability_facts.h"
 #include "ability_grant.h"
+#include "cant_action_static.h"
 #include "card_script.h"
+#include "combat_restriction.h"
+#include "goad_static.h"
 #include "keyword_grant.h"
 #include "life_static.h"
 #include "lose_abilities.h"
 #include "mana_ability.h"
 #include "pt_static.h"
 #include "replacement_spec.h"
+#include "static_condition.h"
 #include "trigger_spec.h"
 
 #include <QList>
@@ -41,8 +45,28 @@ struct ParsedSpecs
     QList<LoseAbilitiesStatic> loseAbilities;
     QList<AbilityGrant> abilityGrants;
     QList<std::shared_ptr<const AbilityChangeSpec>> abilityChanges; ///< null for a line that changes no abilities
-    AbilityFacts abilityFacts;                                      ///< AbilityFacts::ofFace
-    CardFace source; ///< the face these specs were read from (shares its data while the face is not edited)
+    /// Sparse per-face caches (empty unless at least one static line on the face matches the mode/key).
+    QList<CombatRestriction> combatRestrictions;
+    QList<CombatRestriction> combatRestrictionsNoSvars;
+    QList<KeywordRemoval> keywordRemovals;
+    QList<NameStatic> nameStatics;
+    QList<GoadStatic> goadStatics;
+    QList<AddColorStatic> addColorStatics;
+    QList<CantDrawStatic> cantDraws;
+    QList<DrawFromBottomStatic> drawFromBottoms;
+    QList<CantSacrificeStatic> cantSacrifices;
+    QList<CantPhaseStatic> cantPhases;
+    QList<CantPutCounterStatic> cantPutCounters;
+    QList<CantBecomeMonarchStatic> cantBecomeMonarchs;
+    QList<CantBeCopiedStatic> cantBeCopieds;
+    QList<CantDiscardStatic> cantDiscards;
+    QList<IgnoreLegendRuleStatic> ignoreLegendRules;
+    QList<CantModeCardStatic> cantCrews;
+    QList<CantModeCardStatic> cantTransforms;
+    QList<Cost> abilityCosts;
+    bool hasNonManaTapAbility = false;
+    AbilityFacts abilityFacts; ///< AbilityFacts::ofFace
+    CardFace source;           ///< the face these specs were read from (shares its data while the face is not edited)
     quint64 registryGeneration = 0; ///< EffectRegistry::generation() when they were read
 };
 
@@ -67,6 +91,26 @@ LoseAbilitiesStatic cachedLoseAbilitiesStatic(const CardFace &face, const Script
 AbilityGrant cachedAbilityGrant(const CardFace &face, const ScriptAbility &line);
 /// AbilityChangeSpec::of(@p face, @p line), likewise: null for a line that changes no abilities.
 std::shared_ptr<const AbilityChangeSpec> cachedAbilityChange(const CardFace &face, const ScriptAbility &line);
+CombatRestriction cachedCombatRestriction(const CardFace &face, const ScriptAbility &line, bool withSvars = true);
+KeywordRemoval cachedKeywordRemoval(const CardFace &face, const ScriptAbility &line);
+NameStatic cachedNameStatic(const CardFace &face, const ScriptAbility &line);
+GoadStatic cachedGoadStatic(const CardFace &face, const ScriptAbility &line);
+AddColorStatic cachedAddColorStatic(const CardFace &face, const ScriptAbility &line);
+CantDrawStatic cachedCantDrawStatic(const CardFace &face, const ScriptAbility &line);
+DrawFromBottomStatic cachedDrawFromBottomStatic(const CardFace &face, const ScriptAbility &line);
+CantSacrificeStatic cachedCantSacrificeStatic(const CardFace &face, const ScriptAbility &line);
+CantPhaseStatic cachedCantPhaseStatic(const CardFace &face, const ScriptAbility &line);
+CantPutCounterStatic cachedCantPutCounterStatic(const CardFace &face, const ScriptAbility &line);
+CantBecomeMonarchStatic cachedCantBecomeMonarchStatic(const CardFace &face, const ScriptAbility &line);
+CantBeCopiedStatic cachedCantBeCopiedStatic(const CardFace &face, const ScriptAbility &line);
+CantDiscardStatic cachedCantDiscardStatic(const CardFace &face, const ScriptAbility &line);
+IgnoreLegendRuleStatic cachedIgnoreLegendRuleStatic(const CardFace &face, const ScriptAbility &line);
+CantModeCardStatic cachedCantCrewStatic(const CardFace &face, const ScriptAbility &line);
+CantModeCardStatic cachedCantTransformStatic(const CardFace &face, const ScriptAbility &line);
+/// True when @p face has an `AB$` ability other than `Mana` / `ManaReflected` whose `Cost$` contains `T`.
+bool cachedHasNonManaTapAbility(const CardFace &face);
+/// Cost::parse(@p line.param("Cost")) for an `AB$` element of face.abilities, served from the cache.
+Cost cachedAbilityCost(const CardFace &face, const ScriptAbility &line);
 
 /// AbilityFacts::ofFace(@p face), served from the cache.
 AbilityFacts cachedAbilityFacts(const CardFace &face);

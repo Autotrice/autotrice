@@ -358,6 +358,29 @@ void applyEffectTargetFacts(rules::CardFacts &facts, const EffectPlanContext &ct
     if (ctx.parentTargetCard && !targetCards.contains(const_cast<Server_Card *>(ctx.parentTargetCard))) {
         targetCards.append(const_cast<Server_Card *>(ctx.parentTargetCard));
     }
+    // `blockedByValidThisTurn ParentTarget|Targeted` compares the card's block partners with these objects.
+    const auto objectsOf = [](const QList<Server_Card *> &cards) {
+        QList<rules::CardFacts::ObjectRef> out;
+        for (const Server_Card *each : cards) {
+            out.append({each->getSerial(), each->getZoneChanges()});
+        }
+        return out;
+    };
+    QList<Server_Card *> parents;
+    if (ctx.parentTargetCard) {
+        parents.append(const_cast<Server_Card *>(ctx.parentTargetCard));
+    }
+    for (const EffectTarget &each : ctx.parentTargets) {
+        if (each.card && !parents.contains(each.card)) {
+            parents.append(each.card);
+        }
+    }
+    if (!parents.isEmpty()) {
+        facts.parentTargetObjects = objectsOf(parents);
+    }
+    if (!targetCards.isEmpty()) {
+        facts.targetedObjects = objectsOf(targetCards);
+    }
     if (targeted) {
         facts.targetedCardKnown = true;
         facts.isTargetedCard = true;
@@ -1777,6 +1800,25 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
         }
         if (readable) {
             board.rememberedControllerIds = controllers;
+        }
+    }
+    if (ctx.remembered && ctx.remembered->produced) {
+        QList<int> ownerIds;
+        bool readable = true;
+        for (Server_Card *card : ctx.remembered->cards) {
+            Server_CardZone *zone = card ? card->getZone() : nullptr;
+            auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+            const Server_Player *owner = holder ? cardOwner(ctx.game, card, holder) : nullptr;
+            if (!owner) {
+                readable = false;
+                break;
+            }
+            if (!ownerIds.contains(owner->getPlayerId())) {
+                ownerIds.append(owner->getPlayerId());
+            }
+        }
+        if (readable) {
+            board.rememberedOwnerIds = ownerIds;
         }
     }
     if (ctx.remembered && ctx.remembered->highestDiscarded >= 0) {

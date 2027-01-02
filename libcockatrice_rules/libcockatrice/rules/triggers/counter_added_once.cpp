@@ -11,7 +11,6 @@
 // (TriggerSpec::BatchScope::Watcher); TriggerCount$Amount is how many counters were put.
 
 #include "../defined_spec.h"
-#include "../refusal_reason.h"
 #include "../trigger_mode.h"
 #include "event_params.h"
 
@@ -191,15 +190,16 @@ void parseCounterRemovedKind(const ScriptAbility &trigger, TriggerSpec &spec, co
         known.insert(QStringLiteral("NewCounterAmount"));
     }
     eventparams::checkParams(trigger, spec, mode, known);
-    bool zonesRead = true;
+    const QString badZonesReason = QStringLiteral("trigger-param:") + mode + QStringLiteral(".TriggerZones");
     for (const QString &raw :
          trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString zone = raw.trimmed();
-        zonesRead = zonesRead && (zone == QLatin1String("Battlefield") || zone == QLatin1String("Exile"));
-    }
-    if (zonesRead) {
-        settle(spec.unsupported,
-               RefusalReason::fromLegacy(QStringLiteral("trigger-param:") + mode + QStringLiteral(".TriggerZones")));
+        if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Exile")) {
+            if (!spec.unsupported.contains(badZonesReason)) {
+                spec.unsupported.append(badZonesReason);
+            }
+            break;
+        }
     }
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");

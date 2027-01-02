@@ -35,6 +35,7 @@
 #include "server_keyword_statics.h"
 #include "server_player.h"
 #include "server_rules_support.h"
+#include "server_trigger_event.h"
 #include "server_trigger_offers.h"
 
 #include <QHash>
@@ -1711,42 +1712,4 @@ Server_Card *Server_Card::takeStashedCard()
     Server_Card *oldStashedCard = stashedCard;
     stashedCard = nullptr;
     return oldStashedCard;
-}
-
-QList<Server_Card *> TriggerEventRecord::batchPtrs() const
-{
-    QList<Server_Card *> result;
-    for (int i = 0; i < batch.size(); ++i) {
-        auto *seen = static_cast<Server_Card *>(batch[i].data());
-        const int zoneChanges = i < batchZoneChanges.size() ? batchZoneChanges[i] : -1;
-        if (!seen || zoneChanges < 0 || seen->getZoneChanges() != zoneChanges) {
-            return {};
-        }
-        result.append(seen);
-    }
-    return result;
-}
-
-QList<Server_Card *> TriggerEventRecord::sameObjects(const QList<QPointer<Server_ArrowTarget>> &objects,
-                                                     const QList<int> &zoneChanges)
-{
-    QList<Server_Card *> result;
-    for (int i = 0; i < objects.size(); ++i) {
-        auto *seen = static_cast<Server_Card *>(objects[i].data());
-        const int changes = i < zoneChanges.size() ? zoneChanges[i] : -1;
-        if (!seen || changes < 0 || seen->getZoneChanges() != changes) {
-            return {};
-        }
-        result.append(seen);
-    }
-    return result;
-}
-
-QList<Server_Card *> TriggerEventRecord::remainingEventSources() const
-{
-    QList<Server_Card *> result;
-    for (int i = 0; i < eventSources.size(); ++i) {
-        result += sameObjects({eventSources[i]}, {eventSourceZoneChanges.value(i, -1)});
-    }
-    return result;
 }
