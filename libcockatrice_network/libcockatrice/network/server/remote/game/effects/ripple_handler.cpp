@@ -152,16 +152,8 @@ public:
         }
 
         ResolveUndoStep step = effecthandlers::handlerStep(kFamily, player->getPlayerId(), -1);
-        step.data.insert(QStringLiteral("revealed"), toVariants(result.revealed));
         step.data.insert(QStringLiteral("cast"), toVariants(cast));
         step.data.insert(QStringLiteral("rest"), toVariants(placed));
-        QStringList offers;
-        for (const auto &offer : castOffers) {
-            offers.append(QStringLiteral("%1:%2").arg(offer.first).arg(offer.second));
-        }
-        if (!offers.isEmpty()) {
-            step.data.insert(QStringLiteral("offers"), offers);
-        }
         undoSteps.append(step);
 
         notice.set_value(result.revealed.size());
@@ -347,24 +339,6 @@ public:
             }
         }
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        // The casts' triggers go with the casts, like the offers a record made.
-        QList<QPair<int, int>> offers;
-        for (const QString &offer : step.data.value(QStringLiteral("offers")).toStringList()) {
-            const int sep = offer.indexOf(QLatin1Char(':'));
-            if (sep > 0) {
-                offers.append({offer.left(sep).toInt(), offer.mid(sep + 1).toInt()});
-            }
-        }
-        effectsupport::withdrawOffers(game, offers, ges);
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        for (int id : fromVariants(step.data.value(QStringLiteral("cast")))) {
-            moveToLibrary(p, ges, p->getZones().value(ZoneNames::STACK), id, 0);
-        }
-        arrangeTop(p, ges, fromVariants(step.data.value(QStringLiteral("revealed"))));
     }
 };
 

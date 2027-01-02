@@ -74,9 +74,8 @@ public:
         second.append(blockerB);
     }
 
-    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
     {
-        const auto snapshot = std::make_shared<CombatState>(game->getCombat());
         CombatState &state = game->getCombat();
         bool changed = false;
         QList<combat::BlockChange> blockChanges; // what the offer helper raises triggers for
@@ -168,10 +167,7 @@ public:
             return; // nothing happened: no event, nothing for undo
         }
         combat::sendChanged(game, ges);
-        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, -1, -1);
-        undoStep.combatBefore = snapshot;
-        undoSteps.append(undoStep);
-        // The triggers of the change are offered after the undo unit: they are not part of what undo puts back.
+        // The triggers of the change are offered after the combat update: they are not part of what undo puts back.
         if (!blockChanges.isEmpty()) {
             const rules::CardScriptLibrary *library =
                 game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
@@ -219,15 +215,6 @@ public:
             return planSwitchBlock(link, ctx, out);
         }
         return QStringLiteral("%1 is not resolved by the server").arg(link.api);
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        if (!step.combatBefore) {
-            return;
-        }
-        game->getCombat() = *step.combatBefore;
-        combat::sendChanged(game, ges);
     }
 
 private:

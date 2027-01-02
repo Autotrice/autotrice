@@ -316,24 +316,17 @@ public:
             lotList << lotToVariant(lot);
         }
         player->restrictedMana().clear();
-        // Persistent mana records which part of the pool survives the step: none of it does after this drain, and
-        // undo restores the record together with the counters.
-        QVariantList persistent;
+        // Persistent mana records which part of the pool survives the step: none of it does after this drain.
+        bool hasPersistent = false;
         const rules::ManaPool keptPersistent = player->getPersistentMana();
         for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
             if (keptPersistent.at(i) > 0) {
-                persistent << i << keptPersistent.at(i);
-            }
-        }
-        QVariantList combat;
-        const rules::ManaPool keptCombat = player->getCombatMana();
-        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
-            if (keptCombat.at(i) > 0) {
-                combat << i << keptCombat.at(i);
+                hasPersistent = true;
+                break;
             }
         }
         player->clearPersistentMana();
-        if (pool.isEmpty() && lotList.isEmpty() && persistent.isEmpty()) {
+        if (pool.isEmpty() && lotList.isEmpty() && !hasPersistent) {
             return;
         }
         const QVariantList drainedLots = lotList;
@@ -343,12 +336,6 @@ public:
         step.data.insert(QStringLiteral("pool"), pool);
         if (!lotList.isEmpty()) {
             step.data.insert(QStringLiteral("lots"), lotList);
-        }
-        if (!persistent.isEmpty()) {
-            step.data.insert(QStringLiteral("persistent"), persistent);
-        }
-        if (!combat.isEmpty()) {
-            step.data.insert(QStringLiteral("combat"), combat);
         }
         undoSteps.append(step);
         if (!gainer || drainedPool.isEmpty()) {
@@ -821,40 +808,6 @@ public:
             }
         }
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        Server_Player *player = findLivePlayer(game, step.playerId);
-        if (step.data.contains(QStringLiteral("tap"))) {
-            // checkUndo ran the same checks, so a failure here is not expected.
-            ManaTapper::undo(game, player, step.data.value(QStringLiteral("tap")).value<ManaRecord>(), ges);
-            return;
-        }
-        if (step.data.value(QStringLiteral("drain"), false).toBool()) {
-            const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
-            for (int i = 0; i + 1 < flat.size(); i += 2) {
-                addToPool(player, flat[i].toInt(), -flat[i + 1].toInt(), ges);
-            }
-            for (const rules::ManaLot &lot : lotsOf(step)) {
-                player->restrictedMana().add(lot); // after the counters are back, so the ledger fits under them
-            }
-            const QVariantList persistent = step.data.value(QStringLiteral("persistent")).toList();
-            for (int i = 0; i + 1 < persistent.size(); i += 2) {
-                player->addPersistentMana(persistent[i].toInt(), persistent[i + 1].toInt());
-            }
-            const QVariantList combat = step.data.value(QStringLiteral("combat")).toList();
-            for (int i = 0; i + 1 < combat.size(); i += 2) {
-                player->addCombatMana(combat[i].toInt(), combat[i + 1].toInt());
-            }
-            return;
-        }
-        const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
-        player->restrictedMana().remove(lotsOf(step)); // checked above; before the counters fall and clamp the ledger
-        player->restrictedMana().removeProvenance(provLotsOf(step));
-        for (int i = 0; i + 1 < flat.size(); i += 2) {
-            addToPool(player, flat[i].toInt(), -flat[i + 1].toInt(), ges);
-        }
     }
 };
 

@@ -86,9 +86,7 @@ public:
             return; // the top of the library changed since the plan: skip, never act on the wrong card
         }
         // Where each looked-at card went, in the looked order: "t<id>" on the battlefield, "g<id>" in the graveyard.
-        // "fromIds" keeps the id each had in the library so undo can give it back.
         QStringList placed;
-        QVariantList fromIds;
         for (int id : looked) {
             int now = -1;
             QString where;
@@ -106,7 +104,6 @@ public:
             }
             if (now >= 0) {
                 placed.append(where + QString::number(now));
-                fromIds.append(id);
             }
         }
         if (placed.isEmpty()) {
@@ -124,7 +121,6 @@ public:
         }
         ResolveUndoStep step = effecthandlers::handlerStep(kManifest, player->getPlayerId(), -1);
         step.data.insert(QStringLiteral("placed"), placed);
-        step.data.insert(QStringLiteral("fromIds"), fromIds);
         undoSteps.append(step);
     }
 
@@ -200,8 +196,6 @@ public:
             ResolveUndoStep step = effecthandlers::handlerStep(kManifest, ownerId, card->getId());
             step.data.insert(QStringLiteral("origin"), from->getName());
             step.data.insert(QStringLiteral("fromId"), before.id);
-            step.data.insert(QStringLiteral("slot"), slot);
-            step.data.insert(QStringLiteral("faceDown"), before.faceDown);
             step.data.insert(QStringLiteral("holder"), player->getPlayerId());
             undoSteps.append(step);
         }
@@ -825,81 +819,6 @@ public:
             }
         }
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        if (step.data.contains(QStringLiteral("fromId"))) {
-            undoRemembered(game, step, ges);
-            return;
-        }
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-        const QStringList placed = step.data.value(QStringLiteral("placed")).toStringList();
-        const QVariantList fromIds = step.data.value(QStringLiteral("fromIds")).toList();
-        // Last looked-at card first, each to the top, so the first one ends up on top again.
-        for (int i = placed.size() - 1; i >= 0; --i) {
-            const bool onTable = placed[i].startsWith(QLatin1Char('t'));
-            Server_CardZone *zone = p->getZones().value(onTable ? ZoneNames::TABLE : ZoneNames::GRAVE);
-            const int nowId = placed[i].mid(1).toInt();
-            Server_Card *card = nullptr;
-            if (onTable) {
-                for (Server_Card *permanent : serverrules::tableCardsOf(p)) {
-                    if (permanent->getId() == nowId) {
-                        card = permanent;
-                        break;
-                    }
-                }
-            } else if (Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE)) {
-                card = grave->getCard(nowId);
-            }
-            CardToMove move;
-            move.set_card_id(nowId);
-            move.set_face_down(false);
-            mutators::moveCard(p, ges, zone, {&move}, deck, 0, 0, false);
-            if (i < fromIds.size()) {
-                effectsupport::restoreMovedCardId(game, card, deck, fromIds.at(i).toInt());
-            }
-        }
-    }
-
-    /// Puts a manifested card back into the zone it came from, at its slot, face down again if it
-    /// was.
-    static void undoRemembered(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
-    {
-        Server_Player *owner = findLivePlayer(game, step.playerId);
-        Server_Player *holder = findLivePlayer(game, step.data.value(QStringLiteral("holder")).toInt());
-        Server_CardZone *to =
-            owner ? owner->getZones().value(step.data.value(QStringLiteral("origin")).toString()) : nullptr;
-        Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
-        Server_Card *card = table ? table->getCard(step.cardId) : nullptr;
-        if (!card || !to) {
-            return;
-        }
-        if (holder != owner) {
-            // The card entered under another player's control: go back to its owner's battlefield first (only the
-            // battlefield can change controllers), then to the zone it came from.
-            Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
-            if (!ownerTable) {
-                return;
-            }
-            CardToMove hop;
-            hop.set_card_id(card->getId());
-            if (mutators::moveCard(holder, ges, table, {&hop}, ownerTable, 0, 0) != Response::RespOk) {
-                return;
-            }
-            table = ownerTable;
-        }
-        CardToMove back;
-        back.set_card_id(card->getId()); // a control change or a face-down move gives it a new id
-        back.set_face_down(step.data.value(QStringLiteral("faceDown")).toBool());
-        const int slot = qMin(step.data.value(QStringLiteral("slot")).toInt(), int(to->getCards().size()));
-        mutators::moveCard(owner, ges, table, {&back}, to, slot, 0, false);
-        // The move may have given the card another id; the earlier undo steps of this resolve still name the one it
-        // had in the origin zone (a stacked card keeps its stack order, so it is left alone there).
-        if (to->getName() != QLatin1String(ZoneNames::STACK)) {
-            effectsupport::restoreMovedCardId(game, card, to, step.data.value(QStringLiteral("fromId")).toInt());
-        }
     }
 };
 

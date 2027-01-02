@@ -421,26 +421,6 @@ public:
         }
         return {};
     }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        const QVariantList cards = step.data.value(QStringLiteral("cards")).toList();
-        for (int i = 0; i + 4 < cards.size(); i += 5) {
-            Server_Player *p = findLivePlayer(game, cards[i].toInt());
-            Command_SetCardCounter cmd;
-            cmd.set_zone(ZoneNames::TABLE);
-            cmd.set_card_id(cards[i + 1].toInt());
-            cmd.set_counter_id(cards[i + 2].toInt());
-            cmd.set_counter_value(cards[i + 4].toInt() - cards[i + 3].toInt());
-            ResponseContainer rc(0);
-            p->cmdSetCardCounter(cmd, rc, ges);
-        }
-        const QVariantList players = step.data.value(QStringLiteral("players")).toList();
-        for (int i = 0; i + 3 < players.size(); i += 4) {
-            Server_Player *p = findLivePlayer(game, players[i].toInt());
-            p->changeCounter(players[i + 1].toInt(), -players[i + 2].toInt(), ges);
-        }
-    }
 };
 
 } // namespace

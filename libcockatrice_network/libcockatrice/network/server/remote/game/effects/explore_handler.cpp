@@ -372,18 +372,6 @@ public:
         }
         return {};
     }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *from = p->getZones().value(
-            step.data.value(QStringLiteral("to")).toString() == QLatin1String("hand") ? ZoneNames::HAND
-                                                                                      : ZoneNames::GRAVE);
-        Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-        CardToMove move;
-        move.set_card_id(step.data.value(QStringLiteral("card")).toInt());
-        mutators::moveCard(p, ges, from, {&move}, deck, 0, 0, false);
-    }
 };
 
 } // namespace
