@@ -6,6 +6,7 @@
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_prompt.h"
+#include "server_trigger_event.h"
 
 #include <QList>
 #include <QMap>

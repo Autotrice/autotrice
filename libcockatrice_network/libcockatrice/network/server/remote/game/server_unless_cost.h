@@ -10,6 +10,7 @@
 #include "server_life_statics.h"
 #include "server_player.h"
 #include "server_rules_support.h"
+#include "server_trigger_event.h"
 
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
