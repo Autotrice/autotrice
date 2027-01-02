@@ -558,17 +558,27 @@ TEST_F(ControlChangePreserveTest, EotBuffsFollowControlChangeWithoutDepartedTrig
 
     // 4. Every command is its own undo entry, so the hand moves are taken back, newest first, before
     // Giant Growth can be: player 1's move to player 2, then player 0's aura move, which hands the bear back to the
-    // aura's controller. Undoing Giant Growth then still removes the EOT buff that followed the control change.
+    // aura's controller. Because the bear is now on player 0's table (moved by Test Mind Aura after Giant Growth
+    // resolved), undoing Giant Growth refuses without changing the bear (docs/undo-authority.md rule 3).
     GameEventStorage undoMoveGes;
     ASSERT_EQ(undoResolve(players[1], undoMoveGes), Response::RespOk);
     EXPECT_EQ(bear->getZone(), zone(players[1], ZoneNames::TABLE));
     EXPECT_EQ(bear->getPT(), QStringLiteral("5/5"));
     GameEventStorage undoAuraGes;
     ASSERT_EQ(undoResolve(players[0], undoAuraGes), Response::RespOk);
+    EXPECT_EQ(bear->getZone(), zone(players[0], ZoneNames::TABLE));
     EXPECT_EQ(bear->getPT(), QStringLiteral("5/5"));
     GameEventStorage undoGes;
-    ASSERT_EQ(undoResolve(players[1], undoGes), Response::RespOk);
-    EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
+    EXPECT_EQ(undoResolve(players[1], undoGes), Response::RespContextError);
+    QString undoReason;
+    for (const auto *item : undoGes.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
+            undoReason = QString::fromStdString(item->getGameEvent().GetExtension(Event_GameLogNotice::ext).reason());
+        }
+    }
+    EXPECT_TRUE(undoReason.contains(QStringLiteral("moved"))) << undoReason.toStdString();
+    EXPECT_EQ(bear->getZone(), zone(players[0], ZoneNames::TABLE));
+    EXPECT_EQ(bear->getPT(), QStringLiteral("5/5"));
 }
 
 // Undo finds the stolen permanent by object, not by the table slot it was put in. The hand move is

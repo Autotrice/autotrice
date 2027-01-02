@@ -228,7 +228,7 @@ TEST_F(DestroyAndCounterReplacementsTest, LethalDamageRegeneratesIt)
     EXPECT_EQ(troll->getDamage(), 0);
 }
 
-// A permanent that left and came back is a new object (CR 400.7), so undo leaves it as it is.
+// A permanent that left and came back is a new object (CR 400.7), so undo refuses and leaves it as it is.
 TEST_F(DestroyAndCounterReplacementsTest, UndoLeavesARegeneratedPermanentThatLeftAndReturnedAlone)
 {
     startGame();
@@ -251,7 +251,7 @@ TEST_F(DestroyAndCounterReplacementsTest, UndoLeavesARegeneratedPermanentThatLef
     Server_Card *returned = players[1]->getZones().value(ZoneNames::TABLE)->getCards().last();
     ASSERT_EQ(returned->getName(), QString("Test Troll"));
     returned->setTapped(true);
-    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespContextError);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Troll"), 1);
     EXPECT_TRUE(returned->getTapped()) << "the tap of the new object is not undone";
 }
