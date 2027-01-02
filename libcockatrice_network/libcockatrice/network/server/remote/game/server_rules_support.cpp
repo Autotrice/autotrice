@@ -6420,7 +6420,7 @@ void fillBoardPowerExtremes(rules::BoardView &board)
         }
     }
     board.boardSummary = summary;
-    board.boardRead = std::make_shared<rules::BoardReadFacts>(rules::BoardReadFacts{extremes, summary});
+    board.boardRead.mut() = rules::BoardReadFacts{extremes, summary};
     const auto apply = [&board](QList<rules::CardFacts> &cards) {
         for (rules::CardFacts &card : cards) {
             card.boardRead = board.boardRead;

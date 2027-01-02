@@ -344,7 +344,7 @@ TEST(ValidSelectorPrecompile, ColdSplitSemanticsAndCopySafety)
     CardFacts empty;
     EXPECT_FALSE(static_cast<bool>(empty.cold));
     EXPECT_FALSE(static_cast<bool>(empty.boardContext));
-    EXPECT_EQ(empty.boardRead, nullptr);
+    EXPECT_FALSE(static_cast<bool>(empty.boardRead));
 
     // Reading cold/boardContext/boardData on a default CardFacts must not allocate.
     EXPECT_TRUE(empty.coldData().sourceChosenType.isEmpty());
@@ -352,15 +352,27 @@ TEST(ValidSelectorPrecompile, ColdSplitSemanticsAndCopySafety)
     EXPECT_FALSE(empty.boardData().powerExtremes.allKnown);
     EXPECT_FALSE(static_cast<bool>(empty.cold));
     EXPECT_FALSE(static_cast<bool>(empty.boardContext));
-    EXPECT_EQ(empty.boardRead, nullptr);
+    EXPECT_FALSE(static_cast<bool>(empty.boardRead));
 
-    // A default-constructed cold tail must still compare equal to a null cold tail.
+    // A default-constructed cold tail or board read must still compare equal to a null handle, and two separate
+    // BoardReadFacts allocations with the same values must compare equal (undo/redo snapshot fidelity).
     CardFacts materialized;
     (void)materialized.mutableCold();
     (void)materialized.mutableBoardContext();
+    (void)materialized.mutableBoardRead();
     EXPECT_TRUE(static_cast<bool>(materialized.cold));
     EXPECT_TRUE(static_cast<bool>(materialized.boardContext));
+    EXPECT_TRUE(static_cast<bool>(materialized.boardRead));
     EXPECT_EQ(empty, materialized);
+
+    CardFacts brA = creature(2, 2);
+    CardFacts brB = creature(2, 2);
+    brA.mutableBoardRead().powerExtremes.allKnown = true;
+    brA.mutableBoardRead().powerExtremes.allMax = 4;
+    brB.mutableBoardRead().powerExtremes.allKnown = true;
+    brB.mutableBoardRead().powerExtremes.allMax = 4;
+    EXPECT_NE(brA.boardRead.get(), brB.boardRead.get());
+    EXPECT_EQ(brA, brB);
 
     // Copy shares cold tail; mutating the copy COW-detaches without disturbing the original.
     CardFacts original = creature(2, 2);

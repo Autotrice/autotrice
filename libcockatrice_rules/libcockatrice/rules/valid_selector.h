@@ -3,6 +3,8 @@
 #ifndef COCKATRICE_RULES_VALID_SELECTOR_H
 #define COCKATRICE_RULES_VALID_SELECTOR_H
 
+#include "rules_primitives.h"
+
 #include <QHash>
 #include <QList>
 #include <QMap>
@@ -345,9 +347,10 @@ struct CardFacts
     int controllerId = -1;
     int sourceControllerId = -1;
     int holderId = -1;
-    /// Board-wide power extremes and colour/type summary shared across one board read.
+    /// Board-wide power extremes and colour/type summary shared across one board read (8-byte COW handle for value
+    /// equality).
     QStringList producedMana;
-    std::shared_ptr<const BoardReadFacts> boardRead;
+    detail::ColdPtr<BoardReadFacts> boardRead;
     /// Board/player-level name sets and permanent counts filled during scoped board reads.
     /// Kept separate from CardFactsCold so normal board reads never allocate or copy the 2.6 KB cold tail.
     detail::ColdPtr<CardFactsBoardContext> boardContext;
@@ -679,8 +682,8 @@ struct CardFacts
     void setLastCastColors(bool known, const QStringList &colorNames);
     [[nodiscard]] ColorRef lastCastColors() const;
 
-    /// Compared by the undo snapshots: defaulted, so no field can be forgotten. The shared facts compare by
-    /// address, which can only call equal facts different.
+    /// Compared by the undo snapshots: defaulted, so no field can be forgotten. ColdPtr compares by value (with a
+    /// pointer fast-path), so equal facts compare equal even across separate allocations.
     bool operator==(const CardFacts &) const;
 };
 
@@ -916,18 +919,12 @@ template <class T> inline void CardFacts::setCold(T CardFactsCold::*field, const
 
 inline const BoardReadFacts &CardFacts::boardData() const noexcept
 {
-    static const BoardReadFacts kEmpty{};
-    return boardRead ? *boardRead : kEmpty;
+    return boardRead.orEmpty();
 }
 
 inline BoardReadFacts &CardFacts::mutableBoardRead()
 {
-    if (!boardRead) {
-        boardRead = std::make_shared<BoardReadFacts>();
-    } else if (boardRead.use_count() != 1) {
-        boardRead = std::make_shared<BoardReadFacts>(*boardRead);
-    }
-    return const_cast<BoardReadFacts &>(*boardRead);
+    return boardRead.mut();
 }
 
 inline void CardFacts::setLastCastColors(bool known, const QStringList &colorNames)
@@ -938,16 +935,9 @@ inline void CardFacts::setLastCastColors(bool known, const QStringList &colorNam
         return;
     }
     for (const QString &color : colorNames) {
-        if (color.compare(QLatin1String("White"), Qt::CaseInsensitive) == 0) {
-            lastCastColorMask |= 1u << 0;
-        } else if (color.compare(QLatin1String("Blue"), Qt::CaseInsensitive) == 0) {
-            lastCastColorMask |= 1u << 1;
-        } else if (color.compare(QLatin1String("Black"), Qt::CaseInsensitive) == 0) {
-            lastCastColorMask |= 1u << 2;
-        } else if (color.compare(QLatin1String("Red"), Qt::CaseInsensitive) == 0) {
-            lastCastColorMask |= 1u << 3;
-        } else if (color.compare(QLatin1String("Green"), Qt::CaseInsensitive) == 0) {
-            lastCastColorMask |= 1u << 4;
+        const int idx = wubrgIndexCi(color);
+        if (idx >= 0) {
+            lastCastColorMask |= static_cast<uint8_t>(1u << idx);
         }
     }
 }
@@ -959,10 +949,10 @@ inline CardFacts::ColorRef CardFacts::lastCastColors() const
     if (!lastCastColorKnown || lastCastColorMask == 0) {
         return out;
     }
-    static constexpr const char *kNames[5] = {"White", "Blue", "Black", "Red", "Green"};
-    for (int i = 0; i < 5; ++i) {
+    const QStringList &names = wubrgNames();
+    for (int i = 0; i < names.size(); ++i) {
         if (lastCastColorMask & (1u << i)) {
-            out.colors.append(QLatin1String(kNames[i]));
+            out.colors.append(names.at(i));
         }
     }
     return out;

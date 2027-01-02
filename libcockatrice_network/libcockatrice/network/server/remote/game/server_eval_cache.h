@@ -336,7 +336,7 @@ struct RefScopedExtremes
     bool filled = false;
     rules::PowerExtremes powerExtremes;
     rules::BoardSummary boardSummary;
-    std::shared_ptr<const rules::BoardReadFacts> boardRead;
+    rules::detail::ColdPtr<rules::BoardReadFacts> boardRead;
 };
 
 class BoardEvalScope
