@@ -5,39 +5,64 @@
 #include <libcockatrice/rules/effects/add_phase_spec.h>
 #include <libcockatrice/rules/effects/airbend_spec.h>
 #include <libcockatrice/rules/effects/alter_attribute_spec.h>
+#include <libcockatrice/rules/effects/animate_effect_spec.h>
+#include <libcockatrice/rules/effects/attach_effect_spec.h>
 #include <libcockatrice/rules/effects/balance_spec.h>
+#include <libcockatrice/rules/effects/bid_life_spec.h>
+#include <libcockatrice/rules/effects/cant_target_line_spec.h>
 #include <libcockatrice/rules/effects/change_speed_spec.h>
 #include <libcockatrice/rules/effects/change_text_spec.h>
 #include <libcockatrice/rules/effects/control_player_spec.h>
+#include <libcockatrice/rules/effects/control_statics_spec.h>
+#include <libcockatrice/rules/effects/counter_spell_spec.h>
+#include <libcockatrice/rules/effects/creature_damage_spec.h>
 #include <libcockatrice/rules/effects/day_time_spec.h>
+#include <libcockatrice/rules/effects/deal_damage_spec.h>
 #include <libcockatrice/rules/effects/debuff_spec.h>
+#include <libcockatrice/rules/effects/defined_choosers_spec.h>
+#include <libcockatrice/rules/effects/defined_resolver_spec.h>
+#include <libcockatrice/rules/effects/designation_spec.h>
 #include <libcockatrice/rules/effects/detain_spec.h>
+#include <libcockatrice/rules/effects/dice_params_spec.h>
 #include <libcockatrice/rules/effects/dig_until_spec.h>
+#include <libcockatrice/rules/effects/discard_sacrifice_spec.h>
 #include <libcockatrice/rules/effects/discover_spec.h>
+#include <libcockatrice/rules/effects/draw_spec.h>
 #include <libcockatrice/rules/effects/each_damage_spec.h>
+#include <libcockatrice/rules/effects/effect_statics_spec.h>
 #include <libcockatrice/rules/effects/exchange_text_box_spec.h>
 #include <libcockatrice/rules/effects/explore_spec.h>
 #include <libcockatrice/rules/effects/extra_turn_spec.h>
+#include <libcockatrice/rules/effects/library_search_spec.h>
+#include <libcockatrice/rules/effects/lost_abilities_spec.h>
 #include <libcockatrice/rules/effects/make_card_spec.h>
+#include <libcockatrice/rules/effects/mill_spec.h>
 #include <libcockatrice/rules/effects/multiply_counter_spec.h>
 #include <libcockatrice/rules/effects/must_block_spec.h>
+#include <libcockatrice/rules/effects/offer_lifecycle_spec.h>
 #include <libcockatrice/rules/effects/peek_reveal_spec.h>
 #include <libcockatrice/rules/effects/prevent_damage_spec.h>
 #include <libcockatrice/rules/effects/proliferate_spec.h>
 #include <libcockatrice/rules/effects/protection_all_spec.h>
 #include <libcockatrice/rules/effects/protection_effect_spec.h>
+#include <libcockatrice/rules/effects/pump_spec.h>
 #include <libcockatrice/rules/effects/put_sticker_spec.h>
 #include <libcockatrice/rules/effects/regenerate_spec.h>
 #include <libcockatrice/rules/effects/remove_from_combat_spec.h>
 #include <libcockatrice/rules/effects/restart_game_spec.h>
+#include <libcockatrice/rules/effects/reveal_look_spec.h>
 #include <libcockatrice/rules/effects/ring_tempts_spec.h>
 #include <libcockatrice/rules/effects/ripple_spec.h>
+#include <libcockatrice/rules/effects/rules_capabilities_spec.h>
+#include <libcockatrice/rules/effects/secret_number_spec.h>
 #include <libcockatrice/rules/effects/seek_spec.h>
 #include <libcockatrice/rules/effects/soulbond_spec.h>
 #include <libcockatrice/rules/effects/tap_untap_all_spec.h>
 #include <libcockatrice/rules/effects/target_only_spec.h>
 #include <libcockatrice/rules/effects/time_travel_spec.h>
+#include <libcockatrice/rules/effects/token_arm_spec.h>
 #include <libcockatrice/rules/effects/vote_done_spec.h>
+#include <libcockatrice/rules/effects/zone_all_spec.h>
 #include <libcockatrice/rules/link_specs/goad_link_spec.h>
 #include <libcockatrice/rules/link_specs/zone_link_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -517,4 +542,197 @@ TEST(TypedLinkSpecs, MakeCardChangeSpeedRingTemptsControlPlayerAndDigUntilSpecs)
         QStringLiteral("DigUntil | Valid$ Land | Amount$ X | FoundDestination$ Battlefield | Tapped$ True | "
                        "RememberFound$ True | Defined$ You"),
         QStringLiteral("SVar:X:Count$Valid Creature.YouCtrl\n")));
+}
+
+TEST(TypedLinkSpecs, Batch3AnimateAttachBidLifeCounterDealDamageAndSecretNumberSpecs)
+{
+    const auto animate =
+        AnimateEffectSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Animate | Power$ 4 | Toughness$ X")));
+    EXPECT_EQ(animate->fixedPower, 4);
+    EXPECT_FALSE(animate->fixedToughness.has_value());
+    EXPECT_EQ(animate->toughnessRaw, "X");
+    EXPECT_EQ(
+        animate.get(),
+        AnimateEffectSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Animate | Power$ 4 | Toughness$ X"))).get());
+
+    const auto attach = AttachEffectSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ Attach | Defined$ Targeted | Choices$ Creature.YouCtrl | Move$ true | RememberAttached$ True | "
+        "TgtZone$ Graveyard")));
+    EXPECT_TRUE(attach->hasDefined);
+    EXPECT_TRUE(attach->hasChoices);
+    EXPECT_TRUE(attach->move);
+    EXPECT_TRUE(attach->rememberAttached);
+    EXPECT_EQ(attach->tgtZone, "Graveyard");
+
+    const auto bidAny = BidLifeSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ BidLife | BidSubAbility$ DBPay | StartBidding$ any")));
+    EXPECT_EQ(bidAny->bidSubAbility, "DBPay");
+    EXPECT_TRUE(bidAny->startIsAny);
+    EXPECT_FALSE(bidAny->fixedStartBid.has_value());
+    const auto bidBad =
+        BidLifeSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ BidLife | StartBidding$ -3 | OtherBidder$ Opp")));
+    EXPECT_TRUE(bidBad->hasOtherBidder);
+    EXPECT_FALSE(bidBad->fixedStartBid.has_value());
+    EXPECT_EQ(BidLifeSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ BidLife | StartBidding$ 5")))->fixedStartBid,
+              5);
+
+    const auto counter = CounterSpellSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Counter | LibraryPosition$ -1 | RememberCountered$ True | RememberCounteredCMC$ True | "
+                       "RememberSplicedOntoCounteredSpell$ True")));
+    EXPECT_EQ(counter->destination, "Graveyard");
+    EXPECT_EQ(counter->libraryPosition, -1);
+    EXPECT_TRUE(counter->remembersCountered());
+    EXPECT_TRUE(counter->rememberCounteredCMC);
+    EXPECT_TRUE(counter->rememberSplicedOntoCounteredSpell);
+
+    const auto dmg = DealDamageSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ DealDamage | NumDmg$ 3 | NoPrevention$ True | RememberAmount$ True | RememberDamaged$ True | "
+        "ValidCards$ Creature.YouCtrl | ValidPlayers$ Opponent")));
+    EXPECT_EQ(dmg->fixedNumDmg, 3);
+    EXPECT_TRUE(dmg->noPrevention);
+    EXPECT_TRUE(dmg->rememberAmount);
+    EXPECT_TRUE(dmg->rememberDamaged);
+    EXPECT_TRUE(dmg->hasValidCards);
+    EXPECT_EQ(dmg->validPlayers, "Opponent");
+
+    const auto secret = SecretNumberSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ ChooseNumber | ListTitle$ Pick | RememberHighest$ True | MatchedAbility$ DBMatch | "
+                       "UnmatchedAbility$ DBUnmatch | Highest$ DBHigh | Lowest$ DBLow | NotLowest$ DBNotLow")));
+    EXPECT_EQ(secret->listTitle, "Pick");
+    EXPECT_TRUE(secret->rememberHighest);
+    EXPECT_EQ(secret->matchedAbility, "DBMatch");
+    EXPECT_EQ(secret->unmatchedAbility, "DBUnmatch");
+    EXPECT_EQ(secret->highest, "DBHigh");
+    EXPECT_EQ(secret->lowest, "DBLow");
+    EXPECT_EQ(secret->notLowest, "DBNotLow");
+}
+
+TEST(TypedLinkSpecs, Batch3DefinedDiceDiscardDrawMillPumpRevealTokenAndZoneAllSpecs)
+{
+    const auto chooser = DefinedChoosersSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ ChangeZone | DefinedPlayer$ Opponent | Chooser$ DefendingPlayer")));
+    EXPECT_EQ(chooser->definedPlayer, "Opponent");
+    EXPECT_EQ(chooser->chooserPlayer.kind, PlayerSpec::Kind::TriggeredDefendingPlayer);
+
+    const auto resolver =
+        DefinedResolverSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ PutCounter | Placer$ TargetedPlayer")));
+    EXPECT_EQ(resolver->definedOrYou, "You");
+    EXPECT_EQ(resolver->placerPlayer.kind, PlayerSpec::Kind::TargetedPlayer);
+
+    const auto desig = DesignationSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ Venture | Undercity$ True | NextRoom$ R2, R3 | RoomName$ Entry")));
+    EXPECT_TRUE(desig->undercity);
+    EXPECT_EQ(desig->roomName, "Entry");
+    EXPECT_EQ(desig->nextRooms, (QStringList{QStringLiteral("R2"), QStringLiteral("R3")}));
+
+    const auto dice = DiceParamsSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ RollDice | ResultSVar$ R | EvenOddResults$ True | NoCall$ True")));
+    EXPECT_EQ(dice->resultSVar, "R");
+    EXPECT_TRUE(dice->evenOddResults);
+    EXPECT_TRUE(dice->noCall);
+
+    const auto disc = DiscardSacrificeSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Sacrifice | SacValid$ Creature | StrictAmount$ True | RememberSacrificed$ True")));
+    EXPECT_TRUE(disc->hasSacValid);
+    EXPECT_EQ(disc->sacValid, "Creature");
+    EXPECT_TRUE(disc->strictAmount);
+    EXPECT_TRUE(disc->rememberSacrificed);
+
+    const auto draw = DrawSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Draw | Defined$ OppNonRememberedOwner | Upto$ True | RememberDrawn$ True | Reveal$ True")));
+    EXPECT_TRUE(draw->drawsAbstainers);
+    EXPECT_TRUE(draw->upto);
+    EXPECT_TRUE(draw->hasRememberDrawn);
+    EXPECT_TRUE(draw->hasReveal);
+
+    const auto mill = MillSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | RememberMilled$ True")));
+    EXPECT_TRUE(mill->rememberMilled);
+    EXPECT_TRUE(mill->fetchesFromGraveyard());
+
+    const auto pump = PumpSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Pump | NumAtt$ Double | NumDef$ Triple | CanBlockAmount$ 2 | CanBlockAny$ True | "
+                       "Duration$ Perpetual | RememberPumped$ True | KW$ Flying & Haste")));
+    EXPECT_EQ(pump->attMultiple, 1);
+    EXPECT_EQ(pump->defMultiple, 2);
+    EXPECT_EQ(pump->canBlockExtra, 2);
+    EXPECT_TRUE(pump->canBlockAny);
+    EXPECT_TRUE(pump->perpetual);
+    EXPECT_TRUE(pump->rememberPumped);
+    EXPECT_EQ(pump->kwParts, (QStringList{QStringLiteral("Flying"), QStringLiteral("Haste")}));
+
+    const auto reveal = RevealLookSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ RearrangeTopOfLibrary | RearrangePlayer$ TargetedPlayer | PayerIsYou$ True | Zone$ Graveyard")));
+    EXPECT_EQ(reveal->rearrangePlayer.kind, PlayerSpec::Kind::TargetedPlayer);
+    EXPECT_TRUE(reveal->payerIsYou);
+    EXPECT_EQ(reveal->zone, "Graveyard");
+
+    EXPECT_TRUE(
+        TokenArmSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Token | ImprintTokens$ True")))->imprintTokens);
+    EXPECT_FALSE(
+        TokenArmSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Token | ImprintTokens$ true")))->imprintTokens);
+
+    const auto zoneAll = ZoneAllSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ ChangeZoneAll | Origin$ Hand, Graveyard | Destination$ Library | Shuffle$ True | "
+                       "RememberChanged$ Card.!token")));
+    EXPECT_TRUE(zoneAll->originHasComma);
+    EXPECT_EQ(zoneAll->originParts, (QStringList{QStringLiteral("Hand"), QStringLiteral("Graveyard")}));
+    EXPECT_TRUE(zoneAll->shuffleTrue);
+    EXPECT_TRUE(zoneAll->hasRememberChanged);
+    EXPECT_FALSE(zoneAll->rememberChangedTrue);
+    EXPECT_EQ(zoneAll->rememberChanged, "Card.!token");
+}
+
+TEST(TypedLinkSpecs, Batch3StaticAndCapabilitySpecs)
+{
+    const auto cantTarget =
+        CantTargetLineSpec::cached(ScriptAbility::parse(QStringLiteral("AB$ Pump | ValidTgts$ Creature")));
+    EXPECT_TRUE(cantTarget->hasValidTgts);
+    EXPECT_EQ(cantTarget->validTgtsRaw, "Creature");
+
+    EXPECT_TRUE(ControlStaticsSpec::cached(ScriptAbility::parse(QStringLiteral("Mode$ Continuous | GainControl$ You")))
+                    ->hasGainControl);
+    EXPECT_EQ(CreatureDamageSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ GainLife | SubAbility$ DBNext")))
+                  ->subAbility,
+              "DBNext");
+
+    const auto effStat = EffectStaticsSpec::cached(
+        ScriptAbility::parse(QStringLiteral("Mode$ Continuous | AddReplacementEffects$ R1 | Description$ Shield")));
+    EXPECT_TRUE(effStat->grantsReplacement());
+    EXPECT_EQ(effStat->description, "Shield");
+
+    const auto offer = OfferLifecycleSpec::cached(
+        ScriptAbility::parse(QStringLiteral("Mode$ ChangesZone | Destination$ Battlefield | OptionalDecider$ You | "
+                                            "ActivationLimit$ 1 | Execute$ Trig")));
+    EXPECT_TRUE(offer->hasAnyLimit());
+    EXPECT_TRUE(offer->hasOptionalDecider);
+    EXPECT_EQ(offer->destination, "Battlefield");
+    EXPECT_EQ(offer->execute, "Trig");
+
+    const auto lost = LostAbilitiesSpec::cached(ScriptAbility::parse(
+        QStringLiteral("Mode$ Continuous | RemoveAllAbilities$ True | AddKeyword$ Flying | AffectedDefined$ Self")));
+    EXPECT_TRUE(lost->hasRemoveAllAbilities);
+    EXPECT_TRUE(lost->grantsKeywordOrStatic());
+    EXPECT_EQ(lost->affectedDefined, "Self");
+
+    const auto caps = RulesCapabilitiesSpec::cached(
+        ScriptAbility::parse(QStringLiteral("AB$ Token | Cost$ T | TokenScript$ w_1_1_soldier, g_2_2_bear")));
+    EXPECT_EQ(caps->cost, "T");
+    EXPECT_TRUE(caps->hasTokenScript);
+    EXPECT_EQ(caps->tokenScripts, (QStringList{QStringLiteral("w_1_1_soldier"), QStringLiteral("g_2_2_bear")}));
+
+    ScriptAbility searchLink = ScriptAbility::parse(
+        QStringLiteral("DB$ ChangeZone | Origin$ Library | Destination$ Hand | Reveal$ False | Shuffle$ False | "
+                       "NoLooking$ True | ForgetChanged$ True | Optional$ True"));
+    const auto search = LibrarySearchSpec::cached(searchLink);
+    EXPECT_TRUE(search->revealFalse);
+    EXPECT_TRUE(search->shuffleFalse);
+    EXPECT_TRUE(search->noLooking);
+    EXPECT_TRUE(search->forgetChanged);
+    EXPECT_TRUE(search->optional);
+    EXPECT_EQ(search.get(), LibrarySearchSpec::cached(searchLink).get());
+    searchLink.params.last().second = QStringLiteral("False");
+    const auto updatedSearch = LibrarySearchSpec::cached(searchLink);
+    EXPECT_NE(search.get(), updatedSearch.get());
+    EXPECT_FALSE(updatedSearch->optional);
 }

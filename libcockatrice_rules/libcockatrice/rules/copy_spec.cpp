@@ -1235,7 +1235,10 @@ static RememberedTail rememberedTail(const ScriptAbility &line, const QMap<QStri
     return result;
 }
 
-bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &svars, CopySpec &out)
+bool CopySpec::parse(const ScriptAbility &line,
+                     const QMap<QString, QString> &svars,
+                     CopySpec &out,
+                     bool allowController)
 {
     if (!line.isValid() || !isCopyApi(line.api) ||
         (line.kind != QLatin1String("SP") && line.kind != QLatin1String("AB") && line.kind != QLatin1String("DB"))) {
@@ -1274,7 +1277,9 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
             continue;
         }
         if (!p.allowed(key)) {
-            p.refuse(QStringLiteral("param:%1.%2").arg(p.api, key));
+            if (!(allowController && key == QLatin1String("Controller"))) {
+                p.refuse(QStringLiteral("param:%1.%2").arg(p.api, key));
+            }
             continue;
         }
         p.one(key, value);
@@ -1284,7 +1289,9 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     p.doesntHaveThisAbility(line, svars);
     p.atEotTrig();
     p.targets();
-    p.controller();
+    if (!allowController) {
+        p.controller();
+    }
     p.validTgts();
     if (!out.withCountersType.isEmpty() && out.withCountersAmount == 0) {
         out.withCountersAmount = 1; // `WithCountersType$` alone: one counter

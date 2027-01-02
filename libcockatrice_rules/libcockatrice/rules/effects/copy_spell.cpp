@@ -50,12 +50,9 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool playerChosen, cons
         (who.kind != PlayerSpec::Kind::Unsupported && !who.hasPlayerCompare() &&
          (who.namesOnePlayer() || who.kind == PlayerSpec::Kind::NonTriggeredCardController) &&
          (who.kind != PlayerSpec::Kind::ChosenPlayer || playerChosen));
-    // Omit a Controller$ verified here so CopySpec doesn't refuse it under CopySpellAbility.
-    const ScriptAbility checked = controllerReadable && ability.has(QStringLiteral("Controller"))
-                                      ? withoutParams(ability, {"Controller"})
-                                      : ability;
     CopySpec spec;
-    if (!CopySpec::parse(checked, svars ? *svars : none, spec) || spec.api != CopySpec::Api::CopySpellAbility) {
+    if (!CopySpec::parse(ability, svars ? *svars : none, spec, controllerReadable) ||
+        spec.api != CopySpec::Api::CopySpellAbility) {
         return {QStringLiteral("unparsed")};
     }
     QStringList reasons = spec.unsupported;

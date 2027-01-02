@@ -14,7 +14,7 @@
 #include "../zone_move_spec.h"
 
 #include <QRegularExpression>
-#include <libcockatrice/rules/link_specs/zone_all_link_spec.h>
+#include <libcockatrice/rules/effects/zone_all_spec.h>
 
 namespace rules
 {
@@ -33,17 +33,16 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
     // A move that empties a library into a hand before a later shuffle reads no order: the cards it takes were
     // already there while planning, and the shuffle discards the order the earlier move left (Mordenkainen's
     // "exchange your hand and library, then shuffle").
-    auto takesLibraryIntoHand = [](const ScriptAbility &link) {
-        const rules::ZoneAllLinkSpec linkSpec{link};
-        if (link.api != QLatin1String("ChangeZone") && link.api != QLatin1String("ChangeZoneAll")) {
+    auto takesLibraryIntoHand = [](const ScriptAbility &ability) {
+        const auto linkSpec = rules::ZoneAllSpec::cached(ability);
+        if (ability.api != QLatin1String("ChangeZone") && ability.api != QLatin1String("ChangeZoneAll")) {
             return false;
         }
-        if (linkSpec.origin().trimmed() != QLatin1String("Library") ||
-            linkSpec.destination().trimmed() != QLatin1String("Hand")) {
+        if (linkSpec->origin != QLatin1String("Library") || linkSpec->destination != QLatin1String("Hand")) {
             return false;
         }
-        const QString named =
-            linkSpec.changeType() + QLatin1Char(' ') + linkSpec.validCards() + QLatin1Char(' ') + linkSpec.defined();
+        const QString named = linkSpec->changeTypeRaw + QLatin1Char(' ') + linkSpec->validCardsRaw + QLatin1Char(' ') +
+                              linkSpec->definedRaw;
         return named.contains(QLatin1String("!IsRemembered"));
     };
     // Whether a later link of the same chain shuffles the library.
@@ -53,11 +52,11 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
             if (!svars || !svars->contains(next)) {
                 return false;
             }
-            const ScriptAbility link = ScriptAbility::parse(svars->value(next));
-            if (link.api == QLatin1String("Shuffle")) {
+            const ScriptAbility current = ScriptAbility::parse(svars->value(next));
+            if (current.api == QLatin1String("Shuffle")) {
                 return true;
             }
-            next = rules::ZoneAllLinkSpec(link).subAbility().trimmed();
+            next = rules::ZoneAllSpec::cached(current)->subAbility;
         }
         return false;
     };
@@ -66,49 +65,47 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
         if (!svars || !svars->contains(next) || depth >= 8) {
             return false;
         }
-        const ScriptAbility link = ScriptAbility::parse(svars->value(next));
+        const ScriptAbility current = ScriptAbility::parse(svars->value(next));
+        const auto currentSpec = rules::ZoneAllSpec::cached(current);
         // A later link that shuffles the library makes the earlier insertion order irrelevant: an explicit
         // `DB$ Shuffle`, a move that shuffles into or out of a library, or a plain library search (it shuffles
         // unless it says not to, and a `Reorder$` search orders the cards instead).
-        const bool searchShuffles = link.api == QLatin1String("ChangeZone") &&
-                                    rules::ZoneAllLinkSpec(link).origin().trimmed() == QLatin1String("Library") &&
-                                    !rules::ZoneAllLinkSpec(link).hasDefined() &&
-                                    !rules::ZoneAllLinkSpec(link).hasReorder() &&
-                                    rules::ZoneAllLinkSpec(link).shuffle().trimmed() != QLatin1String("False") &&
-                                    rules::ZoneAllLinkSpec(link).noShuffle().trimmed() != QLatin1String("True");
+        const bool searchShuffles = current.api == QLatin1String("ChangeZone") &&
+                                    currentSpec->origin == QLatin1String("Library") && !currentSpec->hasDefined &&
+                                    !currentSpec->hasReorder && !currentSpec->shuffleFalse &&
+                                    !currentSpec->noShuffleTrue;
         const bool moveShuffles =
-            (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
-            rules::ZoneAllLinkSpec(link).shuffle().trimmed() == QLatin1String("True") &&
-            (rules::ZoneAllLinkSpec(link).destination().trimmed() == QLatin1String("Library") ||
-             rules::ZoneAllLinkSpec(link).origin().trimmed() == QLatin1String("Library"));
-        if (link.api == QLatin1String("Shuffle") || searchShuffles || moveShuffles) {
+            (current.api == QLatin1String("ChangeZone") || current.api == QLatin1String("ChangeZoneAll")) &&
+            currentSpec->shuffleTrue &&
+            (currentSpec->destination == QLatin1String("Library") || currentSpec->origin == QLatin1String("Library"));
+        if (current.api == QLatin1String("Shuffle") || searchShuffles || moveShuffles) {
             return true;
         }
         const bool nonLibMove =
-            (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
-            !rules::ZoneAllLinkSpec(link).origin().contains(QLatin1String("Library"));
+            (current.api == QLatin1String("ChangeZone") || current.api == QLatin1String("ChangeZoneAll")) &&
+            !currentSpec->originRaw.contains(QLatin1String("Library"));
         // A Mill after the shuffle is planned once the shuffle has run (the resolver pauses), so it reads
         // the library the shuffle leaves. Other library readers stay manual here.
-        const bool millAfterShuffle = shuffled && link.api == QLatin1String("Mill");
+        const bool millAfterShuffle = shuffled && current.api == QLatin1String("Mill");
         // The same for a Dig: the resolver pauses before it, so it exiles from the shuffled library, and
         // the Draw after it runs in the resumed part too. DigUntil reveals from the shuffled library the same way.
         const bool digAfterShuffle =
-            shuffled && (link.api == QLatin1String("Dig") || link.api == QLatin1String("DigUntil"));
-        const bool exchangeBeforeShuffle = takesLibraryIntoHand(link) && laterShuffles(link);
+            shuffled && (current.api == QLatin1String("Dig") || current.api == QLatin1String("DigUntil"));
+        const bool exchangeBeforeShuffle = takesLibraryIntoHand(current) && laterShuffles(current);
         // A Play of cards the chain already holds (`Defined$ Imprinted`) reads no library, like the server's
         // linkTouchesLibrary test: no library `ValidZone$` and no top-of-library `Defined$`.
-        const QString playDefined = rules::ZoneAllLinkSpec(link).defined().trimmed();
-        const bool playReadsNoLibrary = link.api == QLatin1String("Play") &&
-                                        !rules::ZoneAllLinkSpec(link).validZone().contains(QLatin1String("Library")) &&
-                                        !rules::ZoneAllLinkSpec(link).valid().contains(QLatin1String("Library")) &&
+        const QString &playDefined = currentSpec->defined;
+        const bool playReadsNoLibrary = current.api == QLatin1String("Play") &&
+                                        !currentSpec->validZoneRaw.contains(QLatin1String("Library")) &&
+                                        !currentSpec->validRaw.contains(QLatin1String("Library")) &&
                                         !playDefined.contains(QLatin1String("Library")) &&
-                                        !rules::ZoneAllLinkSpec(link).origin().contains(QLatin1String("Library")) &&
-                                        !rules::ZoneAllLinkSpec(link).destination().contains(QLatin1String("Library"));
-        if (!safe.contains(link.api) && !nonLibMove && !millAfterShuffle && !digAfterShuffle &&
+                                        !currentSpec->originRaw.contains(QLatin1String("Library")) &&
+                                        !currentSpec->destination.contains(QLatin1String("Library"));
+        if (!safe.contains(current.api) && !nonLibMove && !millAfterShuffle && !digAfterShuffle &&
             !exchangeBeforeShuffle && !playReadsNoLibrary) {
             return false;
         }
-        next = rules::ZoneAllLinkSpec(link).subAbility().trimmed();
+        next = currentSpec->subAbility;
     }
     return true;
 }

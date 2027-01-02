@@ -218,8 +218,7 @@ QStringList checkZoneLinkParams(const ScriptAbility &ability,
     }
     QStringList reasons = checkLinkParams(checked, allowedHere, playerChosen, svars);
     if (stripped.contains(QStringLiteral("Optional")) && ability.has(QStringLiteral("Optional")) &&
-        allowedHere.contains(QStringLiteral("Mandatory")) && ability.has(QStringLiteral("Mandatory")) &&
-        !reasons.contains(QStringLiteral("param:ChangeZone.Mandatory"))) {
+        ability.has(QStringLiteral("Mandatory")) && !reasons.contains(QStringLiteral("param:ChangeZone.Mandatory"))) {
         reasons.append(QStringLiteral("param:ChangeZone.Mandatory"));
     }
     return reasons;
