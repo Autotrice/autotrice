@@ -80,9 +80,9 @@ TEST(T5SelControllerOwnerRefs, NextOpponentToYourLeftReadsTheSeat)
 {
     CardFacts f = permanent();
     EXPECT_EQ(matches("Creature.ControlledBy NextOpponentToYourLeft", f), Match::Unknown);
-    f.nextOpponentLeftId = 2;
+    f.mutableCold().nextOpponentLeftId = 2;
     EXPECT_EQ(matches("Creature.ControlledBy NextOpponentToYourLeft", f), Match::Yes);
-    f.nextOpponentLeftId = 3;
+    f.mutableCold().nextOpponentLeftId = 3;
     EXPECT_EQ(matches("Creature.ControlledBy NextOpponentToYourLeft", f), Match::No);
 }
 
@@ -190,17 +190,17 @@ TEST(T5SelControllerOwnerRefs, EnchantedPlayerAndController)
     f.controllerId = 7;
     EXPECT_EQ(matches("Creature.EnchantedPlayerCtrl", f), Match::Unknown); // no source read
     f.sourceKnown = true;
-    f.sourceEnchantedPlayerId = 7;
+    f.mutableCold().sourceEnchantedPlayerId = 7;
     EXPECT_EQ(matches("Creature.EnchantedPlayerCtrl", f), Match::Yes);
-    f.sourceEnchantedPlayerId = 8;
+    f.mutableCold().sourceEnchantedPlayerId = 8;
     EXPECT_EQ(matches("Creature.EnchantedPlayerCtrl", f), Match::No);
     // An Aura on a permanent (not a player) is a firm No.
-    f.sourceEnchantedPlayerId = -1;
+    f.mutableCold().sourceEnchantedPlayerId = -1;
     EXPECT_EQ(matches("Creature.EnchantedPlayerCtrl", f), Match::No);
 
-    f.sourceHostControllerId = 7;
+    f.mutableCold().sourceHostControllerId = 7;
     EXPECT_EQ(matches("Creature.EnchantedControllerCtrl", f), Match::Yes);
-    f.sourceHostControllerId = 8;
+    f.mutableCold().sourceHostControllerId = 8;
     EXPECT_EQ(matches("Creature.EnchantedControllerCtrl", f), Match::No);
 }
 
@@ -224,14 +224,14 @@ TEST(T5SelControllerOwnerRefs, RememberedAndEnchantedOwners)
     f.ownerKnown = true;
     f.ownerId = 4;
     EXPECT_EQ(matches("Card.RememberedPlayerOwn", f), Match::Unknown);
-    f.rememberedPlayerIds = {4};
+    f.mutableCold().rememberedPlayerIds = {4};
     EXPECT_EQ(matches("Card.RememberedPlayerOwn", f), Match::Yes);
-    f.rememberedPlayerIds = {5};
+    f.mutableCold().rememberedPlayerIds = {5};
     EXPECT_EQ(matches("Card.RememberedPlayerOwn", f), Match::No);
 
-    f.sourceEnchantedPlayerId = 4;
+    f.mutableCold().sourceEnchantedPlayerId = 4;
     EXPECT_EQ(matches("Card.EnchantedPlayerOwn", f), Match::Yes);
-    f.sourceEnchantedPlayerId = 6;
+    f.mutableCold().sourceEnchantedPlayerId = 6;
     EXPECT_EQ(matches("Card.EnchantedPlayerOwn", f), Match::No);
     f.ownerKnown = false;
     EXPECT_EQ(matches("Card.EnchantedPlayerOwn", f), Match::Unknown);
@@ -247,9 +247,9 @@ TEST(T5SelControllerOwnerRefs, TargetedOwnerPrefersTheGenericId)
     f.ownedByTarget = true;
     EXPECT_EQ(matches("Card.TargetedPlayerOwn", f), Match::Yes);
     // A resolved id is read through PlayerSpec.
-    f.ownedBy.targeted = 5;
+    f.mutableCold().ownedBy.targeted = 5;
     EXPECT_EQ(matches("Card.TargetedPlayerOwn", f), Match::No);
-    f.ownedBy.targeted = 3;
+    f.mutableCold().ownedBy.targeted = 3;
     EXPECT_EQ(matches("Card.TargetedPlayerOwn", f), Match::Yes);
 }
 
@@ -278,13 +278,13 @@ TEST(T5SelControllerOwnerRefs, TriggeredControllerIds)
     CardFacts f = permanent();
     f.controllerId = 5;
     EXPECT_EQ(matches("Card.ControlledBy TriggeredCardController", f), Match::Unknown);
-    f.triggeredCardControllerId = 5;
+    f.mutableCold().triggeredCardControllerId = 5;
     EXPECT_EQ(matches("Card.ControlledBy TriggeredCardController", f), Match::Yes);
-    f.triggeredCardControllerId = 6;
+    f.mutableCold().triggeredCardControllerId = 6;
     EXPECT_EQ(matches("Card.ControlledBy TriggeredCardController", f), Match::No);
 
-    f.triggeredTargetControllerId = 5;
+    f.mutableCold().triggeredTargetControllerId = 5;
     EXPECT_EQ(matches("Card.ControlledBy TriggeredTargetController", f), Match::Yes);
-    f.triggeredSourceControllerId = 5;
+    f.mutableCold().triggeredSourceControllerId = 5;
     EXPECT_EQ(matches("Card.ControlledBy TriggeredSourceSAController", f), Match::Yes);
 }

@@ -335,10 +335,10 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
             // that holds the line never had it.
             facts.sourceChosenKnown = true;
             if (!holderChosenColor.isEmpty()) {
-                facts.sourceChosenColor = holderChosenColor;
+                facts.setCold(&rules::CardFactsCold::sourceChosenColor, holderChosenColor);
             }
             if (!holderChosenName.isEmpty()) {
-                facts.sourceChosenName = holderChosenName;
+                facts.setCold(&rules::CardFactsCold::sourceChosenName, holderChosenName);
             }
         }
         if (combat) {

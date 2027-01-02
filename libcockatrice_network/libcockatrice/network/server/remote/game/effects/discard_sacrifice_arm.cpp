@@ -377,17 +377,17 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                         facts.youOwn = yours;
                         // The ids an `OwnedBy <spec>` word can name in this resolve; an id it does not have
                         // stays -1, which answers Unknown rather than No.
-                        facts.ownedBy.chosen =
-                            handlerContext.chosenPlayer ? handlerContext.chosenPlayer->getPlayerId() : -1;
-                        facts.ownedBy.targeted = target.player ? target.player->getPlayerId() : -1;
-                        facts.ownedBy.parentTarget = handlerContext.parentTargetController
-                                                         ? handlerContext.parentTargetController->getPlayerId()
-                                                         : -1;
+                        auto &owned = facts.mutableCold().ownedBy;
+                        owned.chosen = handlerContext.chosenPlayer ? handlerContext.chosenPlayer->getPlayerId() : -1;
+                        owned.targeted = target.player ? target.player->getPlayerId() : -1;
+                        owned.parentTarget = handlerContext.parentTargetController
+                                                 ? handlerContext.parentTargetController->getPlayerId()
+                                                 : -1;
                         if (handlerContext.spell && handlerContext.spell->isOfferedTrigger()) {
                             const TriggerEventRecord &event = handlerContext.spell->getOfferedEvent();
-                            facts.ownedBy.triggered = event.player;
-                            facts.ownedBy.triggeredTarget = event.damagedPlayer;
-                            facts.ownedBy.triggeredDefender = event.defendingPlayer;
+                            owned.triggered = event.player;
+                            owned.triggeredTarget = event.damagedPlayer;
+                            owned.triggeredDefender = event.defendingPlayer;
                         }
                         facts.targetPlayerKnown = target.player != nullptr;
                         facts.controlledByTarget = target.player != nullptr && p == target.player;
@@ -401,7 +401,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                             facts.rememberedPlayerKnown = true;
                             for (const Server_Player *rememberedPlayer : remembered.players) {
                                 if (rememberedPlayer) {
-                                    facts.rememberedPlayerIds.append(rememberedPlayer->getPlayerId());
+                                    facts.mutableCold().rememberedPlayerIds.append(rememberedPlayer->getPlayerId());
                                 }
                             }
                             facts.controlledByRememberedPlayer = remembered.players.contains(p);

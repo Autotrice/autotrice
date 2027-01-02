@@ -14,7 +14,7 @@ CardFacts spell(bool castKnown, const QString &zone, bool youControl)
     f.types = {QStringLiteral("Creature")};
     f.youControl = youControl;
     f.castFromKnown = castKnown;
-    f.castFromZone = zone;
+    f.mutableCold().castFromZone = zone;
     return f;
 }
 } // namespace
@@ -62,7 +62,7 @@ TEST(ValidSelectorWasCast, FromYourLibrary)
     f.youControl = false;
     EXPECT_EQ(s.matches(f), Match::No);
     f.youControl = true;
-    f.castFromZone = QStringLiteral("hand");
+    f.mutableCold().castFromZone = QStringLiteral("hand");
     EXPECT_EQ(s.matches(f), Match::No);
     f.castFromKnown = false;
     EXPECT_EQ(s.matches(f), Match::Unknown);

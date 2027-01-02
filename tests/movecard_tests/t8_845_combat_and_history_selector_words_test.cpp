@@ -69,14 +69,14 @@ TEST(T8845CombatHistoryWords, SharesColorWithSacrificedReadsTheSacrificedColours
     // Nothing filled yet: unknown, never a firm answer.
     EXPECT_EQ(selector.matches(card), rules::Match::Unknown);
 
-    card.sacrificedRef.colors.known = true;
-    card.sacrificedRef.colors.colors = {QStringLiteral("Black"), QStringLiteral("Red")};
+    card.mutableCold().sacrificedRef.colors.known = true;
+    card.mutableCold().sacrificedRef.colors.colors = {QStringLiteral("Black"), QStringLiteral("Red")};
     EXPECT_EQ(selector.matches(card), rules::Match::Yes);
 
-    card.sacrificedRef.colors.colors = {QStringLiteral("Green")};
+    card.mutableCold().sacrificedRef.colors.colors = {QStringLiteral("Green")};
     EXPECT_EQ(selector.matches(card), rules::Match::No);
 
     // A colourless sacrificed card shares no colour with anything.
-    card.sacrificedRef.colors.colors.clear();
+    card.mutableCold().sacrificedRef.colors.colors.clear();
     EXPECT_EQ(selector.matches(card), rules::Match::No);
 }

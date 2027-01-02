@@ -268,7 +268,7 @@ TEST(ValidSelectorDamagedBy, NestedFormsReadTheDamageSources)
     source->sourceAttachedTo = true;
     source->rememberedKnown = true;
     source->isRemembered = true;
-    card.damagedBySources.append(source);
+    card.mutableCold().damagedBySources.append(source);
 
     for (const char *form : {"Creature.DamagedBy", "Creature.DamagedBy Equipped", "Creature.DamagedBy Enchanted",
                              "Creature.DamagedBy RememberedLKI", "Creature.IsRemembered+DamagedBy"}) {
@@ -279,7 +279,7 @@ TEST(ValidSelectorDamagedBy, NestedFormsReadTheDamageSources)
     auto stranger = std::make_shared<CardFacts>();
     stranger->typesKnown = true;
     stranger->types = {"Creature"};
-    card.damagedBySources = {stranger};
+    card.mutableCold().damagedBySources = {stranger};
     EXPECT_EQ(ValidSelector::parse("Creature.DamagedBy").matches(card), Match::No);
     EXPECT_EQ(ValidSelector::parse("Creature.DamagedBy Equipped").matches(card), Match::No);
     // Without this turn's history the question is unanswerable.

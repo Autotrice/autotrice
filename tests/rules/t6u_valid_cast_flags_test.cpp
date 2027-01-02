@@ -44,16 +44,16 @@ TEST(T6uValidCastFlags, IndexedKickerReadsTheKickCount)
     EXPECT_EQ(second.matches(facts), Match::Unknown);
 
     facts.kickedKnown = true;
-    facts.timesKicked = 0;
+    facts.mutableCold().timesKicked = 0;
     EXPECT_EQ(first.matches(facts), Match::No);
     EXPECT_EQ(second.matches(facts), Match::No);
 
     facts.kicked = true;
-    facts.timesKicked = 1;
+    facts.mutableCold().timesKicked = 1;
     EXPECT_EQ(first.matches(facts), Match::Yes);
     EXPECT_EQ(second.matches(facts), Match::No);
 
-    facts.timesKicked = 2;
+    facts.mutableCold().timesKicked = 2;
     EXPECT_EQ(first.matches(facts), Match::Yes);
     EXPECT_EQ(second.matches(facts), Match::Yes);
 

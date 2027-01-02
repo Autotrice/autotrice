@@ -190,6 +190,9 @@ struct BoardEvalCache
         QHash<QString, int> nameCounts;
         int unknownNameCards = 0;
         QHash<const Server_Card *, PermNameEntry> byCard;
+        /// Shared BoardContext snapshot when cardPlayer == youPlayer and the card has no unique name to exclude.
+        rules::detail::ColdPtr<rules::CardFactsBoardContext> sharedBoardContext;
+        bool sharedBoardContextHasCounts = false;
     };
 
     struct OffBoardStaticRef
@@ -333,6 +336,7 @@ struct RefScopedExtremes
     bool filled = false;
     rules::PowerExtremes powerExtremes;
     rules::BoardSummary boardSummary;
+    rules::detail::ColdPtr<rules::BoardReadFacts> boardRead;
 };
 
 class BoardEvalScope

@@ -1025,7 +1025,9 @@ public:
                     facts.ownerKnown = true; // a library is its owner's
                     facts.youOwn = mine;
                     facts.xValue = selectorX;
-                    facts.selectorRefs = selectorRefs.selectorRefs;
+                    if (selectorRefs.cold && !selectorRefs.coldData().selectorRefs.isEmpty()) {
+                        facts.mutableCold().selectorRefs = selectorRefs.coldData().selectorRefs;
+                    }
                     effectsupport::applySpellChosenType(facts, ctx.remembered); // spell's chosen type/colour/name
                     // the resolve's remembered set, as every other zone reader hands it to a
                     // selector (`IsRemembered`).

@@ -1004,7 +1004,11 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 // the board builder fills them (a CopyPermanent of `Valid Creature.TargetedPlayerCtrl`).
                 facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
                 facts.controlledByTarget = ctx.targetPlayer == player;
-                facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+                facts.setCold(&rules::CardFactsCold::ownedBy, [&] {
+                    auto o = facts.coldData().ownedBy;
+                    o.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+                    return o;
+                }());
                 effectsupport::applyEffectTargetFacts(facts, ctx, card);
                 // `EquippedByTargeted` (Unforge's `Bookkeeping | RememberAll$ Creature.EquippedByTargeted`): the
                 // effect's one targeted card is an Equipment attached to this card.
@@ -1029,14 +1033,14 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                     facts.youOwn = player == ctx.caster;
                     // The ids an `OwnedBy <spec>` word can name in this resolve; an id it does not
                     // have stays -1, which answers Unknown rather than No.
-                    facts.ownedBy.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
-                    facts.ownedBy.parentTarget =
-                        ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
+                    auto &owned = facts.mutableCold().ownedBy;
+                    owned.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
+                    owned.parentTarget = ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
                     if (ctx.spell && ctx.spell->isOfferedTrigger()) {
                         const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
-                        facts.ownedBy.triggered = event.player;
-                        facts.ownedBy.triggeredTarget = event.damagedPlayer;
-                        facts.ownedBy.triggeredDefender = event.defendingPlayer;
+                        owned.triggered = event.player;
+                        owned.triggeredTarget = event.damagedPlayer;
+                        owned.triggeredDefender = event.defendingPlayer;
                     }
                 }
                 if (remembered) {

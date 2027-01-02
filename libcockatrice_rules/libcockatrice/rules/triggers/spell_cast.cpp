@@ -147,13 +147,17 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
         // Once per spell: a prior target the targeting alternative matched already offered the trigger.
         for (const SpellTargetFacts &prior : context.priorTargets) {
             SpellFacts priorSpell = context.spell;
-            priorSpell.card.targetCardFacts.clear();
-            priorSpell.card.targetPlayerIds.clear();
+            if (priorSpell.card.cold) {
+                auto &pc = priorSpell.card.mutableCold();
+                pc.targetCardFacts.clear();
+                pc.targetPlayerIds.clear();
+            }
             if (prior.isPlayer) {
-                priorSpell.card.stackCasterId = 0;
-                priorSpell.card.targetPlayerIds.append(prior.playerIsYou ? 0 : 1);
+                auto &pc = priorSpell.card.mutableCold();
+                pc.stackCasterId = 0;
+                pc.targetPlayerIds.append(prior.playerIsYou ? 0 : 1);
             } else {
-                priorSpell.card.targetCardFacts.append(std::make_shared<CardFacts>(prior.card));
+                priorSpell.card.mutableCold().targetCardFacts.append(std::make_shared<CardFacts>(prior.card));
             }
             const bool matched =
                 (spec.spellFilter.usesTargeting() ? spec.spellFilter.matchesTargeting(priorSpell) == Match::Yes

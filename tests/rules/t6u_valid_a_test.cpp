@@ -73,9 +73,9 @@ TEST(T6uValidA, CastSaSpellPrefix)
     EXPECT_TRUE(ValidSelector::parse("CastSa Spell.ManaSpent EQ0").isSupported());
     CardFacts f = creature();
     EXPECT_EQ(match("CastSa Spell.ManaSpent EQ0", f), Match::Unknown);
-    f.manaSpent = {0, 0};
+    f.mutableCold().manaSpent = {0, 0};
     EXPECT_EQ(match("CastSa Spell.ManaSpent EQ0", f), Match::Yes);
-    f.manaSpent = {1, 0};
+    f.mutableCold().manaSpent = {1, 0};
     EXPECT_EQ(match("CastSa Spell.ManaSpent EQ0", f), Match::No);
 }
 

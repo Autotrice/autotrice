@@ -80,7 +80,7 @@ Match castFrom(const CardFacts &facts, const char *zone)
     if (!facts.castFromKnown) {
         return Match::Unknown;
     }
-    return facts.castFromZone == QLatin1String(zone) ? Match::Yes : Match::No;
+    return facts.coldData().castFromZone == QLatin1String(zone) ? Match::Yes : Match::No;
 }
 
 /// A spell fact. No only when sure: a keyword the card was granted, a cost nobody parsed, an origin the
@@ -144,12 +144,12 @@ Match propMatch(const ManaRestriction::Prop &prop, const SpendPurpose &purpose)
             return m == Match::Yes ? Match::No : Match::Yes;
         }
         case ManaRestriction::Prop::ChosenType:
-            if (!facts.sourceChosenKnown || facts.sourceChosenType.isEmpty()) {
+            if (!facts.sourceChosenKnown || facts.coldData().sourceChosenType.isEmpty()) {
                 return Match::Unknown;
             }
             break;
         case ManaRestriction::Prop::ChosenColor:
-            if (!facts.sourceChosenKnown || facts.sourceChosenColor.isEmpty()) {
+            if (!facts.sourceChosenKnown || facts.coldData().sourceChosenColor.isEmpty()) {
                 return Match::Unknown;
             }
             break;
@@ -522,8 +522,12 @@ Match RestrictedMana::lotAllows(const ManaLot &lot, const SpendPurpose &purpose)
 {
     SpendPurpose p = purpose;
     p.facts.sourceChosenKnown = true;
-    p.facts.sourceChosenType = lot.chosenType;
-    p.facts.sourceChosenColor = lot.chosenColor;
+    if (!lot.chosenType.isEmpty()) {
+        p.facts.mutableCold().sourceChosenType = lot.chosenType;
+    }
+    if (!lot.chosenColor.isEmpty()) {
+        p.facts.mutableCold().sourceChosenColor = lot.chosenColor;
+    }
     return lot.restriction.allows(p);
 }
 

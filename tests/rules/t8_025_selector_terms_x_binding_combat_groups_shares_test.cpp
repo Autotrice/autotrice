@@ -108,7 +108,7 @@ TEST(T8_025SelectorTerms, AttackingPlayerFormsReadTheFacts)
     f.attacking = true;
     f.attackingYouKnown = true;
     f.attackingYou = true;
-    f.ownedBy.triggeredDefender = 7;
+    f.mutableCold().ownedBy.triggeredDefender = 7;
     f.combat.attackingDefenderKnown = true;
     f.combat.attackingDefenderId = 7;
     for (const char *form : {"Creature.attacking You", "Creature.attacking TriggeredAttackedTarget",
@@ -206,14 +206,14 @@ TEST(T8_025SelectorTerms, SharesMatchFromFacts)
     f.types.append(QStringLiteral("Elf"));
     f.nameKnown = true;
     f.name = QStringLiteral("Test Elf");
-    f.rememberedRef.names.known = true;
-    f.rememberedRef.names.names = {QStringLiteral("Test Elf")};
-    f.rememberedRef.types.known = true;
-    f.rememberedRef.types.types = {QStringLiteral("Creature"), QStringLiteral("Elf")};
+    f.mutableCold().rememberedRef.names.known = true;
+    f.mutableCold().rememberedRef.names.names = {QStringLiteral("Test Elf")};
+    f.mutableCold().rememberedRef.types.known = true;
+    f.mutableCold().rememberedRef.types.types = {QStringLiteral("Creature"), QStringLiteral("Elf")};
     EXPECT_EQ(ValidSelector::parse("Creature.sharesNameWith Remembered").matches(f), Match::Yes);
     EXPECT_EQ(ValidSelector::parse("Creature.sharesCreatureTypeWith Remembered").matches(f), Match::Yes);
-    f.rememberedRef.names.names = {QStringLiteral("Other")};
-    f.rememberedRef.types.types = {QStringLiteral("Goblin")};
+    f.mutableCold().rememberedRef.names.names = {QStringLiteral("Other")};
+    f.mutableCold().rememberedRef.types.types = {QStringLiteral("Goblin")};
     EXPECT_EQ(ValidSelector::parse("Creature.sharesNameWith Remembered").matches(f), Match::No);
     EXPECT_EQ(ValidSelector::parse("Creature.sharesCreatureTypeWith Remembered").matches(f), Match::No);
     EXPECT_EQ(ValidSelector::parse("Creature.doesNotShareNameWith Remembered").matches(f), Match::Yes);

@@ -188,16 +188,16 @@ TEST(ValidSelectorSharesColor, MatchesAgainstReferenceColors)
     c.colorsKnown = true;
     c.colors = {QStringLiteral("Red")};
     EXPECT_EQ(shares.matches(c), Match::Unknown); // the host's colours are unknown
-    c.attachedHostColorRef.known = true;
-    c.attachedHostColorRef.colors = {QStringLiteral("Green")};
+    c.mutableCold().attachedHostColorRef.known = true;
+    c.mutableCold().attachedHostColorRef.colors = {QStringLiteral("Green")};
     EXPECT_EQ(shares.matches(c), Match::No);
     EXPECT_EQ(notShares.matches(c), Match::Yes);
-    c.attachedHostColorRef.colors = {QStringLiteral("Green"), QStringLiteral("Red")};
+    c.mutableCold().attachedHostColorRef.colors = {QStringLiteral("Green"), QStringLiteral("Red")};
     EXPECT_EQ(shares.matches(c), Match::Yes);
     EXPECT_EQ(notShares.matches(c), Match::No);
     // Colourless shares no colour, even with another colourless card.
     c.colors.clear();
-    c.attachedHostColorRef.colors.clear();
+    c.mutableCold().attachedHostColorRef.colors.clear();
     EXPECT_EQ(shares.matches(c), Match::No);
 
     // Self reads the source's own colours; bare SharesColorWith is Self.
@@ -212,10 +212,10 @@ TEST(ValidSelectorSharesColor, MatchesAgainstReferenceColors)
     CardFacts refCard = creature();
     refCard.colorsKnown = true;
     refCard.colors = {QStringLiteral("Blue")};
-    refCard.targetedColorRef.known = true;
-    refCard.targetedColorRef.colors = {QStringLiteral("Blue")};
+    refCard.mutableCold().targetedColorRef.known = true;
+    refCard.mutableCold().targetedColorRef.colors = {QStringLiteral("Blue")};
     EXPECT_EQ(ValidSelector::parse(QStringLiteral("Card.SharesColorWith Targeted")).matches(refCard), Match::Yes);
-    refCard.triggeredCardColorRef.known = true;
-    refCard.triggeredCardColorRef.colors = {QStringLiteral("Black")};
+    refCard.mutableCold().triggeredCardColorRef.known = true;
+    refCard.mutableCold().triggeredCardColorRef.colors = {QStringLiteral("Black")};
     EXPECT_EQ(ValidSelector::parse(QStringLiteral("Card.SharesColorWith TriggeredCard")).matches(refCard), Match::No);
 }

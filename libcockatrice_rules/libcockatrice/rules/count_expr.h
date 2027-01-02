@@ -48,6 +48,8 @@ struct BoardView
     /// MostProminentColor: the most common colours of `battlefield`, shared by every card in the lists like
     /// powerExtremes.
     BoardSummary boardSummary;
+    /// Shared handle holding both powerExtremes and boardSummary for CardFacts::boardRead.
+    detail::ColdPtr<BoardReadFacts> boardRead;
     QList<CardFacts> yourGraveyard;
     QList<CardFacts> oppGraveyards; ///< every opponent's graveyard together
     /// Every card in every player's command zone (`Count$ValidCommand`), a public zone; only meaningful when

@@ -80,9 +80,9 @@ TEST(T8728SelPlayerSuperlativesTest, LibraryProminentTypeNeedsTheSearchedLibrary
     facts.types = {QStringLiteral("Creature"), QStringLiteral("Elf")};
     EXPECT_EQ(sel.matches(facts), Match::Unknown);
     facts.libraryCreatureTypesKnown = true;
-    facts.libraryProminentCreatureTypes = {QStringLiteral("Elf"), QStringLiteral("Goblin")};
+    facts.mutableCold().libraryProminentCreatureTypes = {QStringLiteral("Elf"), QStringLiteral("Goblin")};
     EXPECT_EQ(sel.matches(facts), Match::Yes);
-    facts.libraryProminentCreatureTypes = {QStringLiteral("Goblin")};
+    facts.mutableCold().libraryProminentCreatureTypes = {QStringLiteral("Goblin")};
     EXPECT_EQ(sel.matches(facts), Match::No);
 }
 
@@ -108,8 +108,8 @@ TEST(T8728SelPlayerSuperlativesTest, ChangelingCandidateMatchesAnyProminentType)
     facts.types = {QStringLiteral("Creature"), QStringLiteral("Shapeshifter")};
     facts.changeling = true;
     facts.libraryCreatureTypesKnown = true;
-    facts.libraryProminentCreatureTypes = {QStringLiteral("Goblin")};
+    facts.mutableCold().libraryProminentCreatureTypes = {QStringLiteral("Goblin")};
     EXPECT_EQ(sel.matches(facts), Match::Yes);
-    facts.libraryProminentCreatureTypes = {};
+    facts.mutableCold().libraryProminentCreatureTypes = {};
     EXPECT_EQ(sel.matches(facts), Match::No);
 }

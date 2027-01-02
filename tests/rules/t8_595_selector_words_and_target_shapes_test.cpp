@@ -89,8 +89,8 @@ TEST(T8_595DamagedController, MatchesOnlyAfterEnoughPirates)
     target.controllerId = 1;
     EXPECT_EQ(sel.matches(target), Match::Unknown); // history not read
     target.controllerDamagersKnown = true;
-    target.controllerDamagers = {attackerFacts(true), attackerFacts(true), attackerFacts(false)};
+    target.mutableCold().controllerDamagers = {attackerFacts(true), attackerFacts(true), attackerFacts(false)};
     EXPECT_EQ(sel.matches(target), Match::No);
-    target.controllerDamagers.push_back(attackerFacts(true));
+    target.mutableCold().controllerDamagers.push_back(attackerFacts(true));
     EXPECT_EQ(sel.matches(target), Match::Yes);
 }

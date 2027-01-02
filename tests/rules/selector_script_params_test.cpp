@@ -80,16 +80,16 @@ TEST(SelectorScriptParams, BlockPartnersAreJudged)
 {
     CardFacts facts = creature();
     facts.blockPartnersKnown = true;
-    facts.blockingNow = {typed("Goblin")};
-    facts.blockedThisTurnPartners = {typed("Elf")};
-    facts.blockedByThisTurnPartners = {typed("Wall")};
+    facts.mutableCold().blockingNow = {typed("Goblin")};
+    facts.mutableCold().blockedThisTurnPartners = {typed("Elf")};
+    facts.mutableCold().blockedByThisTurnPartners = {typed("Wall")};
     EXPECT_EQ(match("Creature.blockingValid Creature.Goblin", facts), Match::Yes);
     EXPECT_EQ(match("Creature.blockingValid Creature.Elf", facts), Match::No);
     EXPECT_EQ(match("Creature.blockedValidThisTurn Creature.Elf", facts), Match::Yes);
     EXPECT_EQ(match("Creature.blockedByValidThisTurn Creature.Wall", facts), Match::Yes);
     EXPECT_EQ(match("Creature.blockedByValidThisTurn Creature.Goblin", facts), Match::No);
     // A partner that left the battlefield can't be judged.
-    facts.blockingNow = {nullptr};
+    facts.mutableCold().blockingNow = {nullptr};
     EXPECT_EQ(match("Creature.blockingValid Creature.Goblin", facts), Match::Unknown);
 }
 
@@ -116,16 +116,16 @@ TEST(SelectorScriptParams, BlockPartnerFactsLoadLazily)
     source->partner = typed("Goblin");
     CardFacts facts = creature();
     facts.blockPartnersKnown = true;
-    facts.blockPartnerSource = source;
-    facts.blockedByThisTurnObjects = {{42, 1}};
-    facts.parentTargetObjects = QList<CardFacts::ObjectRef>{{42, 1}};
+    facts.mutableCold().blockPartnerSource = source;
+    facts.mutableCold().blockedByThisTurnObjects = {{42, 1}};
+    facts.mutableCold().parentTargetObjects = QList<CardFacts::ObjectRef>{{42, 1}};
     EXPECT_EQ(match("Creature.blockingValid Creature.Goblin", facts), Match::No);
     EXPECT_EQ(match("Creature.blockedByValidThisTurn ParentTarget", facts), Match::Yes);
     EXPECT_EQ(source->calls, 0);
     EXPECT_EQ(match("Creature.blockedByValidThisTurn Creature.Goblin", facts), Match::Yes);
     EXPECT_EQ(source->calls, 1);
     // Objects recorded without facts or a loader remain Unknown rather than a silent No.
-    facts.blockPartnerSource.reset();
+    facts.mutableCold().blockPartnerSource.reset();
     EXPECT_EQ(match("Creature.blockedByValidThisTurn Creature.Goblin", facts), Match::Unknown);
 }
 

@@ -213,7 +213,7 @@ TEST(CombatRefsMatch, AttackingEnchantedPlayer)
     CardFacts f = creatureFacts();
     f.attacking = true;
     f.sourceKnown = true;
-    f.sourceEnchantedPlayerId = 7;
+    f.mutableCold().sourceEnchantedPlayerId = 7;
     f.combat.attackingDefenderKnown = true;
     f.combat.attackingDefenderId = 7;
     EXPECT_EQ(test("Creature.attacking EnchantedPlayer", f), Match::Yes);

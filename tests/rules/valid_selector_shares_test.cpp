@@ -97,7 +97,7 @@ TEST(ValidSelectorSharesTest, SharesNameWithNamelessAndUnknownRules)
 
     // Unreadable candidate name (not nameless) stays Unknown.
     CardFacts unreadable = makeCard(QString(), {"Creature"}, false);
-    unreadable.yourGraveyardNames.known = true;
+    unreadable.mutableBoardContext().yourGraveyardNames.known = true;
     EXPECT_EQ(sharesSelf.matches(unreadable), Match::Unknown);
     EXPECT_EQ(notGy.matches(unreadable), Match::Unknown);
 
@@ -105,25 +105,25 @@ TEST(ValidSelectorSharesTest, SharesNameWithNamelessAndUnknownRules)
     CardFacts bear = makeCard(QStringLiteral("Test Bear"), {"Creature", "Bear"});
     EXPECT_EQ(sharesSelf.matches(bear), Match::Unknown);
     EXPECT_EQ(notSelf.matches(bear), Match::Unknown);
-    bear.yourGraveyardNames.known = false;
-    bear.yourGraveyardNames.names = {QStringLiteral("Test Bear")};
+    bear.mutableBoardContext().yourGraveyardNames.known = false;
+    bear.mutableBoardContext().yourGraveyardNames.names = {QStringLiteral("Test Bear")};
     EXPECT_EQ(sharesGy.matches(bear), Match::Yes);
     EXPECT_EQ(notGy.matches(bear), Match::No);
-    bear.yourGraveyardNames.names = {QStringLiteral("Test Wolf")};
+    bear.mutableBoardContext().yourGraveyardNames.names = {QStringLiteral("Test Wolf")};
     EXPECT_EQ(sharesGy.matches(bear), Match::Unknown);
     EXPECT_EQ(notGy.matches(bear), Match::Unknown);
 
     // Empty known reference set (e.g. empty graveyard or nameless Self): definite No / Yes.
-    bear.yourGraveyardNames.known = true;
-    bear.yourGraveyardNames.names.clear();
+    bear.mutableBoardContext().yourGraveyardNames.known = true;
+    bear.mutableBoardContext().yourGraveyardNames.names.clear();
     EXPECT_EQ(sharesGy.matches(bear), Match::No);
     EXPECT_EQ(notGy.matches(bear), Match::Yes);
-    bear.sourceNameRef.known = true;
+    bear.mutableBoardContext().sourceNameRef.known = true;
     EXPECT_EQ(sharesSelf.matches(bear), Match::No);
     EXPECT_EQ(notSelf.matches(bear), Match::Yes);
 
     // Match against Self.
-    bear.sourceNameRef.names = {QStringLiteral("Test Bear")};
+    bear.mutableBoardContext().sourceNameRef.names = {QStringLiteral("Test Bear")};
     EXPECT_EQ(sharesSelf.matches(bear), Match::Yes);
     EXPECT_EQ(notSelf.matches(bear), Match::No);
 }
@@ -133,17 +133,17 @@ TEST(ValidSelectorSharesTest, SplitAndRoomNames)
     const ValidSelector notRoom = ValidSelector::parse(QStringLiteral("Room.doesNotShareNameWith Room.YouCtrl"));
     CardFacts roomInLib = makeCard(QStringLiteral("Left Door // Right Door"), {"Enchantment", "Room"});
     roomInLib.nameBothHalves = true;
-    roomInLib.roomYouCtrlNames.known = true;
-    roomInLib.roomYouCtrlNames.names = {QStringLiteral("Left Door")};
+    roomInLib.mutableBoardContext().roomYouCtrlNames.known = true;
+    roomInLib.mutableBoardContext().roomYouCtrlNames.names = {QStringLiteral("Left Door")};
     EXPECT_EQ(notRoom.matches(roomInLib), Match::No);
 
-    roomInLib.roomYouCtrlNames.names = {QStringLiteral("Other Door")};
+    roomInLib.mutableBoardContext().roomYouCtrlNames.names = {QStringLiteral("Other Door")};
     EXPECT_EQ(notRoom.matches(roomInLib), Match::Yes);
 
     // Ambiguous split card (not marked nameBothHalves) vs one half is Unknown.
     CardFacts split = makeCard(QStringLiteral("Fire // Ice"), {"Instant"});
-    split.battlefieldNames.known = true;
-    split.battlefieldNames.names = {QStringLiteral("Fire")};
+    split.mutableBoardContext().battlefieldNames.known = true;
+    split.mutableBoardContext().battlefieldNames.names = {QStringLiteral("Fire")};
     EXPECT_EQ(ValidSelector::parse(QStringLiteral("Card.sharesNameWith Battlefield")).matches(split), Match::Unknown);
 }
 
@@ -157,37 +157,37 @@ TEST(ValidSelectorSharesTest, SharesCreatureTypeWithSubtypesChangelingAndMutable
     CardFacts bear = makeCard(QStringLiteral("Test Bear"), {"Creature", "Bear"});
     EXPECT_EQ(sharesBare.matches(bear), Match::Unknown);
 
-    bear.sourceTypeRef.known = true;
-    bear.sourceTypeRef.types = {"Creature", "Bear"};
+    bear.mutableBoardContext().sourceTypeRef.known = true;
+    bear.mutableBoardContext().sourceTypeRef.types = {"Creature", "Bear"};
     EXPECT_EQ(sharesBare.matches(bear), Match::Yes);
 
     // Non-creature subtypes (Equipment) and card types (Artifact, Creature) do NOT share a creature type.
     CardFacts eqBeast = makeCard(QStringLiteral("Eq Beast"), {"Artifact", "Creature", "Equipment", "Beast"});
-    eqBeast.attachedHostTypeRef.known = true;
-    eqBeast.attachedHostTypeRef.types = {"Artifact", "Creature", "Equipment", "Construct"};
+    eqBeast.mutableCold().attachedHostTypeRef.known = true;
+    eqBeast.mutableCold().attachedHostTypeRef.types = {"Artifact", "Creature", "Equipment", "Construct"};
     EXPECT_EQ(sharesEquipped.matches(eqBeast), Match::No);
     EXPECT_EQ(notEquipped.matches(eqBeast), Match::Yes);
 
     // Kindred / Tribal has creature subtypes (CR 205.3m).
     CardFacts kindred = makeCard(QStringLiteral("Kindred Bear"), {"Kindred", "Sorcery", "Bear"});
-    kindred.sourceTypeRef.known = true;
-    kindred.sourceTypeRef.types = {"Creature", "Bear"};
+    kindred.mutableBoardContext().sourceTypeRef.known = true;
+    kindred.mutableBoardContext().sourceTypeRef.types = {"Creature", "Bear"};
     EXPECT_EQ(sharesBare.matches(kindred), Match::Yes);
 
     // Changeling shares a creature type with any card having at least one creature subtype, but NOT a nameless 2/2.
     CardFacts shifter = makeCard(QStringLiteral("Test Shifter"), {"Creature", "Shapeshifter"});
     shifter.changeling = true;
-    shifter.sourceTypeRef.known = true;
-    shifter.sourceTypeRef.types = {"Creature", "Elf"};
+    shifter.mutableBoardContext().sourceTypeRef.known = true;
+    shifter.mutableBoardContext().sourceTypeRef.types = {"Creature", "Elf"};
     EXPECT_EQ(sharesBare.matches(shifter), Match::Yes);
-    shifter.sourceTypeRef.types = {"Creature"}; // no creature subtypes (e.g. face-down 2/2)
+    shifter.mutableBoardContext().sourceTypeRef.types = {"Creature"}; // no creature subtypes (e.g. face-down 2/2)
     EXPECT_EQ(sharesBare.matches(shifter), Match::No);
 
     // typesMutable on either side -> Unknown.
-    shifter.sourceTypeRef.types = {"Creature", "Elf"};
-    shifter.sourceTypeRef.typesMutable = true;
+    shifter.mutableBoardContext().sourceTypeRef.types = {"Creature", "Elf"};
+    shifter.mutableBoardContext().sourceTypeRef.typesMutable = true;
     EXPECT_EQ(sharesBare.matches(shifter), Match::Unknown);
-    shifter.sourceTypeRef.typesMutable = false;
+    shifter.mutableBoardContext().sourceTypeRef.typesMutable = false;
     shifter.typesMutable = true;
     EXPECT_EQ(sharesBare.matches(shifter), Match::Unknown);
 }
@@ -195,10 +195,10 @@ TEST(ValidSelectorSharesTest, SharesCreatureTypeWithSubtypesChangelingAndMutable
 TEST(ValidSelectorSharesTest, TriggeredCardLKICopyReadsTheTriggeredCardSlot)
 {
     CardFacts card = makeCard("Test Bear", {"Creature", "Bear"});
-    card.triggeredCardNames.known = true;
-    card.triggeredCardNames.names = {"Test Bear"};
-    card.triggeredCardTypeRef.known = true;
-    card.triggeredCardTypeRef.types = {"Creature", "Bear"};
+    card.mutableCold().triggeredCardNames.known = true;
+    card.mutableCold().triggeredCardNames.names = {"Test Bear"};
+    card.mutableCold().triggeredCardTypeRef.known = true;
+    card.mutableCold().triggeredCardTypeRef.types = {"Creature", "Bear"};
     EXPECT_EQ(ValidSelector::parse("Card.sharesNameWith TriggeredCardLKICopy").matches(card), Match::Yes);
     EXPECT_EQ(ValidSelector::parse("Card.sharesCardTypeWith TriggeredCardLKICopy").matches(card), Match::Yes);
     // Without the reference filled by a resolve it stays Unknown, never Yes for everything.
@@ -267,24 +267,24 @@ TEST(ValidSelectorSharesTest, TriggerObjectProperties)
 TEST(ValidSelectorSharesTest, ResolveMemoryRefsReadTheirOwnSets)
 {
     // Every reference has its own set: none falls back to another ref, and an unsupplied one is Unknown.
-    const QList<QPair<QString, CardFacts::CardSetRef CardFacts::*>> refs = {
-        {QStringLiteral("Remembered"), &CardFacts::rememberedRef},
-        {QStringLiteral("Sacrificed"), &CardFacts::sacrificedRef},
-        {QStringLiteral("Exiled"), &CardFacts::exiledRef},
-        {QStringLiteral("Discarded"), &CardFacts::discardedRef},
-        {QStringLiteral("TriggeredCards"), &CardFacts::triggeredCardsRef},
-        {QStringLiteral("TriggeredAttacker"), &CardFacts::triggeredAttackerRef},
-        {QStringLiteral("TriggeredAttackerLKICopy"), &CardFacts::triggeredAttackerRef},
+    const QList<QPair<QString, CardFacts::CardSetRef CardFactsCold::*>> refs = {
+        {QStringLiteral("Remembered"), &CardFactsCold::rememberedRef},
+        {QStringLiteral("Sacrificed"), &CardFactsCold::sacrificedRef},
+        {QStringLiteral("Exiled"), &CardFactsCold::exiledRef},
+        {QStringLiteral("Discarded"), &CardFactsCold::discardedRef},
+        {QStringLiteral("TriggeredCards"), &CardFactsCold::triggeredCardsRef},
+        {QStringLiteral("TriggeredAttacker"), &CardFactsCold::triggeredAttackerRef},
+        {QStringLiteral("TriggeredAttackerLKICopy"), &CardFactsCold::triggeredAttackerRef},
     };
     for (const auto &[word, field] : refs) {
         CardFacts f = makeCard(QStringLiteral("Test Bear"), {"Creature", "Bear"});
         const ValidSelector cardType = ValidSelector::parse(QStringLiteral("Card.sharesCardTypeWith ") + word);
         ASSERT_TRUE(cardType.isSupported()) << word.toStdString();
         EXPECT_EQ(cardType.matches(f), Match::Unknown) << word.toStdString();
-        (f.*field).types.known = true;
-        (f.*field).types.types = {"Artifact"};
+        (f.mutableCold().*field).types.known = true;
+        (f.mutableCold().*field).types.types = {"Artifact"};
         EXPECT_EQ(cardType.matches(f), Match::No) << word.toStdString();
-        (f.*field).types.types = {"Creature"};
+        (f.mutableCold().*field).types.types = {"Creature"};
         EXPECT_EQ(cardType.matches(f), Match::Yes) << word.toStdString();
     }
 
@@ -297,23 +297,23 @@ TEST(ValidSelectorSharesTest, ResolveMemoryRefsReadTheirOwnSets)
     ASSERT_TRUE(creature.isSupported());
     ASSERT_TRUE(negated.isSupported());
     EXPECT_EQ(negated.matches(bear), Match::Unknown);
-    bear.rememberedRef.names.known = true;
-    bear.rememberedRef.names.names = {QStringLiteral("Other")};
-    bear.rememberedRef.types.known = true;
-    bear.rememberedRef.types.types = {"Enchantment", "Bear"};
+    bear.mutableCold().rememberedRef.names.known = true;
+    bear.mutableCold().rememberedRef.names.names = {QStringLiteral("Other")};
+    bear.mutableCold().rememberedRef.types.known = true;
+    bear.mutableCold().rememberedRef.types.types = {"Enchantment", "Bear"};
     EXPECT_EQ(name.matches(bear), Match::No);
     // An Enchantment's Bear is not a creature subtype: only Creature/Kindred cards have them.
     EXPECT_EQ(creature.matches(bear), Match::No);
     EXPECT_EQ(negated.matches(bear), Match::Yes);
-    bear.rememberedRef.types.types = {"Creature", "Bear"};
+    bear.mutableCold().rememberedRef.types.types = {"Creature", "Bear"};
     EXPECT_EQ(creature.matches(bear), Match::Yes);
-    bear.rememberedRef.names.names = {QStringLiteral("Test Bear")};
+    bear.mutableCold().rememberedRef.names.names = {QStringLiteral("Test Bear")};
     EXPECT_EQ(name.matches(bear), Match::Yes);
 
     // A bare `sharesCardTypeWith` is Self, like the other shares forms.
     CardFacts self = makeCard(QStringLiteral("Test Bear"), {"Creature", "Bear"});
-    self.sourceTypeRef.known = true;
-    self.sourceTypeRef.types = {"Creature"};
+    self.mutableBoardContext().sourceTypeRef.known = true;
+    self.mutableBoardContext().sourceTypeRef.types = {"Creature"};
     EXPECT_EQ(ValidSelector::parse(QStringLiteral("Card.sharesCardTypeWith")).matches(self), Match::Yes);
 }
 

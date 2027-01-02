@@ -62,12 +62,12 @@ TEST(ProtectionKeyword, ChosenNameIsReadAsTheStoredName)
     CardFacts source;
     source.nameKnown = true;
     source.sourceChosenKnown = true;
-    source.sourceChosenName = QStringLiteral("Goblin Guide");
+    source.mutableCold().sourceChosenName = QStringLiteral("Goblin Guide");
     source.name = QStringLiteral("Goblin Guide");
     EXPECT_EQ(halo.matches(source), Match::Yes);
     source.name = QStringLiteral("Lightning Bolt");
     EXPECT_EQ(halo.matches(source), Match::No);
-    source.sourceChosenName.clear();
+    source.mutableCold().sourceChosenName.clear();
     EXPECT_EQ(halo.matches(source), Match::No);
 }
 
@@ -143,7 +143,7 @@ TEST(ProtectionKeyword, HostControllerExceptionIsReadFromTheFacts)
     aura.types = {QStringLiteral("Aura")};
     aura.sourceKnown = true;
     aura.controllerId = 5;
-    aura.sourceHostControllerId = 5;
+    aura.mutableCold().sourceHostControllerId = 5;
     EXPECT_EQ(spec.matches(aura), Match::No);
     aura.controllerId = 6;
     EXPECT_EQ(spec.matches(aura), Match::Yes);

@@ -56,16 +56,16 @@ TEST(SuperlativeSharesSecondPass, LeastToughness)
     CardFacts f = makeCard();
     f.toughness = 2;
     EXPECT_EQ(test("Creature.leastToughness", f), Match::Unknown); // no board read
-    f.powerExtremes.allKnown = true;
-    f.powerExtremes.allMinToughness = 2;
+    f.mutableBoardRead().powerExtremes.allKnown = true;
+    f.mutableBoardRead().powerExtremes.allMinToughness = 2;
     EXPECT_EQ(test("Creature.leastToughness", f), Match::Yes); // a tie is the least too
-    f.powerExtremes.allMinToughness = 1;
+    f.mutableBoardRead().powerExtremes.allMinToughness = 1;
     EXPECT_EQ(test("Creature.leastToughness", f), Match::No);
     // A greater minimum read makes the card No even when the rest is unknown.
-    f.powerExtremes.allKnown = false;
-    f.powerExtremes.allMinToughness = 1;
+    f.mutableBoardRead().powerExtremes.allKnown = false;
+    f.mutableBoardRead().powerExtremes.allMinToughness = 1;
     EXPECT_EQ(test("Creature.leastToughness", f), Match::No);
-    f.powerExtremes.allMinToughness = 2;
+    f.mutableBoardRead().powerExtremes.allMinToughness = 2;
     EXPECT_EQ(test("Creature.leastToughness", f), Match::Unknown);
     EXPECT_EQ(test("Creature.!leastToughness", f), Match::Unknown); // negation keeps Unknown
 }
@@ -75,15 +75,15 @@ TEST(SuperlativeSharesSecondPass, GreatestToughness)
     CardFacts f = makeCard();
     f.toughness = 4;
     EXPECT_EQ(test("Creature.greatestToughness", f), Match::Unknown);
-    f.powerExtremes.allKnown = true;
-    f.powerExtremes.allMaxToughness = 4;
+    f.mutableBoardRead().powerExtremes.allKnown = true;
+    f.mutableBoardRead().powerExtremes.allMaxToughness = 4;
     EXPECT_EQ(test("Creature.greatestToughness", f), Match::Yes);
-    f.powerExtremes.allMaxToughness = 5;
+    f.mutableBoardRead().powerExtremes.allMaxToughness = 5;
     EXPECT_EQ(test("Creature.greatestToughness", f), Match::No);
-    f.powerExtremes.allKnown = false;
-    f.powerExtremes.allMaxToughness = 5;
+    f.mutableBoardRead().powerExtremes.allKnown = false;
+    f.mutableBoardRead().powerExtremes.allMaxToughness = 5;
     EXPECT_EQ(test("Creature.greatestToughness", f), Match::No);
-    f.powerExtremes.allMaxToughness = 4;
+    f.mutableBoardRead().powerExtremes.allMaxToughness = 4;
     EXPECT_EQ(test("Creature.greatestToughness", f), Match::Unknown);
 }
 
@@ -97,20 +97,20 @@ TEST(SuperlativeSharesSecondPass, ToughnessControlledBy)
     f.youControl = false; // an opponent's creature
 
     EXPECT_EQ(test("Creature.leastToughnessControlledByOpponent", f), Match::Unknown); // nothing read yet
-    f.powerExtremes.allKnown = true;
-    f.powerExtremes.minToughnessByController.insert(7, 1);
+    f.mutableBoardRead().powerExtremes.allKnown = true;
+    f.mutableBoardRead().powerExtremes.minToughnessByController.insert(7, 1);
     EXPECT_EQ(test("Creature.leastToughnessControlledByOpponent", f), Match::Yes);
     f.youControl = true;
     f.controllerId = 5;
-    f.powerExtremes.minToughnessByController.insert(5, 1);
+    f.mutableBoardRead().powerExtremes.minToughnessByController.insert(5, 1);
     EXPECT_EQ(test("Creature.leastToughnessControlledByOpponent", f), Match::No);
     EXPECT_EQ(test("Creature.leastToughnessControlledByYou", f), Match::Yes);
 
     f.triggeredPlayerKnown = true;
     f.controlledByTriggeredPlayer = true;
-    f.powerExtremes.minToughnessByController.insert(5, 0);
+    f.mutableBoardRead().powerExtremes.minToughnessByController.insert(5, 0);
     EXPECT_EQ(test("Creature.leastToughnessControlledByTriggeredPlayer", f), Match::No);
-    f.powerExtremes.minToughnessByController.insert(5, 1);
+    f.mutableBoardRead().powerExtremes.minToughnessByController.insert(5, 1);
     EXPECT_EQ(test("Creature.leastToughnessControlledByTriggeredPlayer", f), Match::Yes);
 
     f.triggeredDefenderKnown = true;
@@ -127,19 +127,19 @@ TEST(SuperlativeSharesSecondPass, LowestCMC)
     CardFacts f = makeCard({"Artifact"});
     f.cmc = 3;
     EXPECT_EQ(test("Permanent.lowestCMC", f), Match::Unknown); // no board read
-    f.powerExtremes.cmcAllKnown = true;
-    f.powerExtremes.allMinCMC = 3;
+    f.mutableBoardRead().powerExtremes.cmcAllKnown = true;
+    f.mutableBoardRead().powerExtremes.allMinCMC = 3;
     EXPECT_EQ(test("Permanent.lowestCMC", f), Match::Yes);
-    f.powerExtremes.allMinCMC = 2;
+    f.mutableBoardRead().powerExtremes.allMinCMC = 2;
     EXPECT_EQ(test("Permanent.lowestCMC", f), Match::No);
-    f.powerExtremes.cmcAllKnown = false;
-    f.powerExtremes.allMinCMC = 2;
+    f.mutableBoardRead().powerExtremes.cmcAllKnown = false;
+    f.mutableBoardRead().powerExtremes.allMinCMC = 2;
     EXPECT_EQ(test("Permanent.lowestCMC", f), Match::No); // a cheaper permanent was read
-    f.powerExtremes.allMinCMC = 3;
+    f.mutableBoardRead().powerExtremes.allMinCMC = 3;
     EXPECT_EQ(test("Permanent.lowestCMC", f), Match::Unknown);
 
     // A card that is not a battlefield permanent is never among the compared permanents.
-    f.powerExtremes.cmcAllKnown = true;
+    f.mutableBoardRead().powerExtremes.cmcAllKnown = true;
     f.offBattlefield = true;
     EXPECT_EQ(test("Permanent.lowestCMC", f), Match::No);
 }
@@ -152,22 +152,22 @@ TEST(SuperlativeSharesSecondPass, GreatestCreatureCMC)
     CardFacts f = makeCard();
     f.cmc = 5;
     EXPECT_EQ(test("Creature.greatestCMC_Creature", f), Match::Unknown);
-    f.powerExtremes.cmcAllKnown = true;
-    f.powerExtremes.greatestCreatureCMC = 5;
+    f.mutableBoardRead().powerExtremes.cmcAllKnown = true;
+    f.mutableBoardRead().powerExtremes.greatestCreatureCMC = 5;
     EXPECT_EQ(test("Creature.greatestCMC_Creature", f), Match::Yes);
-    f.powerExtremes.greatestCreatureCMC = 6;
+    f.mutableBoardRead().powerExtremes.greatestCreatureCMC = 6;
     EXPECT_EQ(test("Creature.greatestCMC_Creature", f), Match::No);
-    f.powerExtremes.cmcAllKnown = false;
-    f.powerExtremes.greatestCreatureCMC = 5;
+    f.mutableBoardRead().powerExtremes.cmcAllKnown = false;
+    f.mutableBoardRead().powerExtremes.greatestCreatureCMC = 5;
     EXPECT_EQ(test("Creature.greatestCMC_Creature", f), Match::Unknown);
-    f.powerExtremes.greatestCreatureCMC = 6;
+    f.mutableBoardRead().powerExtremes.greatestCreatureCMC = 6;
     EXPECT_EQ(test("Creature.greatestCMC_Creature", f), Match::No); // a greater creature was read
 
     // The compared set holds creatures only.
     CardFacts artifact = makeCard({"Artifact"});
     artifact.cmc = 1;
-    artifact.powerExtremes.cmcAllKnown = true;
-    artifact.powerExtremes.greatestCreatureCMC = 5;
+    artifact.mutableBoardRead().powerExtremes.cmcAllKnown = true;
+    artifact.mutableBoardRead().powerExtremes.greatestCreatureCMC = 5;
     EXPECT_EQ(test("Creature.greatestCMC_Creature", artifact), Match::No);
 }
 
@@ -180,27 +180,27 @@ TEST(SuperlativeSharesSecondPass, YardGreatestPower)
     f.youOwn = true;
     f.ownerKnown = true;
     EXPECT_EQ(test("Creature.yardGreatestPower", f), Match::Unknown); // no graveyard read
-    f.powerExtremes.yourYardKnown = true;
-    f.powerExtremes.yourYardMaxPower = 2;
+    f.mutableBoardRead().powerExtremes.yourYardKnown = true;
+    f.mutableBoardRead().powerExtremes.yourYardMaxPower = 2;
     EXPECT_EQ(test("Creature.yardGreatestPower", f), Match::Yes);
-    f.powerExtremes.yourYardMaxPower = 3;
+    f.mutableBoardRead().powerExtremes.yourYardMaxPower = 3;
     EXPECT_EQ(test("Creature.yardGreatestPower", f), Match::No);
-    f.powerExtremes.yourYardKnown = false;
-    f.powerExtremes.yourYardMaxPower = 2;
+    f.mutableBoardRead().powerExtremes.yourYardKnown = false;
+    f.mutableBoardRead().powerExtremes.yourYardMaxPower = 2;
     EXPECT_EQ(test("Creature.yardGreatestPower", f), Match::Unknown);
 
     // An opponent's graveyard card compares against that graveyard's set.
     CardFacts theirs = makeCard();
-    theirs.powerExtremes.yourYardKnown = true;
-    theirs.powerExtremes.yourYardMaxPower = 9;
-    theirs.powerExtremes.oppYardKnown = true;
-    theirs.powerExtremes.oppYardMaxPower = 2;
+    theirs.mutableBoardRead().powerExtremes.yourYardKnown = true;
+    theirs.mutableBoardRead().powerExtremes.yourYardMaxPower = 9;
+    theirs.mutableBoardRead().powerExtremes.oppYardKnown = true;
+    theirs.mutableBoardRead().powerExtremes.oppYardMaxPower = 2;
     EXPECT_EQ(test("Creature.yardGreatestPower", theirs), Match::Yes);
 
     // A card with no power can't be the greatest.
     CardFacts land = makeCard({"Land"});
     land.powerKnown = false;
-    land.powerExtremes.yourYardKnown = true;
+    land.mutableBoardRead().powerExtremes.yourYardKnown = true;
     EXPECT_EQ(test("Creature.yardGreatestPower", land), Match::No);
 }
 
@@ -214,14 +214,14 @@ TEST(SuperlativeSharesSecondPass, MostProminentCreatureType)
 
     CardFacts f = makeCard();
     EXPECT_EQ(test("Card.MostProminentCreatureType Elf", f), Match::Unknown); // no board read
-    f.boardSummary.known = true;
-    f.boardSummary.creatureTypesKnown = true;
-    f.boardSummary.mostProminentCreatureTypes = {"Elf"};
+    f.mutableBoardRead().boardSummary.known = true;
+    f.mutableBoardRead().boardSummary.creatureTypesKnown = true;
+    f.mutableBoardRead().boardSummary.mostProminentCreatureTypes = {"Elf"};
     EXPECT_EQ(test("Card.MostProminentCreatureType Elf", f), Match::Yes);
     EXPECT_EQ(test("Card.MostProminentCreatureType Human", f), Match::No);
     EXPECT_EQ(test("Card.!MostProminentCreatureType Human", f), Match::Yes);
     // A tie: every tied type is prominent.
-    f.boardSummary.mostProminentCreatureTypes = {"Elf", "Human"};
+    f.mutableBoardRead().boardSummary.mostProminentCreatureTypes = {"Elf", "Human"};
     EXPECT_EQ(test("Card.MostProminentCreatureType Human", f), Match::Yes);
 }
 
@@ -237,8 +237,8 @@ TEST(SuperlativeSharesSecondPass, PowerExtremeTriggeredForms)
     CardFacts f = makeCard();
     f.power = 1;
     f.controllerId = 4;
-    f.powerExtremes.allKnown = true;
-    f.powerExtremes.minByController.insert(4, 1);
+    f.mutableBoardRead().powerExtremes.allKnown = true;
+    f.mutableBoardRead().powerExtremes.minByController.insert(4, 1);
     EXPECT_EQ(test("Creature.leastPowerControlledByTriggeredPlayer", f), Match::Unknown);
     f.triggeredPlayerKnown = true;
     f.controlledByTriggeredPlayer = true;

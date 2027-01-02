@@ -71,9 +71,9 @@ TEST(SpellcastFilterRestSpecTest, CastFromExileValidCardParses)
     EXPECT_EQ(s.unsupported, QStringList{});
     TriggerContext ctx = spellContext("Instant", false);
     ctx.spell.card.castFromKnown = true;
-    ctx.spell.card.castFromZone = QStringLiteral("rfg");
+    ctx.spell.card.mutableCold().castFromZone = QStringLiteral("rfg");
     EXPECT_TRUE(castRule()->matches(s, ctx));
-    ctx.spell.card.castFromZone = QStringLiteral("hand");
+    ctx.spell.card.mutableCold().castFromZone = QStringLiteral("hand");
     EXPECT_FALSE(castRule()->matches(s, ctx));
 }
 

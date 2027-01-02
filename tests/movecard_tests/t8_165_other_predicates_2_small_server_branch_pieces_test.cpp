@@ -297,9 +297,9 @@ TEST(ValidSelectorIsTargeting, MatchesCardAndPlayerTargets)
     rules::CardFacts spell;
     spell.onStackZone = true;
     spell.stackTargetsKnown = true;
-    spell.stackCasterId = 1;
-    spell.targetCardFacts = {target};
-    spell.targetPlayerIds = {2};
+    spell.mutableCold().stackCasterId = 1;
+    spell.mutableCold().targetCardFacts = {target};
+    spell.mutableCold().targetPlayerIds = {2};
 
     EXPECT_EQ(rules::ValidSelector::parse("Spell.IsTargeting Creature").matches(spell), rules::Match::Yes);
     EXPECT_EQ(rules::ValidSelector::parse("Spell.IsTargeting Valid Permanent.YouCtrl~Other").matches(spell),

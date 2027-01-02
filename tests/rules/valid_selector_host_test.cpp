@@ -28,7 +28,7 @@ TEST(ValidSelectorHost, AttachedToCardTypes)
     CardFacts onCreature = aura();
     onCreature.attached = true;
     onCreature.attachedToTypesKnown = true;
-    onCreature.attachedToTypes = {"Creature", "Elf"};
+    onCreature.mutableCold().attachedToTypes = {"Creature", "Elf"};
     EXPECT_EQ(test("Aura.AttachedTo Creature", onCreature), Match::Yes);
     EXPECT_EQ(test("Aura.AttachedTo Land", onCreature), Match::No);
     EXPECT_EQ(test("Aura.AttachedTo Permanent", onCreature), Match::Yes);
@@ -37,7 +37,7 @@ TEST(ValidSelectorHost, AttachedToCardTypes)
     CardFacts onLand = aura();
     onLand.attached = true;
     onLand.attachedToTypesKnown = true;
-    onLand.attachedToTypes = {"Land", "Forest"};
+    onLand.mutableCold().attachedToTypes = {"Land", "Forest"};
     EXPECT_EQ(test("Aura.AttachedTo Creature", onLand), Match::No);
     EXPECT_EQ(test("Aura.AttachedTo Land", onLand), Match::Yes);
 
@@ -54,7 +54,7 @@ TEST(ValidSelectorHost, UnreadableHostAndForeignFactsAreUnknown)
     EXPECT_EQ(test("Aura.AttachedTo Creature", unreadable), Match::Unknown);
     EXPECT_EQ(test("Aura.AttachedTo Permanent", unreadable), Match::Yes);
     // A host with a token's guessed types: Creature is answered, Land is not.
-    unreadable.attachedToTypes = {"Creature"};
+    unreadable.mutableCold().attachedToTypes = {"Creature"};
     EXPECT_EQ(test("Aura.AttachedTo Creature", unreadable), Match::Unknown);
     const CardFacts blank;
     EXPECT_EQ(test("Aura.AttachedTo Creature", blank), Match::Unknown);
@@ -62,7 +62,7 @@ TEST(ValidSelectorHost, UnreadableHostAndForeignFactsAreUnknown)
     CardFacts typesMutable = aura();
     typesMutable.attached = true;
     typesMutable.attachedToTypesKnown = true;
-    typesMutable.attachedToTypes = {"Creature"};
+    typesMutable.mutableCold().attachedToTypes = {"Creature"};
     typesMutable.typesMutable = true;
     EXPECT_EQ(test("Aura.AttachedTo Creature", typesMutable), Match::Unknown);
 }

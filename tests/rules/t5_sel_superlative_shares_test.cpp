@@ -64,21 +64,21 @@ TEST(SuperlativeShares, SharesLandTypeWith)
 
     CardFacts forest = makeCard({"Land", "Forest"});
     EXPECT_EQ(test("Card.sharesLandTypeWith Remembered", forest), Match::Unknown); // no reference supplied
-    forest.rememberedRef.types.known = true;
-    forest.rememberedRef.types.types = {"Land", "Island"};
+    forest.mutableCold().rememberedRef.types.known = true;
+    forest.mutableCold().rememberedRef.types.types = {"Land", "Island"};
     EXPECT_EQ(test("Card.sharesLandTypeWith Remembered", forest), Match::No);
-    forest.rememberedRef.types.types = {"Land", "Forest"};
+    forest.mutableCold().rememberedRef.types.types = {"Land", "Forest"};
     EXPECT_EQ(test("Card.sharesLandTypeWith Remembered", forest), Match::Yes);
     EXPECT_EQ(test("Card.!sharesLandTypeWith Remembered", forest), Match::No);
 
     // Only land subtypes are shared: a creature subtype (Bear) or a card type (Creature) is not a land type.
     CardFacts bear = makeCard({"Creature", "Bear"});
-    bear.rememberedRef.types.known = true;
-    bear.rememberedRef.types.types = {"Creature", "Bear"};
+    bear.mutableCold().rememberedRef.types.known = true;
+    bear.mutableCold().rememberedRef.types.types = {"Creature", "Bear"};
     EXPECT_EQ(test("Card.sharesLandTypeWith Remembered", bear), Match::No);
 
     // Unreadable types on either side stay Unknown, never a match.
-    forest.rememberedRef.types.known = false;
+    forest.mutableCold().rememberedRef.types.known = false;
     EXPECT_EQ(test("Card.sharesLandTypeWith Remembered", forest), Match::Unknown);
 }
 
@@ -92,21 +92,21 @@ TEST(SuperlativeShares, LeastPower)
     CardFacts smallest = makeCard();
     smallest.power = 1;
     EXPECT_EQ(test("Creature.leastPower", smallest), Match::Unknown); // no board read
-    smallest.powerExtremes.allKnown = true;
-    smallest.powerExtremes.allMin = 1;
+    smallest.mutableBoardRead().powerExtremes.allKnown = true;
+    smallest.mutableBoardRead().powerExtremes.allMin = 1;
     EXPECT_EQ(test("Creature.leastPower", smallest), Match::Yes);
     // A tie for the least power matches too: only a strictly smaller creature fails.
     CardFacts tied = smallest;
     tied.power = 3;
-    tied.powerExtremes.allMin = 1;
+    tied.mutableBoardRead().powerExtremes.allMin = 1;
     EXPECT_EQ(test("Creature.leastPower", tied), Match::No);
-    tied.powerExtremes.allMin = 3;
+    tied.mutableBoardRead().powerExtremes.allMin = 3;
     EXPECT_EQ(test("Creature.leastPower", tied), Match::Yes);
     // A greater minimum read makes a card No even when the rest is unknown.
-    tied.powerExtremes.allKnown = false;
-    tied.powerExtremes.allMin = 1;
+    tied.mutableBoardRead().powerExtremes.allKnown = false;
+    tied.mutableBoardRead().powerExtremes.allMin = 1;
     EXPECT_EQ(test("Creature.leastPower", tied), Match::No);
-    tied.powerExtremes.allMin = 3;
+    tied.mutableBoardRead().powerExtremes.allMin = 3;
     EXPECT_EQ(test("Creature.leastPower", tied), Match::Unknown);
     // Negation keeps Unknown.
     EXPECT_EQ(test("Creature.!leastPower", tied), Match::Unknown);
@@ -124,13 +124,13 @@ TEST(SuperlativeShares, MostProminentColor)
     CardFacts f = makeCard();
     f.colors = {"Blue", "Red"};
     EXPECT_EQ(test("Card.MostProminentColor blue", f), Match::Unknown); // no board read
-    f.boardSummary.known = true;
-    f.boardSummary.mostProminentColors = {"Blue"};
+    f.mutableBoardRead().boardSummary.known = true;
+    f.mutableBoardRead().boardSummary.mostProminentColors = {"Blue"};
     EXPECT_EQ(test("Card.MostProminentColor blue", f), Match::Yes);
     EXPECT_EQ(test("Card.MostProminentColor red", f), Match::No);
     EXPECT_EQ(test("Card.!MostProminentColor red", f), Match::Yes);
     // A tie: every tied colour is prominent.
-    f.boardSummary.mostProminentColors = {"Blue", "Green"};
+    f.mutableBoardRead().boardSummary.mostProminentColors = {"Blue", "Green"};
     EXPECT_EQ(test("Card.MostProminentColor green", f), Match::Yes);
 
     // SharesColorWith MostProminentColor: the card shares a colour with the most prominent ones.
@@ -152,8 +152,8 @@ TEST(SuperlativeShares, SharesCMCWith)
     CardFacts f = makeCard();
     f.cmc = 3;
     EXPECT_EQ(test("Card.SharesCMCWith Imprinted", f), Match::Unknown); // no reference supplied
-    f.imprintedNames.manaValues.known = true;
-    f.imprintedNames.manaValues.values = {3};
+    f.mutableCold().imprintedNames.manaValues.known = true;
+    f.mutableCold().imprintedNames.manaValues.values = {3};
     EXPECT_EQ(test("Card.SharesCMCWith Imprinted", f), Match::Yes);
     f.cmc = 4;
     EXPECT_EQ(test("Card.SharesCMCWith Imprinted", f), Match::No);
@@ -161,21 +161,21 @@ TEST(SuperlativeShares, SharesCMCWith)
 
     // A partial reference can still answer Yes, like a partially known name set; No needs it all.
     f.cmc = 3;
-    f.imprintedNames.manaValues.known = false;
+    f.mutableCold().imprintedNames.manaValues.known = false;
     EXPECT_EQ(test("Card.SharesCMCWith Imprinted", f), Match::Yes);
     f.cmc = 4;
     EXPECT_EQ(test("Card.SharesCMCWith Imprinted", f), Match::Unknown);
 
     // The memory sets and the trigger's card carry their own mana values.
     f.cmc = 2;
-    f.rememberedRef.names.manaValues.known = true;
-    f.rememberedRef.names.manaValues.values = {2, 5};
+    f.mutableCold().rememberedRef.names.manaValues.known = true;
+    f.mutableCold().rememberedRef.names.manaValues.values = {2, 5};
     EXPECT_EQ(test("Card.SharesCMCWith Remembered", f), Match::Yes);
-    f.discardedRef.names.manaValues.known = true;
-    f.discardedRef.names.manaValues.values = {1};
+    f.mutableCold().discardedRef.names.manaValues.known = true;
+    f.mutableCold().discardedRef.names.manaValues.values = {1};
     EXPECT_EQ(test("Card.SharesCMCWith Discarded", f), Match::No);
-    f.triggeredCardNames.manaValues.known = true;
-    f.triggeredCardNames.manaValues.values = {7};
+    f.mutableCold().triggeredCardNames.manaValues.known = true;
+    f.mutableCold().triggeredCardNames.manaValues.values = {7};
     EXPECT_EQ(test("Card.SharesCMCWith TriggeredCard", f), Match::No);
 
     // An unreadable candidate CMC is Unknown whatever the references say.
@@ -194,8 +194,8 @@ TEST(SuperlativeShares, GreatestRememberedCMC)
     EXPECT_EQ(test("Card.greatestRememberedCMC", f), Match::Unknown); // no remembered set
     f.rememberedKnown = true;
     f.isRemembered = true;
-    f.rememberedRef.names.manaValues.known = true;
-    f.rememberedRef.names.manaValues.values = {2, 5};
+    f.mutableCold().rememberedRef.names.manaValues.known = true;
+    f.mutableCold().rememberedRef.names.manaValues.values = {2, 5};
     EXPECT_EQ(test("Card.greatestRememberedCMC", f), Match::Yes); // ties are greatest too
     f.cmc = 4;
     EXPECT_EQ(test("Card.greatestRememberedCMC", f), Match::No);
@@ -207,7 +207,7 @@ TEST(SuperlativeShares, GreatestRememberedCMC)
     f.isRemembered = true;
     f.cmc = 4;
     // A partially known set can still say No (a greater value was read), but never Yes.
-    f.rememberedRef.names.manaValues.known = false;
+    f.mutableCold().rememberedRef.names.manaValues.known = false;
     EXPECT_EQ(test("Card.greatestRememberedCMC", f), Match::No);
     f.cmc = 6;
     EXPECT_EQ(test("Card.greatestRememberedCMC", f), Match::Unknown);

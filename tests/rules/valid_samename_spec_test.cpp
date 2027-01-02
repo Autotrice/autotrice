@@ -28,8 +28,8 @@ TEST(ValidSamenameSpecTest, SameNameMatchesTheSourceName)
     f.types = {"Creature"};
     f.nameKnown = true;
     f.name = "Twin";
-    f.sourceNameRef.known = true;
-    f.sourceNameRef.names = {"Twin"};
+    f.mutableBoardContext().sourceNameRef.known = true;
+    f.mutableBoardContext().sourceNameRef.names = {"Twin"};
     const ValidSelector s = ValidSelector::parse("Creature.sameName");
     EXPECT_EQ(s.matches(f), Match::Yes);
     f.name = "Other";

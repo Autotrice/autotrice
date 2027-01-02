@@ -86,7 +86,7 @@ TEST(T5SelCastState, ThisTurnCastReadsTheTurnHistory)
     // Cycle of Life's shape: a creature you cast this turn.
     f.youControl = true;
     f.castFromKnown = true;
-    f.castFromZone = QStringLiteral("hand");
+    f.mutableCold().castFromZone = QStringLiteral("hand");
     EXPECT_EQ(match("Creature.wasCastByYou+ThisTurnCast", f), Match::Yes);
 }
 
@@ -107,7 +107,7 @@ TEST(T5SelCastState, WasCastReadsTheCastZone)
     CardFacts f = creature();
     EXPECT_EQ(match("Card.wasCast", f), Match::Unknown);
     f.castFromKnown = true;
-    f.castFromZone = QStringLiteral("hand");
+    f.mutableCold().castFromZone = QStringLiteral("hand");
     EXPECT_EQ(match("Card.wasCast", f), Match::Yes);
     EXPECT_EQ(match("Card.wasCastFromHand", f), Match::Yes);
     EXPECT_EQ(match("Card.wasCastFromGraveyard", f), Match::No);

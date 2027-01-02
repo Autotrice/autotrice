@@ -63,9 +63,9 @@ TEST(ValidSharesPairedSpecTest, ChosenModeMatchesTheSourcesMode)
     EXPECT_EQ(khans.matches(f), Match::Unknown); // facts built without a source
     f.sourceChosenModeKnown = true;
     EXPECT_EQ(khans.matches(f), Match::No); // nothing chosen yet
-    f.sourceChosenMode = "Khans";
+    f.mutableCold().sourceChosenMode = "Khans";
     EXPECT_EQ(khans.matches(f), Match::Yes);
-    f.sourceChosenMode = "Dragons";
+    f.mutableCold().sourceChosenMode = "Dragons";
     EXPECT_EQ(khans.matches(f), Match::No);
     EXPECT_EQ(ValidSelector::parse("Card.ChosenModeDragons").matches(f), Match::Yes);
 }
@@ -92,17 +92,17 @@ TEST(ValidSharesPairedSpecTest, TargetedAndTriggeredCardRefs)
     f.name = "Twin";
     const ValidSelector name = ValidSelector::parse("Creature.sharesNameWith Targeted");
     EXPECT_EQ(name.matches(f), Match::Unknown);
-    f.targetedNames.known = true;
-    f.targetedNames.names = {"Twin"};
+    f.mutableCold().targetedNames.known = true;
+    f.mutableCold().targetedNames.names = {"Twin"};
     EXPECT_EQ(name.matches(f), Match::Yes);
-    f.targetedNames.names = {"Other"};
+    f.mutableCold().targetedNames.names = {"Other"};
     EXPECT_EQ(name.matches(f), Match::No);
     const ValidSelector cardType = ValidSelector::parse("Card.sharesCardTypeWith TriggeredCard");
     EXPECT_EQ(cardType.matches(f), Match::Unknown);
-    f.triggeredCardTypeRef.known = true;
-    f.triggeredCardTypeRef.types = {"Land"};
+    f.mutableCold().triggeredCardTypeRef.known = true;
+    f.mutableCold().triggeredCardTypeRef.types = {"Land"};
     EXPECT_EQ(cardType.matches(f), Match::No);
-    f.triggeredCardTypeRef.types = {"Creature", "Wolf"};
+    f.mutableCold().triggeredCardTypeRef.types = {"Creature", "Wolf"};
     EXPECT_EQ(cardType.matches(f), Match::Yes);
 }
 
@@ -115,10 +115,10 @@ TEST(ValidSharesPairedSpecTest, MatchesChosenCardNames)
     f.nameKnown = true;
     f.name = "Twin";
     EXPECT_EQ(s.matches(f), Match::Unknown); // reference not supplied
-    f.chosenCardNames.known = true;
-    f.chosenCardNames.names = {"Twin"};
+    f.mutableCold().chosenCardNames.known = true;
+    f.mutableCold().chosenCardNames.names = {"Twin"};
     EXPECT_EQ(s.matches(f), Match::Yes);
-    f.chosenCardNames.names = {"Other"};
+    f.mutableCold().chosenCardNames.names = {"Other"};
     EXPECT_EQ(s.matches(f), Match::No);
     EXPECT_EQ(ValidSelector::parse("Creature.doesNotShareNameWith ChosenCard").matches(f), Match::Yes);
 }
@@ -130,11 +130,11 @@ TEST(ValidSharesPairedSpecTest, MatchesImprintedCreatureTypes)
     f.typesKnown = true;
     f.types = {"Creature", "Bear"};
     EXPECT_EQ(s.matches(f), Match::Unknown);
-    f.imprintedTypeRef.known = true;
-    f.imprintedTypeRef.types = {"Creature", "Bear", "Wolf"};
+    f.mutableCold().imprintedTypeRef.known = true;
+    f.mutableCold().imprintedTypeRef.types = {"Creature", "Bear", "Wolf"};
     EXPECT_EQ(s.matches(f), Match::Yes);
-    f.imprintedTypeRef.types = {"Creature", "Wolf"};
+    f.mutableCold().imprintedTypeRef.types = {"Creature", "Wolf"};
     EXPECT_EQ(s.matches(f), Match::No);
-    f.imprintedTypeRef.typesMutable = true;
+    f.mutableCold().imprintedTypeRef.typesMutable = true;
     EXPECT_EQ(s.matches(f), Match::Unknown);
 }

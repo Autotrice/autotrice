@@ -150,18 +150,20 @@ TEST_F(AttachmentRefsTest, ServerFillsNestedAttachmentFacts)
 
     const rules::CardFacts hostFacts = serverrules::factsOf(server.library, bear, true);
     ASSERT_TRUE(hostFacts.attachedCardsKnown);
-    ASSERT_EQ(hostFacts.attachedCardFacts.size(), 1);
-    EXPECT_TRUE(hostFacts.attachedCardFacts[0]->typesKnown);
-    EXPECT_EQ(hostFacts.attachedCardFacts[0]->types.join(QLatin1Char(',')).toStdString(), "Enchantment,Aura");
-    EXPECT_TRUE(hostFacts.attachedCardFacts[0]->youControl);
-    EXPECT_TRUE(hostFacts.attachedCardFacts[0]->youControlKnown);
-    EXPECT_EQ(rules::ValidSelector::parse("Aura.YouCtrl").matches(*hostFacts.attachedCardFacts[0]), rules::Match::Yes);
+    ASSERT_EQ(hostFacts.coldData().attachedCardFacts.size(), 1);
+    EXPECT_TRUE(hostFacts.coldData().attachedCardFacts[0]->typesKnown);
+    EXPECT_EQ(hostFacts.coldData().attachedCardFacts[0]->types.join(QLatin1Char(',')).toStdString(),
+              "Enchantment,Aura");
+    EXPECT_TRUE(hostFacts.coldData().attachedCardFacts[0]->youControl);
+    EXPECT_TRUE(hostFacts.coldData().attachedCardFacts[0]->youControlKnown);
+    EXPECT_EQ(rules::ValidSelector::parse("Aura.YouCtrl").matches(*hostFacts.coldData().attachedCardFacts[0]),
+              rules::Match::Yes);
     EXPECT_EQ(rules::ValidSelector::parse("EnchantedBy Aura.YouCtrl").matches(hostFacts), rules::Match::Yes);
     EXPECT_EQ(rules::ValidSelector::parse("EnchantedBy Aura.OppCtrl").matches(hostFacts), rules::Match::No);
     EXPECT_EQ(rules::ValidSelector::parse("EquippedBy Equipment.YouCtrl").matches(hostFacts), rules::Match::No);
 
     const rules::CardFacts auraFacts = serverrules::factsOf(server.library, aura, true);
-    ASSERT_TRUE(auraFacts.attachedToFacts);
+    ASSERT_TRUE(auraFacts.coldData().attachedToFacts);
     EXPECT_EQ(rules::ValidSelector::parse("Aura.AttachedTo Creature.YouCtrl").matches(auraFacts), rules::Match::Yes);
     EXPECT_EQ(rules::ValidSelector::parse("Aura.AttachedTo Land").matches(auraFacts), rules::Match::No);
 }

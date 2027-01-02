@@ -1372,8 +1372,8 @@ rules::Match restrictionAnswer(const rules::ManaRestriction &restriction,
 {
     rules::SpendPurpose judged = purpose;
     judged.facts.sourceChosenKnown = true;
-    judged.facts.sourceChosenType = source->getChosenType();
-    judged.facts.sourceChosenColor = source->getChosenColor();
+    judged.facts.setCold(&rules::CardFactsCold::sourceChosenType, source->getChosenType());
+    judged.facts.setCold(&rules::CardFactsCold::sourceChosenColor, source->getChosenColor());
     return restriction.allows(judged);
 }
 
@@ -6595,7 +6595,7 @@ void considerCostStatic(CostChanges &out,
             // `Spell.Kicked` (Vine Gecko): the kicker choice of this payment, which the card has not recorded yet.
             saFacts.spell.kickedKnown = true;
             saFacts.spell.kicked = castFacts.kicks > 0;
-            saFacts.spell.timesKicked = castFacts.kicks;
+            saFacts.spell.setCold(&rules::CardFactsCold::timesKicked, castFacts.kicks);
         }
         saFacts.castModesKnown = castFacts.known;
         saFacts.castModes = castFacts.modes;
@@ -11098,7 +11098,7 @@ std::optional<CostPayResult> CostPayer::applyReductions(PayWork &work) const
                 purpose.facts.kicked = false;
                 const QString castFrom = CastPreviewOverlay::castFromZoneOf(spell);
                 purpose.facts.castFromKnown = !castFrom.isEmpty();
-                purpose.facts.castFromZone = castFrom;
+                purpose.facts.setCold(&rules::CardFactsCold::castFromZone, castFrom);
                 purpose.costKnown = true;
                 purpose.costHasX = false;
             } else {

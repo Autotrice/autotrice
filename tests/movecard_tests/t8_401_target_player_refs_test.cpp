@@ -169,7 +169,7 @@ TEST_F(TargetPlayerRefTest, ChoosingPlayerIsNotAssumedToBeTheCaster)
         facts.typesKnown = true;
         facts.types = {QStringLiteral("Creature")};
         effectsupport::applyTargetPlayerRefFacts(facts, game, all, players[1], nullptr, controller);
-        EXPECT_EQ(facts.choosingPlayerId, -1);
+        EXPECT_EQ(facts.mutableCold().choosingPlayerId, -1);
         EXPECT_EQ(judge(QStringLiteral("Creature.ControlledBy ChoosingPlayer"), facts), rules::Match::Unknown);
     }
 }

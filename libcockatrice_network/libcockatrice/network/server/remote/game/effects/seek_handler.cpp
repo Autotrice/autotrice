@@ -233,7 +233,7 @@ public:
                 rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
                 facts.xValue = selectorX;
                 facts.libraryCreatureTypesKnown = libraryTypesKnown;
-                facts.libraryProminentCreatureTypes = libraryProminent;
+                facts.setCold(&rules::CardFactsCold::libraryProminentCreatureTypes, libraryProminent);
                 facts.ownerKnown = true; // a library is its owner's
                 facts.youOwn = true;
                 const rules::Match m = selector.matches(facts);

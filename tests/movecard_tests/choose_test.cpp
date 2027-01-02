@@ -694,9 +694,9 @@ TEST_F(ChooseTest, ChosenTypeSelectorReadsTheSourcesChoice)
     EXPECT_EQ(selector.matches(facts), rules::Match::Unknown); // built without a source
     facts.sourceChosenKnown = true;
     EXPECT_EQ(selector.matches(facts), rules::Match::No); // nothing chosen
-    facts.sourceChosenType = QStringLiteral("Elf");
+    facts.mutableCold().sourceChosenType = QStringLiteral("Elf");
     EXPECT_EQ(selector.matches(facts), rules::Match::Yes);
-    facts.sourceChosenType = QStringLiteral("Bear");
+    facts.mutableCold().sourceChosenType = QStringLiteral("Bear");
     EXPECT_EQ(selector.matches(facts), rules::Match::No);
     EXPECT_TRUE(rules::ValidSelector::parse(QStringLiteral("Creature.ChosenColor")).isSupported());
 }
@@ -894,8 +894,7 @@ TEST_F(ChooseTest, UnreadEnterChoicesStayPresentWithAReason)
         {"DB$ ChooseDirection | Bogus$ 1", "etbchoose:direction-param"},
         {"DB$ ChooseDirection | Defined$ Opponent", "etbchoose:chooser"},
         {"DB$ GenericChoice | Choices$ North,South", "etbchoose:mode-param"},
-        {"DB$ GenericChoice | Choices$ North,South | Defined$ Opponent | SetChosenMode$ True",
-         "etbchoose:chooser"},
+        {"DB$ GenericChoice | Choices$ North,South | Defined$ Opponent | SetChosenMode$ True", "etbchoose:chooser"},
         {"DB$ GenericChoice | Choices$ North | SetChosenMode$ True", "etbchoose:mode-choices"},
         {"DB$ ChooseCard | Defined$ You | Choices$ Creature.YouCtrl", "etbchoose:unsupported"},
         {"DB$ ChooseColor | Defined$ You | Random$ True", "etbchoose:color-random"}};
@@ -908,8 +907,7 @@ TEST_F(ChooseTest, UnreadEnterChoicesStayPresentWithAReason)
         EXPECT_TRUE(spec.unsupported.contains(reason)) << link.toStdString();
     }
     face.svars.insert("Pick", "DB$ ChooseColor | Defined$ You");
-    const EtbChooseSpec variant =
-        EtbChooseSpec::parseLine(QStringLiteral("ETBReplacement:Other:Pick:Optional"), face);
+    const EtbChooseSpec variant = EtbChooseSpec::parseLine(QStringLiteral("ETBReplacement:Other:Pick:Optional"), face);
     EXPECT_TRUE(variant.present);
     EXPECT_FALSE(variant.isReadable());
     EXPECT_TRUE(variant.unsupported.contains(QStringLiteral("etbchoose:variant")));
@@ -925,10 +923,8 @@ TEST_F(ChooseTest, UnreadEnterChoicesStayPresentWithAReason)
     face.svars.insert("RevealFirst",
                       "DB$ RevealHand | Defined$ Player.Opponent | RememberRevealed$ True | SubAbility$ HiddenName");
     face.svars.insert("HiddenName", "DB$ NameCard | Defined$ You | ValidCards$ Card.nonLand");
-    face.svars.insert("CounterChoice",
-                      "DB$ PutCounter | ETB$ True | CounterType$ Deathtouch,Lifelink");
-    const EtbChooseSpec chained =
-        EtbChooseSpec::parseLine(QStringLiteral("ETBReplacement:Other:RevealFirst"), face);
+    face.svars.insert("CounterChoice", "DB$ PutCounter | ETB$ True | CounterType$ Deathtouch,Lifelink");
+    const EtbChooseSpec chained = EtbChooseSpec::parseLine(QStringLiteral("ETBReplacement:Other:RevealFirst"), face);
     EXPECT_TRUE(chained.present);
     EXPECT_FALSE(chained.isReadable());
     EXPECT_TRUE(chained.unsupported.contains(QStringLiteral("etbchoose:subability-choice")));
@@ -1161,11 +1157,11 @@ TEST_F(ChosenStateTest, RulesReadTheNewForms)
     green.colorsKnown = true;
     green.colors = {QStringLiteral("green")};
     green.sourceChosenKnown = true;
-    green.sourceChosenColor = QStringLiteral("Green");
+    green.mutableCold().sourceChosenColor = QStringLiteral("Green");
     const rules::ValidSelector chosen = rules::ValidSelector::parse(QStringLiteral("Creature.ChosenColor"));
     ASSERT_TRUE(chosen.isSupported());
     EXPECT_EQ(chosen.matches(green), rules::Match::Yes);
-    green.sourceChosenColor = QStringLiteral("Red");
+    green.mutableCold().sourceChosenColor = QStringLiteral("Red");
     EXPECT_EQ(chosen.matches(green), rules::Match::No);
     green.colorsKnown = false;
     EXPECT_EQ(chosen.matches(green), rules::Match::Unknown);

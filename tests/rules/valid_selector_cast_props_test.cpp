@@ -12,7 +12,7 @@ CardFacts spell(const QString &type, bool castKnown, const QString &zone, bool m
     f.types = {type};
     f.youControl = true;
     f.castFromKnown = castKnown;
-    f.castFromZone = zone;
+    f.mutableCold().castFromZone = zone;
     f.manaCostKnown = manaKnown;
     f.manaCost = cost;
     return f;

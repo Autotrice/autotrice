@@ -744,15 +744,15 @@ public:
                     facts.ownerId = owner->getPlayerId();
                     facts.youOwn = owner == ctx.caster;
                 }
-                facts.ownedBy.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
-                facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
-                facts.ownedBy.parentTarget =
-                    ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
+                auto &owned = facts.mutableCold().ownedBy;
+                owned.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
+                owned.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+                owned.parentTarget = ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
                 if (ctx.spell && ctx.spell->isOfferedTrigger()) {
                     const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
-                    facts.ownedBy.triggered = event.player;
-                    facts.ownedBy.triggeredTarget = event.damagedPlayer;
-                    facts.ownedBy.triggeredDefender = event.defendingPlayer;
+                    owned.triggered = event.player;
+                    owned.triggeredTarget = event.damagedPlayer;
+                    owned.triggeredDefender = event.defendingPlayer;
                 }
                 // `Artifact.ControlledBy TriggeredTarget`: whose battlefield the card is on, read off the offer.
                 effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, holder->getPlayerId());

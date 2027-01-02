@@ -1234,10 +1234,10 @@ TEST(ValidSelector, MemoryRefsReadTheLinkMemory)
     card.nameKnown = true;
     card.name = "Spirit";
     EXPECT_EQ(sameName.matches(card), Match::Unknown) << "no remembered reference handed in";
-    card.rememberedRef.names.known = true;
-    card.rememberedRef.names.names = {"Ghost"};
+    card.mutableCold().rememberedRef.names.known = true;
+    card.mutableCold().rememberedRef.names.names = {"Ghost"};
     EXPECT_EQ(sameName.matches(card), Match::No);
-    card.rememberedRef.names.names = {"Spirit", "Ghost"};
+    card.mutableCold().rememberedRef.names.names = {"Spirit", "Ghost"};
     EXPECT_EQ(sameName.matches(card), Match::Yes);
     // The properties after the reference stay on the candidate.
     card.isSource = true;
@@ -1275,8 +1275,8 @@ TEST(ValidSelector, TriggeredRefsReadTheTriggerScope)
     card.nameKnown = true;
     card.name = "Bear";
     EXPECT_EQ(sameName.matches(card), Match::Unknown) << "no trigger card handed in";
-    card.triggeredCardNames.known = true;
-    card.triggeredCardNames.names = {"Bear"};
+    card.mutableCold().triggeredCardNames.known = true;
+    card.mutableCold().triggeredCardNames.names = {"Bear"};
     EXPECT_EQ(sameName.matches(card), Match::Yes);
 
     const ValidSelector sharesColor = ValidSelector::parse("Triggered.SharesColorWith+Creature+Other");
@@ -1284,8 +1284,8 @@ TEST(ValidSelector, TriggeredRefsReadTheTriggerScope)
     card.colorsKnown = true;
     card.colors = {"Green"};
     EXPECT_EQ(sharesColor.matches(card), Match::Unknown) << "no trigger card colours handed in";
-    card.triggeredCardColorRef.known = true;
-    card.triggeredCardColorRef.colors = {"Green"};
+    card.mutableCold().triggeredCardColorRef.known = true;
+    card.mutableCold().triggeredCardColorRef.colors = {"Green"};
     // `Other` under a Triggered base is "not the trigger's card", so the trigger card must be known.
     EXPECT_EQ(sharesColor.matches(card), Match::Unknown) << "no trigger card handed in";
     card.triggeredCardObject.known = true;

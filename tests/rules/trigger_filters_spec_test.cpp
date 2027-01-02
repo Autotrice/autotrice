@@ -200,9 +200,9 @@ TEST(TriggerFiltersSpecTest, ChangesZoneManaSpentColourReadsTheEnteringPermanent
     ctx.facts.types = {"Creature"};
     ctx.facts.isSource = true;
     EXPECT_FALSE(rule->matches(s, ctx)); // no record of any mana spent
-    ctx.facts.manaSpent = {0, 0, 0, 2, 0, 0};
+    ctx.facts.mutableCold().manaSpent = {0, 0, 0, 2, 0, 0};
     EXPECT_TRUE(rule->matches(s, ctx));
-    ctx.facts.manaSpent = {2, 0, 0, 0, 0, 0};
+    ctx.facts.mutableCold().manaSpent = {2, 0, 0, 0, 0, 0};
     EXPECT_FALSE(rule->matches(s, ctx));
     // A colour word the server cannot index, or a leaver (the mana record is gone), stays manual.
     EXPECT_EQ(

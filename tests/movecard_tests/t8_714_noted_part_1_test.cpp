@@ -83,7 +83,7 @@ rules::CardFacts ownedBy(int owner)
     f.ownerId = owner;
     f.controllerId = owner;
     f.notedPlayersKnown = true;
-    f.notedPlayers.insert(QStringLiteral("Foes"), {1, 2});
+    f.mutableCold().notedPlayers.insert(QStringLiteral("Foes"), {1, 2});
     return f;
 }
 

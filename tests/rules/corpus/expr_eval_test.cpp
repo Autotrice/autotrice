@@ -520,7 +520,7 @@ TEST(ExprEval, WasCastFromHand)
         c.spell.card.typesKnown = true;
         c.spell.card.types = {"Creature"};
         c.spell.card.castFromKnown = known;
-        c.spell.card.castFromZone = from;
+        c.spell.card.mutableCold().castFromZone = from;
         return c;
     };
     history->addCast(cast(1, "hand"));

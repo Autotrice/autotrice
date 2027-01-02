@@ -47,13 +47,13 @@ TEST(T8_235SelectorSharesRefs, CounterValidStackAcceptsSharesNameWithExiledWithS
 TEST(T8_235SelectorSharesRefs, ExiledWithSourceReferenceIsTheExiledRecord)
 {
     CardFacts card = namedCard(QStringLiteral("Foo"));
-    card.exiledRef.names.known = true;
-    card.exiledRef.names.names = {QStringLiteral("Foo")};
+    card.mutableCold().exiledRef.names.known = true;
+    card.mutableCold().exiledRef.names.names = {QStringLiteral("Foo")};
     EXPECT_EQ(ValidSelector::parse(QStringLiteral("Card.sharesNameWith ExiledWithSource")).matches(card), Match::Yes);
 
     CardFacts other = namedCard(QStringLiteral("Bar"));
-    other.exiledRef.names.known = true;
-    other.exiledRef.names.names = {QStringLiteral("Foo")};
+    other.mutableCold().exiledRef.names.known = true;
+    other.mutableCold().exiledRef.names.names = {QStringLiteral("Foo")};
     EXPECT_EQ(ValidSelector::parse(QStringLiteral("Card.sharesNameWith ExiledWithSource")).matches(other), Match::No);
 
     // The reference was not supplied: the test is unanswerable, never "no".
@@ -108,18 +108,16 @@ TEST(T8_235SelectorSharesRefs, LastCastThisTurnReferenceJudgesColours)
     const ValidSelector sel = ValidSelector::parse(QStringLiteral("Card.SharesColorWith LastCastThisTurn"));
 
     CardFacts redCard = namedCard(QStringLiteral("Red"), {QStringLiteral("Red")});
-    redCard.lastCastColorRef.known = true;
-    redCard.lastCastColorRef.colors = {QStringLiteral("Red"), QStringLiteral("White")};
+    redCard.setLastCastColors(true, {QStringLiteral("Red"), QStringLiteral("White")});
     EXPECT_EQ(sel.matches(redCard), Match::Yes);
 
     CardFacts blueCard = namedCard(QStringLiteral("Blue"), {QStringLiteral("Blue")});
-    blueCard.lastCastColorRef.known = true;
-    blueCard.lastCastColorRef.colors = {QStringLiteral("Red")};
+    blueCard.setLastCastColors(true, {QStringLiteral("Red")});
     EXPECT_EQ(sel.matches(blueCard), Match::No);
 
     // Nothing cast this turn: the reference is known and empty, so nothing shares a colour with it.
     CardFacts noCast = namedCard(QStringLiteral("Green"), {QStringLiteral("Green")});
-    noCast.lastCastColorRef.known = true;
+    noCast.setLastCastColors(true, {});
     EXPECT_EQ(sel.matches(noCast), Match::No);
 
     // The last cast's colours were not recorded: unanswerable, not "no".

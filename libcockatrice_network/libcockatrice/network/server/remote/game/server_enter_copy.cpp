@@ -1623,10 +1623,11 @@ QList<Server_Card *> handCardsToReveal(const rules::CardScriptLibrary &library,
             continue;
         }
         rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
-        facts.sourceTypeRef.known = entering.typesKnown;
-        facts.sourceTypeRef.typesMutable = false;
-        facts.sourceTypeRef.changeling = entering.changeling;
-        facts.sourceTypeRef.types = entering.types;
+        auto &srcType = facts.mutableBoardContext().sourceTypeRef;
+        srcType.known = entering.typesKnown;
+        srcType.typesMutable = false;
+        srcType.changeling = entering.changeling;
+        srcType.types = entering.types;
         facts.typesMutable = false;
         if (selector.matches(facts) == rules::Match::Yes) {
             candidates.append(card);

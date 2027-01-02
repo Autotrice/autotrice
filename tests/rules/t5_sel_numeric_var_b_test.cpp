@@ -196,9 +196,9 @@ TEST(T5SelNumericVarB, ManaSpentComparesThePayment)
 {
     CardFacts f = creature();
     EXPECT_EQ(match("Card.ManaSpent EQ0", f), Match::Unknown); // no payment recorded
-    f.manaSpent = {0, 0, 0, 0, 0};
+    f.mutableCold().manaSpent = {0, 0, 0, 0, 0};
     EXPECT_EQ(match("Card.ManaSpent EQ0", f), Match::Yes);
-    f.manaSpent = {1, 0, 0, 0, 0};
+    f.mutableCold().manaSpent = {1, 0, 0, 0, 0};
     EXPECT_EQ(match("Card.ManaSpent EQ0", f), Match::No);
     EXPECT_EQ(match("Card.ManaSpent GE1", f), Match::Yes);
 }

@@ -113,7 +113,7 @@ void applyRememberedRef(rules::CardFacts &facts,
     if (!remembered || !remembered->produced) {
         return; // no memory: sharesNameWith Remembered stays Unknown, never "every card"
     }
-    facts.rememberedRef.names.known = true;
+    facts.mutableCold().rememberedRef.names.known = true;
     for (const Server_Card *card : remembered->cards) {
         if (!card || serverrules::publicIdentityOf(card).nameless) {
             continue; // CR 708.2: a face-down card has no name
@@ -123,7 +123,7 @@ void applyRememberedRef(rules::CardFacts &facts,
             rules::CardFacts named;
             named.nameKnown = true;
             named.name = name;
-            serverrules::fillNameRefFromFacts(named, facts.rememberedRef.names);
+            serverrules::fillNameRefFromFacts(named, facts.mutableCold().rememberedRef.names);
         }
     }
 }
@@ -245,7 +245,7 @@ void applyRememberedPlayers(rules::CardFacts &facts, const RememberedCards *reme
     for (const Server_Player *player : remembered->players) {
         if (player) {
             facts.controlledByRememberedPlayer = facts.controlledByRememberedPlayer || player == controller;
-            facts.rememberedPlayerIds.append(player->getPlayerId());
+            facts.mutableCold().rememberedPlayerIds.append(player->getPlayerId());
         }
     }
 }
@@ -267,11 +267,11 @@ void applyRememberedFacts(rules::CardFacts &facts,
         facts.rememberedKnown = true;
         facts.isRemembered = remembered->cards.contains(const_cast<Server_Card *>(card));
         // `Aura.AttachedTo Creature.IsRemembered` (Baki's Curse) asks it of the card's host.
-        if (facts.attachedToFacts && card && card->getParentCard()) {
-            auto host = std::make_shared<rules::CardFacts>(*facts.attachedToFacts);
+        if (facts.coldData().attachedToFacts && card && card->getParentCard()) {
+            auto host = std::make_shared<rules::CardFacts>(*facts.coldData().attachedToFacts);
             host->rememberedKnown = true;
             host->isRemembered = remembered->cards.contains(card->getParentCard());
-            facts.attachedToFacts = host;
+            facts.mutableCold().attachedToFacts = host;
         }
     }
     applyRememberedPlayers(facts, remembered, controller);
@@ -313,9 +313,9 @@ int nextOpponentLeftId(const EffectPlanContext &ctx)
 /// an opponent (Chooser$ Opponent) and the server doesn't record who chose, so assuming the caster would be wrong.
 void applyPlayerRefFacts(rules::CardFacts &facts, const EffectPlanContext &ctx, const Server_Player *targetedController)
 {
-    facts.ownedBy.targetedController = targetedController ? targetedController->getPlayerId() : -1;
-    facts.nextOpponentLeftId = nextOpponentLeftId(ctx);
-    facts.choosingPlayerId = -1;
+    facts.mutableCold().ownedBy.targetedController = targetedController ? targetedController->getPlayerId() : -1;
+    facts.setCold(&rules::CardFactsCold::nextOpponentLeftId, nextOpponentLeftId(ctx));
+    facts.setCold(&rules::CardFactsCold::choosingPlayerId, -1);
 }
 
 /// The caster of @p spell answered that they pay its optional cost @p keyword (Bargain, Teamwork). Its number of modes
@@ -378,10 +378,10 @@ void applyEffectTargetFacts(rules::CardFacts &facts, const EffectPlanContext &ct
         }
     }
     if (!parents.isEmpty()) {
-        facts.parentTargetObjects = objectsOf(parents);
+        facts.mutableCold().parentTargetObjects = objectsOf(parents);
     }
     if (!targetCards.isEmpty()) {
-        facts.targetedObjects = objectsOf(targetCards);
+        facts.mutableCold().targetedObjects = objectsOf(targetCards);
     }
     if (targeted) {
         facts.targetedCardKnown = true;
@@ -391,7 +391,7 @@ void applyEffectTargetFacts(rules::CardFacts &facts, const EffectPlanContext &ct
         facts.isTargetedCard = false;
     }
     if (ctx.library && !targetCards.isEmpty()) {
-        facts.targetedNames = nameRefOf(*ctx.library, targetCards, true);
+        facts.mutableCold().targetedNames = nameRefOf(*ctx.library, targetCards, true);
     }
     // `ControlledBy TargetedController` reads the targeted card's controller (a lone targeted player counts
     // too); `ControlledBy TargetedOrController` reads the targeted player when there is one, else that controller.
@@ -487,8 +487,8 @@ void applyTargetPlayerRefFacts(rules::CardFacts &facts,
     if (facts.controllerId < 0 && controller) {
         facts.controllerId = controller->getPlayerId();
     }
-    facts.nextOpponentLeftId = nextOpponentLeftOf(game, players, caster);
-    facts.choosingPlayerId = -1;
+    facts.setCold(&rules::CardFactsCold::nextOpponentLeftId, nextOpponentLeftOf(game, players, caster));
+    facts.setCold(&rules::CardFactsCold::choosingPlayerId, -1);
     if (offer && offer->isRememberedKnown() && controller) {
         facts.rememberedPlayerKnown = true;
         facts.controlledByRememberedPlayer = offer->getRememberedPlayers().contains(controller->getPlayerId());
@@ -853,7 +853,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             // The targeted player's id, for the relations that name a player (`attacking TargetedPlayer`, the
             // rewrite of a RepeatEach count's `attacking RememberedPlayer`), as the zone and play handlers fill it.
-            facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+            facts.mutableCold().ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
             facts.targetedControllerKnown = controlledByTargeted != nullptr;
             facts.controlledByTargetedController = controlledByTargeted == player;
             facts.chosenPlayerKnown = ctx.chosenPlayer != nullptr;
@@ -1031,7 +1031,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
                 facts.ownerKnown = true;
                 facts.ownerId = card->getOwnerPlayerId() >= 0 ? card->getOwnerPlayerId() : player->getPlayerId();
                 facts.youOwn = mine;
-                facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+                facts.mutableCold().ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
                 facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
                 facts.controlledByTarget = ctx.targetPlayer == player;
                 facts.targetedControllerKnown = ctx.targetedController != nullptr;

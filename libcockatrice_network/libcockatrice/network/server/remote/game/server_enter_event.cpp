@@ -687,7 +687,7 @@ forgeOriginOf(const Server_Card *card, const rules::CardFacts &facts, const rule
     // Before the move the card is still in its origin zone; once placed, only the turn history can say where from.
     QString zone = from ? from->getName() : QString();
     if (zone.isEmpty() || zone == QLatin1String(ZoneNames::TABLE)) {
-        zone = facts.enteredFromZone;
+        zone = facts.coldData().enteredFromZone;
     }
     if (zone.isEmpty() && history && card) {
         zone = history->entered.value(card->getSerial());
@@ -1379,15 +1379,15 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
     rules::CardFacts facts;
     if (holder) {
         facts.sourceChosenKnown = true;
-        facts.sourceChosenType = holder->getChosenType();
-        facts.sourceChosenColor = holder->getChosenColor();
+        facts.setCold(&rules::CardFactsCold::sourceChosenType, holder->getChosenType());
+        facts.setCold(&rules::CardFactsCold::sourceChosenColor, holder->getChosenColor());
     } else if (isSource && !plan.chosenValues.isEmpty()) {
         facts.sourceChosenKnown = true;
         for (const auto &[isColor, val] : plan.chosenValues) {
             if (isColor) {
-                facts.sourceChosenColor = val;
+                facts.setCold(&rules::CardFactsCold::sourceChosenColor, val);
             } else {
-                facts.sourceChosenType = val;
+                facts.setCold(&rules::CardFactsCold::sourceChosenType, val);
             }
         }
     }
@@ -1466,7 +1466,7 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
     if (item.card) {
         facts.kickedKnown = item.card->getTimesKicked() >= 0;
         facts.kicked = item.card->getTimesKicked() > 0;
-        facts.timesKicked = qMax(0, item.card->getTimesKicked());
+        facts.setCold(&rules::CardFactsCold::timesKicked, qMax(0, item.card->getTimesKicked()));
         facts.extraCostRepeatedKnown = item.card->getTimesCostRepeated() >= 0;
         facts.extraCostRepeated = item.card->getTimesCostRepeated() > 0;
         facts.solvedKnown = true;
@@ -1501,7 +1501,7 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         facts.surgedKnown = true;
         facts.surged = item.card->castAs().mode == CastMode::Surge;
         facts.castFromKnown = !item.card->getCastFromZone().isEmpty();
-        facts.castFromZone = item.card->getCastFromZone();
+        facts.setCold(&rules::CardFactsCold::castFromZone, item.card->getCastFromZone());
         facts.commanderKnown = true;
         facts.isCommander = item.card->isCommander();
     }
@@ -1513,8 +1513,8 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
 {
     rules::CardFacts facts;
     facts.sourceChosenKnown = true;
-    facts.sourceChosenType = card->getChosenType();
-    facts.sourceChosenColor = card->getChosenColor();
+    facts.setCold(&rules::CardFactsCold::sourceChosenType, card->getChosenType());
+    facts.setCold(&rules::CardFactsCold::sourceChosenColor, card->getChosenColor());
     facts.youControl = true;
     facts.isSource = true;
     facts.tapped = card->getTapped();
@@ -1614,7 +1614,7 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
     }
     facts.kickedKnown = card->getTimesKicked() >= 0;
     facts.kicked = card->getTimesKicked() > 0;
-    facts.timesKicked = qMax(0, card->getTimesKicked());
+    facts.setCold(&rules::CardFactsCold::timesKicked, qMax(0, card->getTimesKicked()));
     facts.extraCostRepeatedKnown = card->getTimesCostRepeated() >= 0;
     facts.extraCostRepeated = card->getTimesCostRepeated() > 0;
     facts.solvedKnown = true;
@@ -1636,7 +1636,7 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
     const QString castZone =
         !card->getEnteredCastFrom().isEmpty() ? card->getEnteredCastFrom() : card->getCastFromZone();
     facts.castFromKnown = !castZone.isEmpty();
-    facts.castFromZone = castZone;
+    facts.setCold(&rules::CardFactsCold::castFromZone, castZone);
     if (!castZone.isEmpty()) {
         // The server never offers the teamwork additional cost, so a cast it saw was not cast
         // that way; an escape is a graveyard cast of a card with the Escape ability (CR 702.138b).
@@ -1650,7 +1650,7 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
         }
         facts.escaped = hasEscape && castZone == QLatin1String(ZoneNames::GRAVE);
     }
-    facts.manaSpent = card->getManaSpent();
+    facts.setCold(&rules::CardFactsCold::manaSpent, card->getManaSpent());
     facts.commanderKnown = true;
     facts.isCommander = card->isCommander();
     return facts;
@@ -1690,15 +1690,16 @@ rules::CardFacts holderFactsForLookahead(const EnterLookahead &lookahead,
     f.sourceAttachedTo = (holder && selfCard && holder->getParentCard() == selfCard);
     if (holder) {
         f.sourceChosenKnown = true;
-        f.sourceChosenType = holder->getChosenType();
-        f.sourceChosenColor = holder->getChosenColor();
+        f.setCold(&rules::CardFactsCold::sourceChosenType, holder->getChosenType());
+        f.setCold(&rules::CardFactsCold::sourceChosenColor, holder->getChosenColor());
         const rules::CardFacts src = serverrules::factsOf(library, holder, false, true);
-        f.sourceNameRef = {};
-        serverrules::fillNameRefFromFacts(src, f.sourceNameRef);
-        f.sourceTypeRef.known = src.typesKnown;
-        f.sourceTypeRef.typesMutable = src.typesMutable;
-        f.sourceTypeRef.changeling = src.changeling;
-        f.sourceTypeRef.types = src.types;
+        auto &sbctx = f.mutableBoardContext();
+        sbctx.sourceNameRef = {};
+        serverrules::fillNameRefFromFacts(src, sbctx.sourceNameRef);
+        sbctx.sourceTypeRef.known = src.typesKnown;
+        sbctx.sourceTypeRef.typesMutable = src.typesMutable;
+        sbctx.sourceTypeRef.changeling = src.changeling;
+        sbctx.sourceTypeRef.types = src.types;
     }
     return f;
 }
@@ -1749,8 +1750,8 @@ rules::BoardView buildLookaheadBoard(Server_Game *game,
                 }
                 facts.typesMutable = boardTypesMutable;
                 if (boardTypesMutable) {
-                    facts.sourceTypeRef.typesMutable = true;
-                    facts.attachedHostTypeRef.typesMutable = true;
+                    facts.mutableBoardContext().sourceTypeRef.typesMutable = true;
+                    facts.mutableCold().attachedHostTypeRef.typesMutable = true;
                 }
                 board.battlefield.append(facts);
                 board.battlefieldControllers.append(player->getPlayerId());
@@ -1917,7 +1918,7 @@ DevotionLookahead devotionLookaheadOf(const rules::CardScriptLibrary &library,
 {
     static const QRegularExpression coloured(QStringLiteral("[WUBRG]"));
     const auto counts = [](const rules::CardFacts &facts) {
-        return !facts.manaCostKnown || facts.devotionBonus != 0 || facts.manaCost.contains(coloured);
+        return !facts.manaCostKnown || facts.coldData().devotionBonus != 0 || facts.manaCost.contains(coloured);
     };
     const auto add = [player](rules::BoardView &board, const rules::CardFacts &facts) {
         board.battlefield.append(facts);
@@ -2010,15 +2011,15 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             f.sourceChosenKnown = true;
             for (const auto &[isColor, val] : plan->chosenValues) {
                 if (isColor) {
-                    f.sourceChosenColor = val;
+                    f.setCold(&rules::CardFactsCold::sourceChosenColor, val);
                 } else {
-                    f.sourceChosenType = val;
+                    f.setCold(&rules::CardFactsCold::sourceChosenType, val);
                 }
             }
         } else if (sourceCard) {
             f.sourceChosenKnown = true;
-            f.sourceChosenType = sourceCard->getChosenType();
-            f.sourceChosenColor = sourceCard->getChosenColor();
+            f.setCold(&rules::CardFactsCold::sourceChosenType, sourceCard->getChosenType());
+            f.setCold(&rules::CardFactsCold::sourceChosenColor, sourceCard->getChosenColor());
         }
         return f;
     };

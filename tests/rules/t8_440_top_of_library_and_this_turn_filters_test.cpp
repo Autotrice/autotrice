@@ -66,8 +66,8 @@ TEST(T8_440TopOfLibraryAndThisTurnFilters, GainsAbilitiesFromTopOfLibrary)
     EXPECT_TRUE(borrower.supported()) << borrower.unsupported.join(QLatin1String(", ")).toStdString();
     EXPECT_TRUE(borrower.hasTopCard);
     // A Library zone is read from its top card only: without TopLibrary the zone stays manual.
-    const GainedAbilities noTop =
-        gains("Mode$ Continuous | AffectedDefined$ Self | GainsAbilitiesOf$ Goblin.YouCtrl | GainsAbilitiesOfZones$ Library");
+    const GainedAbilities noTop = gains(
+        "Mode$ Continuous | AffectedDefined$ Self | GainsAbilitiesOf$ Goblin.YouCtrl | GainsAbilitiesOfZones$ Library");
     EXPECT_FALSE(noTop.supported());
     // A top-of-library selector read from another zone is not a link the server can follow.
     const GainedAbilities elsewhere =
@@ -85,14 +85,14 @@ TEST(T8_440TopOfLibraryAndThisTurnFilters, CountersReceivedMatches)
     f.controllerId = 7;
     f.sourceControllerId = 7;
     f.countersReceivedThisTurnKnown = true;
-    f.countersReceivedThisTurn = {{7, "P1P1", 1}, {7, "P1P1", 2}, {7, "CHARGE", 1}, {8, "P1P1", 5}};
+    f.mutableCold().countersReceivedThisTurn = {{7, "P1P1", 1}, {7, "P1P1", 2}, {7, "CHARGE", 1}, {8, "P1P1", 5}};
     EXPECT_EQ(ValidSelector::parse("Creature.countersReceivedThisTurn_GE1_P1P1_You").matches(f), Match::Yes);
     EXPECT_EQ(ValidSelector::parse("Creature.countersReceivedThisTurn_GE3_P1P1_You").matches(f), Match::Yes);
     EXPECT_EQ(ValidSelector::parse("Creature.countersReceivedThisTurn_GE4_P1P1_You").matches(f), Match::No);
     EXPECT_EQ(ValidSelector::parse("Creature.countersReceivedThisTurn_GE1_Any_You").matches(f), Match::Yes);
     EXPECT_EQ(ValidSelector::parse("Creature.countersReceivedThisTurn_GE1_M1M1_You").matches(f), Match::No);
     // Another player's counters are not the ones you put.
-    f.countersReceivedThisTurn = {{8, "P1P1", 5}};
+    f.mutableCold().countersReceivedThisTurn = {{8, "P1P1", 5}};
     EXPECT_EQ(ValidSelector::parse("Creature.countersReceivedThisTurn_GE1_P1P1_You").matches(f), Match::No);
     // An unread (or truncated) history answers Unknown, never No.
     f.countersReceivedThisTurnKnown = false;
@@ -110,19 +110,19 @@ TEST(T8_440TopOfLibraryAndThisTurnFilters, TriggeredOtherSharesPermanentType)
     // The trigger's card is known: another artifact.
     f.triggeredCardObject.known = true;
     f.triggeredCardObject.isObject = false;
-    f.triggeredCardTypeRef.known = true;
-    f.triggeredCardTypeRef.types = {"Artifact", "Land"};
+    f.mutableCold().triggeredCardTypeRef.known = true;
+    f.mutableCold().triggeredCardTypeRef.types = {"Artifact", "Land"};
     EXPECT_EQ(s.matches(f), Match::Yes);
     // The trigger's card itself is not `Other`.
     f.triggeredCardObject.isObject = true;
     EXPECT_EQ(s.matches(f), Match::No);
     // No shared card type.
     f.triggeredCardObject.isObject = false;
-    f.triggeredCardTypeRef.types = {"Land"};
+    f.mutableCold().triggeredCardTypeRef.types = {"Land"};
     EXPECT_EQ(s.matches(f), Match::No);
     // Without the trigger's card the selector cannot answer.
     f.triggeredCardObject.known = false;
-    f.triggeredCardTypeRef.known = false;
+    f.mutableCold().triggeredCardTypeRef.known = false;
     EXPECT_EQ(s.matches(f), Match::Unknown);
 }
 
@@ -137,10 +137,10 @@ TEST(T8_440TopOfLibraryAndThisTurnFilters, SharedPermanentTypeIsNotASharedSupert
     f.typesKnown = true;
     f.triggeredCardObject.known = true;
     f.triggeredCardObject.isObject = false;
-    f.triggeredCardTypeRef.known = true;
+    f.mutableCold().triggeredCardTypeRef.known = true;
     const auto expectBoth = [&](const QStringList &card, const QStringList &entered, Match permanent, Match any) {
         f.types = card;
-        f.triggeredCardTypeRef.types = entered;
+        f.mutableCold().triggeredCardTypeRef.types = entered;
         const std::string what = (card.join(QLatin1Char(' ')) + " / " + entered.join(QLatin1Char(' '))).toStdString();
         EXPECT_EQ(permanentType.matches(f), permanent) << what;
         EXPECT_EQ(cardType.matches(f), any) << what;
@@ -175,10 +175,10 @@ TEST(T8_440TopOfLibraryAndThisTurnFilters, SharedPermanentTypeIsNotASharedSupert
     f.typesMutable = true;
     expectBoth({"Artifact"}, {"Artifact"}, Match::Unknown, Match::Unknown);
     f.typesMutable = false;
-    f.triggeredCardTypeRef.typesMutable = true;
+    f.mutableCold().triggeredCardTypeRef.typesMutable = true;
     expectBoth({"Artifact"}, {"Artifact"}, Match::Unknown, Match::Unknown);
-    f.triggeredCardTypeRef.typesMutable = false;
-    f.triggeredCardTypeRef.known = false;
+    f.mutableCold().triggeredCardTypeRef.typesMutable = false;
+    f.mutableCold().triggeredCardTypeRef.known = false;
     expectBoth({"Artifact"}, {}, Match::Unknown, Match::Unknown);
 }
 

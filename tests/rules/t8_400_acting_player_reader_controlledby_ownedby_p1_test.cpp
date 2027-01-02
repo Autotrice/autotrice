@@ -71,14 +71,14 @@ TEST(T8400OwnedBy, SpawnerFormsReadTheSpawnersPlayersNotTheTriggersOwn)
     CardFacts f = creature();
     f.ownerKnown = true;
     f.ownerId = 2;
-    f.ownedBy.triggeredTarget = 3; // the trigger's own target must not be read for a Spawner> form
-    f.ownedBy.spawnerTarget = 2;
-    f.ownedBy.spawnerDefender = 1;
-    f.ownedBy.spawnerPlayer = 2;
+    f.mutableCold().ownedBy.triggeredTarget = 3; // the trigger's own target must not be read for a Spawner> form
+    f.mutableCold().ownedBy.spawnerTarget = 2;
+    f.mutableCold().ownedBy.spawnerDefender = 1;
+    f.mutableCold().ownedBy.spawnerPlayer = 2;
     EXPECT_EQ(parsed("Card.nonLand+OwnedBy Spawner>TriggeredTarget").matches(f), Match::Yes);
     EXPECT_EQ(parsed("Card.OwnedBy Spawner>TriggeredDefendingPlayer").matches(f), Match::No);
     EXPECT_EQ(parsed("Card.OwnedBy Spawner>TriggeredPlayer").matches(f), Match::Yes);
-    f.ownedBy.spawnerTarget = -1; // not inside a reflexive trigger
+    f.mutableCold().ownedBy.spawnerTarget = -1; // not inside a reflexive trigger
     EXPECT_EQ(parsed("Card.OwnedBy Spawner>TriggeredTarget").matches(f), Match::Unknown);
     // the plain form still reads the trigger's own player
     EXPECT_EQ(parsed("Card.OwnedBy TriggeredTarget").matches(f), Match::No);

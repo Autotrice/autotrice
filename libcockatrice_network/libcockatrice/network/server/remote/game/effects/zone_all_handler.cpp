@@ -970,7 +970,7 @@ public:
                 }
                 facts.notedPlayersKnown = true;
                 for (auto it = notes.cbegin(); it != notes.cend(); ++it) {
-                    facts.notedPlayers.insert(it.key(), it.value().values());
+                    facts.mutableCold().notedPlayers.insert(it.key(), it.value().values());
                 }
             }
             facts.offBattlefield = !fromBattlefield;
@@ -986,14 +986,15 @@ public:
             }
             // The ids an `OwnedBy <spec>` word can name in this resolve; an id it does not have stays -1,
             // which answers Unknown rather than No.
-            facts.ownedBy.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
-            facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
-            facts.ownedBy.parentTarget = ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
+            auto &owned = facts.mutableCold().ownedBy;
+            owned.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
+            owned.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+            owned.parentTarget = ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
             if (ctx.spell && ctx.spell->isOfferedTrigger()) {
                 const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
-                facts.ownedBy.triggered = event.player;
-                facts.ownedBy.triggeredTarget = event.damagedPlayer;
-                facts.ownedBy.triggeredDefender = event.defendingPlayer;
+                owned.triggered = event.player;
+                owned.triggeredTarget = event.damagedPlayer;
+                owned.triggeredDefender = event.defendingPlayer;
                 // `DefenderCtrl` (Bone Dancer): controlled by the player the triggering attack is aimed at. A card
                 // off the battlefield is controlled by its owner.
                 if (event.defendingPlayer >= 0 && cardOwner) {
@@ -1021,13 +1022,13 @@ public:
             }
             // The card an earlier link targeted (`TargetedCard`, `NotDefinedTargeted`, `sharesNameWith Targeted`).
             effectsupport::applyEffectTargetFacts(facts, ctx, card);
-            if (facts.targetedNames.known == false && targetedNames.known) {
-                facts.targetedNames = targetedNames;
+            if (!facts.coldData().targetedNames.known && targetedNames.known) {
+                facts.mutableCold().targetedNames = targetedNames;
             }
             // Forge's `sameName` compares with the base word the script writes, not with the source:
             // `Remembered.sameName` was rewritten to `Card.sameName`, which reads this reference.
             if (valid.contains(QLatin1String("Remembered.sameName"))) {
-                facts.sourceNameRef = effectsupport::nameRefOf(
+                facts.mutableBoardContext().sourceNameRef = effectsupport::nameRefOf(
                     *ctx.library, ctx.remembered ? ctx.remembered->cards : QList<Server_Card *>(),
                     ctx.remembered && ctx.remembered->produced);
             }
