@@ -2786,6 +2786,10 @@ bool GameStateDelta::reconcile(Server_Game *game,
                 if (place == this->places.constEnd()) {
                     return true;
                 }
+                if (const auto restoredZone = remaining.zones.constFind(place.value());
+                    restoredZone != remaining.zones.constEnd()) {
+                    return restoredZone.value().cards.contains(const_cast<Server_Card *>(current));
+                }
                 const Server_AbstractPlayer *owner = game->getPlayers().value(place.value().first, nullptr);
                 const Server_CardZone *zone = owner ? owner->getZones().value(place.value().second, nullptr) : nullptr;
                 return zone && current->getZone() == zone;
