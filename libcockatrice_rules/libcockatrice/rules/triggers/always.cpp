@@ -5,7 +5,6 @@
 // actions. The gate is required, and it is not an intervening "if": it is not judged again as the ability resolves.
 // LifeTotal$ / LifeAmount$ and ResolvingCheck$ are not read, so those triggers stay manual.
 
-#include "../refusal_reason.h"
 #include "../trigger_mode.h"
 #include "event_params.h"
 
@@ -21,7 +20,6 @@ void parseAlways(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::State;
     spec.noResolvingCheck = true;
-    eventparams::checkParams(trigger, spec, QStringLiteral("Always"), {"Execute", "TriggerZones", "OptionalDecider"});
     // `CheckDefinedPlayer$ Player.IsRemembered+counters_EQ0_Contract`: a remembered player's counters. Only an
     // Effect keeps such a set, so script_support refuses the form on every other line. Forge's default count of
     // matching players (GE1) is the one read; `DefinedPlayerCompare$` keeps its own reason.
@@ -30,12 +28,16 @@ void parseAlways(const ScriptAbility &trigger, TriggerSpec &spec)
     const QRegularExpressionMatch counted =
         counters.match(trigger.param(QStringLiteral("CheckDefinedPlayer")).trimmed());
     ConditionCompare compare;
-    if (counted.hasMatch() && ConditionCompare::parse(counted.captured(1), compare) && compare.operandSVar.isEmpty()) {
+    const bool rememberedCounters =
+        counted.hasMatch() && ConditionCompare::parse(counted.captured(1), compare) && compare.operandSVar.isEmpty();
+    QSet<QString> known = {"Execute", "TriggerZones", "OptionalDecider"};
+    if (rememberedCounters) {
+        known.insert(QStringLiteral("CheckDefinedPlayer"));
         spec.designation = TriggerSpec::DesignationCondition::RememberedPlayerCounters;
         spec.designationCompare = compare;
         spec.designationType = counted.captured(2);
-        settle(spec.unsupported, RefusalReason::fromLegacy(QStringLiteral("trigger-param:Always.CheckDefinedPlayer")));
     }
+    eventparams::checkParams(trigger, spec, QStringLiteral("Always"), known);
     // Without a condition the server could never tell when the state holds.
     if (spec.designation == TriggerSpec::DesignationCondition::None && !trigger.has(QStringLiteral("IsPresent")) &&
         !trigger.has(QStringLiteral("CheckSVar"))) {

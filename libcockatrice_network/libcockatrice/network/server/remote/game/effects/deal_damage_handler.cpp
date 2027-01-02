@@ -21,7 +21,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
-#include <libcockatrice/rules/link_specs/deal_damage_link_spec.h>
+#include <libcockatrice/rules/effects/deal_damage_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 
 namespace resolvearms
@@ -53,16 +53,15 @@ QString planDamageSource(PlanArmContext &arm,
                          const rules::ScriptAbility &link,
                          DamageSourcePlan &plan)
 {
-    const rules::DealDamageLinkSpec linkSpec{link};
+    const auto linkSpec = rules::DealDamageSpec::cached(link);
     // Who deals this link's damage. The plan starts as the ability's own source; a named source
     // replaces it. Anything that can't be read is a refusal (returned); a source that is gone sets plan.skipLink.
     plan.source = in.defaultSource;
     plan.controllerId = in.defaultController;
-    const bool relativeSources = linkSpec.relativeTarget().trimmed() == QLatin1String("True");
+    const bool relativeSources = linkSpec->relativeTarget;
     // ThisTargetedCard is Forge's word for the link's own Targeted card.
-    if (const QString from = linkSpec.damageSource().trimmed() == QLatin1String("ThisTargetedCard")
-                                 ? QStringLiteral("Targeted")
-                                 : linkSpec.damageSource().trimmed();
+    if (const QString from = linkSpec->damageSource == QLatin1String("ThisTargetedCard") ? QStringLiteral("Targeted")
+                                                                                         : linkSpec->damageSource;
         from == QLatin1String("TriggeredCardLKICopy") && arm.card->isOfferedTrigger() &&
         arm.card->getOfferedEvent().departedCard) {
         // The creature that died (a Dies trigger) deals the damage as the object it last was. It sits
@@ -147,7 +146,7 @@ QString planDamageSource(PlanArmContext &arm,
         // An earlier handler step changes the source after this plan reads its power, so a computed amount
         // would come out short. A plain number is unaffected.
         bool literal = false;
-        linkSpec.numDmg().trimmed().toInt(&literal);
+        linkSpec->numDmg.toInt(&literal);
         if (!literal && std::any_of(arm.steps.cbegin(), arm.steps.cend(),
                                     [](const Step &earlier) { return earlier.op == stepkind::Handler; })) {
             return QStringLiteral("an earlier step changes the damage source before this damage is "
@@ -181,7 +180,7 @@ QString planDamageSource(PlanArmContext &arm,
         // plan reads its power, so a computed amount would come out short. A plain number is unaffected.
         if (spec.kind == rules::DefinedSpec::ChosenCard || spec.kind == rules::DefinedSpec::Imprinted) {
             bool literal = false;
-            linkSpec.numDmg().trimmed().toInt(&literal);
+            linkSpec->numDmg.toInt(&literal);
             const bool laterChange = std::any_of(arm.steps.cbegin(), arm.steps.cend(),
                                                  [](const Step &earlier) { return earlier.op == stepkind::Handler; });
             if (!literal && laterChange) {
@@ -203,13 +202,13 @@ QString planDamageSource(PlanArmContext &arm,
 
 QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
 {
-    const rules::DealDamageLinkSpec linkSpec{link};
-    const QString who = linkSpec.replaceDyingDefined().trimmed();
+    const auto linkSpec = rules::DealDamageSpec::cached(link);
+    const QString &who = linkSpec->replaceDyingDefined;
     if (who.isEmpty()) {
         return {};
     }
     // ReplaceDyingCondition$ Kicked: the exile rider only applies when the spell was kicked (Scorching Lava).
-    if (linkSpec.replaceDyingCondition().trimmed() == QLatin1String("Kicked")) {
+    if (linkSpec->replaceDyingCondition == QLatin1String("Kicked")) {
         const auto *spell = arm.handlerContext.spell;
         if (!spell || spell->getTimesKicked() < 0) {
             return QStringLiteral("ReplaceDyingCondition$ Kicked: whether the spell was kicked is unknown; resolve it "
@@ -284,8 +283,8 @@ void rememberDamaged(PlanArmContext &arm,
                      const QList<Server_Card *> &damaged,
                      const QList<Server_Player *> &damagedPlayers)
 {
-    const rules::DealDamageLinkSpec linkSpec{link};
-    if (linkSpec.rememberDamaged().trimmed() != QLatin1String("True")) {
+    const auto linkSpec = rules::DealDamageSpec::cached(link);
+    if (!linkSpec->rememberDamaged) {
         return;
     }
     arm.remembered.produced = true;
@@ -347,7 +346,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
                                          const DealDamageDeps &deps,
                                          bool &skipLink)
 {
-    const rules::DealDamageLinkSpec linkSpec{link};
+    const auto linkSpec = rules::DealDamageSpec::cached(link);
     auto &damage = deps.damage;
     auto &handlerContext = deps.handlerContext;
     Server_Game *const game = deps.game;
@@ -410,7 +409,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
 
     // `NoPrevention$ True` (the damage can't be prevented): shields and prevention lines do
     // not reduce this link's damage (CR 615.12).
-    damageUnpreventable = planPreventionStopped || linkSpec.noPrevention().trimmed() == QLatin1String("True");
+    damageUnpreventable = planPreventionStopped || linkSpec->noPrevention;
     damage.clearLifelink();
     // The permanent that set an Entered trigger off deals the damage instead of the ability's
     // source. It is read live, so it must still be on a battlefield (a source that left would need last-known
@@ -451,7 +450,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
     const rules::CardFacts *namedLastKnown = sourcePlan.namedLastKnown;
     const bool namedSourceMine = sourcePlan.namedSourceMine;
     // Many sources, each named below as it deals its damage.
-    const bool relativeSources = linkSpec.relativeTarget().trimmed() == QLatin1String("True");
+    const bool relativeSources = linkSpec->relativeTarget;
     const QString sourceRefusal = damageRefusal(namedSource, namedSourceMine, api, namedLastKnown);
     if (!sourceRefusal.isEmpty()) {
         return sourceRefusal;
@@ -459,13 +458,13 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
     damagedByLink.clear();
     damagedPlayersByLink.clear();
     damageDealtByLink = 0;
-    rememberAmountLink = linkSpec.rememberAmount().trimmed() == QLatin1String("True");
+    rememberAmountLink = linkSpec->rememberAmount;
     // This link's own excess settings (each link starts clean).
-    excessSVar = linkSpec.excessSVar().trimmed();
-    excessSVarCondition = linkSpec.excessSVarCondition().trimmed();
-    excessDamageTo = linkSpec.excessDamage().trimmed();
-    excessDamageCondition = linkSpec.excessDamageCondition().trimmed();
-    rememberRedirectedExcess = linkSpec.rememberRedirectedExcess().trimmed() == QLatin1String("True");
+    excessSVar = linkSpec->excessSVar;
+    excessSVarCondition = linkSpec->excessSVarCondition;
+    excessDamageTo = linkSpec->excessDamage;
+    excessDamageCondition = linkSpec->excessDamageCondition;
+    rememberRedirectedExcess = linkSpec->rememberRedirectedExcess;
     excessStored = 0;
     excessRedirected = 0;
     dealExcessToPlayer = nullptr;
@@ -475,7 +474,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
     // pass's own included) added to the turn history.
     EffectPlanContext damageAmountContext = handlerContext;
     int drawnThisPass = 0;
-    if (linkSpec.numDmg().trimmed() == QLatin1String("TargetedPlayer$CardsDrawn")) {
+    if (linkSpec->numDmgIsTargetedPlayerCardsDrawn) {
         const auto here = repeatPass.constFind(linkIndex);
         if (here != repeatPass.constEnd()) {
             Server_Player *drawer = deps.repeatPassPlayers.value(here->first).value(here->second, nullptr);
@@ -518,7 +517,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
     dealExcessToPlayer = [&](Server_Player *victim, int hurtAmount) { return damagePlayers({victim}, hurtAmount); };
     QString reason;
     if (relativeSources) {
-        const QString valid = linkSpec.damageSource().trimmed().mid(6); // "Valid <sel>"
+        const QString valid = linkSpec->damageSource.mid(6); // "Valid <sel>"
         const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
         // Every source is picked before any damage is planned.
         QList<std::pair<Server_Card *, Server_Player *>> sources;
@@ -575,8 +574,8 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
             }
             onlyPlayer = allTargets.first().player;
         }
-        if (linkSpec.hasValidCards()) {
-            const QString valid = linkSpec.validCards();
+        if (linkSpec->hasValidCards) {
+            const QString &valid = linkSpec->validCardsRaw;
             // SELX: the selector's X, Y or named-value stat test is bound from this resolve's SVars.
             rules::ValidSelector selector = rules::ValidSelector::parseWithSVars(valid, handlerContext.svars, true);
             if (!selector.isSupported()) {
@@ -631,10 +630,10 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
                 }
             }
         }
-        if (linkSpec.hasValidPlayers()) {
-            reason = damagePlayers(definedPlayers(linkSpec.validPlayers().trimmed()), amount);
+        if (linkSpec->hasValidPlayers) {
+            reason = damagePlayers(definedPlayers(linkSpec->validPlayers), amount);
         }
-    } else if (targeted && linkSpec.hasDividedAsYouChoose()) {
+    } else if (targeted && linkSpec->hasDividedAsYouChoose) {
         // Divided damage: the caster splits the total among the targets (at least 1 each) through a DIVIDE
         // prompt. One target takes it all without asking. Answers are replayed like any other prompt.
         const auto read = effectsupport::readCount(link, QStringLiteral("DividedAsYouChoose"), handlerContext);
@@ -675,7 +674,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
         // cards one by one, then the players together.
         QList<Server_Player *> hurtPlayers;
         // The total is shared by the targets still legal now, rounded down.
-        if (linkSpec.hasDivideEvenly()) {
+        if (linkSpec->hasDivideEvenly) {
             const auto hit = std::count_if(allTargets.cbegin(), allTargets.cend(),
                                            [](const Target &each) { return each.card || each.player; });
             amount = hit > 0 ? amount / static_cast<int>(hit) : 0;
@@ -690,7 +689,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
                 hurtPlayers.append(each.player);
             }
         }
-        if (!hurtPlayers.isEmpty() && (amount > 0 || !linkSpec.hasDivideEvenly())) {
+        if (!hurtPlayers.isEmpty() && (amount > 0 || !linkSpec->hasDivideEvenly)) {
             reason = damagePlayers(hurtPlayers, amount);
         }
     } else if (rules::DefinedSpec::isAttackedDefenderForm(defined)) {
@@ -731,7 +730,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
             if (!definedReason.isEmpty()) {
                 return definedReason;
             }
-            if (linkSpec.hasDividerOnResolution()) {
+            if (linkSpec->hasDividerOnResolution) {
                 // The decider (the parent target's controller) may decline, then
                 // divides the amount among the cards as this resolves (any number of them, none included).
                 // Support admits only ParentTargetedController for both, so the controller is read here.
@@ -808,7 +807,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
         return dying;
     }
     resolvearms::rememberDamaged(arm, link, damagedByLink, damagedPlayersByLink);
-    if (linkSpec.rememberAmount().trimmed() == QLatin1String("True")) {
+    if (linkSpec->rememberAmount) {
         // RememberAmount$ True: the damage this link really dealt is the remembered number
         // (`Count$RememberedNumber`), a known 0 when prevention left nothing.
         remembered.produced = true;

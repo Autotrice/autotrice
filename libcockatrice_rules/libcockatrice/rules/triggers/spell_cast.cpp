@@ -3,7 +3,6 @@
 // Mode$ SpellCast: a card put on a stack from a hand or command zone (parsed by trigger_spellcast.h).
 
 #include "../gap_report.h"
-#include "../refusal_reason.h"
 #include "../trigger_mode.h"
 #include "../trigger_spellcast.h"
 #include "event_params.h"
@@ -187,26 +186,6 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
     return true;
 }
 
-/// parseSpellCast, then the caster words built from `+` properties that it leaves as unsupported: `.!Active`
-/// (the caster is not the turn player) and `Player.Opponent+Active` (an opponent casting during their own turn).
-void parseSpellCastActive(const ScriptAbility &trigger, TriggerSpec &spec)
-{
-    parseSpellCast(trigger, spec);
-    const QString who = trigger.param(QStringLiteral("ValidActivatingPlayer")).trimmed();
-    const bool any = who == QLatin1String("Player.!Active");
-    const bool opponent = who == QLatin1String("Opponent.!Active") || who == QLatin1String("Player.Opponent+!Active");
-    const bool opponentActive =
-        who == QLatin1String("Player.Opponent+Active") || who == QLatin1String("Opponent+Active");
-    if (!any && !opponent && !opponentActive) {
-        return;
-    }
-    settle(spec.unsupported,
-           RefusalReason::fromLegacy(QStringLiteral("trigger-param:SpellCast.ValidActivatingPlayer")));
-    spec.activator = opponent || opponentActive ? TriggerSpec::PlayerFilter::Opponent : TriggerSpec::PlayerFilter::Any;
-    spec.activatorNotActive = any || opponent;
-    spec.activatorActive = opponentActive;
-}
-
 } // namespace
 
 void registerSpellCastTrigger(TriggerModeRegistry &registry)
@@ -214,7 +193,7 @@ void registerSpellCastTrigger(TriggerModeRegistry &registry)
     TriggerMode mode;
     mode.name = QStringLiteral("SpellCast");
     mode.apis = {QStringLiteral("SpellCast"), QStringLiteral("SpellCastOrCopy")};
-    mode.parse = parseSpellCastActive;
+    mode.parse = parseSpellCast;
     mode.checksChain = true;
 
     TriggerEventRule cast;

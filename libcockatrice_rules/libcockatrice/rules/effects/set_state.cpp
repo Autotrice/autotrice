@@ -9,7 +9,6 @@
 
 #include "../check_context.h"
 #include "../effect_registry.h"
-#include "../refusal_reason.h"
 #include "../set_state_spec.h"
 #include "../target_spec.h"
 
@@ -26,16 +25,15 @@ QStringList checkSetState(const ScriptAbility &ability, const QMap<QString, QStr
         face.svars = *svars;
     }
     SetStateSpec spec;
-    if (!SetStateSpec::parseAbility(svars ? &face : nullptr, ability, spec)) {
+    // ConditionCheckSVar$ is the resolver's generic gate (script_support judges its expression and its timing).
+    if (!SetStateSpec::parseAbility(svars ? &face : nullptr, ability, spec, false)) {
         return {QStringLiteral("unparsed")};
     }
-    // ConditionCheckSVar$ is the resolver's generic gate (script_support judges its expression and its timing).
     QStringList reasons = spec.reasons;
     // An activation condition whose SVar can't be looked at is not known to be measurable.
     if (!svars && ability.has(QStringLiteral("CheckSVar"))) {
         reasons.append(QStringLiteral("param:SetState.CheckSVar"));
     }
-    settle(reasons, RefusalReason::fromLegacy(QStringLiteral("condition:CheckSVar")));
     const bool meldApi = ability.api == QLatin1String("Meld");
     const bool knownMode = meldApi
                                ? spec.mode == SetStateSpec::Meld

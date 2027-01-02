@@ -6,8 +6,7 @@ test comes from CTest, so a new test file is picked up as soon as CMake knows it
 
   libs    print the ninja targets of one part of the objects that several shards need
   shard   print the ninja targets of one shard
-  test    build the test programs of one shard a batch at a time, run the CTest entries of each batch, delete the
-          batch's programs, and write a report
+  test    build the test programs of one shard, run their CTest entries, and write a report
   gate    run the sim gate, which `test` leaves out, and write a report
   verify  read the reports of every shard and fail unless together they ran every test exactly once
 
@@ -140,11 +139,10 @@ class Plan:
 
         closures = {r: graph.closure(r) for r in roots}
         users = collections.Counter(n for r in programs for n in closures[r])
-        costs, self.own_objects = {}, {}
+        costs = {}
         for program in programs:
             uses_server = any(n.endswith(SERVER_LIB) for n in closures[program])
             own = sorted(n for n in closures[program] if users[n] == 1 and graph.is_object(n))
-            self.own_objects[program] = own
             costs[program] = LINK_COST + sum(test_cost(graph, n, uses_server) for n in own)
             if os.path.basename(program) == SIM_PROGRAM:
                 costs[program] += SIM_COST
@@ -200,82 +198,42 @@ def list_tests(build_dir, *options):
     return json.loads(output.decode(errors="replace"))["tests"]
 
 
-def forget_build_dependencies(build_dir):
-    """Takes the program each test waits for out of the lists CMake wrote.
-
-    CMake gives it by test name, so the tests of one name in several programs of a directory all get the same one, and
-    CTest does not run a test whose program it takes to be missing. Each test's own command stays as it is.
-    """
-    for path in Path(build_dir).rglob("*_tests.cmake"):
-        text = path.read_bytes()
-        cut = re.sub(rb"_CMAKE_TEST_BUILD_DEPENDS \[(=*)\[.*?\]\1\]", b"", text)
-        if cut != text:
-            path.write_bytes(cut)
-
-
 def run_shard(args):
-    """Builds and tests the shard's programs, with --batch-size a batch at a time.
+    """Builds and tests the shard's programs in one go (in Server Tests, ninja finds them built already).
 
-    Without it, everything is built at once and kept (in Server Tests, ninja finds it all built already).
-
-    A sanitized test program links the instrumented libraries statically and takes hundreds of megabytes, so the
-    programs of a whole shard do not fit on the runner's disk. So a batch is built, its tests run, and its programs
-    and their own objects deleted before the next. CTest still knows the deleted programs' tests: it reads them from
-    the lists written when the programs were built, but no longer says which program a test is in, so that is noted
-    while the program is there. sim_runner stays for the sim gate.
-
-    Tests are picked by their CTest number, not their name: the same name can be in several programs, and a name would
-    also pick that test in the programs already deleted.
+    Tests are picked by their CTest number, not their name: the same name can be in several programs.
+    sim_runner's gate tests are left for the gate step.
     """
     plan = Plan(args.build_dir, args.count)
     if plan.digest != plan_file(args.build_dir).read_text():
         fail("the plan changed since the build; the split must not depend on anything the build makes")
-    build_dir = plan.graph.build_dir
     programs = registered_programs(args.build_dir)
     if programs - set(plan.names):
         fail(f"these test programs are in no shard: {sorted(programs - set(plan.names))}")
     members = plan.members[args.index]
     mine = {os.path.basename(p) for p in members if plan.graph.is_program(p)}
-    tested = [p for p in members if os.path.basename(p) in programs]
-    size = args.batch_size or len(tested) or 1
-    batches = [tested[i : i + size] for i in range(0, len(tested), size)] or [[]]
-    # The libraries nobody links and the programs without tests go with the first batch, and are kept.
-    batches[0] = [*batches[0], *(p for p in members if p not in tested)]
+    names = {os.path.basename(p) for p in members}
 
     ran, failed, skipped, codes, gate = collections.Counter(), [], 0, [], []
-    unfinished = []  # batches in which some target, test program or not, did not build
-    # Of the tests in our programs: every name, the names to run (not benchmarks), and the programs that had any.
-    owned_all, owned, seen = collections.Counter(), collections.Counter(), set()
-    for number, batch in enumerate(batches, 1):
-        names = {os.path.basename(p) for p in batch}
-        print(f"::group::Batch {number}/{len(batches)}: {len(batch)} targets", flush=True)
-        built = subprocess.run(["ninja", "-C", args.build_dir, "-k", "0", *batch]).returncode == 0
-        print("::endgroup::", flush=True)
-        if not built:
-            unfinished.append(number)
-            print(f"::error::Batch {number} did not build completely; testing what did.", flush=True)
-        if args.batch_size:
-            disk_usage(args.build_dir, f"batch {number}/{len(batches)}, built")
-            forget_build_dependencies(args.build_dir)  # only the batches delete programs
-        # CTest numbers its tests in the order it lists them. They shift when a program gets built, so are read now.
-        found = [(n, t) for n, t in enumerate(list_tests(args.build_dir), 1) if program_of(t, plan) in names]
-        owned_all.update(t["name"] for _, t in found)
-        seen.update(program_of(t, plan) for _, t in found)
-        found = [(n, t) for n, t in found if not is_bench(t)]
-        owned.update(t["name"] for _, t in found)
-        gate += [t["name"] for _, t in found if in_gate(t["name"])]
-        numbers = [n for n, t in found if not in_gate(t["name"])]
-        if numbers:
-            r, f, s, code = run_ctest(args, f"batch-{number}", numbers)
-            ran, failed, skipped = ran + r, failed + f, skipped + s
-            codes.append(code)
-        if not args.batch_size:
-            continue
-        for program in batch:
-            if os.path.basename(program) in programs and os.path.basename(program) != SIM_PROGRAM:
-                for node in [program, *plan.own_objects[program]]:
-                    (build_dir / node).unlink(missing_ok=True)
-        disk_usage(args.build_dir, f"batch {number}/{len(batches)}, deleted")
+    unfinished = []
+    print(f"::group::Build shard: {len(members)} targets", flush=True)
+    built = subprocess.run(["ninja", "-C", args.build_dir, "-k", "0", *members]).returncode == 0
+    print("::endgroup::", flush=True)
+    if not built:
+        unfinished.append(1)
+        print("::error::This shard did not build completely; testing what did.", flush=True)
+    # CTest numbers its tests in the order it lists them. They shift when a program gets built, so are read now.
+    found = [(n, t) for n, t in enumerate(list_tests(args.build_dir), 1) if program_of(t, plan) in names]
+    owned_all = collections.Counter(t["name"] for _, t in found)
+    seen = {program_of(t, plan) for _, t in found}
+    found = [(n, t) for n, t in found if not is_bench(t)]
+    owned = collections.Counter(t["name"] for _, t in found)
+    gate = [t["name"] for _, t in found if in_gate(t["name"])]
+    numbers = [n for n, t in found if not in_gate(t["name"])]
+    if numbers:
+        r, f, s, code = run_ctest(args, "shard", numbers)
+        ran, failed, skipped = ran + r, failed + f, skipped + s
+        codes.append(code)
 
     tests = list_tests(args.build_dir)
     unbuilt = {t["name"][: -len(NOT_BUILT)] for t in tests if t["name"].endswith(NOT_BUILT)}
@@ -333,12 +291,6 @@ def run_shard(args):
     if ran != expected:
         fail(f"the tests that ran differ from the tests that exist: {dict((expected - ran) + (ran - expected))}")
     sys.exit(code)
-
-
-def disk_usage(build_dir, when):
-    free = subprocess.run(["df", "-h", "--output=avail", build_dir], capture_output=True, text=True).stdout.split()
-    used = subprocess.run(["du", "-sh", build_dir], capture_output=True, text=True).stdout.split()
-    print(f"Disk, {when}: {used[0] if used else '?'} in {build_dir}, {free[-1] if free else '?'} free", flush=True)
 
 
 def run_gate(args):
@@ -492,8 +444,6 @@ def main():
             command.add_argument("--count", type=int, required=True, help="how many parts")
         if name == "libs":
             command.add_argument("--shards", type=int, required=True, help="how many test shards there are")
-        if name == "test":
-            command.add_argument("--batch-size", type=int, default=0, help="build, run and delete this many at a time")
     args = parser.parse_args()
     args.function(args)
 
