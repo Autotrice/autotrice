@@ -30,8 +30,8 @@
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/cost_payment.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/effects/play_permissions_spec.h>
 #include <libcockatrice/rules/land_play_static.h>
-#include <libcockatrice/rules/link_specs/play_permissions_link_spec.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/zone_words.h>
@@ -416,12 +416,12 @@ void addStaticPermissions(Server_Game *game,
                 // @p grantSvar names the granted line, empty for a printed one.
                 auto handleStatic = [&](const rules::CardFace &svarFace, const rules::ScriptAbility &ability, int si,
                                         const QString &grantSvar) {
+                    const auto permSpec = rules::PlayPermissionsSpec::cached(ability);
                     if (ability.api != QLatin1String("Continuous") ||
-                        (!rules::PlayPermissionsLinkSpec(ability).hasMayPlay() &&
-                         !rules::PlayPermissionsLinkSpec(ability).hasAddKeyword())) {
+                        (!permSpec->hasMayPlay && !permSpec->hasAddKeyword)) {
                         return;
                     }
-                    if (host != forPlayer && !rules::PlayPermissionsLinkSpec(ability).hasMayPlayPlayer()) {
+                    if (host != forPlayer && !permSpec->hasMayPlayPlayer) {
                         return; // another player's static is no business of this one's unless it names a player
                     }
                     // "You" is the zone holder (the card's owner); the static's "you" is its controller. They coincide
@@ -506,10 +506,9 @@ void addEffectPermissions(Server_Game *game,
     }
     PlayPermissionBook &book = game->getPlayBook();
     for (const EffectStaticSource &effect : effectStaticSources(game, library)) {
-        if (!effect.controller || !rules::PlayPermissionsLinkSpec(effect.ability).hasMayPlay() || !effect.card ||
-            !effect.face ||
-            (effect.controller->getPlayerId() != forPlayerId &&
-             !rules::PlayPermissionsLinkSpec(effect.ability).hasMayPlayPlayer())) {
+        const auto effSpec = rules::PlayPermissionsSpec::cached(effect.ability);
+        if (!effect.controller || !effSpec->hasMayPlay || !effect.card || !effect.face ||
+            (effect.controller->getPlayerId() != forPlayerId && !effSpec->hasMayPlayPlayer)) {
             continue;
         }
         rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(effect.ability);
@@ -551,8 +550,7 @@ void addEffectPermissions(Server_Game *game,
                                     .arg(effect.controller->getPlayerId())
                                     .arg(effect.card->getId())
                                     .arg(effect.timestamp)
-                                    .arg(qHash(rules::PlayPermissionsLinkSpec(effect.ability).affected() +
-                                               rules::PlayPermissionsLinkSpec(effect.ability).description()))
+                                    .arg(qHash(effSpec->affectedRaw + effSpec->descriptionRaw))
                                     .arg(spec.who == rules::PlayPermissionStatic::Who::You ? -1 : forPlayerId);
             group = book.liveLimitGroup(key, spec.limit);
             if (book.liveLimitSpent(group)) {
@@ -1113,15 +1111,14 @@ bool castFlashThroughPriceOnlyStatic(Server_Game *game,
             return false;
         }
         for (const rules::ScriptAbility &ability : face->statics) {
-            if (ability.api != QLatin1String("Continuous") || !rules::PlayPermissionsLinkSpec(ability).hasMayPlay() ||
-                !rules::PlayPermissionsLinkSpec(ability).hasMayPlayWithFlash()) {
+            const auto abSpec = rules::PlayPermissionsSpec::cached(ability);
+            if (ability.api != QLatin1String("Continuous") || !abSpec->hasMayPlay || !abSpec->hasMayPlayWithFlash) {
                 continue;
             }
             rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
             if (!spec.present || !spec.reasons.isEmpty() || !spec.costOnly || !spec.withFlash ||
                 // A line on the spell itself with no EffectZone$ is read from wherever the card is cast from.
-                (!(source == spell && !rules::PlayPermissionsLinkSpec(ability).hasEffectZone()) &&
-                 !hostZoneMatches(spec.effectZone, hostZoneName)) ||
+                (!(source == spell && !abSpec->hasEffectZone) && !hostZoneMatches(spec.effectZone, hostZoneName)) ||
                 permittedPlayerOf(game, spec, host, owner, casterId) != casterId) {
                 continue;
             }
@@ -1617,8 +1614,8 @@ CastPrice castPriceThroughStatic(Server_Game *game,
     // (a permanent of another player with `MayPlayPlayer$`, or an Effect's static).
     auto judge = [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *host,
                      const Server_Card *source, const QString &hostZoneName, bool fromEffect = false) {
-        if (ability.api != QLatin1String("Continuous") || (!rules::PlayPermissionsLinkSpec(ability).hasMayPlay() &&
-                                                           !rules::PlayPermissionsLinkSpec(ability).hasAddKeyword())) {
+        const auto abSpec = rules::PlayPermissionsSpec::cached(ability);
+        if (ability.api != QLatin1String("Continuous") || (!abSpec->hasMayPlay && !abSpec->hasAddKeyword)) {
             return;
         }
         rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
@@ -1818,7 +1815,7 @@ QList<CastOption> castPermissionOptions(Server_Game *game,
                 for (int si = 0; si < face->statics.size(); ++si) {
                     const rules::ScriptAbility &ability = face->statics.at(si);
                     if (ability.api != QLatin1String("Continuous") ||
-                        !rules::PlayPermissionsLinkSpec(ability).hasMayPlay()) {
+                        !rules::PlayPermissionsSpec::cached(ability)->hasMayPlay) {
                         continue;
                     }
                     const rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
@@ -1872,7 +1869,7 @@ QList<CastOption> castPermissionOptions(Server_Game *game,
     // An Effect's own MayPlay static (the cards it exiled, a whole zone this turn).
     for (const EffectStaticSource &effect : effectStaticSources(game, library)) {
         if (!effect.controller || !effect.card || !effect.face ||
-            !rules::PlayPermissionsLinkSpec(effect.ability).hasMayPlay()) {
+            !rules::PlayPermissionsSpec::cached(effect.ability)->hasMayPlay) {
             continue;
         }
         const rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(effect.ability);
