@@ -109,15 +109,17 @@ bool damageKeywordsInDoubt(const rules::CardScriptLibrary &library,
         return true;
     }
     bool unknown = false;
+    bool unscopedUnknown = false;
     QStringList uncertain;
-    (void)combatKeywordsOf(library, liveSource, &unknown, &uncertain);
+    (void)combatKeywordsOf(library, liveSource, &unknown, &uncertain, &unscopedUnknown);
     if (!unknown) {
         return false;
     }
+    if (unscopedUnknown) {
+        return true;
+    }
     const effectsupport::KeywordDamage doubtful = effectsupport::keywordDamageOf(uncertain);
-    // Keep uncertain.isEmpty() conservative: combatKeywordsOf sets unknown with an empty uncertain list for
-    // AbilityLossKind::Unknown or an unreadable grant/removal that names no keyword, any of which could affect
-    // damage keywords.
+    // Keep uncertain.isEmpty() conservative in case a keyword-scoped removal or cant-have check left it empty.
     return uncertain.isEmpty() || doubtful.lifelink || doubtful.deathtouch || doubtful.minusCounters;
 }
 
@@ -174,11 +176,16 @@ QString prepareDamageHits(Server_Game *game,
                     }
                     keywords = facts.keywords;
                 } else {
+                    const Server_CardZone *zone = hit.source->getZone();
+                    if (!zone || zone->getName() != ZoneNames::TABLE) {
+                        return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
+                            .arg(nameOf(hit.source));
+                    }
                     // A token without a script (or a card the facts cannot read) has no printed keywords; combat
-                    // keywords still read its state and report unknown only when a keyword line can't be evaluated.
+                    // keywords still read its state and only refuse when a damage-changing keyword is in doubt.
                     bool unknown = false;
                     keywords = combatKeywordsOf(library, hit.source, &unknown);
-                    if (unknown) {
+                    if (damageKeywordsInDoubt(library, hit.source, true, unknown)) {
                         return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
                             .arg(nameOf(hit.source));
                     }

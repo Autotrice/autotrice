@@ -641,11 +641,15 @@ QString sourceKeywordDamage(Server_Game *game,
         }
         keywords = facts.keywords;
     } else {
+        const Server_CardZone *zone = source->getZone();
+        if (!zone || zone->getName() != ZoneNames::TABLE) {
+            return QStringLiteral("can't tell what %1 does when it deals damage; deal it by hand").arg(nameOf(source));
+        }
         // A token without a script (or a card the facts cannot read) has no printed keywords; combat keywords still
-        // read its state and report unknown only when a keyword line can't be evaluated, as prepareDamageHits does.
+        // read its state and only refuse when a damage-changing keyword is in doubt, as prepareDamageHits does.
         bool unknown = false;
         keywords = combatKeywordsOf(*library, source, &unknown);
-        if (unknown) {
+        if (damageplanner::damageKeywordsInDoubt(*library, source, true, unknown)) {
             return QStringLiteral("can't tell what %1 does when it deals damage; deal it by hand").arg(nameOf(source));
         }
     }
