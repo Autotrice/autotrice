@@ -46,6 +46,7 @@ const QString kSolved = QStringLiteral("Solved");
 const QString kPlotted = QStringLiteral("Plotted");
 const QString kSaddled = QStringLiteral("Saddled");
 const QString kHarnessed = QStringLiteral("Harnessed");
+const QString kSaddledBeforeKey = QStringLiteral("saddledBefore");
 const QString kSaddledNowKey = QStringLiteral("saddledNow");
 const QString kZoneKey = QStringLiteral("zone");
 const QString kCastKey = QStringLiteral("castPrepared"); ///< The step undoes a cast of the prepare spell
@@ -263,6 +264,7 @@ public:
             return; // already saddled this turn: nothing to change or undo
         }
         ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
+        undoStep.data.insert(kSaddledBeforeKey, card->getSaddledEpoch());
         undoStep.data.insert(kSaddledNowKey, epoch);
         card->setSaddledEpoch(epoch);
         undoSteps.append(undoStep);
@@ -460,6 +462,59 @@ public:
             return QStringLiteral("%1 is no longer as the resolve left its suspected state").arg(nameOf(permanent));
         }
         return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (step.data.value(kCastKey).toBool()) {
+            // One unit. The payment goes first (it needs the spell on the stack), then the copy, then the
+            // designation comes back.
+            Server_CardZone *stack = p ? p->getZones().value(ZoneNames::STACK) : nullptr;
+            Server_CardZone *grave = p ? p->getZones().value(ZoneNames::GRAVE) : nullptr;
+            const int copyId = step.data.value(kCopyKey).toInt();
+            if (p && step.data.value(kPaidKey).toBool()) {
+                p->undoLastPaymentFor(copyId, ges);
+            }
+            if (Server_Card *copy = stack ? stack->getCard(copyId) : nullptr) {
+                effectsupport::moveCards(ges, p, stack, {copy}, grave, 0);
+            }
+            if (Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr) {
+                permanent->setPrepared(true);
+            }
+            return;
+        }
+        const QString attribute = step.data.value(kAttrKey).toString();
+        if (attribute == kCommander) {
+            if (Server_Card *card = commanderOf(p, step.cardId)) {
+                p->unregisterCommander(card, &ges);
+            }
+            return;
+        }
+        if (isFlagAttribute(attribute)) {
+            Server_Card *card = cardOf(p, step.cardId, attribute == kPlotted);
+            if (card && (!card->getZone() || card->getZone()->getName() == step.data.value(kZoneKey).toString())) {
+                setFlag(card, attribute, step.data.value(kBeforeKey).toBool());
+                if (attribute == kPlotted && !step.data.value(kBeforeKey).toBool()) {
+                    card->setPlottedEpoch(-1);
+                }
+            }
+            return;
+        }
+        if (step.data.contains(kSaddledNowKey)) {
+            if (Server_Card *mount = table ? table->getCard(step.cardId) : nullptr) {
+                mount->setSaddledEpoch(step.data.value(kSaddledBeforeKey).toInt());
+            }
+            return;
+        }
+        if (Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr) {
+            if (attribute == kPrepared) {
+                permanent->setPrepared(step.data.value(kBeforeKey).toBool());
+                return;
+            }
+            permanent->setSuspected(step.data.value(kBeforeKey).toBool());
+        }
     }
 };
 

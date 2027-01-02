@@ -266,6 +266,16 @@ public:
         }
         return {};
     }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        const QVariantList cards = step.data.value(QStringLiteral("cards")).toList();
+        const bool tapped = step.data.value(QStringLiteral("tapped")).toBool();
+        for (int i = 0; i + 1 < cards.size(); i += 2) {
+            Server_Player *p = findLivePlayer(game, cards[i].toInt());
+            mutators::setCardTapped(p, ges, cards[i + 1].toInt(), !tapped, false);
+        }
+    }
 };
 
 } // namespace
