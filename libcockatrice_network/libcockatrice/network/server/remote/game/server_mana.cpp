@@ -1928,7 +1928,7 @@ NonManaCost nonManaCostOf(const rules::CardFace &face, const rules::ManaAbility 
     if (!ok || index < 0 || index >= face.abilities.size()) {
         return out;
     }
-    const rules::Cost cost = rules::Cost::parse(rules::ManaLinkSpec(face.abilities[index]).cost());
+    const rules::Cost cost = rules::cachedAbilityCost(face, face.abilities[index]);
     for (const rules::CostPart &part : cost.parts) {
         if (part.kind == QLatin1String("AddCounter") || part.kind == QLatin1String("SubCounter")) {
             // Only a LOYALTY part is a loyalty ability; a charge/storage counter cost is not (loyaltyDelta is null).
@@ -4739,13 +4739,7 @@ QList<rules::AutoTapPermanent> ManaTapper::autoTapSources(const rules::SpendPurp
         perm.isCreature = sourceFacts.typesKnown && sourceFacts.types.contains(QStringLiteral("Creature"));
         perm.isBasic = sourceFacts.typesKnown && sourceFacts.types.contains(QStringLiteral("Basic"));
         perm.isSnow = sourceFacts.typesKnown && sourceFacts.types.contains(QStringLiteral("Snow"));
-        for (const rules::ScriptAbility &ab : face.abilities) {
-            if (ab.kind == QLatin1String("AB") && ab.api != QLatin1String("Mana") &&
-                ab.api != QLatin1String("ManaReflected") && rules::Cost::parse(rules::ManaLinkSpec(ab).cost()).tap) {
-                perm.hasNonManaTapAbility = true;
-                break;
-            }
-        }
+        perm.hasNonManaTapAbility = rules::cachedHasNonManaTapAbility(face);
 
         for (int i = 0; i < abilities.size(); ++i) {
             const rules::ManaAbility &ability = abilities[i];
@@ -4829,8 +4823,7 @@ QList<rules::AutoTapPermanent> ManaTapper::autoTapSources(const rules::SpendPurp
             if (!ability.addsKeywords.isEmpty()) {
                 if (purpose && purpose->kind == rules::SpendPurpose::Spell &&
                     (ability.addsKeywordsValidText.isEmpty() ||
-                     rules::ValidSelector::parse(ability.addsKeywordsValidText).matches(purpose->facts) ==
-                         rules::Match::Yes)) {
+                     ability.addsKeywordsSelector.matches(purpose->facts) == rules::Match::Yes)) {
                     grantsUseful = true;
                 } else {
                     grantsUnused = true;
@@ -8991,9 +8984,8 @@ std::optional<CostPayResult> CostPayer::totalCost(PayWork &work) const
                             break;
                         }
                     }
-                    const int phase = game->turn().getActivePhase(); // the two main phases are 3 and 9
-                    if (game->turn().getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) ||
-                        otherOnStack) {
+                    if (game->turn().getActivePlayer() != player->getPlayerId() ||
+                        !TurnService::isMainPhase(game->turn().getActivePhase()) || otherOnStack) {
                         return refusedPayment(
                             result,
                             QStringLiteral("a plotted card is cast only in your main phase with an empty stack"));

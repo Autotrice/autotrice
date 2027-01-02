@@ -55,6 +55,7 @@ struct ManaAbility
     /// is true without `AddsKeywordsUntil$ UntilEOT` ("gains haste", not "until end of turn"): the keyword stays.
     QStringList addsKeywords;
     QString addsKeywordsValidText;
+    ValidSelector addsKeywordsSelector;
     bool addsKeywordsPermanent = false;
     /// MANA-SPENT-TRIGGER: `TriggersWhenSpent$` as written (an SVar of the card holding a `Mode$ SpellCast` line armed
     /// on this ability's mana); empty for ordinary mana. Set only when the line is runnable (spentTriggerRunnable).

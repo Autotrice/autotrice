@@ -292,6 +292,27 @@ TEST(SameFaceContentTest, SparseStaticCachesRebuildOnInPlaceEdit)
     EXPECT_EQ(cachedCantDrawStatic(face, face.statics[5]).who, ValidSelector::PlayerWord::You);
 }
 
+// #4647: cachedHasNonManaTapAbility and cachedAbilityCost rebuild when face.abilities is edited in place.
+TEST(SameFaceContentTest, AbilityCostCacheRebuildsOnInPlaceEdit)
+{
+    CardFace face = faceOf(QStringLiteral("A:AB$ Mana | Cost$ T PayEnergy<2> | Produced$ G\n"
+                                          "A:AB$ Draw | Cost$ 1 | NumCards$ 1\n"));
+    EXPECT_FALSE(cachedHasNonManaTapAbility(face));
+    const Cost manaCost = cachedAbilityCost(face, face.abilities[0]);
+    EXPECT_TRUE(manaCost.tap);
+    ASSERT_EQ(manaCost.parts.size(), 1);
+    EXPECT_EQ(manaCost.parts[0].kind, QStringLiteral("PayEnergy"));
+    EXPECT_EQ(manaCost.parts[0].amount, 2);
+    EXPECT_FALSE(cachedAbilityCost(face, face.abilities[1]).tap);
+
+    face.abilities[1] = ScriptAbility::parse(QStringLiteral("AB$ Draw | Cost$ T | NumCards$ 1"));
+    EXPECT_TRUE(cachedHasNonManaTapAbility(face));
+    EXPECT_TRUE(cachedAbilityCost(face, face.abilities[1]).tap);
+
+    face.abilities[0] = ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Produced$ G"));
+    EXPECT_TRUE(cachedAbilityCost(face, face.abilities[0]).parts.isEmpty());
+}
+
 // The server keeps faces it derives (a prototype, a granted ability added, a text box stripped or exchanged) in caches
 // keyed by the face's address: the maps of DerivedFaceStore. Another face can be at that address later, or the face can
 // be edited, so every user of such a map must ask sameFace (rules::sameFaceContent) on a hit. Their own field lists had

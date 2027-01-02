@@ -1,6 +1,7 @@
 /** @file board_shared_guard_test.cpp
- *  @brief #4654: by-value buildBoard() copies the whole board; callers that only read it use buildBoardShared().
- *         The count of by-value calls in server/remote/game may only go down.
+ *  @brief #4654 and #4647 source guards: by-value buildBoard() / uncached static parses only shrink,
+ *         mana-source paths route face lookups through effectiveManaFaceOf() rather than chooseFace(),
+ *         autoTapSources uses cached parsers, and Plot timing uses TurnService::isMainPhase().
  *  @ingroup Tests
  */
 
@@ -102,4 +103,129 @@ TEST(CachedStaticGuard, HotLoopUsesCachedSpecParsers)
     }
     EXPECT_TRUE(unexpected.isEmpty()) << "uncached hot-loop static parses rose; use rules::cached*():\n"
                                       << unexpected.join(QLatin1Char('\n')).toStdString();
+}
+
+namespace
+{
+/// Blanks comments and string/char literals while preserving newlines so line numbers stay accurate.
+QString stripCommentsAndLiterals(const QString &source)
+{
+    QString out = source;
+    const qsizetype n = source.size();
+    const auto blank = [&out](qsizetype from, qsizetype to) {
+        for (qsizetype k = from; k < to; ++k) {
+            if (out[k] != QLatin1Char('\n')) {
+                out[k] = QLatin1Char(' ');
+            }
+        }
+    };
+    for (qsizetype i = 0; i < n;) {
+        const QChar c = source[i];
+        if (c == QLatin1Char('/') && i + 1 < n && source[i + 1] == QLatin1Char('/')) {
+            qsizetype end = source.indexOf(QLatin1Char('\n'), i);
+            end = end < 0 ? n : end;
+            blank(i, end);
+            i = end;
+        } else if (c == QLatin1Char('/') && i + 1 < n && source[i + 1] == QLatin1Char('*')) {
+            qsizetype end = source.indexOf(QStringLiteral("*/"), i + 2);
+            end = end < 0 ? n : end + 2;
+            blank(i, end);
+            i = end;
+        } else if (c == QLatin1Char('"') || c == QLatin1Char('\'')) {
+            qsizetype k = i + 1;
+            while (k < n && source[k] != c) {
+                k += source[k] == QLatin1Char('\\') ? 2 : 1;
+            }
+            blank(i + 1, qMin(k, n));
+            i = k + 1;
+        } else {
+            ++i;
+        }
+    }
+    return out;
+}
+
+QString functionBodyFrom(const QString &text, const QString &signature)
+{
+    const qsizetype start = text.indexOf(signature);
+    if (start < 0) {
+        return {};
+    }
+    const qsizetype open = text.indexOf(QLatin1Char('{'), start);
+    if (open < 0) {
+        return {};
+    }
+    int depth = 0;
+    for (qsizetype i = open; i < text.size(); ++i) {
+        if (text[i] == QLatin1Char('{')) {
+            ++depth;
+        } else if (text[i] == QLatin1Char('}') && --depth == 0) {
+            return text.mid(open, i - open + 1);
+        }
+    }
+    return {};
+}
+} // namespace
+
+// #4647: mana-source paths in server_mana.cpp must resolve faces through effectiveManaFaceOf() (textBoxFaceOf +
+// faceDownBasicLand), never raw serverrules::chooseFace(). The only allowed chooseFace() before castOptionsFor /
+// CostPayer is the split-card diagnostic fallback inside inspectManaSourceForTap after effectiveManaFaceOf returns
+// null. Also guards autoTapSources against uncached Cost::parse / ValidSelector::parse and guards Plot/server_mana
+// against hardcoded main-phase integers.
+TEST(ManaFaceGuard, ManaSourcePathsUseEffectiveManaFaceOfAndCachedParsers)
+{
+    const QString path =
+        QStringLiteral(COCKATRICE_SOURCE_DIR) +
+        QStringLiteral("/libcockatrice_network/libcockatrice/network/server/remote/game/server_mana.cpp");
+    QFile file(path);
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly | QIODevice::Text)) << path.toStdString();
+    const QString code = stripCommentsAndLiterals(QString::fromUtf8(file.readAll()));
+
+    const QString effectiveBody = functionBodyFrom(code, QStringLiteral("effectiveManaFaceOf(Server_Game *game"));
+    ASSERT_FALSE(effectiveBody.isEmpty()) << "could not locate effectiveManaFaceOf";
+    EXPECT_TRUE(effectiveBody.contains(QStringLiteral("serverrules::textBoxFaceOf(library, card)")));
+    EXPECT_FALSE(effectiveBody.contains(QStringLiteral("chooseFace(")));
+
+    const QString inspectBody = functionBodyFrom(code, QStringLiteral("inspectManaSourceForTap(Server_Game *game"));
+    ASSERT_FALSE(inspectBody.isEmpty()) << "could not locate inspectManaSourceForTap";
+    EXPECT_TRUE(inspectBody.contains(QStringLiteral("effectiveManaFaceOf(game, library, card)")));
+    EXPECT_TRUE(
+        inspectBody.contains(QStringLiteral("card->getCopyOf().isEmpty() && card->getManualTypes().isEmpty()")));
+
+    const qsizetype castStart = code.indexOf(QStringLiteral("castOptionsFor("));
+    ASSERT_GT(castStart, 0) << "could not locate castOptionsFor boundary";
+
+    const QRegularExpression chooseCall(QStringLiteral("\\bchooseFace\\s*\\("));
+    QStringList allChooseSites;
+    QStringList manaChooseSites;
+    for (auto it = chooseCall.globalMatch(code); it.hasNext();) {
+        const auto m = it.next();
+        const qsizetype lineNo = code.left(m.capturedStart()).count(QLatin1Char('\n')) + 1;
+        const qsizetype lineStart = code.lastIndexOf(QLatin1Char('\n'), m.capturedStart()) + 1;
+        const qsizetype lineEnd = code.indexOf(QLatin1Char('\n'), m.capturedStart());
+        const QString lineText = code.mid(lineStart, (lineEnd < 0 ? code.size() : lineEnd) - lineStart).trimmed();
+        allChooseSites.append(QStringLiteral("%1: %2").arg(lineNo).arg(lineText));
+        if (m.capturedStart() < castStart) {
+            manaChooseSites.append(QStringLiteral("%1: %2").arg(lineNo).arg(lineText));
+        }
+    }
+    EXPECT_EQ(manaChooseSites.size(), 1)
+        << "mana-source paths must not call chooseFace() (only inspectManaSourceForTap's split-card fallback):\n"
+        << manaChooseSites.join(QLatin1Char('\n')).toStdString();
+    EXPECT_LE(allChooseSites.size(), 4) << "total chooseFace() calls in server_mana.cpp rose:\n"
+                                        << allChooseSites.join(QLatin1Char('\n')).toStdString();
+    EXPECT_EQ(inspectBody.count(chooseCall), 1)
+        << "expected the lone mana-section chooseFace() call to be the split-card fallback in inspectManaSourceForTap";
+    EXPECT_TRUE(inspectBody.contains(QStringLiteral("serverrules::chooseFace(library, card).script")));
+
+    const QString autoTapBody = functionBodyFrom(code, QStringLiteral("ManaTapper::autoTapSources("));
+    ASSERT_FALSE(autoTapBody.isEmpty()) << "could not locate ManaTapper::autoTapSources";
+    EXPECT_FALSE(autoTapBody.contains(QRegularExpression(QStringLiteral("\\bCost::parse\\s*\\("))))
+        << "autoTapSources must use cached ability cost / hasNonManaTapAbility helpers";
+    EXPECT_FALSE(autoTapBody.contains(QRegularExpression(QStringLiteral("\\bValidSelector::parse\\s*\\("))))
+        << "autoTapSources must use pre-parsed ManaAbility selectors";
+
+    const QRegularExpression rawMainPhase(QStringLiteral("\\bphase\\s*[!=]=\\s*[39]\\b"));
+    EXPECT_FALSE(rawMainPhase.match(code).hasMatch())
+        << "server_mana.cpp must use TurnService::isMainPhase() instead of hardcoded phase 3/9 checks";
 }
