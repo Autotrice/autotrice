@@ -1,5 +1,5 @@
 /** @file t8_carry_optional_untap_prompt_test.cpp
- *  @brief OPTIONAL-UNTAP: the server asks in the untap step.
+ *  @brief The server asks in the untap step.
  *  @ingroup Tests
  */
 

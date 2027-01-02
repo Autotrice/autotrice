@@ -1,5 +1,5 @@
 /** @file delayed_spell_cast_test.cpp
- *  @brief DELAYED-SPELL-CAST: a delayed `Mode$ SpellCast` trigger ("when you next cast an instant or sorcery
+ *  @brief A delayed `Mode$ SpellCast` trigger ("when you next cast an instant or sorcery
  *         spell this turn, copy it") registered by a resolving spell: one-shot, filters, lapse, undo, refusals.
  *         Made-up cards.
  */

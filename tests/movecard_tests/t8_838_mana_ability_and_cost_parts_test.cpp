@@ -1,5 +1,5 @@
 /** @file t8_838_mana_ability_and_cost_parts_test.cpp
- *  @brief t8-838: a trigger's Cost$ Forage (sacrifice a Food, or exile three cards from your graveyard) is read and
+ *  @brief A trigger's Cost$ Forage (sacrifice a Food, or exile three cards from your graveyard) is read and
  *         paid; payment and undo are one unit. Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -61,7 +61,7 @@ using movecard_test::ScriptedServer;
               "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"                                                             \
     }
 
-/// G9c: like COST_WATCHER, but the cost's amount is the SVar X (@p expr) and the first link gains X life.
+/// Like COST_WATCHER, but the cost's amount is the SVar X (@p expr) and the first link gains X life.
 #define COST_WATCHER_X(path, name, cost, expr)                                                                         \
     {                                                                                                                  \
         path, "Name:" name "\nManaCost:3 W\nTypes:Artifact\n"                                                          \

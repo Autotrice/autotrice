@@ -1,5 +1,5 @@
 /** @file repeat_each_history_amount_test.cpp
- *  @brief REPEAT-HISTORY: a RepeatEach over players may read the iteration player's turn history in a LoseLife
+ *  @brief A RepeatEach over players may read the iteration player's turn history in a LoseLife
  *         LifeAmount$, and a Token TokenAmount$ may count the iteration player's cards.
  *  @ingroup Tests
  */
@@ -87,7 +87,7 @@ TEST(RepeatEachHistoryAmount, ATokenSubLeavesAGraveyardCountAlone)
 
 TEST(RepeatEachHistoryAmount, ATokenSubStillWritesTheBattlefieldCount)
 {
-    // #2239: tokens for the iteration player only change that player's count, which its pass read before running.
+    // Tokens for the iteration player only change that player's count, which its pass read before running.
     const auto scoped = planFor("DB$ Token | TokenAmount$ X | TokenScript$ tombspawn | TokenOwner$ Player.IsRemembered",
                                 "Count$Valid Creature.RememberedPlayerCtrl", "Player");
     EXPECT_TRUE(scoped.isSupported()) << scoped.reasons.join(",").toStdString();

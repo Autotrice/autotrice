@@ -1,4 +1,4 @@
-// T8-487: Prevention that gains life, and two rewrites to forms we run.
+// Prevention that gains life, and two rewrites to forms we run.
 // - Chant of Vitu-Ghazi / Hallow: `PreventionEffect$ True | ReplaceWith$ <GainLife You = ReplaceCount$DamageAmount>`
 //   with no self-exile tail is a turn-long prevention that gains life on every prevented amount.
 // - Ria Ivor: the token-prevention body ends in the self-exile tail: the Effect retires after the tokens are made.

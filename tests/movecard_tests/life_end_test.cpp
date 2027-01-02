@@ -1,5 +1,5 @@
 /** @file life_end_test.cpp
- *  @brief Tests for LosesGame, WinsGame, SetLife and Poison (LIFE-END): the support check, the concede offer that never
+ *  @brief Tests for LosesGame, WinsGame, SetLife and Poison: the support check, the concede offer that never
  *         ends the game by itself, and the life and poison changes with undo. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -52,7 +52,7 @@ const char *kScripts[][2] = {
     {"win", "Name:Test Win\nManaCost:2 U\nTypes:Sorcery\nA:SP$ WinsGame | Defined$ You\n"},
     {"setlife", "Name:Test SetLife\nManaCost:2 U\nTypes:Sorcery\nA:SP$ SetLife | Defined$ You | LifeAmount$ 7\n"},
     {"poison", "Name:Test Poison\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Poison | Defined$ You | Num$ 3\n"},
-    // C1-5: "draw cards, then if your library has no cards in it, you win" (the gate is read after the draw).
+    // "draw cards, then if your library has no cards in it, you win" (the gate is read after the draw).
     {"ultall", "Name:Test UltAll\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ N | SubAbility$ Win\n"
                "SVar:Win:DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0\n"
                "SVar:X:Count$ValidLibrary Card.YouOwn\nSVar:N:Count$ValidLibrary Card.YouOwn\n"},
@@ -60,7 +60,7 @@ const char *kScripts[][2] = {
                  "SVar:Win:DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0\n"
                  "SVar:X:Count$ValidLibrary Card.YouOwn\nSVar:N:Count$ValidLibrary Card.YouOwn/Minus.1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // S5c: the can't-lose layer of a GameLoss replacement.
+    // The can't-lose layer of a GameLoss replacement.
     {"cantlose", "Name:Test CantLose\nManaCost:3\nTypes:Artifact\n"
                  "R:Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | Layer$ CantHappen | "
                  "Description$ You can't lose the game.\n"},
@@ -71,7 +71,7 @@ const char *kScripts[][2] = {
                      "R:Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | "
                      "ValidLoseReason$ LifeReachedZero | Layer$ CantHappen | "
                      "Description$ You don't lose the game for having 0 or less life.\n"},
-    // S5c: a damage floor (Worship).
+    // A damage floor (Worship).
     {"worship", "Name:Test Worship\nManaCost:2 W\nTypes:Enchantment\n"
                 "R:Event$ LifeReduced | ActiveZones$ Battlefield | ValidPlayer$ You.lifeGE1 | Result$ LT1 | "
                 "IsDamage$ True | ReplaceWith$ ReduceLoss | "
@@ -236,7 +236,7 @@ TEST_F(LifeEndTest, LosesGameOffersConcedeAndDecliningChangesNothing)
     EXPECT_TRUE(noticed);
 }
 
-// S5c: a `GameLoss | Layer$ CantHappen` line keeps its player in the game: the loss does nothing at all.
+// A `GameLoss | Layer$ CantHappen` line keeps its player in the game: the loss does nothing at all.
 TEST_F(LifeEndTest, ACantLosePermanentTakesTheLossAway)
 {
     startGame();
@@ -248,7 +248,7 @@ TEST_F(LifeEndTest, ACantLosePermanentTakesTheLossAway)
     EXPECT_FALSE(players[0]->getConceded());
 }
 
-// #3913: while it is phased out, it shields nobody: the loss asks its player as usual.
+// While it is phased out, it shields nobody: the loss asks its player as usual.
 TEST_F(LifeEndTest, APhasedOutCantLosePermanentShieldsNobody)
 {
     startGame();
@@ -320,7 +320,7 @@ TEST_F(LifeEndTest, WinsGameOffersOpponentsAConcede)
     EXPECT_TRUE(game->getGameStarted());
 }
 
-// C1-5: the resolve pauses before the gated win, reads the gate after the draw, and only then asks the concede
+// The resolve pauses before the gated win, reads the gate after the draw, and only then asks the concede
 // question.
 TEST_F(LifeEndTest, GatedWinAfterDrawingTheWholeLibraryOffersTheConcede)
 {
@@ -369,7 +369,7 @@ TEST_F(LifeEndTest, GatedWinWithACardLeftInTheLibraryDoesNothing)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
-// S5c: a LifeReduced line limits damage so the total does not drop below its floor (Worship).
+// A LifeReduced line limits damage so the total does not drop below its floor (Worship).
 TEST_F(LifeEndTest, ADamageFloorLimitsDamageAndUndoes)
 {
     startGame();

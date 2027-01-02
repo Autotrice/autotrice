@@ -83,7 +83,7 @@ const char *kScripts[][2] = {
                 "A:AB$ PutCounter | Cost$ 1 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | SorcerySpeed$ True\n"
                 "A:AB$ GainLife | Cost$ 1 | LifeAmount$ 1 | ActivationLimit$ lots\n"
                 "A:AB$ Discard | Cost$ 1 | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | SorcerySpeed$ True\n"
-                // t8-096: a limit read from a count, and one whose count is 0.
+                // A limit read from a count, and one whose count is 0.
                 "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 1 | ActivationLimit$ X\n"
                 "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 1 | ActivationLimit$ Z\n"
                 "SVar:X:Count$Valid Creature.YouCtrl\n"
@@ -92,14 +92,14 @@ const char *kScripts[][2] = {
     {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
              "S:Mode$ CantStormCast | ValidCard$ Creature | Description$ Creatures can't be cast.\n"
              "A:AB$ Draw | Cost$ 1 | NumCards$ 1\n"},
-    // Forge's own script text for the legendary creature of webatrice #120 (token script rg_a_heartwood below).
+    // Forge's own script text for the legendary creature (token script rg_a_heartwood below).
     {"elder", "Name:Test Elder\nManaCost:1 R G G\nTypes:Legendary Creature Elder Sphinx\nPT:5/4\nK:Flying\n"
               "A:AB$ Token | Cost$ 6 | TokenScript$ rg_a_heartwood | TokenOwner$ You | SubAbility$ DBPump | "
               "SpellDescription$ Create a Heartwood token. Then CARDNAME gets +X/+0 until end of turn, where X is "
               "the number of artifacts you control.\n"
               "SVar:DBPump:DB$ Pump | Defined$ Self | NumAtt$ +X\n"
               "SVar:X:Count$Valid Artifact.YouCtrl\n"},
-    // U5-S: a static's AddAbility$ gift, a printed Cycling and a GainsAbilitiesOf$ source.
+    // A static's AddAbility$ gift, a printed Cycling and a GainsAbilitiesOf$ source.
     {"giver", "Name:Test Giver\nManaCost:2\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Gain\n"
               "SVar:Gain:AB$ GainLife | Cost$ 0 | LifeAmount$ 1 | SpellDescription$ Gain a life.\n"},
@@ -406,7 +406,7 @@ TEST_F(ActivateTest, AnAbilityTokenIsMarkedAsAnAbilityNotACopyOfItsSource)
 TEST_F(ActivateTest, TokenThenCountedPumpCountsTheNewToken)
 {
     // The +X is counted over the board as the earlier link will leave it: the new Heartwood is an artifact you
-    // control, so X is 1 (webatrice #120: the ability "did nothing").
+    // control, so X is 1.
     startGame();
     Server_Card *elder = put(players[0], QStringLiteral("Test Elder"));
     ASSERT_NE(elder, nullptr);
@@ -485,7 +485,7 @@ TEST_F(ActivateTest, RefusesOnlyWhatCannotRun)
     // A face with an unsupported static keeps the whole card manual.
     Server_Card *moon = put(players[0], QStringLiteral("Test Moon"));
     GameEventStorage ges2;
-    // (an unknown Mode$ has no spec; the Continuous Moon effect is supported since LOSE-ABILITIES.)
+    // (an unknown Mode$ has no spec; the Continuous Moon effect is supported.)
     EXPECT_EQ(activate(moon, 0, ges2), Response::RespFunctionNotAllowed);
     EXPECT_NE(reasonOf(ges2, Event_GameLogNotice::RESOLVE_REFUSED).indexOf(QStringLiteral("CantStormCast")), -1);
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
@@ -938,7 +938,7 @@ TEST_F(LimitTest, SupportReadsTheTimingParamsOnAnyApi)
     EXPECT_TRUE(info.abilities(0).automated());
     EXPECT_TRUE(info.abilities(1).automated());
     EXPECT_FALSE(info.abilities(2).automated());
-    // t8-096: a limit the server can count from the board is automated.
+    // A limit the server can count from the board is automated.
     EXPECT_TRUE(info.abilities(4).automated());
     EXPECT_TRUE(info.abilities(5).automated());
 }

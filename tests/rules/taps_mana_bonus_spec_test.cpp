@@ -57,7 +57,7 @@ TEST(TapsManaBonusSpecTest, OtherChoicesAndAmountsStayUnsupported)
     }
 }
 
-// `Produced$ Chosen` adds one mana of the source's chosen colour (automated by #1739).
+// `Produced$ Chosen` adds one mana of the source's chosen colour.
 TEST(TapsManaBonusSpecTest, ChosenIsTheSourcesChosenColour)
 {
     const ManaBonus b = bonusOf(QStringLiteral("Chosen"));
@@ -66,7 +66,7 @@ TEST(TapsManaBonusSpecTest, ChosenIsTheSourcesChosenColour)
     EXPECT_TRUE(b.unsupported.isEmpty());
 }
 
-// `Amount$ N` on a picked colour adds N picks (automated by #2108).
+// `Amount$ N` on a picked colour adds N picks.
 TEST(TapsManaBonusSpecTest, AnyWithAnAmountPicksThatMany)
 {
     const ManaBonus two = bonusOf(QStringLiteral("Any"), QStringLiteral(" | Amount$ 2"));

@@ -225,7 +225,7 @@ TEST_F(GuardAskTest, UndoRestoresAsOneUnit)
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Never"), 1);
 }
 
-/// #3109: the draw before it makes the condition true, and planning counts the drawn card, so the question is asked.
+/// The draw before it makes the condition true, and planning counts the drawn card, so the question is asked.
 TEST_F(GuardAskTest, ConditionTheDrawMakesTrueStillAsks)
 {
     startGame();

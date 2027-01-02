@@ -1,5 +1,5 @@
 /** @file player_target_zone_effect_spec_test.cpp
- *  @brief M2-1: player targets on ChangeZone and Effect. Scripts are made-up cards.
+ *  @brief Player targets on ChangeZone and Effect. Scripts are made-up cards.
  *  @ingroup Tests
  */
 
@@ -39,11 +39,11 @@ const char *kAnyRemember = "ValidTgts$ Any | RememberObjects$ Targeted | StaticA
 TEST(PlayerTargetZoneEffectSpecTest, HandOrGraveyardPickOnATargetPlayerIsSupported)
 {
     EXPECT_TRUE(zoneReasons(kHandOrGrave).isEmpty());
-    // The hand-only form was already supported before this slice.
+    // The hand-only form is supported too.
     EXPECT_TRUE(zoneReasons("Origin$ Hand | Destination$ Exile | ValidTgts$ Opponent | DefinedPlayer$ Targeted | "
                             "Chooser$ You | ChangeType$ Card.nonLand | ChangeNum$ 1")
                     .isEmpty());
-    // Q2a also supports searching the target's hand, graveyard, and library into exile.
+    // Also supports searching the target's hand, graveyard, and library into exile.
     EXPECT_TRUE(zoneReasons("Origin$ Hand,Graveyard,Library | Destination$ Exile | ValidTgts$ Opponent | "
                             "DefinedPlayer$ Targeted | Chooser$ You | ChangeType$ Card.nonLand | ChangeNum$ 1")
                     .isEmpty());

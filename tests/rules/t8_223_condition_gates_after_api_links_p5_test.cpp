@@ -1,4 +1,4 @@
-// t8-223 Condition gates: after-<api> links (part 5 of 7). The reasons in scope are the gate keys whose reader is
+// Condition gates: after-<api> links (part 5 of 7). The reasons in scope are the gate keys whose reader is
 // missing behind an earlier link: `condition:Optional`, `condition:Bargain`, `condition:Evolve`,
 // `condition:Foretold` and Paliano's draft-chosen colour. Scripts are the card shapes the coverage dump listed.
 

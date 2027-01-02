@@ -1,5 +1,5 @@
-// T6-KW-COMBAT-TEXT: the second pass over the combat-text keywords, for the shapes the first pass
-// (KW-COMBAT-TEXT) still refused: a parameterised combat keyword granted by Animate's `Keywords$`, the
+// The second pass over the combat-text keywords, for the shapes the first pass
+// still refused: a parameterised combat keyword granted by Animate's `Keywords$`, the
 // prevent-damage sentence forms carried by a Continuous grant, and the `Soulshift:N` shape. Scripts are
 // made-up cards.
 
@@ -49,7 +49,7 @@ TEST(T6KwCombatText, AnimateKeywordsCarryParameterisedCombatKeywords)
 }
 
 // Bloodthirst puts its counters on as the creature enters, and the server reads that from printed keywords only, so a
-// granted one would do nothing (#3649).
+// granted one would do nothing.
 TEST(T6KwCombatText, AnimateKeywordsRefuseAGrantedBloodthirst)
 {
     const QStringList reasons =

@@ -1,4 +1,4 @@
-// t6-sel-card-state-flags (second pass): bare state/keyword properties and land-type
+// Bare state/keyword properties and land-type
 // properties in Valid$ selectors. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

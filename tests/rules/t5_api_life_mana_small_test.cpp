@@ -1,4 +1,4 @@
-// LIFE-MANA-SMALL: the long-tail Forge APIs BidLife, ChangeX, ChooseEvenOdd, DrainMana, ExchangeLifeVariant and
+// The long-tail Forge APIs BidLife, ChangeX, ChooseEvenOdd, DrainMana, ExchangeLifeVariant and
 // ExchangePower. ChangeX, DrainMana, ExchangeLifeVariant, ExchangePower and ChooseEvenOdd have handlers now;
 // BidLife has a plan-time expansion now (bid_life_expand.h). Balance has its own family now
 // (effects/balance.cpp). Scripts are made-up cards.
@@ -18,7 +18,7 @@ using rules_test::abilitySupport;
 
 TEST(LifeManaSmall, BidLifeIsSupportedExceptForAnotherBidder)
 {
-    // BID-LIFE: the bidding is expanded at plan time; OtherBidder$ names a player before any target exists.
+    // The bidding is expanded at plan time; OtherBidder$ names a player before any target exists.
     const AbilitySupport ok = abilitySupport("BidLife | StartBidding$ 0 | BidSubAbility$ DBLose",
                                              "SVar:DBLose:DB$ LoseLife | Defined$ Remembered | LifeAmount$ 1\n");
     EXPECT_TRUE(ok.supported) << ok.reasons.join(QLatin1String(", ")).toStdString();
@@ -32,7 +32,7 @@ TEST(LifeManaSmall, BidLifeIsSupportedExceptForAnotherBidder)
 
 TEST(LifeManaSmall, ChooseEvenOddIsSupportedForTheCasterOnly)
 {
-    // CHOOSE-EVEN-ODD: the caster picks odd or even for the later links of the resolve. Another player choosing
+    // The caster picks odd or even for the later links of the resolve. Another player choosing
     // stays manual.
     EXPECT_TRUE(abilitySupport("ChooseEvenOdd").supported);
     const AbilitySupport withSub = abilitySupport("ChooseEvenOdd | SubAbility$ DBNext", "SVar:DBNext:DB$ Cleanup\n");
@@ -112,7 +112,7 @@ TEST(LifeManaSmall, DrainManaReadsThePoolEmptyingForms)
     const AbilitySupport other = abilitySupport("DrainMana | Defined$ ChosenPlayer");
     EXPECT_FALSE(other.supported);
     EXPECT_TRUE(other.reasons.contains(QStringLiteral("defined:DrainMana.ChosenPlayer")));
-    // `DrainMana$ True` gives the lost mana to the caster (t8-775); any other value stays manual.
+    // `DrainMana$ True` gives the lost mana to the caster; any other value stays manual.
     EXPECT_TRUE(abilitySupport("DrainMana | Defined$ You | DrainMana$ True").supported);
     const AbilitySupport gain = abilitySupport("DrainMana | Defined$ You | DrainMana$ Maybe");
     EXPECT_FALSE(gain.supported);

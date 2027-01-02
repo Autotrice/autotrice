@@ -1,5 +1,5 @@
 /** @file t8_112_replacement_bodies_createtoken_test.cpp
- *  @brief t8-112 (Replacement bodies: CreateToken): a token-doubling replacement line held by an Effect (not a
+ *  @brief Replacement bodies, CreateToken: a token-doubling replacement line held by an Effect (not a
  *         permanent) applies to the tokens its controller creates (Kaya, Geist Hunter's -2). The Effect's line is
  *         kept by EffectStaticSpec and read by the server's token count and token plan. Made-up scripts, plus a
  *         check of the real Kaya script when FORGE_CARDSFOLDER is set.

@@ -1,5 +1,5 @@
 /** @file clone_defined_test.cpp
- *  @brief Q5a: Clone of a Defined card and Clone GainThisAbility (31 cards): Q5a: Clone of a Defined card and Clone
+ *  @brief Clone of a Defined card and Clone
  * GainThisAbility (31 cards) Uses made-up scripts only.
  *  @ingroup Tests
  */

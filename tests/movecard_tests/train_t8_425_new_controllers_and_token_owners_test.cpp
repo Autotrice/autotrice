@@ -1,5 +1,5 @@
 /** @file train_t8_425_new_controllers_and_token_owners_test.cpp
- *  @brief T8-425: new controllers and token owners. A GainControl whose NewController$ is RememberedController
+ *  @brief New controllers and token owners. A GainControl whose NewController$ is RememberedController
  *         (the controller of the card an earlier link exiled), a Token whose owner is NonTargeted (each player but
  *         the link's target) or Player.controlsCreature_EQX (the players with the fewest creatures).
  *         Uses made-up scripts only.

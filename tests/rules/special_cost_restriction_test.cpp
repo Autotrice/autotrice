@@ -1,5 +1,5 @@
 /** @file special_cost_restriction_test.cpp
- *  @brief F4-S7: restricted mana judged for cycling/unearth (abilities) and for the special actions of foretelling and
+ *  @brief Restricted mana judged for cycling/unearth (abilities) and for the special actions of foretelling and
  *         turning a card face up (CR 116.2b, 702.143a): `Static.isTurnFaceUp`, `Static.MorphUp`, `Static.Foretelling`.
  *  @ingroup Tests
  */

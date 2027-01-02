@@ -1,5 +1,5 @@
 /** @file t8_245_amount_and_count_reader_smaller_keys_part_p5_test.cpp
- *  @brief T8-245 (part 5): `CounterNum$` on a Pump link is a vestigial Forge AI hint (Arwen, Mortal Queen puts her
+ *  @brief `CounterNum$` on a Pump link is a vestigial Forge AI hint (Arwen, Mortal Queen puts her
  *         counters through a PutCounter sub-link), so the Pump reader ignores it instead of refusing the card.
  *  @ingroup Tests
  */

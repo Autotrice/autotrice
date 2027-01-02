@@ -1,5 +1,5 @@
 /** @file attach_defined_host_test.cpp
- *  @brief Attach: Defined host with targets, computed TargetMax: Attach: Defined host with targets, computed TargetMax
+ *  @brief Attach: Defined host with targets, computed TargetMax
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

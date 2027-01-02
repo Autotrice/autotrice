@@ -263,7 +263,7 @@ protected:
         return result;
     }
 
-    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    /// How many triggers @p player's offers stand for (identical ones from one event share a token).
     static int memberCount(Server_Player *player)
     {
         int members = 0;
@@ -504,7 +504,7 @@ TEST_F(CounterRemovedTest, UnreadParamsStayManualAndRealCardsParse)
         const auto script = rules::CardScript::parse(QString("Name:N\nTypes:Creature\n%1\n").arg(line));
         return rules::TriggerSpec::parse(script.faces[0].triggers[0]).unsupported;
     };
-    // #2209 reads ValidPlayer$ You from the counter actor; a player word the filter can't judge stays manual.
+    // The server reads ValidPlayer$ You from the counter actor; a player word the filter can't judge stays manual.
     EXPECT_TRUE(unsupported("T:Mode$ CounterRemoved | ValidCard$ Card.Self | CounterType$ TIME | ValidPlayer$ You | "
                             "Execute$ X")
                     .isEmpty());

@@ -1,5 +1,5 @@
 /** @file t7_025_effect_object_delayed_trigger_static_replace_test.cpp
- *  @brief T7-025: an Effect object (delayed trigger, static, replacement) that names `Remembered` reads the set its
+ *  @brief An Effect object (delayed trigger, static, replacement) that names `Remembered` reads the set its
  *         creating chain carried, even when the creating link itself does not remember. Made-up SVars.
  *  @ingroup Tests
  */

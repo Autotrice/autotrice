@@ -1,5 +1,5 @@
 /** @file train_t8_609_conditions_and_amounts_after_an_earlier_step_rest_test.cpp
- *  @brief t8-609 rest: Branch conditions (BranchConditionSVar) that read what happened earlier. Made-up scripts only.
+ *  @brief Branch conditions (BranchConditionSVar) that read what happened earlier. Made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -54,8 +54,7 @@ TEST(T8609Rest, ExploreCountOfOtherPlayersStaysManual)
               QString());
 }
 
-// Noncombat damage dealt to a card is read from the turn's damage events since #3471 (the t8_679 v2 rest test resolves
-// it). A property nothing records stays refused.
+// Noncombat damage dealt to a card is read from the turn's damage events. A property nothing records stays refused.
 TEST(T8609Rest, WasDealtNoncombatDamageBranchIsSupportedAndAnUnknownPropertyIsNot)
 {
     const auto branchOn = [](const char *property) {

@@ -1,5 +1,5 @@
 /** @file targets_none_gain_control_test.cpp
- *  @brief A1: targets:none in gain_control.cpp: A1: targets:none in gain_control.cpp
+ *  @brief Targets:none in gain_control.cpp
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

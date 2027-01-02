@@ -1,4 +1,4 @@
-// t8-658: acting player and payer parameters. Scripts are copies of card shapes; checks go through checkSupport only.
+// Acting player and payer parameters. Scripts are copies of card shapes; checks go through checkSupport only.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

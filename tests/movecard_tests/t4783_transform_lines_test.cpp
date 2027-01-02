@@ -1,5 +1,5 @@
 /** @file t4783_transform_lines_test.cpp
- *  @brief #4783: what a permanent does "as it transforms" (`R:Event$ Transform`) happens however it transforms: by an
+ *  @brief What a permanent does "as it transforms" (`R:Event$ Transform`) happens however it transforms: by an
  *         effect, as day or night comes, or turned over by hand. A line the server doesn't automate gives a notice that
  *         names the card. Made-up cards in Forge syntax, and the real script of Curse of Leeches.
  *  @ingroup Tests

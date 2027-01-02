@@ -1,4 +1,4 @@
-// t5b-kw-debuff: Debuff of keywords outside the combat-keyword set and Duration Permanent. The server applies a
+// Debuff of keywords outside the combat-keyword set and Duration Permanent. The server applies a
 // keyword loss through the effective keyword list (combatKeywordsOf / keywordsSoFar), so every keyword with a reader
 // there is removable, including the parameterised families the readers parse.
 // Scripts are made-up cards.

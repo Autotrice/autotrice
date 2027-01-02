@@ -1,4 +1,4 @@
-// T8-446: a gate on a link behind a BidLife. The bidding is asked while the chain is expanded and the marker link
+// A gate on a link behind a BidLife. The bidding is asked while the chain is expanded and the marker link
 // changes nothing itself, so a gate on the winning bidder ("if you win the bidding, counter that spell") stands
 // behind it. What the spliced BidSubAbility$ chain writes still disturbs a gate that reads it. Made-up scripts in
 // the shape of Mages' Contest and Illicit Auction.

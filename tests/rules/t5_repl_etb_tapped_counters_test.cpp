@@ -1,4 +1,4 @@
-// T5B-REPL-ETB-TAPPED-COUNTERS: ETB modifier bodies on ReplacedCard. A Moved replacement whose body is a Tap or a
+// ETB modifier bodies on ReplacedCard. A Moved replacement whose body is a Tap or a
 // PutCounter may chain a conditional tap, a permanent Animate and the once-only self-exile tail; a Tap may be gated by
 // a count expression, and a reveal may keep the card untapped when the revealed type is already controlled. Scripts
 // are made-up cards.
@@ -175,7 +175,7 @@ TEST(T5ReplEtbTappedCounters, UnreadFollowUpsStayManual)
                             {"Trig", "DB$ ImmediateTrigger | Execute$ DBSac"}});
     EXPECT_EQ(parse(trigger).kind, ReplacementSpec::Unsupported);
 
-    // An unknown amount is not read. (`CastSA>Returned$CardManaCost` is read on the card's own line since #4341:
+    // An unknown amount is not read. (`CastSA>Returned$CardManaCost` is read on the card's own line:
     // the server records the creature a web-slinging cast returned. Other cost reads are still unknown.)
     const CardFace amount =
         face({kSelfMoved}, {{"Body", "DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ P1P1 | "

@@ -1,5 +1,5 @@
 /** @file changezone_v4_test.cpp
- *  @brief CHANGEZONE-V4: `Tapped$ True` and `Shuffle$ True` on targeted ChangeZone links, with the real Helping Hand
+ *  @brief `Tapped$ True` and `Shuffle$ True` on targeted ChangeZone links, with the real Helping Hand
  * and Deglamer scripts: the tapped return, the owner's shuffle, undo of each, and the support check.
  *  @ingroup Tests
  */
@@ -53,22 +53,22 @@ using movecard_test::ScriptedServer;
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
-    // Q6b: a double-faced card, for a return that enters with its back face up.
+    // A double-faced card, for a return that enters with its back face up.
     {"egg", "Name:Test Egg\nManaCost:1 G\nTypes:Creature Egg\nPT:0/2\nAlternateMode:DoubleFaced\nOracle:x\n"
             "\nALTERNATE\n\n"
             "Name:Test Hatcher\nTypes:Creature Beast\nPT:3/3\nOracle:y\n"},
-    // Q6b: a battlefield pick remembers what it moved for the next link.
+    // A battlefield pick remembers what it moved for the next link.
     {"rememberpick", "Name:Test Remember Pick\nManaCost:1 G\nTypes:Sorcery\n"
                      "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ChangeType$ Creature.YouCtrl | "
                      "Hidden$ True | Mandatory$ True | RememberChanged$ True | SubAbility$ DBReturn\n"
                      "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
                      "Tapped$ True\n"},
-    // Q6b: the top card of the library is exiled face down and remembered for the next link.
+    // The top card of the library is exiled face down and remembered for the next link.
     {"topremember", "Name:Test Top Remember\nManaCost:B\nTypes:Sorcery\n"
                     "A:SP$ ChangeZone | Defined$ TopOfLibrary | Origin$ Library | Destination$ Exile | "
                     "ExileFaceDown$ True | RememberChanged$ True | SubAbility$ DBToHand\n"
                     "SVar:DBToHand:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand\n"},
-    // Q6b: a remembered double-faced card returns from a graveyard transformed, with a counter, under the
+    // A remembered double-faced card returns from a graveyard transformed, with a counter, under the
     // caster's control (a stolen return).
     {"transformreturn", "Name:Test Transform Return\nManaCost:B\nTypes:Sorcery\n"
                         "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Graveyard | ValidTgts$ Creature | "
@@ -76,7 +76,7 @@ const char *kScripts[][2] = {
                         "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | "
                         "Destination$ Battlefield | Transformed$ True | GainControl$ True | WithCountersType$ P1P1 | "
                         "WithCountersAmount$ 1\n"},
-    // Q6b: a remembered card returns to the hand and is forgotten, so the link after it finds nothing.
+    // A remembered card returns to the hand and is forgotten, so the link after it finds nothing.
     {"forgetreturn",
      "Name:Test Forget Return\nManaCost:B\nTypes:Sorcery\n"
      "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ChangeType$ Creature | Hidden$ True | "
@@ -85,27 +85,27 @@ const char *kScripts[][2] = {
      "ForgetChanged$ True | SubAbility$ DBReturn\n"
      "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Hand | "
      "Destination$ Battlefield\n"},
-    // Q6b: a remembered card is picked by ChooseFromDefined$ instead of by the whole exile.
+    // A remembered card is picked by ChooseFromDefined$ instead of by the whole exile.
     {"chooseremembered", "Name:Test Choose Remembered\nManaCost:B\nTypes:Sorcery\n"
                          "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ChangeType$ Creature | "
                          "Hidden$ True | Mandatory$ True | RememberChanged$ True | SubAbility$ DBChoose\n"
                          "SVar:DBChoose:DB$ ChangeZone | ChooseFromDefined$ Remembered | Origin$ Exile | "
                          "Destination$ Hand | Hidden$ True | Mandatory$ True\n"},
-    // Q6b: ChooseFromDefined$ with AtRandom$ picks one of the remembered cards at random.
+    // ChooseFromDefined$ with AtRandom$ picks one of the remembered cards at random.
     {"randomremembered",
      "Name:Test Random Remembered\nManaCost:B\nTypes:Sorcery\n"
      "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ChangeType$ Creature | "
      "Hidden$ True | Mandatory$ True | ChangeNum$ 2 | RememberChanged$ True | SubAbility$ DBRandom\n"
      "SVar:DBRandom:DB$ ChangeZone | ChooseFromDefined$ Remembered | Origin$ Exile | "
      "Destination$ Hand | Hidden$ True | AtRandom$ True\n"},
-    // Q6b: an activated ability imprints a remembered card on its source, then a link reads Defined$ Imprinted.
+    // An activated ability imprints a remembered card on its source, then a link reads Defined$ Imprinted.
     {"imprinter", "Name:Test Imprinter\nManaCost:2\nTypes:Artifact\n"
                   "A:AB$ ChangeZone | Cost$ T | Origin$ Graveyard | Destination$ Exile | ChangeType$ Creature | "
                   "Hidden$ True | Mandatory$ True | RememberChanged$ True | SubAbility$ DBImprint\n"
                   "SVar:DBImprint:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Graveyard | "
                   "Imprint$ True | SubAbility$ DBToHand\n"
                   "SVar:DBToHand:DB$ ChangeZone | Defined$ Imprinted | Origin$ Graveyard | Destination$ Hand\n"},
-    // Q6b: a creature returns from a graveyard tapped and attacking, with a counter and remembered.
+    // A creature returns from a graveyard tapped and attacking, with a counter and remembered.
     {"graveattacker", "Name:Test Grave Attacker\nManaCost:2 B\nTypes:Sorcery\n"
                       "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature.YouOwn | "
                       "Tapped$ True | Attacking$ True | WithCountersType$ P1P1 | WithCountersAmount$ 1 | "
@@ -430,7 +430,7 @@ TEST_F(ChangeZoneV4Test, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Library | "
                                                        "Defined$ Self | Shuffle$ True"))
                      .isEmpty());
-    // Q6b: remembering what a pick or the named top card moved.
+    // Remembering what a pick or the named top card moved.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | "
                                                     "ChangeType$ Creature.YouCtrl | Hidden$ True | "
                                                     "RememberChanged$ True")),
@@ -439,19 +439,19 @@ TEST_F(ChangeZoneV4Test, SupportCheck)
                                                     "Destination$ Exile | ExileFaceDown$ True | "
                                                     "RememberChanged$ True")),
               QStringList{});
-    // Q6b: a remembered card returns transformed from a graveyard, with counters.
+    // A remembered card returns transformed from a graveyard, with counters.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Battlefield | "
                   "Transformed$ True | WithCountersType$ P1P1 | WithCountersAmount$ 1")),
               QStringList{});
-    // Q6b: a graveyard return enters attacking with a counter and is remembered; the counter-bearing attacking form
+    // A graveyard return enters attacking with a counter and is remembered; the counter-bearing attacking form
     // of the card itself is read too.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature.YouOwn | "
                   "Tapped$ True | Attacking$ True | WithCountersType$ P1P1 | WithCountersAmount$ 1 | "
                   "RememberChanged$ True")),
               QStringList{});
-    // Q6b: forgetting a remembered card as it returns, and picking among a Defined$ list.
+    // Forgetting a remembered card as it returns, and picking among a Defined$ list.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | ForgetChanged$ True")),
               QStringList{});
@@ -462,7 +462,7 @@ TEST_F(ChangeZoneV4Test, SupportCheck)
                                                     "Origin$ Graveyard | Destination$ Battlefield | Hidden$ True | "
                                                     "Mandatory$ True")),
               QStringList{});
-    // The top third of the library is read since #3115.
+    // The top third of the library is read.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | ChooseFromDefined$ TopThirdOfLibrary | "
                                                     "Origin$ Library | Destination$ Hand | Hidden$ True")),
               QStringList{});
@@ -526,14 +526,14 @@ TEST_F(ChangeZoneV4Test, DeglamerShufflesTheOwnersLibraryAndUndoRestoresTheOrder
     }
     EXPECT_GE(rocks, 1);
     EXPECT_GT(testRng.calls, draws) << "the owner's library was shuffled";
-    // The Shuffle handler keeps the order it replaced (#1830), so the undo restores it and takes the artifact back out.
+    // The Shuffle handler keeps the order it replaced, so the undo restores it and takes the artifact back out.
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk) << "undo restores the order the shuffle replaced";
     EXPECT_EQ(library->getCards().size(), before) << "undo takes the artifact back out of the library";
     EXPECT_EQ(library->getCards(), order);
     EXPECT_NE(findIn(players[1], ZoneNames::TABLE, QStringLiteral("Test Rock")), nullptr);
 }
 
-// Q6b: RememberChanged / ForgetChanged / Imprint / AtRandom / Transformed / Attacking / ChooseFromDefined, the server
+// RememberChanged / ForgetChanged / Imprint / AtRandom / Transformed / Attacking / ChooseFromDefined, the server
 // side: what a link remembers feeds the next one, a random pick is kept on the spell, and a transformed return enters
 // with its back face, its counters and under the caster's control.
 

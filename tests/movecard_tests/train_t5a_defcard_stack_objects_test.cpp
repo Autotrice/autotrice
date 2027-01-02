@@ -1,5 +1,5 @@
 /** @file train_t5a_defcard_stack_objects_test.cpp
- *  @brief STACK-OBJECTS: Counter and CopySpellAbility act on the spell or ability Defined$ names
+ *  @brief Counter and CopySpellAbility act on the spell or ability Defined$ names
  *         (TriggeredSourceSA, ValidStack, Remembered, Parent), and undo takes it back.
  *  @ingroup Tests
  */

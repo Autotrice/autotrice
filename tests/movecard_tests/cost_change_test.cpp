@@ -1,5 +1,5 @@
 /** @file cost_change_test.cpp
- *  @brief COST-S1: ReduceCost / RaiseCost statics priced by the server in PayCost: counted amounts ("for each
+ *  @brief ReduceCost / RaiseCost statics priced by the server in PayCost: counted amounts ("for each
  *         ..."), activated-ability costs, and the shapes it can't read staying manual with a veto.
  *  @ingroup Tests
  */
@@ -189,7 +189,7 @@ const char *kScripts[][2] = {
     {"siege", "Name:Test Siege\nManaCost:2 U\nTypes:Enchantment\n"
               "S:Mode$ RaiseCost | ValidTarget$ You,Card.YouCtrl+inZoneBattlefield | Activator$ Opponent | "
               "Type$ Spell | Amount$ 2\n"},
-    // The same tax as one of two modes named as it enters (#4337).
+    // The same tax as one of two modes named as it enters.
     {"modesiege", "Name:Test Mode Siege\nManaCost:2 U\nTypes:Enchantment\nK:ETBReplacement:Other:PickMode\n"
                   "SVar:PickMode:DB$ GenericChoice | Choices$ East,West | Defined$ You | SetChosenMode$ True\n"
                   "SVar:East:DB$ Nothing | SpellDescription$ East\nSVar:West:DB$ Nothing | SpellDescription$ West\n"
@@ -439,7 +439,7 @@ TEST_F(CostChangeTest, CountedReductionIsCountedWhenPriced)
     EXPECT_FALSE(planned.hasIssueContaining("may be changed"));
 }
 
-/// #3913: a phased-out permanent changes no costs.
+/// A phased-out permanent changes no costs.
 TEST_F(CostChangeTest, APhasedOutCostStaticChangesNoCost)
 {
     startGame();
@@ -457,7 +457,7 @@ TEST_F(CostChangeTest, APhasedOutCostStaticChangesNoCost)
     }
 }
 
-/// GRANT-COST: a cost static a permanent grants (`AddStaticAbility$ ReduceCost`) prices spells while a receiver is out.
+/// A cost static a permanent grants (`AddStaticAbility$ ReduceCost`) prices spells while a receiver is out.
 TEST_F(CostChangeTest, AGrantedCostStaticReducesWhileAReceiverIsOnTheBattlefield)
 {
     startGame();
@@ -477,7 +477,7 @@ TEST_F(CostChangeTest, AGrantedCostStaticReducesWhileAReceiverIsOnTheBattlefield
     EXPECT_FALSE(after.hasIssueContaining("may be changed"));
 }
 
-/// GRANT-COST: "Creature.YouCtrl" is the grantor's controller, so an opponent's creature does not receive it, and the
+/// "Creature.YouCtrl" is the grantor's controller, so an opponent's creature does not receive it, and the
 /// receiver's "You" (Activator$ You) is the receiver's controller, so the grantor's controller does not gain it.
 TEST_F(CostChangeTest, AGrantedCostStaticIsTheReceiversOwn)
 {
@@ -553,7 +553,7 @@ TEST_F(CostChangeTest, AbilityCostReducedByAStaticThatNamesAbilities)
     EXPECT_GE(planned.response.adjustments_size(), 1);
 }
 
-/// REDUCE-COST: an ability's own ReduceCost$ counted from the board when it is paid.
+/// An ability's own ReduceCost$ counted from the board when it is paid.
 TEST_F(CostChangeTest, AbilityOwnReduceCostCountsTheBoardAndIsShown)
 {
     startGame();
@@ -622,7 +622,7 @@ TEST_F(CostChangeTest, RealChannelLandReducedPerLegendaryCreature)
     EXPECT_EQ(planned.response.cost(), "2 U");
 }
 
-/// DanFLewis/webatrice#278: Gideon's Memorial's "{1}{W}, Discard this card: 4 damage to target attacking or blocking
+/// Gideon's Memorial's "{1}{W}, Discard this card: 4 damage to target attacking or blocking
 /// creature" is activated from the hand (ActivationZone$ Hand), after its mana ability, and the card discards itself as
 /// part of the payment instead of leaving the whole cost to be paid by hand.
 TEST_F(CostChangeTest, RealGideonsMemorialActivatesFromTheHandAndDiscardsItself)
@@ -686,7 +686,7 @@ TEST_F(CostChangeTest, MemorialManaAbilityStaysOnTheBattlefield)
         << "its mana ability works only on the battlefield";
 }
 
-/// DanFLewis/cockatrice-commander#1151: Nightscape Familiar ("Blue spells and red spells you cast cost {1} less") on
+/// Nightscape Familiar ("Blue spells and red spells you cast cost {1} less") on
 /// the battlefield takes {1} off a blue spell its controller casts.
 TEST_F(CostChangeTest, RealNightscapeFamiliarReducesABlueSpell)
 {
@@ -710,7 +710,7 @@ TEST_F(CostChangeTest, RealNightscapeFamiliarReducesABlueSpell)
     EXPECT_EQ(planned.response.cost(), "1 U");
 }
 
-/// DanFLewis/cockatrice-commander#1191: Urza's Incubator ("Creature spells of the chosen type cost {2} less") naming
+/// Urza's Incubator ("Creature spells of the chosen type cost {2} less") naming
 /// Wizard takes {2} off Curiosity Crafter (Bird Wizard, {3}{U}), and nothing off it when it names another type.
 TEST_F(CostChangeTest, RealUrzasIncubatorReducesACreatureOfTheChosenType)
 {
@@ -917,7 +917,7 @@ TEST_F(CostChangeTest, AConditionTheServerCannotMeasureVetoesAutoPay)
     EXPECT_TRUE(pay(p, spell, g, Pay{.preview = true}).hasIssueContaining("Test Unk"));
 }
 
-// #4455: "during your turn" and "during your end step" are conditions of the discount.
+// "during your turn" and "during your end step" are conditions of the discount.
 TEST_F(CostChangeTest, ADiscountOnYourTurnOrInYourEndStepNeedsThatTurnAndStep)
 {
     startGame();
@@ -1066,7 +1066,7 @@ TEST_F(CostChangeTest, ValidTargetRaiseAddsGenericWhenTargetMatches)
     EXPECT_EQ(planned.response.base_cost(), "W");
 }
 
-/// REDUCE-COST-X: `Relative$ True` reads the amount from the spell being priced: the caster's earlier spells, not the
+/// `Relative$ True` reads the amount from the spell being priced: the caster's earlier spells, not the
 /// static controller's, and the spell itself is not one of its own "other spells".
 TEST_F(CostChangeTest, RelativeRaiseCostCountsTheCastersEarlierSpells)
 {
@@ -1085,7 +1085,7 @@ TEST_F(CostChangeTest, RelativeRaiseCostCountsTheCastersEarlierSpells)
     EXPECT_EQ(price(p1, put(p1, "Test Bear", ZoneNames::STACK)), "2 G");
 }
 
-/// REDUCE-COST-X: a relative reduction of every player's spells counts the caster's permanents.
+/// A relative reduction of every player's spells counts the caster's permanents.
 TEST_F(CostChangeTest, RelativeReduceCostCountsArtifactsTheCasterControls)
 {
     startGame();
@@ -1240,7 +1240,7 @@ TEST_F(CostChangeTest, AutomationOffPricingDoesNotChangeTheBoard)
     EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1);
 }
 
-// REDUCECOST-X: real cards whose reduction counts permanent cards in the graveyard, or the life lost.
+// Real cards whose reduction counts permanent cards in the graveyard, or the life lost.
 TEST_F(CostChangeTest, RealDiamondWeaponCountsPermanentCardsInYourGraveyard)
 {
     const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
@@ -1292,7 +1292,7 @@ TEST_F(CostChangeTest, RealShadowOfMortalityCostsTheLifeLostLess)
 
 } // namespace
 
-/// #2564: a price for turning a morph face up is no spell's or ability's business: neither is changed nor put in doubt.
+/// A price for turning a morph face up is no spell's or ability's business: neither is changed nor put in doubt.
 TEST_F(CostChangeTest, AMorphCostStaticLeavesAbilitiesAndSpellsAlone)
 {
     startGame();
@@ -1321,7 +1321,7 @@ TEST_F(CostChangeTest, AMorphCostStaticLeavesAbilitiesAndSpellsAlone)
     EXPECT_EQ(spell.response.adjustments_size(), 0);
 }
 
-/// #2564: a dash or blitz discount is read from how the spell is cast, so an ordinary cast neither gets it nor is
+/// A dash or blitz discount is read from how the spell is cast, so an ordinary cast neither gets it nor is
 /// left to the payer.
 TEST_F(CostChangeTest, ADashOrBlitzDiscountDoesNotApplyToAnOrdinaryCast)
 {
@@ -1340,7 +1340,7 @@ TEST_F(CostChangeTest, ADashOrBlitzDiscountDoesNotApplyToAnOrdinaryCast)
     }
 }
 
-/// #2598: Tithe Taker taxes an opponent's spell, but nothing charges its tax on an ability: that payment is left to the
+/// Tithe Taker taxes an opponent's spell, but nothing charges its tax on an ability: that payment is left to the
 /// payer instead of being priced without it.
 TEST_F(CostChangeTest, AUnionTaxPricesSpellsAndLeavesAbilitiesToThePayer)
 {
@@ -1492,7 +1492,7 @@ TEST_F(CostChangeTest, ATaxOnSpellsAimedAtYouReadsPlayerTargets)
     EXPECT_EQ(cost(atPlayer(players[0]), 0), "3 R"); // your own spell
 }
 
-/// #4337: the granted tax counts only once the mode that grants it was named as the card entered.
+/// The granted tax counts only once the mode that grants it was named as the card entered.
 TEST_F(CostChangeTest, ATaxGrantedByAModeNamedAsItEntersFollowsTheMode)
 {
     startGame();
@@ -1533,7 +1533,7 @@ TEST_F(CostChangeTest, ATaxGrantedByAModeNamedAsItEntersFollowsTheMode)
     EXPECT_EQ(cost(), "5 R");
 }
 
-/// #1191: the type picked in the prompt as the card enters is the one the card shows and the one that is priced.
+/// The type picked in the prompt as the card enters is the one the card shows and the one that is priced.
 TEST_F(CostChangeTest, TheTypePickedAsItEntersIsShownAndReducesOnlyThatType)
 {
     startGame();

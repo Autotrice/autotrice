@@ -1,5 +1,5 @@
 /** @file t8_845_combat_and_history_selector_words_test.cpp
- *  @brief T8-845: combat and history selector words read by the trigger parser. Made-up scripts.
+ *  @brief Combat and history selector words read by the trigger parser. Made-up scripts.
  *  @ingroup Tests
  */
 

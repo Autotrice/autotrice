@@ -1,5 +1,5 @@
 /** @file t8_917_effect_imprint_on_host_test.cpp
- *  @brief t8-917: an Effect with `ImprintOnHost$ True` (a play-until-you-exile-another permission) and the
+ *  @brief An Effect with `ImprintOnHost$ True` (a play-until-you-exile-another permission) and the
  *         `ChangeZone | Defined$ Imprinted | Origin$ Command | Destination$ Exile` that ends the previous one.
  *         Uses made-up scripts only.
  *  @ingroup Tests

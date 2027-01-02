@@ -1,5 +1,5 @@
 /** @file train_t8_591_sub_abilities_that_run_only_if_the_test.cpp
- *  @brief train-t8-591: a later link gated on the chain's one target (ConditionDefined$ Targeted) reads the target's
+ *  @brief A later link gated on the chain's one target (ConditionDefined$ Targeted) reads the target's
  *         last-known facts once an earlier link has destroyed or exiled it (CR 608.2h). Scripts are the Forge text of
  *         Prophesied End, Faller's Faithful and Unyielding Gatekeeper, plus spell forms the server resolves.
  *  @ingroup Tests

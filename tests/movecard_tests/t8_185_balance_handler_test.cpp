@@ -1,5 +1,5 @@
 /** @file t8_185_balance_handler_test.cpp
- *  @brief Balance (t8-185): the support check and the resolve handler: each player brings their permanents (or
+ *  @brief Balance: the support check and the resolve handler: each player brings their permanents (or
  *         their hand) down to the smallest count, the picks are made in turn order, the chain skips a card an
  *         earlier link already takes, and the whole resolve undoes as one unit.
  *  @ingroup Tests

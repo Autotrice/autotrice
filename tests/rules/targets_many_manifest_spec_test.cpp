@@ -1,4 +1,4 @@
-// Manifest with several targets: Manifest with several targets
+// Manifest with several targets
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

@@ -1,4 +1,4 @@
-// t8-382 Static abilities: small single-effect pieces 3 (part 1): restrictions (cannot / must).
+// Static abilities: small single-effect pieces 3 (part 1): restrictions (cannot / must).
 // The scripts below are made-up Forge syntax shaped like the cards the coverage dump listed
 // (Fear, Fire, Foes!: a spell whose Effect stops prevention and whose later links deal and resolve damage;
 // Suncleanser: an Effect remembering a player it locks counters on; an Aura that locks its enchanted player's life).

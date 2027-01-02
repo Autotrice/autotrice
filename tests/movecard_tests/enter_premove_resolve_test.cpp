@@ -1,5 +1,5 @@
 /** @file enter_premove_resolve_test.cpp
- *  @brief S4-4: Pre-move automated entry planning and single-step undo.
+ *  @brief Pre-move automated entry planning and single-step undo.
  *         Automated resolves (permanent spells, zone_handler / Reanimate, token creation, flicker) plan EnterBatch
  *         and ask required entry prompts through PendingResolve BEFORE moving any card to TABLE, committing everything
  *         in one GameEventStorage container and one ResolveRecord so cancel aborts cleanly and undo reverts in one
@@ -197,7 +197,7 @@ const char *kScripts[][2] = {
                  "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield\n"},
     {"mirrorany", "Name:Test Mirror Enchantment\nManaCost:U\nTypes:Sorcery\n"
                   "A:SP$ CopyPermanent | ValidTgts$ Enchantment\n"},
-    // #4488: enter choices the server can't ask. The rest of the entry (counters, tapped) is still applied.
+    // Enter choices the server can't ask. The rest of the entry (counters, tapped) is still applied.
     {"oddnumber", "Name:Test Odd Number\nManaCost:2 G\nTypes:Creature Elf\nPT:1/1\n"
                   "K:ETBReplacement:Other:PickNumber\n"
                   "SVar:PickNumber:DB$ ChooseNumber | Defined$ You | Mystery$ True | SpellDescription$ As CARDNAME "
@@ -878,7 +878,7 @@ TEST_F(EnterPremoveResolveTest, ManualMoveKeepsPostMoveTimingAndAutomationOffRef
     EXPECT_EQ(resolveRaw(players[0], bear, ges), Response::RespFunctionNotAllowed);
 }
 
-// #4337: "As this enters, choose North or South": asked before the spell leaves the stack; the granted static follows
+// "As this enters, choose North or South": asked before the spell leaves the stack; the granted static follows
 // the mode, everyone sees it, and one undo takes the entry and the choice back.
 TEST_F(EnterPremoveResolveTest, NamedModeIsAskedAsTheSpellResolvesAndItsStaticWorks)
 {
@@ -942,7 +942,7 @@ TEST_F(EnterPremoveResolveTest, UndoTakesTheNamedModeBack)
     EXPECT_EQ(ptOf(bear), QStringLiteral("2/2"));
 }
 
-// #4337: moved to the table by hand it is asked there; undoing the answer keeps the card and clears the mode.
+// Moved to the table by hand it is asked there; undoing the answer keeps the card and clears the mode.
 TEST_F(EnterPremoveResolveTest, NamedModeIsAskedAfterAMoveByHand)
 {
     startGame();
@@ -974,7 +974,7 @@ TEST_F(EnterPremoveResolveTest, NamedModePhaseTriggerIsOfferedForItsModeOnly)
     EXPECT_EQ(offers(players[0]).first()->getOfferedTriggerSource(), east);
 }
 
-// #4337: a blinked permanent is a new object, so it forgets its mode and is asked again; undo restores the old one.
+// A blinked permanent is a new object, so it forgets its mode and is asked again; undo restores the old one.
 TEST_F(EnterPremoveResolveTest, BlinkedPermanentChoosesItsModeAgain)
 {
     startGame();
@@ -1192,7 +1192,7 @@ TEST_F(EnterPremoveResolveTest, TapUnlessLifeReplanRejectsStalePayAndKeepsDeclin
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
 }
 
-// #4488: an enter choice the server can't ask is refused with a notice that says what to choose. The card still
+// An enter choice the server can't ask is refused with a notice that says what to choose. The card still
 // enters, with its counters and tapped, on every way in.
 TEST_F(EnterPremoveResolveTest, UnreadEnterChoiceIsRefusedAsTheSpellResolves)
 {
@@ -1271,7 +1271,7 @@ TEST_F(EnterPremoveResolveTest, FaceDownCardAndALineThatIsNoChoiceAreNotRefused)
     EXPECT_TRUE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
 }
 
-// #4488: "escapes with your choice of ..." is not for a card cast from the hand, and is refused for one that escaped.
+// "escapes with your choice of ..." is not for a card cast from the hand, and is refused for one that escaped.
 TEST_F(EnterPremoveResolveTest, GatedEnterChoiceIsRefusedOnlyWhenItApplies)
 {
     startGame();
@@ -1288,7 +1288,7 @@ TEST_F(EnterPremoveResolveTest, GatedEnterChoiceIsRefusedOnlyWhenItApplies)
     EXPECT_EQ(choiceRefusals("Test Escaper escapes with your choice of"), 1);
 }
 
-// #4488: another line of the card that the server can't read keeps its whole entry manual: the choice is named too.
+// Another line of the card that the server can't read keeps its whole entry manual: the choice is named too.
 TEST_F(EnterPremoveResolveTest, ReadableEnterChoiceOfAVetoedCardIsRefusedNotSkipped)
 {
     startGame();
@@ -1300,7 +1300,7 @@ TEST_F(EnterPremoveResolveTest, ReadableEnterChoiceOfAVetoedCardIsRefusedNotSkip
     EXPECT_EQ(choiceRefusals("choose a color"), 2);
 }
 
-// #4488: the refusal is about the choice alone: an Aura put onto the battlefield is still asked what it enchants.
+// The refusal is about the choice alone: an Aura put onto the battlefield is still asked what it enchants.
 TEST_F(EnterPremoveResolveTest, UnreadEnterChoiceOfAnAuraStillAsksForItsHost)
 {
     startGame();
@@ -1314,7 +1314,7 @@ TEST_F(EnterPremoveResolveTest, UnreadEnterChoiceOfAnAuraStillAsksForItsHost)
     EXPECT_EQ(choiceRefusals("choose a creature"), 1);
 }
 
-// #4488: a card that has lost its abilities chooses nothing, so nothing is said, whether or not the server could have
+// A card that has lost its abilities chooses nothing, so nothing is said, whether or not the server could have
 // asked it.
 TEST_F(EnterPremoveResolveTest, EnterChoiceOfACardWithoutItsAbilitiesIsNotRefused)
 {
@@ -1331,7 +1331,7 @@ TEST_F(EnterPremoveResolveTest, EnterChoiceOfACardWithoutItsAbilitiesIsNotRefuse
     EXPECT_EQ(choiceRefusals(""), 0);
 }
 
-// #4488: a decision without a Choose* link is refused too, on both ways in.
+// A decision without a Choose* link is refused too, on both ways in.
 TEST_F(EnterPremoveResolveTest, EnterDecisionWithoutAChooseLinkIsRefused)
 {
     startGame();

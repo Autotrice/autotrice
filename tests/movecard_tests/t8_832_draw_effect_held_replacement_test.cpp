@@ -1,5 +1,5 @@
 /** @file t8_832_draw_effect_held_replacement_test.cpp
- *  @brief t8-832: an Effect-held Draw replacement whose body deals damage to what the Effect remembers (Words of War):
+ *  @brief An Effect-held Draw replacement whose body deals damage to what the Effect remembers (Words of War):
  *         the draw gate and planDrawOutcomes run the body, retire the Effect, and undo puts all of it back. The real
  *         Forge script is checked for support (skipped without FORGE_CARDSFOLDER).
  *  @ingroup Tests

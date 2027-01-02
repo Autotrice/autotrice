@@ -1,5 +1,5 @@
 /** @file t8_351_for_each_loop_bodies_smaller_keys_part_p1_test.cpp
- *  @brief T8-351 (part 1): RepeatEach bodies read the smaller keys. A selector over the pass's own card
+ *  @brief RepeatEach bodies read the smaller keys. A selector over the pass's own card
  *         (`!IsRemembered`, `Imprinted`) is read in an imprinted pass, a `ChangeType` over the iteration player's
  *         cards (`RememberedPlayerCtrl`) is read in a player pass, a `BranchConditionSVar` naming the chain's
  *         remembered count is not mistaken for a value of the iteration, and `AlternativeDecider$ RememberedOwner`
@@ -68,7 +68,7 @@ TEST(T8_351ForEachLoopBodiesSmallerKeys, ChangeTypeReadsTheImprintedCardInAnImpr
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_TRUE(support.abilities[0].supported) << reasonsOf(support).toStdString();
     // The same body over the remembered cards in exile, as on the card, stays manual for the loop alone: the resolver
-    // can't pick those cards out before they get there (#2586).
+    // can't pick those cards out before they get there.
     const FaceSupport onMemory = check(kRepeatImprinted, body);
     ASSERT_EQ(onMemory.abilities.size(), 1);
     EXPECT_FALSE(onMemory.abilities[0].supported);

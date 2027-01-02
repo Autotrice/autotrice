@@ -1,4 +1,4 @@
-// t8-435: re-bucketed leftovers: memory cleared, numbers and reflected mana. An Effect's chosen number is read
+// Re-bucketed leftovers: memory cleared, numbers and reflected mana. An Effect's chosen number is read
 // back by a trigger the Effect hosts, a triggered card's Converge is a computable amount, and a RepeatEach may
 // clear the remembered set it iterates. Scripts are made-up cards.
 
@@ -101,7 +101,7 @@ TEST(T8_435_MemoryNumbers, ReflectedManaFromExiledWithIsRead)
 TEST(T8_435_MemoryNumbers, ReflectedManaFromSacrificedIsReadFromThePick)
 {
     // Squandered Resources: the land the cost sacrifices is read while it is still on the battlefield, so its
-    // colours are known (t8-498).
+    // colours are known.
     const CardFace face =
         CardScript::parse(QStringLiteral("Name:Test\nTypes:Enchantment\n"
                                          "A:AB$ ManaReflected | Cost$ Sac<1/Land> | Valid$ Defined.Sacrificed | "
@@ -135,7 +135,7 @@ TEST(T8_435_MemoryNumbers, RepeatEachClearRememberedOnADeferredMemoryLoopIsPlann
         EXPECT_FALSE(plan.clearRememberedBeforePasses) << pool.toStdString();
         EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(',').toStdString();
     }
-    // #2586: a loop that picks its cards before they are remembered has nothing to clear, and with UseImprinted$ the
+    // A loop that picks its cards before they are remembered has nothing to clear, and with UseImprinted$ the
     // passes never touch the remembered set.
     for (const RepeatEachPlan &plan :
          {planOf(QStringLiteral("RepeatCards$ Card.IsRemembered+nonLand | Zone$ Exile")),

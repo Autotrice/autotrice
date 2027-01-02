@@ -1,5 +1,5 @@
 /** @file repeat_until_test.cpp
- *  @brief RP1: Repeat-until over flat passes, measured at plan time (23 cards): RP1: Repeat-until over flat passes,
+ *  @brief Repeat-until over flat passes,
  * measured at plan time (23 cards) Uses made-up scripts only.
  *  @ingroup Tests
  */

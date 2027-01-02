@@ -1,5 +1,5 @@
 /** @file t8_714_noted_part_1_test.cpp
- *  @brief t8-714: `OwnedBy Player.NotedFor<name>` / `ControlledBy Player.NotedFor<name>` read the game's noted players.
+ *  @brief `OwnedBy Player.NotedFor<name>` / `ControlledBy Player.NotedFor<name>` read the game's noted players.
  *  @ingroup Tests
  */
 

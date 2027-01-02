@@ -14,7 +14,7 @@ namespace
 {
 ValidSelector::PlayerWord playerWord(const QString &text)
 {
-    // review-G1 (#4426): the player-word reader shares PlayerSpec, so every every-opponent spelling (including
+    // The player-word reader shares PlayerSpec, so every every-opponent spelling (including
     // Player.Other) reads alike and a property on the base stays None.
     const PlayerSpec spec = PlayerSpec::parse(text);
     if (spec.kind == PlayerSpec::Kind::You) {
@@ -129,7 +129,7 @@ CantTargetStatic CantTargetStatic::parse(const ScriptAbility &ability)
     }
 
     if (ability.has(QStringLiteral("SourceCanOnlyTarget"))) {
-        // CANT-TARGET: "can't be the target of spells or abilities that can target only <sel>". The targeting
+        // "can't be the target of spells or abilities that can target only <sel>". The targeting
         // object's own `ValidTgts$` lines are read on the server when a target is picked.
         out.hasSourceCanOnlyTarget = true;
         out.sourceCanOnlyTarget = ValidSelector::parse(ability.param(QStringLiteral("SourceCanOnlyTarget")).trimmed());

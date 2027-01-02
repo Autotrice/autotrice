@@ -3,7 +3,7 @@
 
 /**
  * What the resolver (server_card_effects.cpp) and effect handlers (effects/) share. This umbrella pulls in every
- * effect_support_*.h subsystem header; a file that needs only some of them includes those instead (#4657).
+ * effect_support_*.h subsystem header; a file that needs only some of them includes those instead.
  */
 #include "effect_support_board_eval.h"
 #include "effect_support_card_snapshot.h"

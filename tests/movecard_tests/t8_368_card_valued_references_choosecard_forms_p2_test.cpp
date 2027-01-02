@@ -1,5 +1,5 @@
 /** @file t8_368_card_valued_references_choosecard_forms_p2_test.cpp
- *  @brief T8-368 (part 2): ChooseCard pools the server reads: a hand offered to its own chooser and a random pick
+ *  @brief ChooseCard pools the server reads: a hand offered to its own chooser and a random pick
  *         from any library. Uses made-up scripts only.
  *  @ingroup Tests
  */

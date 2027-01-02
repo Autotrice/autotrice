@@ -36,7 +36,7 @@
 namespace
 {
 
-// HAND-SIZE AMOUNT: the parser keeps a named amount as a count expression once the face's svars resolve it.
+// AMOUNT: the parser keeps a named amount as a count expression once the face's svars resolve it.
 TEST(HandSizeAmountTest, ANamedAmountIsReadThroughTheFacesSvars)
 {
     const rules::HandSizeStatic hs = rules::HandSizeStatic::parse(

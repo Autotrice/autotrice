@@ -1,5 +1,5 @@
 /** @file selector_named_test.cpp
- *  @brief W20-7 / W20-6: `namedX`, the generic `!` negation, `hasKeywordFlash` and `wasCastFromGraveyard` in a
+ *  @brief `namedX`, the generic `!` negation, `hasKeywordFlash` and `wasCastFromGraveyard` in a
  *         DestroyAll selector, answered from a real battlefield. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

@@ -19,7 +19,7 @@ struct ScriptAbility;
 
 /**
  * Token planning: what a Token link would create (planTokens) and what the tokens will be (plannedTokenFacts).
- * Part of effect_support.h (#4657); include this header for these helpers alone.
+ * Part of effect_support.h; include this header for these helpers alone.
  */
 namespace effectsupport
 {
@@ -47,11 +47,11 @@ struct TokenPlan
     bool rememberSource = false;        ///< RememberSource$: each token remembers the resolving source permanent
     bool addTriggersFromExiled = false; ///< AddTriggersFrom$ ExiledCards
     bool rememberExiled = false;        ///< TokenRemembered$ ExiledCards
-    QString pt; ///< EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` as "P/T"; empty keeps the token script's own
-    /// TOKEN-COUNTERS: `WithCountersType$` / `WithCountersAmount$`: counters each new token enters with.
+    QString pt; ///< `TokenPower$`/`TokenToughness$` as "P/T"; empty keeps the token script's own
+    /// `WithCountersType$` / `WithCountersAmount$`: counters each new token enters with.
     QString counterType;
     int counterAmount = 0;
-    QStringList pumpKeywords;        ///< W11-TOKEN-PUMP: `PumpKeywords$` each new token gains
+    QStringList pumpKeywords;        ///< `PumpKeywords$` each new token gains
     bool pumpUntilEndOfTurn = false; ///< `PumpDuration$ EOT`; otherwise the tokens keep them
     int total = 0;
 };
@@ -70,7 +70,7 @@ plannedTokenFacts(const rules::CardScriptLibrary &library,
                   const QString &script,
                   bool youControl,
                   bool tapped,
-                  const QString &pt = {},           ///< EXPR-COUNT-2: a TokenPower$/TokenToughness$ "P/T" override
+                  const QString &pt = {},           ///< A TokenPower$/TokenToughness$ "P/T" override
                   const QString &chosenType = {},   ///< `TokenTypes$ ChosenType`: the creature type the token gets
                   const QString &chosenColor = {}); ///< `TokenColors$ ChosenColor`: the colour letter it gets
 

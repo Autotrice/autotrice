@@ -1,5 +1,5 @@
 /** @file train_q6a_changezone_targets_none_changetype_test.cpp
- *  @brief Q6a: untargeted `ChangeZone` picks that read `ChangeType$` across two zones, counters and `Optional$ You`
+ *  @brief Untargeted `ChangeZone` picks that read `ChangeType$` across two zones, counters and `Optional$ You`
  *         on a pick, and a pick from the targeted player's hand or graveyard. Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -217,7 +217,7 @@ protected:
 
 } // namespace
 
-// Q6a: an untargeted pick from the caster's hand puts the chosen card onto the battlefield, and undo returns it.
+// An untargeted pick from the caster's hand puts the chosen card onto the battlefield, and undo returns it.
 TEST_F(ChangeZoneQ6aTest, HandPickPutsAMatchingCreatureOntoTheBattlefieldAndUndoReturnsIt)
 {
     startGame();
@@ -242,7 +242,7 @@ TEST_F(ChangeZoneQ6aTest, HandPickPutsAMatchingCreatureOntoTheBattlefieldAndUndo
     EXPECT_EQ(count(p, ZoneNames::HAND, QStringLiteral("Test Bear")), 1);
 }
 
-// Q6a: the same pick out of the caster's graveyard.
+// The same pick out of the caster's graveyard.
 TEST_F(ChangeZoneQ6aTest, GraveyardPickPutsAMatchingCreatureOntoTheBattlefieldAndUndoReturnsIt)
 {
     startGame();
@@ -266,7 +266,7 @@ TEST_F(ChangeZoneQ6aTest, GraveyardPickPutsAMatchingCreatureOntoTheBattlefieldAn
     EXPECT_EQ(count(p, ZoneNames::GRAVE, QStringLiteral("Test Zombie")), 1);
 }
 
-// Q6a: a search puts the chosen card onto the battlefield or into the hand; its shuffle is undone with it.
+// A search puts the chosen card onto the battlefield or into the hand; its shuffle is undone with it.
 TEST_F(ChangeZoneQ6aTest, LibrarySearchPutsTheChosenCardOntoTheBattlefieldOrIntoTheHand)
 {
     startGame();
@@ -306,7 +306,7 @@ TEST_F(ChangeZoneQ6aTest, LibrarySearchPutsTheChosenCardOntoTheBattlefieldOrInto
     }
 }
 
-// Q6a / Kastral: a pick across hand and graveyard may carry counters and be declined (`Optional$ You`); undo
+// Kastral: a pick across hand and graveyard may carry counters and be declined (`Optional$ You`); undo
 // removes the counters and returns the card to its zone.
 TEST_F(ChangeZoneQ6aTest, TwoZonePickWithCountersPutsTheChosenCardWithTheCounterAndUndoes)
 {
@@ -336,7 +336,7 @@ TEST_F(ChangeZoneQ6aTest, TwoZonePickWithCountersPutsTheChosenCardWithTheCounter
     EXPECT_EQ(count(p, ZoneNames::HAND, QStringLiteral("Test Bear")), 1) << "the unpicked card stays where it was";
 }
 
-// Q6a: a hand card picked by the same two-zone shape carries the counters too.
+// A hand card picked by the same two-zone shape carries the counters too.
 TEST_F(ChangeZoneQ6aTest, TwoZonePickWithCountersFromTheHandPlacesThem)
 {
     startGame();
@@ -359,7 +359,7 @@ TEST_F(ChangeZoneQ6aTest, TwoZonePickWithCountersFromTheHandPlacesThem)
     EXPECT_EQ(count(p, ZoneNames::HAND, QStringLiteral("Test Bear")), 0);
 }
 
-// Q6a: `Optional$ You` may be declined: nothing moves and no counter is placed.
+// `Optional$ You` may be declined: nothing moves and no counter is placed.
 TEST_F(ChangeZoneQ6aTest, OptionalYouMayBeDeclined)
 {
     startGame();
@@ -382,7 +382,7 @@ TEST_F(ChangeZoneQ6aTest, OptionalYouMayBeDeclined)
     EXPECT_EQ(count(p, ZoneNames::GRAVE, QStringLiteral("Test Zombie")), 1);
 }
 
-// Q6a / Memory Leak: the caster picks one card from the targeted player's hand or graveyard and exiles it; undo
+// Memory Leak: the caster picks one card from the targeted player's hand or graveyard and exiles it; undo
 // puts it back.
 TEST_F(ChangeZoneQ6aTest, CasterPicksFromTheTargetedPlayersHandOrGraveyardAndExilesIt)
 {

@@ -1,5 +1,5 @@
-// t6-sel-superlative-shares: the second pass of the set-relative selector properties. The first pass
-// (t5a) added `leastPower`, `MostProminentColor`, `AllColors`, `sharesLandTypeWith` and `SharesCMCWith`;
+// The second pass of the set-relative selector properties. The first pass
+// Also covers `leastPower`, `MostProminentColor`, `AllColors`, `sharesLandTypeWith` and `SharesCMCWith`;
 // this pass adds the toughness superlatives (`leastToughness` / `greatestToughness`, with the
 // `ControlledBy` qualifiers), the battlefield mana-value extremes (`lowestCMC`,
 // `greatestCMC_Creature`), the graveyard power extreme (`yardGreatestPower`) and

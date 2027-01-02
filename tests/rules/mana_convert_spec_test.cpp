@@ -1,5 +1,5 @@
 /** @file mana_convert_spec_test.cpp
- *  @brief MANA-CONVERT: `S:Mode$ ManaConvert` lines and payments with mana spent as though it were another kind.
+ *  @brief `S:Mode$ ManaConvert` lines and payments with mana spent as though it were another kind.
  *  @ingroup Tests
  */
 
@@ -94,7 +94,7 @@ TEST(ManaConvertSpec, RefusesWhatItDoesNotRead)
 {
     for (const char *line : {"ManaConversion$ AnyType->Purple", "ValidPlayer$ You",
                              "ValidPlayer$ Opponent | ManaConversion$ AnyType->AnyColor",
-                             // #2151 reads a command-zone host (a conspiracy); a graveyard host stays manual.
+                             // A command-zone host (a conspiracy) is read; a graveyard host stays manual.
                              "ValidPlayer$ You | EffectZone$ Graveyard | ManaConversion$ AnyType->AnyColor",
                              "ValidSA$ Triggered | ManaConversion$ AnyType->AnyColor",
                              "Optional$ True | ManaConversion$ AnyType->AnyColor"}) {

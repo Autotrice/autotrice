@@ -1,5 +1,5 @@
 /** @file copy_triggers_test.cpp
- *  @brief AU1: a permanent that is a copy (Clone-style copyOf, or a script token) is watched through the copied
+ *  @brief A permanent that is a copy (Clone-style copyOf, or a script token) is watched through the copied
  *         face's triggers, on the battlefield and as a leaver. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -277,7 +277,7 @@ protected:
     int resolveAll(Server_Player *player)
     {
         const int before = life(player);
-        // G1a: identical offers share a token and each Resolve takes one member, so resolve until none are left.
+        // Identical offers share a token and each Resolve takes one member, so resolve until none are left.
         for (int guard = 0; guard < 100 && !offers(player).isEmpty(); ++guard) {
             EXPECT_EQ(resolve(player, offers(player).first()), Response::RespOk);
         }

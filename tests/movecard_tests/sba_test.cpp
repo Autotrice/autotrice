@@ -497,7 +497,7 @@ TEST_F(SbaTest, UnattachedAuraUntilAttached)
     EXPECT_TRUE(sbasOfKind(SbaFinding::UnattachedAura).isEmpty());
 }
 
-/// DanFLewis/cockatrice-commander#1179: an Aura whose creature left the battlefield goes to its owner's graveyard
+/// An Aura whose creature left the battlefield goes to its owner's graveyard
 /// (CR 704.5m), as one undo unit, with an SBA_UNATTACHED_AURA notice that says so.
 TEST_F(SbaTest, AuraWhoseCreatureLeftGoesToTheGraveyard)
 {
@@ -516,7 +516,7 @@ TEST_F(SbaTest, AuraWhoseCreatureLeftGoesToTheGraveyard)
     EXPECT_EQ(game->lastResolveRecord().spellName, QStringLiteral("State-based actions"));
 
     // Undo brings the Aura back, unattached, and the server leaves it to the players this time.
-    // #3431: the record belongs to the player whose command it followed, so their undo asks nobody.
+    // The record belongs to the player whose command it followed, so their undo asks nobody.
     GameCommand undo;
     undo.MutableExtension(Command_UndoResolve::ext);
     ASSERT_EQ(send(players[1], undo), Response::RespOk);
@@ -552,7 +552,7 @@ TEST_F(SbaTest, OnlyAnAuraThatFellOffIsMoved)
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bestow"), 1);
 }
 
-/// #4184: "This effect doesn't remove White Ward." The Ward stays, a white Aura that was there falls off (CR 704.5m).
+/// "This effect doesn't remove White Ward." The Ward stays, a white Aura that was there falls off (CR 704.5m).
 TEST_F(SbaTest, AWardStaysAndAnotherWhiteAuraFallsOff)
 {
     Server_Card *bear = put(players[0], "Test Bear");
@@ -610,7 +610,7 @@ TEST_F(SbaTest, AWardOfAChosenColorStays)
     }
 }
 
-/// #4185, #4172: Animate Dead with the return and the attach done by hand stays on the creature, and goes to the
+/// Animate Dead with the return and the attach done by hand stays on the creature, and goes to the
 /// graveyard with it, although the dead creature is the card it enchanted in the graveyard before.
 TEST_F(SbaTest, AGraveyardAuraAttachedByHandStaysUntilItsCreatureDies)
 {
@@ -646,7 +646,7 @@ TEST_F(SbaTest, AGraveyardAuraAttachedByHandStaysUntilItsCreatureDies)
 
 TEST_F(SbaTest, CurseThatEnchantsAPlayerIsReportedUntilItIsOnOne)
 {
-    // AURA-SBA: a Curse is an Aura too, so on nothing it is reported (CR 704.5m); on a player it is attached.
+    // A Curse is an Aura too, so on nothing it is reported (CR 704.5m); on a player it is attached.
     Server_Card *curse = put(players[0], "Test Curse");
     EXPECT_EQ(sbasOfKind(SbaFinding::UnattachedAura).size(), 1);
     curse->setEnchantedPlayerId(players[1]->getPlayerId());
@@ -713,7 +713,7 @@ TEST_F(SbaTest, TypeChangingStaticSkipsTypeChecksButNotCounters)
     EXPECT_EQ(got[0].kind, SbaFinding::CounterCancel);
 }
 
-// #3955: a God's type is settled by its devotion, so it doesn't stop the checks for the other permanents.
+// A God's type is settled by its devotion, so it doesn't stop the checks for the other permanents.
 TEST_F(SbaTest, AGodLeavesTheLegendRuleOn)
 {
     put(players[1], "Test God");
@@ -874,7 +874,7 @@ TEST_F(SbaTest, EntersAsACopyWithNothingToCopyIsTrustedAndDies)
 
 TEST_F(SbaTest, EntersWithCountersIsNotZeroZero)
 {
-    // ETB-COUNTERS: the etbCounter keyword puts its counter on as the card enters, so no 0/0 is reported.
+    // The etbCounter keyword puts its counter on as the card enters, so no 0/0 is reported.
     put(players[0], "Test Walker");
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Walker"), 1);
     EXPECT_EQ(noticesOf(Event_GameLogNotice::SBA_ZERO_TOUGHNESS).size(), 0);
@@ -1009,7 +1009,7 @@ TEST_F(SbaTest, KeywordCountersGrantTheirKeywords)
     EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Flying"));
 }
 
-/// #4366: a death after a player's command is theirs to undo, and an effect that ended with it goes on its record.
+/// A death after a player's command is theirs to undo, and an effect that ended with it goes on its record.
 TEST_F(SbaTest, ADeathAfterACommandOwnsTheEndedEffectOnItsRecord)
 {
     Server_Card *source = putQuiet(players[0], "Test Warden");
@@ -1042,7 +1042,7 @@ TEST_F(SbaTest, ADeathAfterACommandOwnsTheEndedEffectOnItsRecord)
     EXPECT_TRUE(effectRuns(effectId));
 }
 
-/// #4366: a plain command that drops one of two remembered cards notes the drop on its SBA record, so undo works.
+/// A plain command that drops one of two remembered cards notes the drop on its SBA record, so undo works.
 TEST_F(SbaTest, APlainCommandNotesTheCardAnEffectDropsOnTheSbaRecord)
 {
     Server_Card *source = putQuiet(players[0], "Test Warden");
@@ -1083,7 +1083,7 @@ TEST_F(SbaTest, APlainCommandNotesTheCardAnEffectDropsOnTheSbaRecord)
     EXPECT_EQ(remembered, 2);
 }
 
-/// #4366: a prompt answer that finishes A's resolve makes A's dying creature and ended effect A's to undo, not B's.
+/// A prompt answer that finishes A's resolve makes A's dying creature and ended effect A's to undo, not B's.
 TEST_F(SbaTest, APromptAnswerThatFinishesAResolveGivesTheStateBasedActionToTheCaster)
 {
     Server_Card *source = put(players[0], "Test Shrine");
@@ -1134,7 +1134,7 @@ TEST_F(SbaTest, APromptAnswerThatFinishesAResolveGivesTheStateBasedActionToTheCa
 namespace
 {
 
-// Player report: #1226. CR 704.5i: a planeswalker with 0 loyalty goes to its owner's graveyard.
+// CR 704.5i: a planeswalker with 0 loyalty goes to its owner's graveyard.
 class LoyaltyZeroTest : public SbaTest
 {
 protected:
@@ -1188,9 +1188,9 @@ TEST_F(LoyaltyZeroTest, ASweepCountsLoyaltyLostAnyWay)
     EXPECT_EQ(noticesOf(Event_GameLogNotice::LOYALTY_ZERO).size(), 1);
 }
 
-// #4660: SbaState outlives the command. It names the walker by Server_Card::getSerial(), so a card made later at a
+// SbaState outlives the command. It names the walker by Server_Card::getSerial(), so a card made later at a
 // freed address (a token that left) is never taken for a walker that had loyalty. A serial survives zone
-// changes, so the zone-change count is kept with it (#4779, t4779_sba_memory_test).
+// changes, so the zone-change count is kept with it (t4779_sba_memory_test).
 TEST_F(LoyaltyZeroTest, TheLoyaltyAndDamageMemoryNamesCardsBySerial)
 {
     Server_Card *pw = put(players[0], "Test Pyre Walker");

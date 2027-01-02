@@ -1,5 +1,5 @@
 /** @file t8_132_amount_and_count_reader_branchconditionsvar_test.cpp
- *  @brief T8-132: a Branch's `BranchConditionSVar$` reads the shared CountExpr forms: `Count$Foretold.A.B` (the
+ *  @brief A Branch's `BranchConditionSVar$` reads the shared CountExpr forms: `Count$Foretold.A.B` (the
  *         spell's foretold flag); Faramir's attacked-you count stays manual. Made-up cards that reuse Forge's script
  * text.
  *  @ingroup Tests
@@ -52,7 +52,7 @@ TEST(T8132Branch, ForetoldCountFollowsTheSpellsFlag)
 
 TEST(T8132Branch, FaramirIsRead)
 {
-    // The triggered-player attacked-you count is read (supported since t8-679-s1).
+    // The triggered-player attacked-you count is read (supported-s1).
     const CountExpr expr =
         CountExpr::parseAmount("PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn", {});
     EXPECT_TRUE(expr.isSupported());

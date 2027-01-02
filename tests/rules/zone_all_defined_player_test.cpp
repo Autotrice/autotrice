@@ -50,7 +50,7 @@ TEST(ZoneAllDefined, SacrificeAllTargetedCardIsSupportedAfterATarget)
 
 TEST(ZoneAllDefined, SacrificeAllWithItsOwnCardTargetIsSupported)
 {
-    // automated by #1983: the targeted permanent is the one its controller sacrifices.
+    // automated: the targeted permanent is the one its controller sacrifices.
     EXPECT_TRUE(faceSupported("Name:Test Sac\nManaCost:1 B\nTypes:Sorcery\n"
                               "A:SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Creature\n"));
 }

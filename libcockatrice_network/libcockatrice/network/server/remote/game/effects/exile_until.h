@@ -104,15 +104,15 @@ inline bool placeFoundCard(Server_Player *player,
     }
     effectsupport::moveCards(ges, player, exile, {card}, foundTo, x);
     if (cast && card->getZone() == foundTo) {
-        // CAST-OPTION: cascade / discover is a free cast from exile; the spell records that option.
+        // Cascade / discover is a free cast from exile; the spell records that option.
         card->setCastInfo(ZoneNames::EXILE, 0);
         card->setCastOption(QStringLiteral("cascade:free"));
-        // CS3: the free cast pays nothing, so the paid event fires now with zero mana spent.
+        // The free cast pays nothing, so the paid event fires now with zero mana spent.
         card->setManaSpent(QList<int>(6, 0));
         card->setConvoked(0); // nothing to pay, so nothing convoked
         if (Server_Game *game = player->getGame()) {
             game->noteSpellCostPaid(card, &ges);
-            // SPELLCAST-ORIGINS: the free cast is a cast like any other, but the prompt answer that finishes this
+            // The free cast is a cast like any other, but the prompt answer that finishes this
             // resolve offers only the automated-command events, so its "whenever a spell is cast" triggers are
             // raised here and kept with the undo below.
             castOffers = game->offerCastTriggers(ges, card->getId());
@@ -169,9 +169,12 @@ checkUndo(Server_Game *game, const ResolveUndoStep &step, const QString &actorPa
         }
     }
     if (step.data.contains(QStringLiteral("lands"))) {
+        // Undo checks the physical card even if it phased out.
+        const QList<Server_Card *> tableCards = serverrules::tableCardsOf(p);
         for (int land : librarymoves::fromVariants(step.data.value(QStringLiteral("lands")))) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-            if (!table || !table->getCard(land)) {
+            const bool present = std::any_of(tableCards.cbegin(), tableCards.cend(),
+                                             [land](const Server_Card *card) { return card->getId() == land; });
+            if (!present) {
                 return QStringLiteral("the land put onto the battlefield by the %1 has left it").arg(eventNoun);
             }
         }

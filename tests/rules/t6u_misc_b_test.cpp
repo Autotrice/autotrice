@@ -1,6 +1,6 @@
 /**
  * @file t6u_misc_b_test.cpp
- * @brief T6U-MISC-B: mixed families read from shared seams. A delayed trigger written in an SVar registers the
+ * @brief Mixed families read from shared seams. A delayed trigger written in an SVar registers the
  *        trigger part of the line, and `AddType$ AllNonBasicLandType` is read as a grant the server expands.
  *        Made-up cards in Forge's script syntax.
  */

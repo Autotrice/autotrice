@@ -1,5 +1,5 @@
 /** @file t8_738_trigger_static_chain_runs_test.cpp
- *  @brief T8-738: `Static$ True` triggers whose chain keeps what the spell or activation needs later (Geth's Summons'
+ *  @brief `Static$ True` triggers whose chain keeps what the spell or activation needs later (Geth's Summons'
  * corrupted players, Vodalian War Machine's tapped Merfolk) and an as-enters cost (Ulamog's Despoiler). Real Forge
  * scripts (FORGE_CARDSFOLDER; skipped when unset).
  *  @ingroup Tests

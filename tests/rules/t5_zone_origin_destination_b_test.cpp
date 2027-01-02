@@ -1,4 +1,4 @@
-// T5A-ZONE-ORIGIN-DESTINATION-B: ChangeZone(All) destination combos and Counter destinations. Scripts are made-up
+// ChangeZone(All) destination combos and Counter destinations. Scripts are made-up
 // cards; the support check (checkSupport) is what the coverage report ranks.
 
 #include <gtest/gtest.h>
@@ -65,7 +65,7 @@ TEST(T5ZoneOriginDestinationB, ChangeZoneAllOtherDestinationsStillRead)
 
 TEST(T5ZoneOriginDestinationB, ChangeZoneToCommandIsReadFromTheBattlefieldOnly)
 {
-    // Hellkite Courser (#2731): the commander returns from the battlefield to the command zone, so the destination is
+    // Hellkite Courser: the commander returns from the battlefield to the command zone, so the destination is
     // no longer a reason.
     const QStringList courser =
         reasonsOf("ChangeZone | Origin$ Battlefield | Destination$ Command | Defined$ DelayTriggerRememberedLKI");

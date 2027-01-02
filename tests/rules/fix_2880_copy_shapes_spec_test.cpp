@@ -1,4 +1,4 @@
-// #2880: CopySpec reads X target bounds and canonicalizes Clone's Choices + ValidTgts shape.
+// CopySpec reads X target bounds and canonicalizes Clone's Choices + ValidTgts shape.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/copy_spec.h>

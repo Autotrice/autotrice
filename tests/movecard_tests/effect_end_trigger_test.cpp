@@ -1,5 +1,5 @@
 /** @file effect_end_trigger_test.cpp
- *  @brief CE6: an effect ends when its remembered or imprinted card leaves the battlefield.
+ *  @brief An effect ends when its remembered or imprinted card leaves the battlefield.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file train_train_t8_099_shared_target_keys_radiance_test.cpp
- *  @brief t8-099: Radiance$ True spreads the chosen target to every other permanent of the type sharing a colour with
+ *  @brief Radiance$ True spreads the chosen target to every other permanent of the type sharing a colour with
  * it.
  *  @ingroup Tests
  */

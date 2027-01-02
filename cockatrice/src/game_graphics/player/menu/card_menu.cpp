@@ -228,11 +228,11 @@ void CardMenu::createTableMenu(bool canModifyCard)
     addAction(aDoesntUntap);
     addAction(aFlip);
     if (card->getFaceDown()) {
-        addAction(aTurnFaceUpPaid); // KW-MORPH: the server pays the Morph or Disguise cost, or refuses
+        addAction(aTurnFaceUpPaid); // The server pays the Morph or Disguise cost, or refuses
         addAction(aPeek);
     }
     if (PlayerActions::isRoomWithLockedDoor(card->getState())) {
-        addAction(aUnlockDoorPaid); // ROOM-UNLOCK: the server pays for the door, or refuses
+        addAction(aUnlockDoorPaid); // The server pays for the door, or refuses
     }
     addSeparator();
     addAction(aClone);
@@ -342,7 +342,7 @@ void CardMenu::createHandOrCustomZoneMenu(bool canModifyCard)
     // Card is in hand or a custom zone specified by server
     addAction(aPlay);
     addAction(aPlayFacedown);
-    // KW-MORPH: a card with Morph or Disguise can be cast face down; the server prices the spell {3}.
+    // A card with Morph or Disguise can be cast face down; the server prices the spell {3}.
     if (ExactCard exact = card->getCard()) {
         static const QRegularExpression morphLine(QStringLiteral("(^|\\n)(Morph|Disguise)[ \\x{2014}]"));
         if (morphLine.match(exact.getInfo().getText()).hasMatch()) {
@@ -565,7 +565,7 @@ void CardMenu::retranslateUi()
     //: Turn face up/face down
     aFlip->setText(tr("T&urn Over")); // Only the user facing names in client got renamed to "turn over"
     // All code and proto bits are still unchanged (flip) for compatibility reasons
-    // A protocol rewrite with v3 could incorporate that, see #3100
+    // A protocol rewrite with v3 could incorporate that
     aPeek->setText(tr("&Peek at card face"));
     aClone->setText(tr("&Clone"));
     aAttach->setText(tr("Attac&h to card..."));

@@ -1,5 +1,5 @@
 /** @file count_laststate_fallback_test.cpp
- *  @brief Count$LastStateBattlefieldWithFallback: Count$LastStateBattlefieldWithFallback
+ *  @brief Count$LastStateBattlefieldWithFallback
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

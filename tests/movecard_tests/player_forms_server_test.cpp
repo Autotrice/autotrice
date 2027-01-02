@@ -1,5 +1,5 @@
 /** @file player_forms_server_test.cpp
- *  @brief PLAYER-TARGET-FORMS: `Defined$ Player.Other` and `ValidTgts$ Player.Opponent+Active` on the server.
+ *  @brief `Defined$ Player.Other` and `ValidTgts$ Player.Opponent+Active` on the server.
  *  @ingroup Tests
  */
 

@@ -1,6 +1,6 @@
 /** @file prompt_same_card_id_test.cpp
  *  @brief Card ids are only unique per player: a prompt that lists permanents of two players with the same id takes the
- *         one that was picked, not both (#3540). Made-up cards.
+ *         one that was picked, not both. Made-up cards.
  *  @ingroup Tests
  */
 

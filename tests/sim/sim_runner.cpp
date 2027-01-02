@@ -406,7 +406,7 @@ TEST_F(TriggerProbeTest, PhyrexianArenaUpkeepFires)
     EXPECT_TRUE(r.triggersSilent.isEmpty()) << r.triggersSilent.join("; ").toStdString();
 }
 
-/// Kambal's tokens never join a ChangesZoneAll batch (#4303, fix in #4328): trigger_silent today. The harness cannot
+/// Kambal's tokens never join a ChangesZoneAll batch: trigger_silent today. The harness cannot
 /// flip an expected finding, so either outcome passes and the verdict is printed.
 TEST_F(TriggerProbeTest, KambalTokenTriggersAreKnownSilent)
 {

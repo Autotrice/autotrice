@@ -1,5 +1,5 @@
 /** @file live_animate_pt_test.cpp
- *  @brief A6: Live power and toughness on animated permanents: A6: Live power and toughness on animated permanents
+ *  @brief Live power and toughness on animated permanents
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

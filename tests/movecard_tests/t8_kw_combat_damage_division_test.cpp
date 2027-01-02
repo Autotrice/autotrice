@@ -1,5 +1,5 @@
 /** @file t8_kw_combat_damage_division_test.cpp
- *  @brief T8 keyword combat-damage division: Butcher Orgg's free split and Cunning Giant's redirect
+ *  @brief Keyword combat-damage division: Butcher Orgg's free split and Cunning Giant's redirect
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

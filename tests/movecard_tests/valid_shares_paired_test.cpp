@@ -1,5 +1,5 @@
 /** @file valid_shares_paired_test.cpp
- *  @brief E3: shares<Attr>, ChosenMode and Paired: E3: shares<Attr>, ChosenMode and Paired
+ *  @brief Shares<Attr>, ChosenMode and Paired
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -13,7 +13,7 @@
 // (`Defined$ Self`) or the link's target (`ValidTgts$ Creature.attacking`). `Attacking$ True` lets the controller pick
 // any other player or planeswalker; `Attacking$ Player.OpponentOf CardController` is the same pick, since every other
 // player is an opponent (no teams). Battles are not offered.
-// `Defined$ Remembered` is read in one chain only (MADE-CARD-ATTACKING, makeCardEntersAttacking in make_card.cpp): the
+// `Defined$ Remembered` is read in one chain only (makeCardEntersAttacking in make_card.cpp): the
 // `MakeCard | RememberMade$ True` just before it conjures its card onto the battlefield, which enters combat attacking
 // the player the controller picks. Reassigning blockers (`Blockers$`) and every other value stay manual.
 
@@ -21,10 +21,39 @@
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
+#include "effect_spec_cache.h"
+#include "remove_from_combat_spec.h"
 #include "seek_make_card.h"
 
 namespace rules
 {
+
+RemoveFromCombatSpec RemoveFromCombatSpec::parse(const ScriptAbility &ability)
+{
+    RemoveFromCombatSpec spec;
+    spec.hasValidTgts = ability.has(QStringLiteral("ValidTgts"));
+    if (spec.hasValidTgts) {
+        spec.validTgts = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    }
+    spec.targetMin = ability.param(QStringLiteral("TargetMin")).trimmed();
+    spec.hasDefined = ability.has(QStringLiteral("Defined"));
+    spec.definedRaw = ability.param(QStringLiteral("Defined")).trimmed();
+    if (spec.hasDefined) {
+        spec.defined = DefinedSpec::parse(spec.definedRaw);
+    }
+    spec.hasUnblockCreaturesBlockedOnlyBy = ability.has(QStringLiteral("UnblockCreaturesBlockedOnlyBy"));
+    spec.unblockCreaturesBlockedOnlyBy = ability.param(QStringLiteral("UnblockCreaturesBlockedOnlyBy")).trimmed();
+    spec.hasRememberRemovedFromCombat = ability.has(QStringLiteral("RememberRemovedFromCombat"));
+    spec.rememberRemovedFromCombat = ability.param(QStringLiteral("RememberRemovedFromCombat")).trimmed();
+    spec.attacking = ability.param(QStringLiteral("Attacking")).trimmed();
+    spec.optional = ability.param(QStringLiteral("Optional")).trimmed();
+    return spec;
+}
+
+std::shared_ptr<const RemoveFromCombatSpec> RemoveFromCombatSpec::cached(const ScriptAbility &ability)
+{
+    return detail::cachedLinkSpec<RemoveFromCombatSpec>(ability, RemoveFromCombatSpec::parse);
+}
 
 namespace
 {
@@ -38,29 +67,28 @@ QStringList checkRemoveFromCombat(const ScriptAbility &ability, bool playerChose
         return pair.first == QLatin1String("Defined") || pair.first == QLatin1String("UnblockCreaturesBlockedOnlyBy");
     });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
+    const std::shared_ptr<const RemoveFromCombatSpec> spec = RemoveFromCombatSpec::cached(ability);
     const QString api = QStringLiteral("RemoveFromCombat");
-    if (ability.has(QStringLiteral("RememberRemovedFromCombat")) &&
-        ability.param(QStringLiteral("RememberRemovedFromCombat")).trimmed() != QLatin1String("True")) {
+    if (spec->hasRememberRemovedFromCombat && spec->rememberRemovedFromCombat != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:RemoveFromCombat.RememberRemovedFromCombat"));
     }
-    if (ability.has(QStringLiteral("ValidTgts"))) {
-        if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+    if (spec->hasValidTgts) {
+        if (spec->validTgts.players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
         }
-        const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-        if (ability.has(QStringLiteral("Defined")) && defined != QLatin1String("Targeted")) {
+        if (spec->hasDefined && spec->definedRaw != QLatin1String("Targeted")) {
             reasons.append(QStringLiteral("targets:RemoveFromCombat.defined"));
         }
-    } else if (ability.has(QStringLiteral("Defined"))) {
-        reasons.append(DefinedSpec::parse(ability.param(QStringLiteral("Defined")).trimmed()).reasons(api, true));
+    } else if (spec->hasDefined) {
+        reasons.append(spec->defined.reasons(api, true));
     }
-    if (ability.has(QStringLiteral("UnblockCreaturesBlockedOnlyBy"))) {
-        const QString who = ability.param(QStringLiteral("UnblockCreaturesBlockedOnlyBy")).trimmed();
-        const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    if (spec->hasUnblockCreaturesBlockedOnlyBy) {
+        const QString &who = spec->unblockCreaturesBlockedOnlyBy;
+        const QString &defined = spec->definedRaw;
         // Only the removed creatures themselves: Self when the ability's own permanent is removed, Targeted for a
         // target.
         const bool own = who == QLatin1String("Self") && (defined.isEmpty() || defined == QLatin1String("Self"));
-        const bool targeted = who == QLatin1String("Targeted") && ability.has(QStringLiteral("ValidTgts"));
+        const bool targeted = who == QLatin1String("Targeted") && spec->hasValidTgts;
         // A triggered card's LKI copy is the same creature as the triggered card itself: Forge spells the
         // removed creature one way and the unblock rule the other (TriggeredBlockerLKICopy / TriggeredBlocker).
         const auto withoutLkiCopy = [](QString text) {
@@ -87,21 +115,22 @@ checkChangeCombatants(const ScriptAbility &ability, bool playerChosen, const QMa
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
+    const std::shared_ptr<const RemoveFromCombatSpec> spec = RemoveFromCombatSpec::cached(ability);
     const QString api = QStringLiteral("ChangeCombatants");
-    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-    if (ability.has(QStringLiteral("ValidTgts"))) {
-        if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+    const QString &defined = spec->definedRaw;
+    if (spec->hasValidTgts) {
+        if (spec->validTgts.players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
         }
-        if (ability.has(QStringLiteral("Defined")) && defined != QLatin1String("Targeted")) {
+        if (spec->hasDefined && defined != QLatin1String("Targeted")) {
             reasons.append(QStringLiteral("targets:ChangeCombatants.defined"));
         }
     } else if (defined == QLatin1String("Remembered") && svars && changeCombatantsAfterMadeCard(ability, *svars)) {
-        // MADE-CARD-ATTACKING: the card the MakeCard just before conjured enters combat attacking.
+        // The card the MakeCard just before conjured enters combat attacking.
     } else if (defined != QLatin1String("Self")) {
         // A `Valid <selector>` subject names every matching creature on the battlefield; the handler reselects each
         // attacking one in turn (the shared Defined$ reader, definedresolver::resolveCards).
-        const DefinedSpec named = DefinedSpec::parse(defined);
+        const DefinedSpec &named = spec->defined;
         if (named.kind == DefinedSpec::ValidCards) {
             for (const QString &reason : named.reasons(api, true)) {
                 reasons.append(reason);
@@ -111,8 +140,8 @@ checkChangeCombatants(const ScriptAbility &ability, bool playerChosen, const QMa
                 QStringLiteral("defined:%1.%2").arg(api, defined.isEmpty() ? QStringLiteral("none") : defined));
         }
     }
-    const QString attacking = ability.param(QStringLiteral("Attacking")).trimmed();
-    if (attacking != QLatin1String("True") && attacking != QLatin1String("Player.OpponentOf CardController")) {
+    if (spec->attacking != QLatin1String("True") &&
+        spec->attacking != QLatin1String("Player.OpponentOf CardController")) {
         reasons.append(QStringLiteral("param:%1.Attacking").arg(api));
     }
     reasons.removeDuplicates();
@@ -125,13 +154,13 @@ void registerRemoveFromCombatChecks(EffectRegistry &registry)
 {
     EffectCheck change;
     change.check = listCheck(checkChangeCombatants);
-    // #2283: the handler reads only the source or the link's target (planChange), never another Defined$ form.
+    // The handler reads only the source or the link's target (planChange), never another Defined$ form.
     change.readsDefined = [](const ScriptAbility &, const QString &) { return false; };
     change.changesBoard = true;
     registry.add(QStringLiteral("ChangeCombatants"), change);
     EffectCheck check;
     check.check = listCheck(checkRemoveFromCombat);
-    // #2283: the handler reads card-valued Defined$ forms only (definedresolver::resolveCards); a player keeps its
+    // The handler reads card-valued Defined$ forms only (definedresolver::resolveCards); a player keeps its
     // reason.
     check.readsDefined = [](const ScriptAbility &, const QString &form) {
         return DefinedSpec::parse(form).isSupported();

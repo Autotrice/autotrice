@@ -297,7 +297,7 @@ TEST_F(ChangeZoneTriggerControllerTest, DiesAndReturnsTappedThenUndoes)
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
 }
 
-// t8-907: the targeted opponent only pays the unless cost, so a Defined$ card that already left the graveyard (CR
+// The targeted opponent only pays the unless cost, so a Defined$ card that already left the graveyard (CR
 // 400.7) is simply not returned: resolving does nothing and is not refused as manual.
 TEST_F(ChangeZoneTriggerControllerTest, UnlessPayerTargetNothingHappensWhenTheCardLeftTheGraveyard)
 {

@@ -1,5 +1,5 @@
 /** @file t8_292_amount_and_count_reader_smaller_keys_part_p2_test.cpp
- *  @brief T8-292 amount and count reader, smaller keys (part 2): `Count$ValidLibrary Card` (every player's library)
+ *  @brief `Count$ValidLibrary Card` (every player's library)
  *         is a supported amount, so a `ChangeNum$ X` search over it is read. Made-up cards.
  *  @ingroup Tests
  */

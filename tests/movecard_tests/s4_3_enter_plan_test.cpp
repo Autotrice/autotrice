@@ -1,5 +1,5 @@
 /** @file s4_3_enter_plan_test.cpp
- *  @brief S4-3 EnterPlan & CR 616.1f loop: EnterPlan, CR 616.1c/d->616.1e->616.1f re-evaluation, F2-6 Tapped$/
+ *  @brief EnterPlan, CR 616.1c/d->616.1e->616.1f re-evaluation, Tapped$/
  *         WithCounters$ ordering, CR 616.1g doubled token copy choices, undoResolve atomicity, and fallback paths.
  *         Uses made-up scripts only.
  *  @ingroup Tests
@@ -549,7 +549,7 @@ TEST_F(S43EnterPlanTest, CopyToDevourerReEvaluatesSacrificePrompt)
     EXPECT_EQ(counter(clone, QStringLiteral("P1P1")), 2);
 }
 
-// F2-6 + CR 616.1c: IntoPlayTapped$ True folds into orderReplacements so EntersUntappedLine untaps it cleanly.
+// CR 616.1c: IntoPlayTapped$ True folds into orderReplacements so EntersUntappedLine untaps it cleanly.
 TEST_F(S43EnterPlanTest, IntoPlayTappedCloneEntersUntappedWithUntapper)
 {
     startGame();
@@ -565,7 +565,7 @@ TEST_F(S43EnterPlanTest, IntoPlayTappedCloneEntersUntappedWithUntapper)
     EXPECT_FALSE(tappedClone->getTapped());
 }
 
-// CR 616.1d -> 616.1e -> 616.1f + F2-6: Permanent entering Transformed$ True | Tapped$ True under Creature Untapper
+// CR 616.1d -> 616.1e -> 616.1f: Permanent entering Transformed$ True | Tapped$ True under Creature Untapper
 // enters back-face-up, evaluates ChooseColor and etbCounter from the back face, and enters untapped.
 TEST_F(S43EnterPlanTest, TransformedBackFaceEvaluatesChoicesCountersAndUntappedLine)
 {
@@ -586,7 +586,7 @@ TEST_F(S43EnterPlanTest, TransformedBackFaceEvaluatesChoicesCountersAndUntappedL
     EXPECT_FALSE(dfc->getTapped()); // Test Creature Untapper overrode Transformed$ True | Tapped$ True
 }
 
-// F2-6: Effect-originating Tapped$ folds into orderReplacements so EntersUntappedLine overrides it cleanly.
+// Effect-originating Tapped$ folds into orderReplacements so EntersUntappedLine overrides it cleanly.
 TEST_F(S43EnterPlanTest, EffectTappedShockWithUntapperEntersUntappedWithoutAsking)
 {
     startGame();
@@ -610,7 +610,7 @@ TEST_F(S43EnterPlanTest, EffectTappedShockWithUntapperEntersUntappedWithoutAskin
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
-// F2-6 / CR 614.5: Effect-originating WithCounters$ adds onto etbCounter and Vivid CHARGE counters, and Copy ->
+// CR 614.5: Effect-originating WithCounters$ adds onto etbCounter and Vivid CHARGE counters, and Copy ->
 // Planeswalker adds loyalty counters and undoes cleanly.
 TEST_F(S43EnterPlanTest, EffectWithCountersAddsCleanlyAndCopyPlaneswalkerGetsLoyalty)
 {

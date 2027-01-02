@@ -1,4 +1,4 @@
-// t8-357 (part 2 of 4): Continuous static keys. `AddHiddenKeyword$ CARDNAME can't attack alone.` on a static with
+// Continuous static keys. `AddHiddenKeyword$ CARDNAME can't attack alone.` on a static with
 // extra selectors (Pipsqueak, Sightless Brawler). Scripts are made-up cards.
 
 #include <gtest/gtest.h>

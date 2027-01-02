@@ -1,5 +1,5 @@
 /** @file t8_108_must_be_blocked_by_test.cpp
- *  @brief t8-108: `MustBeBlockedBy <valid>` (printed or granted) is enforced in combat: one able matching creature
+ *  @brief `MustBeBlockedBy <valid>` (printed or granted) is enforced in combat: one able matching creature
  *         must block the attacker. Made-up cards.
  *  @ingroup Tests
  */

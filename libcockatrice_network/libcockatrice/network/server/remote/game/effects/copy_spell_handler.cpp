@@ -1,4 +1,4 @@
-// CopySpellAbility (COPY-SPELL): the resolve side. The support side is libcockatrice/rules/effects/copy_spell.cpp.
+// CopySpellAbility: the resolve side. The support side is libcockatrice/rules/effects/copy_spell.cpp.
 //
 // Copies one spell or ability on a stack: the one a SpellCast trigger is about (Defined$ TriggeredSpellAbility) or the
 // one targeted (an arrow from the resolving card to a card on any stack; TargetType$ says which kinds - a spell of a
@@ -257,7 +257,7 @@ public:
                 own.colors = exceptions.colors;
                 copy->setCopyMods(original->getCopyMods().withExceptions(own));
             }
-            // COPY-FOR-EACH: a copy made for one object is aimed at that object alone, in the original's arrow colour.
+            // A copy made for one object is aimed at that object alone, in the original's arrow colour.
             // The target is the one the copy was planned for, so the arrow is drawn even when the original's own
             // arrows are gone (its target left the battlefield before this resolved).
             QList<const Server_Arrow *> arrowsToDraw;
@@ -284,7 +284,7 @@ public:
                 auto *made = new Server_Arrow(game->generateArrowId(), copy, target, drawColor,
                                               game->turn().getActivePhase(), game->turn().getActivePhase());
                 if (fixedTarget) {
-                    // COPY-FOR-EACH: this copy gets a new target chosen now, so judge it as of now.
+                    // This copy gets a new target chosen now, so judge it as of now.
                     quint64 legalLinks = 0;
                     made->setDrawnLegality(arrowLegalityAtDraw(game, caster, copy, target, &legalLinks));
                     made->setDrawnLegalLinks(legalLinks);
@@ -312,7 +312,7 @@ public:
             }
             ids.append(copy->getId());
             copies.append(copy);
-            // P5d: Mode$ SpellCopy triggers see the copied spell (a copy is made, not cast). A copied ability is
+            // Mode$ SpellCopy triggers see the copied spell (a copy is made, not cast). A copied ability is
             // not a spell, so only a spell original is noted.
             if (!original->isOfferedTrigger() && !original->isOfferedAbility()) {
                 TriggerEvent event;
@@ -351,11 +351,11 @@ private:
     int amount;
     CardRulesState::CopyMods exceptions; ///< SetPower$ / SetToughness$ / AddTypes$ / SetColor$ of the link
     bool nonLegendary;           ///< `NonLegendary$ True`: the copy of a legendary permanent spell isn't legendary
-    Server_Card *fixedTarget;    ///< COPY-FOR-EACH: the one object this copy is aimed at, or null for the original's
+    Server_Card *fixedTarget;    ///< The one object this copy is aimed at, or null for the original's
     QList<Server_Card *> copies; ///< the copies execute() made
 };
 
-/// COPY-FOR-EACH: the battlefield objects @p spec's `CopyForEachCanTarget$` selector names that the one spell in
+/// The battlefield objects @p spec's `CopyForEachCanTarget$` selector names that the one spell in
 /// @p originals could target, apart from what it targets now. Returns why the server can't tell (a selector, a target
 /// restriction or a protection it can't read), or an empty string.
 QString forEachTargets(const rules::CopySpec &spec,
@@ -493,7 +493,7 @@ public:
             spec.api != rules::CopySpec::Api::CopySpellAbility) {
             return QStringLiteral("this copy is made by hand");
         }
-        // PLAYER-SUBJECTS: the copy's controller goes through the shared player reader (the caster for `You`, the
+        // The copy's controller goes through the shared player reader (the caster for `You`, the
         // parent link's target for the targeted forms, the trigger's players, the seat to your left). A record the
         // trigger doesn't carry names nobody there, and the plan refuses instead of copying for the wrong player.
         QList<Server_Player *> controllers;
@@ -503,7 +503,7 @@ public:
         // CopySpec refuses every Controller$ on this API; the reader above is what reads it.
         rules::settle(spec.unsupported,
                       rules::RefusalReason::param(QStringLiteral("CopySpellAbility"), QStringLiteral("Controller")));
-        // SPAWNER-REF: the spell that spawned a reflex trigger, read from the spawning trigger's record.
+        // The spell that spawned a reflex trigger, read from the spawning trigger's record.
         const rules::DefinedSpec definedSubject = rules::DefinedSpec::parse(spec.defined);
         const bool spawnerSubject = definedSubject.spawner && definedSubject.kind == rules::DefinedSpec::StackObject &&
                                     definedSubject.stackRef == rules::DefinedSpec::StackRef::TriggeredSpellAbility;
@@ -528,7 +528,7 @@ public:
             originals.append(ctx.targetCard);
         } else if (spec.defined == QLatin1String("TriggeredSpellAbility") ||
                    spec.defined == QLatin1String("TriggeredSourceSA") || spawnerSubject) {
-            // STACK-OBJECTS: the spell or ability the trigger's event is about. A Spawner> form reads the record of
+            // The spell or ability the trigger's event is about. A Spawner> form reads the record of
             // the trigger that spawned this reflex link instead of the reflex's own.
             Server_Card *original = nullptr;
             if (spawnerSubject) {
@@ -544,11 +544,11 @@ public:
             }
             originals.append(original);
         } else if (spec.defined == QLatin1String("Parent")) {
-            // STACK-OBJECTS: the ability that spawned this link is the spell or copy now resolving.
+            // The ability that spawned this link is the spell or copy now resolving.
             originals.append(ctx.spell);
             copiesParent = true;
         } else if (spec.defined == QLatin1String("Targeted")) {
-            // COPY-PARENT-TARGET: what the latest targeted link of the chain targeted (Odds, Wild Ricochet).
+            // What the latest targeted link of the chain targeted (Odds, Wild Ricochet).
             for (const EffectTarget &parent : ctx.parentTargets) {
                 if (!parent.card || !parent.card->getZone() || parent.card->getZone()->getName() != ZoneNames::STACK) {
                     return QStringLiteral("the spell or ability an earlier part targeted is no longer on the stack; "
@@ -560,7 +560,7 @@ public:
                 return QStringLiteral("this copy needs a spell or ability as its target");
             }
         } else if (spec.defined == QLatin1String("Remembered")) {
-            // STACK-OBJECTS: the cards an earlier link or the source's stored memory remembered. A remembered card
+            // The cards an earlier link or the source's stored memory remembered. A remembered card
             // that left the stack (a countered spell, an imprinted one) is still copied, but only a stack object or
             // a card that can only have been a spell (an instant or sorcery) is: a remembered permanent would put a
             // copy of a permanent on the stack.
@@ -591,7 +591,7 @@ public:
         } else if (const rules::DefinedSpec defined = rules::DefinedSpec::parse(spec.defined);
                    defined.kind == rules::DefinedSpec::StackObject &&
                    defined.stackRef == rules::DefinedSpec::StackRef::ValidStack) {
-            // STACK-OBJECTS: every stack object the selector names.
+            // Every stack object the selector names.
             std::optional<QList<Server_Card *>> rememberedForSelector;
             if (defined.form.contains(QLatin1String("IsRemembered"))) {
                 if (ctx.remembered && ctx.remembered->produced) {
@@ -630,7 +630,7 @@ public:
         if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1"))) {
             return QStringLiteral("can't work out how many copies to make; copy by hand");
         }
-        // COPY-FOR-EACH: the objects the spell could target besides the ones it targets now.
+        // The objects the spell could target besides the ones it targets now.
         QList<Server_Card *> eachTargets;
         const bool forEach = !spec.copyForEachCanTarget.isEmpty() || spec.definedTargetSelf;
         if (spec.definedTargetSelf) {
@@ -681,7 +681,7 @@ public:
             amount * (forEach ? eachTargets.size() : originals.size()) * controllers.size() + extraTotal > kMaxCopies) {
             return QStringLiteral("this would make more than %1 copies; copy by hand").arg(kMaxCopies);
         }
-        // CANT-ACTION: "this spell can't be copied" (Mode$ CantBeCopied on the spell itself): it is left out.
+        // "this spell can't be copied" (Mode$ CantBeCopied on the spell itself): it is left out.
         originals.removeIf([](const Server_Card *c) { return c && !serverrules::canBeCopied(c); });
         for (Server_Card *original : originals) {
             if (!original) {
@@ -716,7 +716,7 @@ public:
         }
         if (spec.rememberNewCard || spec.rememberCopies) {
             // The copies exist only once the plan runs: they join one token group, which the resolver turns into
-            // remembered cards when it resumes before the first link that reads them (TOKEN-MEMORY).
+            // remembered cards when it resumes before the first link that reads them.
             if (!ctx.remembered || !ctx.nextTokenGroup) {
                 gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
                                        QStringLiteral("the copy's new card has nowhere to be remembered"),

@@ -1,4 +1,4 @@
-// B5: Hand and library picks, and attaching: B5: Hand and library picks, and attaching
+// Hand and library picks, and attaching
 // Scripts are made-up cards.
 
 #include "test_helpers.h"
@@ -31,7 +31,7 @@ TEST(PicksAttachingSpecTest, OtherPlayerHostsAndShapesStayManual)
 {
     EXPECT_TRUE(witch("ShuffleNonMandatory$ True")); // positive control: only AttachedToPlayer can refuse below
     EXPECT_FALSE(witch("AttachedToPlayer$ You"));
-    // #2387 reads EnchantedPlayer: the player the source Aura enchants (Curse of Misfortunes).
+    // EnchantedPlayer is the player the source Aura enchants (Curse of Misfortunes).
     EXPECT_TRUE(witch("AttachedToPlayer$ EnchantedPlayer"));
     EXPECT_FALSE(witch("AttachedToPlayer$ Targeted | AttachedTo$ Self"));
     EXPECT_FALSE(witch("AttachedToPlayer$ Targeted | Tapped$ True"));

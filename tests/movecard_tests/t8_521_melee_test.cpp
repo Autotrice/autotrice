@@ -1,5 +1,5 @@
 /** @file t8_521_melee_test.cpp
- *  @brief t8-521 Melee keyword slice: `K:Melee` expands into its Attacks trigger and the pump it resolves.
+ *  @brief Melee keyword: `K:Melee` expands into its Attacks trigger and the pump it resolves.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -47,7 +47,7 @@ using movecard_test::QuietUserInterface;
 
 using movecard_test::ScriptedServer;
 
-// Made-up cards in Forge syntax: the keyword line is exactly what the slice expands.
+// Made-up cards in Forge syntax: the keyword line is exactly what gets expanded.
 const char *kScripts[][2] = {
     {"melee", "Name:Test Melee\nManaCost:1 R\nTypes:Creature Human Warrior\nPT:1/1\nK:Melee\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},

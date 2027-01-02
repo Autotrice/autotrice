@@ -1,5 +1,5 @@
 /** @file attacks_triggers_test.cpp
- *  @brief Attacks triggers offered when the attackers are confirmed (TRIG-S5b).
+ *  @brief Attacks triggers offered when the attackers are confirmed.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

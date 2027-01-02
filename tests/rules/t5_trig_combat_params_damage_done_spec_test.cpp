@@ -1,4 +1,4 @@
-// T5B-TRIG-COMBAT-PARAMS (damage_done.cpp part): DamageAmount$ on DamageDone (a number, or TargetToughness) and on
+// DamageAmount$ on DamageDone (a number, or TargetToughness) and on
 // DamageDoneOnce (the batch's total). Scripts are made-up cards.
 
 #include <gtest/gtest.h>

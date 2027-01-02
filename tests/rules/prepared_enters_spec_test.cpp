@@ -1,4 +1,4 @@
-// PREPARED-2 (CR 614.12, 723.2): `K:ETBReplacement:Other:<SVar>` with a plain `AlterAttribute | Attributes$ Prepared`
+// CR 614.12, 723.2: `K:ETBReplacement:Other:<SVar>` with a plain `AlterAttribute | Attributes$ Prepared`
 // is understood by the support side; any other param leaves the line manual with
 // `keyword:ETBReplacement.prepared.<param>`. Fixtures are made-up cards.
 

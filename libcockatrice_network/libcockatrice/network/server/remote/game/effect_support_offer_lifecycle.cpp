@@ -1,4 +1,4 @@
-// Trigger offer lifecycle: damage events, withdrawing and merging offers, split out of effect_support.cpp (#4657).
+// Trigger offer lifecycle: damage events, withdrawing and merging offers, split out of effect_support.cpp.
 
 #include "effect_support_offer_lifecycle.h"
 
@@ -99,7 +99,7 @@ void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer
 {
     if (offer && offer->isOfferedTrigger()) {
         const TriggerEventRecord &event = offer->getOfferedEvent();
-        // CONTROLLER-REFS: the controllers `ControlledBy TriggeredCardController` / `TriggeredTargetController` /
+        // The controllers `ControlledBy TriggeredCardController` / `TriggeredTargetController` /
         // `TriggeredSourceSAController` name. -1 stays unknown, never a guessed player.
         facts.triggeredCardControllerId = event.cardController;
         facts.triggeredSourceControllerId = event.damageSourceController;
@@ -120,7 +120,7 @@ void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer
     if (offer && offer->isOfferedTrigger() && offer->getOfferedEvent().defendingPlayer >= 0) {
         facts.triggeredDefenderKnown = true;
         facts.controlledByTriggeredDefender = offer->getOfferedEvent().defendingPlayer == controllerId;
-        // COMBAT-REFS: `TriggeredAttackedTarget` names the attacked player, which `attacking <spec>` reads.
+        // `TriggeredAttackedTarget` names the attacked player, which `attacking <spec>` reads.
         facts.ownedBy.triggeredDefender = offer->getOfferedEvent().defendingPlayer;
     }
     if (offer && offer->isOfferedTrigger() && offer->getOfferedEvent().player >= 0) {
@@ -364,9 +364,9 @@ void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, Gam
             continue; // resolved or declined already
         }
         if (!keepUse && card->isActivationCounted()) {
-            // ACTIVATION-LIMIT: an offer that never resolved or was undone did not happen, so its use goes back.
+            // An offer that never resolved or was undone did not happen, so its use goes back.
             giveBackUse(card, card->getOfferedTriggerSource());
-            // G1a: every other member of a grouped offer counted a use on its own watcher too.
+            // Every other member of a grouped offer counted a use on its own watcher too.
             for (const OfferedMember &member : card->getOfferedQueue()) {
                 giveBackUse(card, qobject_cast<Server_Card *>(member.source.data()));
             }
@@ -566,7 +566,7 @@ int mergeOffers(Server_Player *owner,
         }
         return !(keepApart && keepApart(other)); // asked last, so it only hears about offers of this group
     };
-    // #2018: a merge never moves an offer past another stack object (CR 405.5). It walks the game-wide stack order
+    // A merge never moves an offer past another stack object (CR 405.5). It walks the game-wide stack order
     // (every player's stack) out from the survivor and takes in only the unbroken run of offers of its own group on
     // either side: any other object (an opponent's spell, an activated ability, another trigger, an offer held apart or
     // one that would take the group past its limit) ends the run on that side.

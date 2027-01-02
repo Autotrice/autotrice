@@ -1,4 +1,4 @@
-// S1-I: Retire legacy ignored-replacements list (Counter, LoseMana, BeginPhase, BeginTurn are no longer inert;
+// Retire legacy ignored-replacements list (Counter, LoseMana, BeginPhase, BeginTurn are no longer inert;
 // only GameLoss and GameWin stay inert).
 // Scripts are made-up cards.
 
@@ -51,15 +51,15 @@ TEST(ReplacementIgnoreRetireTest, RetiredEventsAreUnsupportedAndVetoFaces)
         {"Event$ Counter | ActiveZones$ Battlefield | ValidSA$ Spell | ReplaceWith$ Nothing",
          ReplacementSpec::CounterEvent, "replacement:Counter.Nothing", false},
         // A self can't-be-countered line outside the battlefield stays manual (the IsPresent$ form on the
-        // battlefield is automated by #1793; see below).
+        // battlefield is automated; see below).
         {"Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | ActiveZones$ Graveyard | Layer$ CantHappen",
          ReplacementSpec::CounterEvent, "replacement:Counter", true},
         {"Event$ LoseMana | ValidPlayer$ You | ReplaceWith$ ConvertMana | ActiveZones$ Battlefield",
          ReplacementSpec::LoseManaEvent, "replacement:LoseMana.ConvertMana", false},
-        // A skip gated on an unread CheckSVar$ stays manual (the plain skip is automated by #1810; see below).
+        // A skip gated on an unread CheckSVar$ stays manual (the plain skip is automated; see below).
         {"Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Untap | Skip$ True | CheckSVar$ X",
          ReplacementSpec::BeginPhaseEvent, "replacement:BeginPhase", false},
-        // A turn skip with a body stays manual (the plain extra-turn skip is automated by #2424; see below).
+        // A turn skip with a body stays manual (the plain extra-turn skip is automated; see below).
         {"Event$ BeginTurn | ActiveZones$ Battlefield | ValidPlayer$ You | Optional$ True | ReplaceWith$ DBUntap",
          ReplacementSpec::BeginTurnEvent, "replacement:BeginTurn.DBUntap", false},
     };
@@ -80,7 +80,7 @@ TEST(ReplacementIgnoreRetireTest, RetiredEventsAreUnsupportedAndVetoFaces)
         EXPECT_TRUE(s.vetoReasons.contains(QString::fromLatin1(c.expectedReason))) << c.line;
     }
 
-    // automated by #1793: a conditional self can't-be-countered line is applied by the counter gate.
+    // automated: a conditional self can't-be-countered line is applied by the counter gate.
     {
         const char *line =
             "Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | IsPresent$ Card | Layer$ CantHappen";
@@ -89,7 +89,7 @@ TEST(ReplacementIgnoreRetireTest, RetiredEventsAreUnsupportedAndVetoFaces)
         EXPECT_TRUE(spec.isApplied()) << line;
         EXPECT_FALSE(supportForReplacement(line).vetoed) << line;
     }
-    // automated by #1810: a plain "skip your untap step" line stays Unsupported as a spec but is applied by
+    // automated: a plain "skip your untap step" line stays Unsupported as a spec but is applied by
     // TurnService::takePhaseSkip (BeginPhaseSkip), so it does not veto the face.
     {
         const char *line =
@@ -99,7 +99,7 @@ TEST(ReplacementIgnoreRetireTest, RetiredEventsAreUnsupportedAndVetoFaces)
         EXPECT_FALSE(s.vetoed) << line;
         EXPECT_FALSE(s.vetoedByReplacement) << line;
     }
-    // automated by #2424: an extra-turn skip is an ExtraTurnSkipLine, applied by TurnService::nextTurn.
+    // automated: an extra-turn skip is an ExtraTurnSkipLine, applied by TurnService::nextTurn.
     {
         const char *line = "Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True";
         const ReplacementSpec spec = parseReplacement(line);
@@ -125,7 +125,7 @@ TEST(ReplacementIgnoreRetireTest, GameLossAndGameWinStayInertAndDoNotVeto)
         EXPECT_TRUE(s.vetoReasons.isEmpty()) << line;
     }
 
-    // automated by #1810: a battlefield "you can't lose the game" line is the applied GameLoss shield.
+    // automated: a battlefield "you can't lose the game" line is the applied GameLoss shield.
     {
         const char *line = "Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | Layer$ CantHappen";
         const ReplacementSpec spec = parseReplacement(line);

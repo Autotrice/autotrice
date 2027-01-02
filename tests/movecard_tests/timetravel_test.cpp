@@ -218,7 +218,7 @@ TEST_F(TimetravelTest, AddsToAPermanentAndRemovesFromASuspendedCardThenUndoes)
     EXPECT_EQ(timeOf(suspended), 3);
 }
 
-// #4451: an added counter is put like any other, so Doubling Season makes it two; a removed one is just one. The line
+// An added counter is put like any other, so Doubling Season makes it two; a removed one is just one. The line
 // is about permanents, so the suspended card gets one.
 TEST_F(TimetravelTest, CounterLinesChangeOnlyWhatIsAddedToAPermanent)
 {

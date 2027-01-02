@@ -1,4 +1,4 @@
-// commander#727: a shock land an effect puts onto the battlefield still asks "pay 2 life or enters tapped".
+// A shock land an effect puts onto the battlefield still asks "pay 2 life or enters tapped".
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"

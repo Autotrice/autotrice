@@ -1,4 +1,4 @@
-// BeginPhase replacement: skip a step: BeginPhase replacement: skip a step
+// BeginPhase replacement: skip a step
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -38,7 +38,7 @@ TEST(ReplacementBeginphaseSpecTest, SkipYourDrawStepIsSupported)
     EXPECT_FALSE(support.vetoed);
 }
 
-// S5c: any step or phase is skipped, for the line's controller, an opponent, or every player.
+// Any step or phase is skipped, for the line's controller, an opponent, or every player.
 TEST(ReplacementBeginphaseSpecTest, EveryPhaseAndPlayerScopeIsSupported)
 {
     EXPECT_EQ(

@@ -1,4 +1,4 @@
-// T8-268 (part 2 of 4): Effect memory, Remembered and Imprinted: the producer and value forms.
+// Effect memory, Remembered and Imprinted: the producer and value forms.
 // The Bookkeeping memory link reads ValidAll / ValidHand sets (and the memory references inside them),
 // CopyPermanent copies the Imprinted record, and a player TargetOnly remembered feeds a later Dig.
 // Scripts are made-up cards.

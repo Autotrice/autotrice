@@ -1,5 +1,5 @@
 /** @file soulbond_banding_test.cpp
- *  @brief W20-8 + W23-10: a banded fight with nothing to divide deals automatically (soulbond is deferred: Paired
+ *  @brief A banded fight with nothing to divide deals automatically (soulbond is deferred: Paired
  * selectors stay unsupported) Uses made-up scripts only.
  *  @ingroup Tests
  */

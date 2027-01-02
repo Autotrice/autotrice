@@ -1,7 +1,7 @@
 /** @file goldwardens_maelstrom_test.cpp
  *  @brief Goldwardens' Gambit (five Rebel tokens, a DB$ Attach with Choices$ per token) and Awaken the Maelstrom (the
  *         back face of Invasion of Alara: a five-step sorcery), each run from its real script through resolve with
- *         every prompt answered (#4241).
+ *         every prompt answered.
  *  @ingroup Tests
  */
 

@@ -1,5 +1,5 @@
 /** @file t8_308_zone_words_on_statics_and_effects_zone_p4_test.cpp
- *  @brief t8-308 (zone words, part 4): one pick across the caster's hand and command zone onto the battlefield, and
+ *  @brief Zone words: one pick across the caster's hand and command zone onto the battlefield, and
  *         remembered library cards moved to exile. Real Forge scripts are read from FORGE_CARDSFOLDER.
  *  @ingroup Tests
  */

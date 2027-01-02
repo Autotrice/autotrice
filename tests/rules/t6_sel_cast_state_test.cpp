@@ -1,5 +1,5 @@
-// t6-sel-cast-state: the cast-record flags a Valid$ selector reads on a card (the second pass over the
-// t5a-sel-cast-state props). Scripts are made-up cards.
+// The cast-record flags a Valid$ selector reads on a card (the second pass over the
+// cast-state props). Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/valid_selector.h>

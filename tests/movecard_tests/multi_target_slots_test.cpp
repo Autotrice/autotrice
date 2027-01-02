@@ -1,5 +1,5 @@
 /** @file multi_target_slots_test.cpp
- *  @brief MULTI-TARGET-SLOTS: Response_ValidTargets.slots for chained multi-link spells,
+ *  @brief Response_ValidTargets.slots for chained multi-link spells,
  *         TargetUnique$ marking, cast-mode-chosen SP$ Charm spells, unsupported tail links,
  *         single-link mirroring, and eval-cache parity.
  *  @ingroup Tests

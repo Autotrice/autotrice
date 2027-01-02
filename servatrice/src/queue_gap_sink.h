@@ -12,7 +12,7 @@ namespace gaplog
 {
 
 /**
- * GAP-LOG sink that puts each finished game's gap report in the submission queue as a `gap_report` item, so the
+ * Gap log sink that puts each finished game's gap report in the submission queue as a `gap_report` item, so the
  * maintainer can pull it with the admin tools without access to the server host. The payload is the same JSON the
  * file sink writes. Optionally also writes the local file (when @p alsoFileDir is set); the queue is the main route.
  */

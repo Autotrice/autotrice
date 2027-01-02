@@ -1,5 +1,5 @@
 /** @file t8_165_other_predicates_2_small_server_branch_pieces_test.cpp
- *  @brief TRAIN-T8-165-OTHER-PREDICATES-2-SMALL-SERVER-BRANCH-PIECES: the `Above` graveyard-order selector and
+ *  @brief The `Above` graveyard-order selector and
  *         `Spell.IsTargeting <selector>` on a stack object, plus the server branches that feed them.
  *         Uses made-up scripts only.
  *  @ingroup Tests

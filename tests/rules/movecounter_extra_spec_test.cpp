@@ -1,4 +1,4 @@
-// W23-4 MoveCounter extras: TargetUnique$, RememberAmount$, omitted CounterNum$=1, Source$ Self with Defined$
+// MoveCounter extras: TargetUnique$, RememberAmount$, omitted CounterNum$=1, Source$ Self with Defined$
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

@@ -1,5 +1,5 @@
 /** @file fix_2249_repeateach_scoped_link_test.cpp
- *  @brief #2249: a RepeatEach over players exempts a count of the iteration player's board from the pass's own writes
+ *  @brief A RepeatEach over players exempts a count of the iteration player's board from the pass's own writes
  *         only when the writing link is at or after the counting link, since the count is read before the pass runs.
  *  @ingroup Tests
  */
@@ -55,7 +55,7 @@ TEST(Fix2249RepeatEachScopedLink, AScopedWriteAfterTheCountStaysExempt)
 
 TEST(Fix2249RepeatEachScopedLink, ASacrificeAfterTheCountIsNotExempt)
 {
-    // #2451: the resolver plans no Sacrifice after a link that changed the board (prompt:after-token here, and the
+    // The resolver plans no Sacrifice after a link that changed the board (prompt:after-token here, and the
     // next pass's Sacrifice after this one), so a Sacrifice never keeps the exemption.
     const QString sacrifice = "DB$ Sacrifice | Defined$ Remembered | SacValid$ Creature | Amount$ 1";
     const auto plan = planFor(kToken + " | SubAbility$ DBSac", kCreatures, {{"DBSac", sacrifice}});

@@ -310,7 +310,7 @@ TEST_F(AscendBlessingTest, ManualSetDesignationAndProperties)
     EXPECT_FALSE(game->hasCitysBlessing(0));
     EXPECT_TRUE(game->hasCitysBlessing(1));
 
-    // #4680: player_id = -1 names everyone, so only a judge may send it.
+    // player_id = -1 names everyone, so only a judge may send it.
     EXPECT_EQ(setBlessing(players[0], -1), Response::RespContextError);
     EXPECT_TRUE(game->hasCitysBlessing(1));
     ASSERT_EQ(setBlessing(players[1], 1, true), Response::RespOk);

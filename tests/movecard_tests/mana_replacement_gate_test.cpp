@@ -1,5 +1,5 @@
 /** @file mana_replacement_gate_test.cpp
- *  @brief MANA-PRODUCE-GATE: an `Event$ ProduceMana` line that could apply to a tap for mana stops the automation (no
+ *  @brief An `Event$ ProduceMana` line that could apply to a tap for mana stops the automation (no
  *         tap, no mana, nothing paid); a line its own filters rule out changes nothing. Made-up cards, 3 players.
  *  @ingroup Tests
  */

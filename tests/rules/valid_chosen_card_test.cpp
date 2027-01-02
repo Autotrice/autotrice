@@ -1,4 +1,4 @@
-// Valid selector property ChosenCard: Valid selector property ChosenCard
+// Valid selector property ChosenCard
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

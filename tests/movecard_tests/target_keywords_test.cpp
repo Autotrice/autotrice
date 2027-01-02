@@ -1,5 +1,5 @@
 /** @file target_keywords_test.cpp
- *  @brief Targeting reads Shroud, Hexproof and Ward (TARGET-KW).
+ *  @brief Targeting reads Shroud, Hexproof and Ward.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

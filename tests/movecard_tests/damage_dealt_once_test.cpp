@@ -1,5 +1,5 @@
 /** @file damage_dealt_once_test.cpp
- *  @brief Mode$ DamageDealtOnce (TRIG-DAMAGE-ONCE): one offer per source per damage deal, DamageAmount summed. Real
+ *  @brief Mode$ DamageDealtOnce: one offer per source per damage deal, DamageAmount summed. Real
  * Forge scripts need FORGE_CARDSFOLDER.
  *  @ingroup Tests
  */
@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_trigger_event.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -303,9 +304,9 @@ TEST_F(DamageDealtOnceTest, OneOfferPerSourceForAWatcherOfAllYourCreatures)
     attack("Test Ogre");
     toDamage();
     ASSERT_EQ(deal(), Response::RespOk);
-    // Offers of one watcher's one trigger share a token (G1a); each member keeps its own source's damage.
+    // Offers of one watcher's one trigger share a token; each member keeps its own source's damage.
     const QList<Server_Card *> mine = offers(players[0]);
-    // G1a: the two sources' triggers share one offer token, one member per source.
+    // The two sources' triggers share one offer token, one member per source.
     ASSERT_EQ(mine.size(), 1);
     ASSERT_EQ(mine[0]->getOfferCount(), 2);
     int total = mine[0]->getOfferedEventAmount();

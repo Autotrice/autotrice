@@ -35,8 +35,8 @@ namespace
 
 /// Keywords a static may grant while the server can still run the card: the ones combat reads, plus the
 /// plain ones that change nothing it checks. Hexproof, Shroud, a fixed Ward, Flash, Convoke and the plain trigger
-/// keywords are shown on the card but target legality does not read granted keywords yet (KW-S2c), so the server does
-/// not enforce them. KW-COST-FORMS: a cost-bearing keyword (Equip:0, Crew:2, ...) whose shape the cost readers
+/// keywords are shown on the card but target legality does not read granted keywords yet, so the server does
+/// not enforce them. A cost-bearing keyword (Equip:0, Crew:2, ...) whose shape the cost readers
 /// understand is granted the same way, shown on the card with its mechanic left to the players.
 bool isGrantableKeyword(const QString &keyword, const QMap<QString, QString> &svars)
 {
@@ -49,7 +49,7 @@ bool isGrantableKeyword(const QString &keyword, const QMap<QString, QString> &sv
         // Shown on the card; the trigger or replacement they stand for stays manual.
         "Riot", "Myriad", "Undying", "Persist", "Dethrone", "Evolve", "Training", "Mentor", "Battle cry", "Flanking",
         "Provoke", "Unleash", "Extort", "Battle Cry",
-        // KW-COMBAT-TEXT: shown on the card; the trigger, restriction or shield each stands for stays manual
+        // Shown on the card; the trigger, restriction or shield each stands for stays manual
         // (a granted Exploit/Fabricate has no enters trigger, umbra armor no destruction replacement).
         "Devoid", "Exploit", "Living Weapon", "Umbra armor",
         // Banding keeps combat damage manual (server_combat.cpp); Phasing is read from combatKeywordsOf at untap.
@@ -99,7 +99,7 @@ AddColorSpec parseAddColor(const ScriptAbility &ability, const QMap<QString, QSt
         // The standalone AddColor reader works on the battlefield; the AffectedZone loop reports other zones.
         result.unsupported.append(QStringLiteral("zone:Continuous.AffectedZone.") + zones.text());
     }
-    // #2302: the server's colour walk (applyColorStatics / parseAddColorStatic) hosts AddColor$ from the battlefield
+    // The server's colour walk (applyColorStatics / parseAddColorStatic) hosts AddColor$ from the battlefield
     // only; a line hosted anywhere else would be reported automated and change nothing.
     if (ability.has(QStringLiteral("EffectZone")) &&
         ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
@@ -123,7 +123,7 @@ AddColorSpec parseAddColor(const ScriptAbility &ability, const QMap<QString, QSt
     return result;
 }
 
-/// KEY-GATE: the parsers checkContinuous runs each return an empty result unless the line carries their own key.
+/// The parsers checkContinuous runs each return an empty result unless the line carries their own key.
 /// Reading the keys once lets a line that carries none of them skip the call (and its result copy) entirely. The
 /// gate only ever mirrors a parser's own first guard, so it cannot change a result (continuous_gate_test).
 struct ContinuousKeys
@@ -141,6 +141,7 @@ struct ContinuousKeys
     bool removeAllAbilities = false;
     bool blockCount = false;
     bool gains = false;
+    bool abilityGrant = false;
     bool typeGrant = false;
 
     static ContinuousKeys of(const ScriptAbility &ability)
@@ -160,6 +161,8 @@ struct ContinuousKeys
         keys.removeAllAbilities = has("RemoveAllAbilities");
         keys.blockCount = has("CanBlockAmount") || has("CanBlockAny");
         keys.gains = has("GainsAbilitiesOf") || has("GainsAbilitiesOfDefined") || has("GainsTriggerAbsOf");
+        keys.abilityGrant = has("AddAbility") || has("AddTrigger") || has("AddStaticAbility") ||
+                            has("AddReplacementEffect") || has("AddReplacementEffects") || has("AddSVar");
         keys.typeGrant = TypeGrant::isOn(ability);
         return keys;
     }
@@ -179,7 +182,7 @@ void checkContinuous(const CardFace &face,
                      QStringList *manualReasons)
 {
     const ContinuousKeys keys = ContinuousKeys::of(ability);
-    // SEARCH-CONTROL: `Affected$ Opponent | ControlOpponentsSearchingLibrary$ You` (Opposition Agent). The server reads
+    // `Affected$ Opponent | ControlOpponentsSearchingLibrary$ You` (Opposition Agent). The server reads
     // it when a player searches their own library (Server_Game::searchControllerOf); nothing else is on the line.
     if (ability.has(QStringLiteral("ControlOpponentsSearchingLibrary"))) {
         const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
@@ -203,32 +206,34 @@ void checkContinuous(const CardFace &face,
         return;
     }
     // SEARCH-RESTRICT: LibrarySearchStatic reads the whole line; the server applies it to library searches.
-    if (const LibrarySearchStatic search = LibrarySearchStatic::parse(ability); search.present) {
-        reasons.append(search.reasons);
-        return;
+    if (keys.addKeyword) {
+        if (const LibrarySearchStatic search = LibrarySearchStatic::parse(ability); search.present) {
+            reasons.append(search.reasons);
+            return;
+        }
     }
     // Additive P/T, and a card's own characteristic-defining P/T: anything else in a continuous effect
     // (keywords, types, setting base P/T for other cards, conditions) is a different layer or needs
     // state the server does not have yet.
     const PtStatic pt = gated<PtStatic>(keys.pt, [&] { return PtStatic::parse(ability, face.svars); });
     const bool cda = pt.kind == PtStatic::Cda;
-    // SET-PT-STATION: a static that sets another card's base P/T (layer 7b) reads its keys like one that adds to it.
+    // A static that sets another card's base P/T (layer 7b) reads its keys like one that adds to it.
     const bool ptOnOthers = (pt.kind == PtStatic::Additive || pt.kind == PtStatic::Set) && !pt.defining;
-    // SET-COLOR-STATIC: `SetColor$` is layer 5; the server applies it in factsOf (colorStaticsOf).
+    // `SetColor$` is layer 5; the server applies it in factsOf (colorStaticsOf).
     const ColorStatic color =
         gated<ColorStatic>(keys.setColor, [&] { return ColorStatic::parse(ability, face.svars); });
     const bool colorOk = color.supported() && color.hostZoneReason.isEmpty();
     const bool hasAddColor = ability.has(QStringLiteral("AddColor"));
-    // PLAYER-UNTAP-ADJUST: `Affected$ You|Player|Player.Opponent | AddKeyword$ UntapAdjust:<sel>:<n>` is read by
+    // `Affected$ You|Player|Player.Opponent | AddKeyword$ UntapAdjust:<sel>:<n>` is read by
     // the server's untap step.
     const PlayerUntapAdjust untapAdjust =
         gated<PlayerUntapAdjust>(keys.addKeyword, [&] { return PlayerUntapAdjust::parse(ability); });
-    // HAND-SIZE: `Affected$ You|Player|Opponent | SetMaxHandSize$ ...` is applied during cleanup. checkHandSize
+    // `Affected$ You|Player|Opponent | SetMaxHandSize$ ...` is applied during cleanup. checkHandSize
     // claims a line it can read; on this path it refused it, so its own reasons below say what is wrong.
     const HandSizeStatic handSize =
         gated<HandSizeStatic>(keys.handSize, [&] { return HandSizeStatic::parse(ability, face.svars); });
     const bool hasHandSize = handSize.kind != HandSizeStatic::None;
-    // ADDITIONAL-VOTE: `Affected$ You | AdditionalVote$ N` is read by the Vote splice (server_vote_extra.h).
+    // `Affected$ You | AdditionalVote$ N` is read by the Vote splice (server_vote_extra.h).
     const VoteStatic voteStatic = gated<VoteStatic>(keys.vote, [&] { return VoteStatic::parse(ability); });
     const bool untapKeyword = untapAdjust.supported() && !ability.has(QStringLiteral("AddPower")) &&
                               !ability.has(QStringLiteral("AddToughness"));
@@ -245,7 +250,7 @@ void checkContinuous(const CardFace &face,
     // A keyword grant may share its line with additive P/T ("gets +1/+1 and has flying"); PtStatic judges that half.
     bool grantOk = grant.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty()));
     for (const QString &keyword : grant.keywords) {
-        // SHARED-KEYWORDS: a bare `Landwalk` in a shared grant means each landwalk of the source cards.
+        // A bare `Landwalk` in a shared grant means each landwalk of the source cards.
         if (grant.shared && keyword.trimmed() == QLatin1String("Landwalk")) {
             continue;
         }
@@ -267,9 +272,9 @@ void checkContinuous(const CardFace &face,
             }
         }
     }
-    // NAME-STATIC: `SetName$` is layer 3; the server applies it in nameInEffect.
+    // `SetName$` is layer 3; the server applies it in nameInEffect.
     const NameStatic nameStatic = gated<NameStatic>(keys.setName, [&] { return NameStatic::parse(ability); });
-    // CONT-REMOVE-KEYWORD: `RemoveKeyword$ Trample` on a line of its own (KeywordRemoval refuses any other key);
+    // `RemoveKeyword$ Trample` on a line of its own (KeywordRemoval refuses any other key);
     // combatKeywordsOf drops the keyword from the affected permanents.
     const KeywordRemoval removal =
         gated<KeywordRemoval>(keys.removeKeyword, [&] { return KeywordRemoval::parse(ability); });
@@ -290,11 +295,11 @@ void checkContinuous(const CardFace &face,
             }
         }
     }
-    // ZONE-KEYWORDS: `AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` is read by the server's cycling check, and
-    // `AddKeyword$ Miracle:<cost>` by its draw offer (KW-MIRACLE).
+    // `AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` is read by the server's cycling check, and
+    // `AddKeyword$ Miracle:<cost>` by its draw offer.
     const ZoneKeywordGrant zoneGrant = gated<ZoneKeywordGrant>(
         keys.addKeyword || keys.addHiddenKeyword, [&] { return ZoneKeywordGrant::parse(ability, face.svars); });
-    // PLOT-ZONE: `AffectedZone$ Library | AddKeyword$ Plot:CardManaCost` is read by the plot special action.
+    // `AffectedZone$ Library | AddKeyword$ Plot:CardManaCost` is read by the plot special action.
     const LibraryPlotGrant libraryPlot =
         gated<LibraryPlotGrant>(keys.addKeyword, [&] { return LibraryPlotGrant::parse(ability); });
     if (libraryPlot.present && !libraryPlot.isSupported()) {
@@ -307,7 +312,7 @@ void checkContinuous(const CardFace &face,
             }
         }
     }
-    // UNTAP-HOLD: `AddHiddenKeyword$ This card doesn't untap during your next untap step.` (or `DontUntap$ True`)
+    // `AddHiddenKeyword$ This card doesn't untap during your next untap step.` (or `DontUntap$ True`)
     // is read by the untap step (Server_Game::holdUntapRestricted).
     const UntapHoldStatic hold = gated<UntapHoldStatic>(keys.addHiddenKeyword || keys.dontUntap,
                                                         [&] { return UntapHoldStatic::parse(ability, face.svars); });
@@ -318,7 +323,7 @@ void checkContinuous(const CardFace &face,
             }
         }
     }
-    // GOAD-STATIC: `Goad$ True` is read by the combat checks; anything else on the line is judged by its own reader.
+    // `Goad$ True` is read by the combat checks; anything else on the line is judged by its own reader.
     const GoadStatic goad = gated<GoadStatic>(keys.goad, [&] { return GoadStatic::parse(ability, face.svars); });
     if (goad.present && !goad.supported()) {
         for (const QString &why : goad.unsupported) {
@@ -328,7 +333,7 @@ void checkContinuous(const CardFace &face,
             }
         }
     }
-    // LOSE-ABILITIES: `RemoveAllAbilities$ True` removes abilities in layer 6.
+    // `RemoveAllAbilities$ True` removes abilities in layer 6.
     const LoseAbilitiesStatic loseAbilities = gated<LoseAbilitiesStatic>(
         keys.removeAllAbilities, [&] { return LoseAbilitiesStatic::parse(ability, face.svars, true); });
     if (loseAbilities.present && !loseAbilities.supported()) {
@@ -345,10 +350,11 @@ void checkContinuous(const CardFace &face,
         gated<BlockCountGrant>(keys.blockCount, [&] { return BlockCountGrant::parse(ability, face.svars); });
     const bool blockOk = block.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty())) &&
                          (!grant.present || grantOk);
-    // GRANTED-ABILITIES: AddAbility$ / AddTrigger$ / AddStaticAbility$ / AddSVar$ are parsed. The server runs the
-    // grants below (mana, triggers, activated abilities, AI hints, and statics for keywords and P/T: GRANT-STATIC);
+    // AddAbility$ / AddTrigger$ / AddStaticAbility$ / AddSVar$ are parsed. The server runs the
+    // grants below (mana, triggers, activated abilities, AI hints, and statics for keywords and P/T);
     // every other grant keeps reporting its legacy reason.
-    const AbilityGrant abilityGrant = AbilityGrant::parse(ability, face);
+    const AbilityGrant abilityGrant =
+        gated<AbilityGrant>(keys.abilityGrant, [&] { return AbilityGrant::parse(ability, face); });
     // CONT-GRANTS-2: a grant of AI-hint SVars only changes nothing; a mixed grant runs when each reader runs its part.
     const bool abilityGrantRuns =
         abilityGrant.hintOnly ||
@@ -356,15 +362,19 @@ void checkContinuous(const CardFace &face,
          (kAbilityGrantsRun || (kManaGrantsRun && abilityGrant.manaOnly) ||
           (kTriggerGrantsRun && abilityGrant.triggerOnly) || (kActivatedGrantsRun && abilityGrant.activatedOnly) ||
           (kManaGrantsRun && kTriggerGrantsRun && kActivatedGrantsRun && abilityGrant.runs)));
-    // GRANTED-ABILITIES-REST: `GainsAbilitiesOf$` ("has all activated abilities of ..."). Each key the gain reads is
+    // `GainsAbilitiesOf$` ("has all activated abilities of ..."). Each key the gain reads is
     // judged by its own reason; a key it cannot read names that key (or the property that refused it).
     const GainedAbilities gains =
         gated<GainedAbilities>(keys.gains, [&] { return GainedAbilities::parse(ability, face); });
     const bool gainsRun = gains.supported();
-    // CONT-GRANTS-3: `AffectedDefined$ Enchanted | GainControl$ You` is run by the server.
+    // `AffectedDefined$ Enchanted | GainControl$ You` is run by the server.
     const bool controlRuns =
         ability.has(QStringLiteral("GainControl")) && controlStaticRuns(ControlSpec::parse(ability));
-    TypeGrant typeGrant = gated<TypeGrant>(keys.typeGrant, [&] { return TypeGrant::parse(ability, face.svars); });
+    const TypeGrant crossZoneGrant =
+        gated<TypeGrant>(keys.typeGrant, [&] { return TypeGrant::parse(ability, face.svars, true); });
+    // A type change whose AffectedZone$ names other zones is applied there by the server's cross-zone reader.
+    const bool crossZoneType = crossZoneGrant.supported();
+    TypeGrant typeGrant = crossZoneGrant.zones.names(QStringLiteral("Battlefield")) ? crossZoneGrant : TypeGrant{};
     // CONT-BECOMES: one line may change several layers at once ("is a colorless land with '{T}: Add {C}' and loses all
     // other card types and abilities"). A granted ability the server runs is AbilityGrant's key, not a reason to
     // refuse the type grant: each reader applies its own layer in order.
@@ -373,8 +383,6 @@ void checkContinuous(const CardFace &face,
             settle(typeGrant.unsupported, RefusalReason::param(QStringLiteral("Continuous"), QLatin1String(key)));
         }
     }
-    // A type change whose AffectedZone$ names other zones is applied there by the server's cross-zone reader.
-    const bool crossZoneType = TypeGrant::isOn(ability) && TypeGrant::parse(ability, face.svars, true).supported();
     // CONT-MIXED-LAYERS: AddColor$ is read on its own terms even when the line also changes P/T, types or
     // keywords: each layer applies independently ("gets -1/-1 and is a black Zombie"). A characteristic-defining
     // or land-play line is not a colour change of this kind.
@@ -382,7 +390,7 @@ void checkContinuous(const CardFace &face,
                               !ability.has(QStringLiteral("AdjustLandPlays"));
     const AddColorSpec addColor = addColorRead ? parseAddColor(ability, face.svars) : AddColorSpec{};
     const bool addColorOk = addColor.supported();
-    // GATE-OWNERSHIP: the gate parameters (Condition$, CheckSVar$/SVarCompare$, IsPresent$/PresentCompare$/
+    // The gate parameters (Condition$, CheckSVar$/SVarCompare$, IsPresent$/PresentCompare$/
     // PresentZone$) belong to StaticCondition. A reader that applies the line also evaluates its gate, so when the
     // condition is measurable and one of those readers is on the line, the gate is not the line's blocker: the
     // reader's other reasons are. Without such a reader the gate stays named, because nothing would enforce it.
@@ -405,7 +413,7 @@ void checkContinuous(const CardFace &face,
     bool genericAffectedDefined = false;
     bool genericAddKeyword = false;
     bool genericAddType = false;
-    // CONT-GRANTS: `RemoveLandTypes$ True` beside AddType$ (Blood Moon, "enchanted land is an Island"): the server
+    // `RemoveLandTypes$ True` beside AddType$ (Blood Moon, "enchanted land is an Island"): the server
     // drops the land subtypes (and the intrinsic mana abilities with them) before adding the grant's types.
     const bool removesLandTypes = typeGrant.present && TypeGrant::removesLandTypesOf(ability) &&
                                   typeGrant.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes"));
@@ -414,7 +422,7 @@ void checkContinuous(const CardFace &face,
                RefusalReason::param(QStringLiteral("Continuous"), QStringLiteral("RemoveLandTypes")));
     }
     static const QSet<QString> cdaKeys = {"CharacteristicDefining", "EffectZone", "SetPower", "SetToughness"};
-    // PLAYER-HEXPROOF: `Affected$ You | AddKeyword$ Hexproof|Shroud|Protection:...` gives the controller the keyword;
+    // `Affected$ You | AddKeyword$ Hexproof|Shroud|Protection:...` gives the controller the keyword;
     // the server reads it where a player is targeted (server_cant_target.cpp). `You` is a player, not a card selector,
     // so it is not a `valid:` reason here. Only a line whose Affected$ is just `You` is read this way: a mixed line
     // would also grant the keyword to permanents, which KeywordGrant judges.
@@ -423,7 +431,7 @@ void checkContinuous(const CardFace &face,
     const bool youKeyword = playerKeyword.supported() &&
                             ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("You") &&
                             !ability.has(QStringLiteral("AddPower")) && !ability.has(QStringLiteral("AddToughness"));
-    // PLAYER-HAND-KEYWORD: `Affected$ You | AddKeyword$ PayLifeInsteadOf:B` (K'rrik): the keyword is shown and the
+    // `Affected$ You | AddKeyword$ PayLifeInsteadOf:B` (K'rrik): the keyword is shown and the
     // players apply the alternative payment by hand, the way a granted copy on a card is (keyword_grant.cpp). `You`
     // is a player, not a card selector, so it is not a `valid:` reason.
     // Every '&'-separated keyword must be a PayLifeInsteadOf:<mana>; the host zone is the battlefield or command zone
@@ -439,13 +447,13 @@ void checkContinuous(const CardFace &face,
         !youKeyword && ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("You") && handKeywordsOk &&
         (handZone == QLatin1String("Battlefield") || handZone == QLatin1String("Command")) && conditionOk &&
         !ability.has(QStringLiteral("AddPower")) && !ability.has(QStringLiteral("AddToughness"));
-    // PLAYER-KEYWORD-MIXED: `Affected$ You,Creature.YouCtrl | AddKeyword$ Hexproof` also grants the keyword to
+    // `Affected$ You,Creature.YouCtrl | AddKeyword$ Hexproof` also grants the keyword to
     // permanents; KeywordGrant judges those, so the Affected$ check below sees only the permanent parts.
     const QString affectedParam = ability.param(QStringLiteral("Affected")).trimmed();
     const bool mixedYouKeyword = playerKeyword.supported() && !youKeyword && grant.supported() &&
                                  !ability.has(QStringLiteral("AffectedDefined")) &&
                                  affectedParam.contains(QLatin1Char(','));
-    // CDA-EXCLUDE-ZONE: `CharacteristicDefining$ True | ExcludeZone$ Battlefield | Affected$ Card.Self | AddType$ ...`
+    // `CharacteristicDefining$ True | ExcludeZone$ Battlefield | Affected$ Card.Self | AddType$ ...`
     // (Grist, the Hunger Tide) never works on the battlefield. The cross-zone type reader applies its types in every
     // other zone; a base P/T there is not tracked (a card outside the battlefield shows no live P/T), so a plain
     // number is accepted and a count stays refused.
@@ -453,8 +461,7 @@ void checkContinuous(const CardFace &face,
     if (ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True") &&
         ability.has(QStringLiteral("ExcludeZone")) && ability.has(QStringLiteral("AddType")) &&
         ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("Card.Self") &&
-        !AffectedZones::parse(ability).names(QStringLiteral("Battlefield")) &&
-        TypeGrant::parse(ability, face.svars, true).supported()) {
+        !AffectedZones::parse(ability).names(QStringLiteral("Battlefield")) && crossZoneType) {
         static const QSet<QString> excludedKeys = {
             "CharacteristicDefining", "ExcludeZone", "Affected", "AddType", "SetPower", "SetToughness", "Description"};
         excludedCda = true;
@@ -483,8 +490,8 @@ void checkContinuous(const CardFace &face,
                              key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key, ability))) {
             continue; // PlayerUntapAdjust has read these
         }
-        // AG1: `Secondary$ True` on the outer line is a text marker; AddSVar$ is an AI hint that never refuses a line.
-        // R6b: `LockInText$ True` is the same kind of marker for a modal line's text.
+        // `Secondary$ True` on the outer line is a text marker; AddSVar$ is an AI hint that never refuses a line.
+        // `LockInText$ True` is the same kind of marker for a modal line's text.
         if (((key == QLatin1String("Secondary") || key == QLatin1String("LockInText")) &&
              value.trimmed() == QLatin1String("True")) ||
             key == QLatin1String("AddSVar")) {
@@ -510,7 +517,7 @@ void checkContinuous(const CardFace &face,
             const QString selector = mixedYouKeyword && !PlayerKeywordStatic::permanentPartsOf(value).isEmpty()
                                          ? PlayerKeywordStatic::permanentPartsOf(value)
                                          : value;
-            // COMBAT-REFS: a battlefield keyword grant is matched with the source's combat relations filled, so
+            // A battlefield keyword grant is matched with the source's combat relations filled, so
             // blockingSource / blockedBySource are not a reason there.
             const bool combatAffected = grant.present && grant.zones.names(QStringLiteral("Battlefield"));
             // `Creature.attacking ChosenPlayer`: a P/T static reads the attack's defender from the combat state and
@@ -528,24 +535,24 @@ void checkContinuous(const CardFace &face,
                 reasons.append(QStringLiteral("static-param:Continuous.RemoveKeyword")); // reasons above say why
             }
         } else if (key == QLatin1String("CantHaveKeyword")) {
-            // CANT-HAVE-KEYWORD: the keyword walk applies it after every grant (Archetype of Aggression).
+            // The keyword walk applies it after every grant (Archetype of Aggression).
             if (!removalOk) {
                 reasons.append(QStringLiteral("static-param:Continuous.CantHaveKeyword"));
             }
         } else if (key == QLatin1String("TopCardOfLibraryIs")) {
-            // TOP-CARD-GATE: KeywordGrant, PtStatic and GainedAbilities read it from the controller's live top card.
+            // KeywordGrant, PtStatic and GainedAbilities read it from the controller's live top card.
             if (!grant.hasTopCard && !pt.hasTopCard && !gains.hasTopCard && !abilityGrant.hasTopCard) {
                 reasons.append(attributedParamReason(ability.api, QStringLiteral("param:TopCardOfLibraryIs")));
             }
         } else if (key == QLatin1String("SharedKeywordsZone") || key == QLatin1String("SharedRestrictions")) {
-            // SHARED-KEYWORDS: KeywordGrant reads these with the grant's keywords.
+            // KeywordGrant reads these with the grant's keywords.
             if (!grant.shared) {
                 reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         } else if (removalOk && (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone"))) {
             continue; // KeywordRemoval has read the affected set and the zone
         } else if (gains.present && (GainedAbilities::ownsKey(key) || StaticCondition::isGateKey(key, ability))) {
-            // GRANTED-ABILITIES-REST: the gain has read this key, or names why it could not. A key it did not read
+            // The gain has read this key, or names why it could not. A key it did not read
             // keeps the reason of the property that refused it, or its own name when there is none.
             const auto unread = gains.unreadKeys.constFind(key);
             if (unread != gains.unreadKeys.cend()) {
@@ -603,7 +610,7 @@ void checkContinuous(const CardFace &face,
                    (color.present || grant.present || typeGrant.present || abilityGrant.present ||
                     loseAbilities.present || goad.present || block.present || zoneGrant.present || hold.present ||
                     pt.kind != PtStatic::None)) {
-            // CDA-MARKER: the flag says the line defines a characteristic (AffectedZones reads a CDA as every zone).
+            // The flag says the line defines a characteristic (AffectedZones reads a CDA as every zone).
             // It changes nothing by itself: the reader of each layer on the line judges its own keys, and its reasons
             // name the real blocker.
             continue;
@@ -612,7 +619,7 @@ void checkContinuous(const CardFace &face,
                     key == QLatin1String("Secondary"))) {
             continue; // LoseAbilitiesStatic has read the affected set and the zone
         } else if (controlRuns && (key == QLatin1String("GainControl") || key == QLatin1String("AffectedDefined"))) {
-            continue; // CONT-GRANTS-3: the server moves the enchanted permanent (Server_ControlStatics)
+            continue; // The server moves the enchanted permanent (Server_ControlStatics)
         } else if (zoneGrant.supported() &&
                    (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedZone") ||
                     key == QLatin1String("EffectZone") ||
@@ -643,7 +650,7 @@ void checkContinuous(const CardFace &face,
                 genericAffectedDefined = why.isEmpty();
             }
         } else if (key == QLatin1String("AddAllCreatureTypes")) {
-            // CONT-GRANTS-4: TypeGrant reads it (the affected creature is every creature type). A defining static
+            // TypeGrant reads it (the affected creature is every creature type). A defining static
             // changes types in an earlier layer, so it stays out; P/T and keywords judge their own part.
             if (!typeGrant.present) {
                 continue; // a static on another zone: judged by AffectedZone above
@@ -676,7 +683,7 @@ void checkContinuous(const CardFace &face,
             continue; // AbilityGrant has checked these
         } else if (key == QLatin1String("AddAbility")) {
             if (abilityGrant.abilitiesRun) {
-                continue; // T5b-CONT-ADDABILITY: each granted line is run; the reasons above are the other keys'
+                continue; // each granted line is run; the reasons above are the other keys'
             }
             // The server does not run abilities a static grants: name the granted ability's kind.
             const QString name = ability.param(QStringLiteral("AddAbility")).trimmed();
@@ -688,7 +695,7 @@ void checkContinuous(const CardFace &face,
             // read even when a P/T reader on the same line defines the card's own P/T.
             genericAddKeyword = !grant.supported() && !libraryPlot.isSupported();
         } else if (key == QLatin1String("AffectedZone")) {
-            // ZONE-CLAIM: this reason names only the zones no reader on the line walks. A reader that owns a zone is
+            // This reason names only the zones no reader on the line walks. A reader that owns a zone is
             // judged by its own reasons (an unread keyword, a parameter it cannot take), so it claims its zone even
             // when it refuses the line; the tag is left for zones with no reader at all.
             const AffectedZones zones = AffectedZones::parse(ability);
@@ -763,7 +770,7 @@ void checkContinuous(const CardFace &face,
                                       (typeGrant.supported() && pt.kind == PtStatic::None))))) {
             continue; // the server measures this gate from the board (StaticCondition)
         } else if (TypeRemoval::isKey(key) && typeGrant.present) {
-            // REMOVE-TYPES: TypeGrant reads the removals with the rest of the line, all or nothing. A
+            // TypeGrant reads the removals with the rest of the line, all or nothing. A
             // characteristic-defining line is no reason by itself: the type change is a layer-4 grant the server
             // applies like any other, while the CDA marker only says the P/T half defines the card's own P/T.
             if (!typeGrant.supported()) {
@@ -776,7 +783,7 @@ void checkContinuous(const CardFace &face,
             }
         } else if (key == QLatin1String("RemoveLandTypes") && removesLandTypes && typeGrant.unsupported.isEmpty() &&
                    !pt.defining) {
-            // CONT-GRANTS: the server drops the land subtypes itself (grantedTypesOf); a pure removal has no types
+            // The server drops the land subtypes itself (grantedTypesOf); a pure removal has no types
             // for TypeGrant::supported(), so only its remaining reasons are checked here.
             continue;
         } else if (key == QLatin1String("EffectZone") &&
@@ -786,7 +793,7 @@ void checkContinuous(const CardFace &face,
             continue; // the default zone, or the command zone a hosted P/T static applies from
         } else if (hold.isSupported() &&
                    (key == QLatin1String("AddHiddenKeyword") || key == QLatin1String("DontUntap"))) {
-            continue; // UNTAP-HOLD: UntapHoldStatic has read it
+            continue; // UntapHoldStatic has read it
         } else if (key == QLatin1String("EffectZone") &&
                    reasons.contains(QStringLiteral("param:Continuous.EffectZone"))) {
             continue; // a reader already named the zone it cannot be hosted from
@@ -821,13 +828,13 @@ void checkContinuous(const CardFace &face,
         reasons.append(voteStatic.reasons);
     }
     reasons.append(pt.reasons);
-    // AG1: a refused granted trigger or ability keeps its legacy reason and adds what its own line fails with.
+    // A refused granted trigger or ability keeps its legacy reason and adds what its own line fails with.
     for (const QString &why : abilityGrant.unsupported) {
         if (why.startsWith(QLatin1String("granted:")) && !reasons.contains(why)) {
             reasons.append(why);
         }
     }
-    // R2a2: a keyword the server cannot run already names itself (`keyword:<text>` or `zone-keyword:<text>`); the
+    // A keyword the server cannot run already names itself (`keyword:<text>` or `zone-keyword:<text>`); the
     // generic AffectedDefined / AddKeyword reasons would only repeat that refusal, so the card's sole blocker stays
     // the specific keyword.
     const bool keywordNamed = std::any_of(reasons.cbegin(), reasons.cend(), [](const QString &why) {

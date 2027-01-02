@@ -1,4 +1,4 @@
-// KW-ENLIST (CR 702.154): a printed `K:Enlist` is the optional attack cost it stands for - as this creature attacks,
+// CR 702.154: a printed `K:Enlist` is the optional attack cost it stands for - as this creature attacks,
 // you may tap a nonattacking creature you control without summoning sickness; if you do, this creature gets +X/+0
 // until end of turn, X being that creature's power. CardScript::parse writes it as Forge's `Mode$ OptionalAttackCost`
 // static with `Cost$ Enlist`, and the offer resolves as `DB$ AttackEnlist`. Scripts are made-up cards.

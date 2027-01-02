@@ -19,7 +19,7 @@ class Server_Player;
 struct ResolveUndoStep;
 
 /**
- * S4-2: the questions permanents ask as they enter the battlefield (what to copy, what to devour, which color or type,
+ * The questions permanents ask as they enter the battlefield (what to copy, what to devour, which color or type,
  * pay life or reveal a card or enter tapped), one queue for the game.
  *
  * - The card has already moved. Its Entered event is held here until the question is settled, so its enters triggers
@@ -53,18 +53,18 @@ public:
     /// pay-life or reveal question; without one, what the card's script asks as it enters is asked. Does nothing for a
     /// card that did not enter in this command.
     void hold(Server_Game *game, Server_Card *card, const std::optional<PendingResolve> &tapQuestion = std::nullopt);
-    /// T8-511: @p card was just turned face up and its script asks something as it turns up (a morph form, an attach,
+    /// @p card was just turned face up and its script asks something as it turns up (a morph form, an attach,
     /// a copy). Holds the question; returns true when one was held, so the caller leaves the TurnFaceUp event to the
     /// queue (it is offered once the answer is settled). False when the card asks nothing: the caller notes the event
     /// as usual.
     bool holdTurnUp(Server_Game *game, Server_Card *card, bool paid);
-    /// #4783: @p card has just turned to the other face, by any way but an effect's own SetState. Holds what that face
+    /// @p card has just turned to the other face, by any way but an effect's own SetState. Holds what that face
     /// says happens as it transforms (effecthandlers::planTransformLines); true when there is some, and the queue then
     /// notes the Transformed event once it is settled.
     bool holdTransform(Server_Game *game, Server_Card *card);
-    /// #4783: the answer to a question a held transform asked. False when @p promptId is not such a question.
+    /// The answer to a question a held transform asked. False when @p promptId is not such a question.
     bool answerTransform(int promptId, const QStringList &keys);
-    /// T8-511: true while a question asked as @p card turns face up (or transforms) is open or waiting. The state
+    /// True while a question asked as @p card turns face up (or transforms) is open or waiting. The state
     /// checks wait for the answer (a 0/0 that is about to become a copy, an Aura about to attach).
     bool hasPendingTurnUp(const Server_Card *card) const;
     /// Finishes the entry of every card whose question is settled, then asks the next one if no prompt is open.
@@ -111,7 +111,7 @@ private:
         int recordsAtAnswer = 0;     ///< Server_Game::getResolveDepth right before closed() ran on the last prompt
     };
 
-    /// T8-511: a permanent turned face up whose "as it turns up" question is waiting.
+    /// A permanent turned face up whose "as it turns up" question is waiting.
     struct TurnUpEntry
     {
         QPointer<QObject> card;
@@ -121,7 +121,7 @@ private:
         bool paid = false; ///< turned up by the paid morph/disguise action (the trigger's cause is its controller)
         bool settled = false;
         bool answered = false;
-        /// #4783: it transformed instead: into @ref face, whose lines are planned with the answers given so far.
+        /// It transformed instead: into @ref face, whose lines are planned with the answers given so far.
         bool transform = false;
         QString face;
         QList<QStringList> answers;
@@ -136,10 +136,10 @@ private:
     /// Opens the question of @p entry, or settles the entry when there is nothing (left) to ask.
     void ask(Server_Game *game, Entry &entry, GameEventStorage &ges);
     void finishEntry(Server_Game *game, Entry &entry, GameEventStorage &ges);
-    /// T8-511: asks or finishes the waiting turn-up questions, once no enter question is open.
+    /// Asks or finishes the waiting turn-up questions, once no enter question is open.
     void advanceTurnUps(Server_Game *game, GameEventStorage &ges);
     void askTurnUp(Server_Game *game, TurnUpEntry &entry, GameEventStorage &ges);
-    /// #4783: runs what happens as the permanent transforms, or opens the next question it asks.
+    /// Runs what happens as the permanent transforms, or opens the next question it asks.
     void runTransform(Server_Game *game, TurnUpEntry &entry, GameEventStorage &ges);
     void finishTurnUp(Server_Game *game, TurnUpEntry &entry, GameEventStorage &ges);
 
@@ -171,7 +171,7 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
                                                     GameEventStorage &ges,
                                                     bool &settled,
                                                     bool &refused);
-/// t8-638: the most life @p controller may pay as @p card enters: the life they may pay, capped by the card's XMax$.
+/// The most life @p controller may pay as @p card enters: the life they may pay, capped by the card's XMax$.
 /// std::nullopt when that cap can't be read from the board.
 std::optional<int> asEntersLifeCeiling(Server_Game *game,
                                        const rules::CardScriptLibrary &library,
@@ -250,7 +250,7 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
                                                       GameEventStorage &ges,
                                                       bool &settled,
                                                       bool &refused);
-/// T6: the sacrifice-or-graveyard question (Lotus Vale family): pick up to N permanents to sacrifice; the card stays
+/// The sacrifice-or-graveyard question (Lotus Vale family): pick up to N permanents to sacrifice; the card stays
 /// only if N were sacrificed, else it goes to its owner's graveyard.
 std::optional<PendingResolve> evaluateEtbPayBeforePrompt(Server_Game *game,
                                                          const rules::CardScriptLibrary &library,
@@ -268,14 +268,14 @@ std::optional<PendingResolve> evaluateEtbBackupPrompt(Server_Game *game,
                                                       bool &refused);
 
 /**
- * Cards that enter the battlefield "as a copy" (ETB-COPY): `K:ETBReplacement:Copy:<SVar>[:Optional]` with a plain
+ * Cards that enter the battlefield "as a copy": `K:ETBReplacement:Copy:<SVar>[:Optional]` with a plain
  * `DB$ Clone | Choices$ <selector>` SVar (rules::EtbCopySpec). Generic: no card name is looked at.
  *
  * After a command that moved cards onto a battlefield (a hand move, or a resolve that put one there) the controller of
  * each such card, tokens included, is asked, with a PICK_CARDS prompt (min 0 when the replacement is optional), which
  * permanent to copy. Several questions wait in the EnterPromptQueue.
- * The answer makes the card a copy (Server_Card::copyOf, the COPY-S1b code), with the exceptions the replacement lists
- * (AddTypes, AddKeywords, SetPower/SetToughness: ETB-CLONE-MODS, CR 707.9), before its enters triggers are offered and
+ * The answer makes the card a copy (Server_Card::copyOf, the copy code), with the exceptions the replacement lists
+ * (AddTypes, AddKeywords, SetPower/SetToughness, CR 707.9), before its enters triggers are offered and
  * before the state-based pass trusts its power and toughness, so a printed 0/0 shows the copied P/T. The copy is one
  * undo unit (a ResolveRecord with no spell). After becoming a copy or entering back-face-up, EnterBatch /
  * EnterPromptQueue re-evaluates CR 616.1e replacements (Choice, Devour, ETB tapped/untapped, ETB counters, prepared,

@@ -41,7 +41,7 @@ TEST(BargainkwSpecTest, KeywordWithFieldsStaysManual)
 
 TEST(BargainkwSpecTest, ReadingTheBargainedStateIsSupported)
 {
-    // KW-BARGAIN: Count$Bargained.A.B reads the caster's answer to "was the bargain cost paid?".
+    // Count$Bargained.A.B reads the caster's answer to "was the bargain cost paid?".
     const FaceSupport s =
         support("K:Bargain", "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ X\nSVar:X:Count$Bargained.3.2");
     ASSERT_EQ(s.abilities.size(), 1);

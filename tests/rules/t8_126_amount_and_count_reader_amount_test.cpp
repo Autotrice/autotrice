@@ -1,4 +1,4 @@
-// t8-126 Amount and count reader: Amount.
+// Amount and count reader: Amount.
 // Every `Amount$` value goes through the shared CountExpr reader. A literal `Amount$` beside an effect's own count
 // key is read only when it names the same number that effect will use; an `Amount$` an effect does not read stays
 // manual. Scripts are made-up cards shaped like the ones the coverage dump lists.
@@ -59,7 +59,7 @@ TEST(AmountReaderTest, DiceAndCoinAmountsReadComputedCounts)
         << joined(reasonsOf(coin)).toStdString();
 }
 
-// Luck Bobblehead: X is the Bobbleheads you control. The word is read since #3086.
+// Luck Bobblehead: X is the Bobbleheads you control. The word is read.
 TEST(AmountReaderTest, BobbleheadSubtypeCountIsRead)
 {
     const QString body = QStringLiteral(

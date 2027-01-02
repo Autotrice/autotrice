@@ -1,5 +1,5 @@
 /** @file t8_624_effect_ateot_duty_test.cpp
- *  @brief `AtEOT$` on an Effect link (T8-624): resolving it arms one end-step duty on the source permanent, on the
+ *  @brief `AtEOT$` on an Effect link: resolving it arms one end-step duty on the source permanent, on the
  *         plain path (no remembered or imprinted cards) as well as the remembering one. The duty belongs to the player
  *         who activated the ability, even if control of the permanent changed before it resolved. Made-up cards.
  *  @ingroup Tests

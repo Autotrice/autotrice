@@ -1,4 +1,4 @@
-// t8-722: amounts read from a quantity produced earlier in the chain: a Dig that looks at as many cards as the
+// Amounts read from a quantity produced earlier in the chain: a Dig that looks at as many cards as the
 // counters the activation's `SubCounter<All/TYPE>` cost removed. Made-up cards.
 
 #include <gtest/gtest.h>

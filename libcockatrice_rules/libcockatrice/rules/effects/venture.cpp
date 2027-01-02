@@ -10,9 +10,25 @@
 #include "../check_context.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
+#include "effect_spec_cache.h"
+#include "ring_tempts_spec.h"
 
 namespace rules
 {
+
+RingTemptsSpec RingTemptsSpec::parse(const ScriptAbility &ability)
+{
+    RingTemptsSpec spec;
+    spec.defined = ability.param(QStringLiteral("Defined")).trimmed();
+    spec.hasUndercity = ability.has(QStringLiteral("Undercity"));
+    spec.undercity = ability.param(QStringLiteral("Undercity")).trimmed();
+    return spec;
+}
+
+std::shared_ptr<const RingTemptsSpec> RingTemptsSpec::cached(const ScriptAbility &ability)
+{
+    return detail::cachedLinkSpec<RingTemptsSpec>(ability, RingTemptsSpec::parse);
+}
 
 namespace
 {
@@ -91,12 +107,12 @@ QStringList checkVenture(const ScriptAbility &ability, bool playerChosen, const 
         allowed.insert(QStringLiteral("Undercity"));
     }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
-    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    const std::shared_ptr<const RingTemptsSpec> spec = RingTemptsSpec::cached(ability);
+    const QString &defined = spec->defined;
     if (!defined.isEmpty() && !singlePlayerForm(defined)) {
         reasons.append(QStringLiteral("defined:Venture.%1").arg(defined));
     }
-    if (ability.api == QLatin1String("Venture") && ability.has(QStringLiteral("Undercity")) &&
-        ability.param(QStringLiteral("Undercity")).trimmed() != QLatin1String("True")) {
+    if (ability.api == QLatin1String("Venture") && spec->hasUndercity && spec->undercity != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:Venture.Undercity"));
     }
     return reasons;
@@ -108,12 +124,12 @@ void registerVentureChecks(EffectRegistry &registry)
 {
     EffectCheck check;
     check.check = listCheck(checkVenture);
-    // #2283: designation_handler needs exactly one player; a form that may name several keeps its reason.
+    // designation_handler needs exactly one player; a form that may name several keeps its reason.
     check.readsDefined = [](const ScriptAbility &, const QString &form) { return onePlayerForm(form); };
     check.definedNamesPlayers = true; // a damaged permanent is no venturing player
     registry.add(QStringLiteral("Venture"), check);
 
-    // RING-TEMPTS: "The Ring tempts you" takes no parameters beyond `Defined$ You`, like Venture.
+    // "The Ring tempts you" takes no parameters beyond `Defined$ You`, like Venture.
     EffectCheck ring;
     ring.check = listCheck(checkVenture);
     registry.add(QStringLiteral("RingTemptsYou"), ring);

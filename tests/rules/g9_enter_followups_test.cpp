@@ -1,4 +1,4 @@
-// review-G9: the follow-up chain of an enters-with-counters body. The links the enter batch applies itself (a tap, a
+// The follow-up chain of an enters-with-counters body. The links the enter batch applies itself (a tap, a
 // permanent Animate, the self-exile tail) stay fields of the read; the rest of the chain is checked by the same
 // replacement-body chain check the Moved follow-ups use, and the server plans it through planReplacementBody. These
 // pin which chains are read and which stay manual. Scripts are made-up cards.
@@ -382,7 +382,7 @@ TEST(G9EnterFollowUps, AcceptedDeepExecuteChainIsRead)
     EXPECT_FALSE(checkSupport(f).vetoed) << checkSupport(f).vetoReasons.join(", ").toStdString();
 }
 
-// ---- review of #4416: the Execute$ chain is judged in the reflexive trigger's own scope. A trigger that carries the
+// ---- The Execute$ chain is judged in the reflexive trigger's own scope. A trigger that carries the
 // entering card (`RememberObjects$ Remembered`) hands its chain the carried card and its controller, the forms real
 // Forge reflexive chains read (`TriggerRemembered$CardPower`, Viviens Invocation; `Defined$ RememberedController`).
 // ----

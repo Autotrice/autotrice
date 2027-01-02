@@ -1,5 +1,5 @@
 /** @file dies_damage_source_keywords_test.cpp
- *  @brief DAMAGE-SOURCE-LKI: a damage ability whose source has left the battlefield uses the keywords the source
+ *  @brief A damage ability whose source has left the battlefield uses the keywords the source
  *         last had there (CR 113.7a / 608.2h / 702.2e / 702.15c), for a source already gone when its dies trigger is
  *         offered, a token that ceased to exist, and a source that left and came back as a new object.
  *  @ingroup Tests
@@ -13,6 +13,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_trigger_event.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"

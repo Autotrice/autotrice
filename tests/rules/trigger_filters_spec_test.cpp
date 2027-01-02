@@ -1,4 +1,4 @@
-// F2: SpellCast ValidSA and trigger Static, IsPresent, CheckSVar.
+// SpellCast ValidSA and trigger Static, IsPresent, CheckSVar.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -132,7 +132,7 @@ TEST(TriggerFiltersSpecTest, AbilityCastValidSaNamedFormsAreSupportedOthersManua
               (QStringList{"trigger-param:AbilityCast.ValidSA"}));
 }
 
-// CS3: cost-paid facts on the paid event.
+// Cost-paid facts on the paid event.
 
 TEST(TriggerFiltersSpecTest, FreeCastCompareIsSupportedOnThePaidEvent)
 {
@@ -241,7 +241,7 @@ TEST(TriggerFiltersSpecTest, CastCostCountsAreEvaluatedFromTheRecord)
     EXPECT_FALSE(CountExpr::parseAmount("Count$EachSpentToCast.Q", svars).isSupported());
 }
 
-// CS10: AbilityCast kinds. Made-up faces only.
+// AbilityCast kinds. Made-up faces only.
 namespace
 {
 bool activationMatches(const TriggerSpec &spec, const QStringList &kinds, const QString &zone = QStringLiteral("table"))
@@ -327,7 +327,7 @@ TEST(TriggerFiltersSpecTest, AbilityCastCostKindsAreRead)
     EXPECT_EQ(exhaust.unsupported, QStringList{});
     EXPECT_TRUE(activationMatches(exhaust, {"Exhaust"}));
     EXPECT_FALSE(activationMatches(exhaust, {}));
-    // Ninjutsu is activated from the hand (#3607).
+    // Ninjutsu is activated from the hand.
     const TriggerSpec ninjutsu = specOf("Mode$ AbilityCast | ValidSA$ Activated.Ninjutsu | Execute$ X");
     EXPECT_EQ(ninjutsu.unsupported, QStringList{});
     EXPECT_TRUE(activationMatches(ninjutsu, {"Ninjutsu"}, "hand"));
@@ -336,7 +336,7 @@ TEST(TriggerFiltersSpecTest, AbilityCastCostKindsAreRead)
 
 TEST(TriggerFiltersSpecTest, AbilityCastKindsTheServerDoesNotRaiseStayManual)
 {
-    // #2172 made bare `Activated` supported (any activated ability, as with no ValidSA$); an unknown property on it
+    // Bare `Activated` is supported (any activated ability, as with no ValidSA$); an unknown property on it
     // still is not.
     for (const char *sa : {"Activated.Outlast", "Activated.Embalm", "SpellAbility.Bogus", "Activated.hasTapCost+Bogus",
                            "Activated.Bogus"}) {

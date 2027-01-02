@@ -201,7 +201,7 @@ protected:
     }
 };
 
-/// #2943: a step sent elsewhere by a graveyard replacement keeps the condition of the link it comes from. Player 0
+/// A step sent elsewhere by a graveyard replacement keeps the condition of the link it comes from. Player 0
 /// casts; Test Void exiles what would go to an opponent's graveyard.
 class ConditionalRedirectTest : public RedirectFixture
 {
@@ -407,7 +407,7 @@ TEST_F(ConditionalRedirectTest, TheConditionIsReadOnceForBothDestinations)
     EXPECT_EQ(snapshot(), before);
 }
 
-/// #3057: a creature only dies of conditional damage that was dealt.
+/// A creature only dies of conditional damage that was dealt.
 TEST_F(ConditionalRedirectTest, AConditionalDamage)
 {
     expectTheConditionDecides("Test Blast", true);
@@ -432,7 +432,7 @@ TEST_F(ConditionalRedirectTest, AConditionalDamageAfterAnother)
     EXPECT_EQ(snapshot(), filled);
 }
 
-/// #3012: a stolen creature that comes back by an undo is still under the thief's control.
+/// A stolen creature that comes back by an undo is still under the thief's control.
 TEST_F(ConditionalRedirectTest, AStolenCreatureStaysStolenThroughAnUndo)
 {
     ASSERT_NO_FATAL_FAILURE(board(-1, 0));

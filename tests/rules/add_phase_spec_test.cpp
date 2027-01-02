@@ -1,5 +1,5 @@
 /** @file add_phase_spec_test.cpp
- *  @brief Tests for `DB$/SP$ AddPhase` (API-ADD-PHASE) support checks: which `ExtraPhase$`/`AfterPhase$`/
+ *  @brief Tests for `DB$/SP$ AddPhase` support checks: which `ExtraPhase$`/`AfterPhase$`/
  *         `FollowedBy$` names, `NumPhases$` amounts and `ConditionPlayerTurn$` values are automated, and that
  *         `ExtraPhaseDelayedTrigger$` is automated only for a static begin-combat line with a safe Execute chain.
  *  @ingroup Tests

@@ -1,4 +1,4 @@
-// t5a-duration-ateot: end-step duties (AtEOT) on Pump/ChangeZoneAll/Animate, LeaveBattlefield on Pump/Animate, and
+// End-step duties (AtEOT) on Pump/ChangeZoneAll/Animate, LeaveBattlefield on Pump/Animate, and
 // ReplaceDyingDefined on Pump/Fight.
 // Scripts are made-up cards.
 

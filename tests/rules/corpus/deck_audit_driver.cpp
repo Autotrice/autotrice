@@ -39,7 +39,7 @@ struct Deck
     QString name;
     QString file;
     QStringList commanders;
-    int votes = 1; ///< `# votes: N`: how many submitters sent this deck (S2 bumps it on duplicates).
+    int votes = 1;     ///< `# votes: N`: how many submitters sent this deck (bumped on duplicates).
     bool seed = false; ///< `# tier: seed`: a maintainer seed deck; ranks below every submission. Default: submission.
     QMap<QString, int> cards; ///< Non-basic cards, name -> copies.
 };

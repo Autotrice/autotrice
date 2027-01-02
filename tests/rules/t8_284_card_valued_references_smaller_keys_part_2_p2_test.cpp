@@ -1,4 +1,4 @@
-// T8-284 (part 2, part 2 of 5): card-valued references read through the one Defined$ reader.
+// Card-valued references read through the one Defined$ reader.
 // The effects that name their subject with Defined$ share DefinedSpec, and the player words share
 // PlayerSpec: a Protection may protect the target an earlier link took, a LosesGame may name the
 // players the source attacked this turn, and a prevention shield may cover every card or player a

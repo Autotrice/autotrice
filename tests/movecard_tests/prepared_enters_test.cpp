@@ -1,5 +1,5 @@
 /** @file prepared_enters_test.cpp
- *  @brief Tests for PREPARED-2 (CR 614.12, 723): a creature whose face has `K:ETBReplacement:Other:<SVar>` with
+ *  @brief Tests for entering prepared (CR 614.12, 723): a creature whose face has `K:ETBReplacement:Other:<SVar>` with
  *         `AlterAttribute | Attributes$ Prepared` enters prepared by every path (cast, put onto the battlefield, token
  *         copy, entering as a copy, flicker), only when it has a prepare spell, and the mark is sent to clients.
  *         Leaving clears it; one undo takes it back with the entry. Three players. Made-up cards.

@@ -1964,7 +1964,7 @@ void PlayerActions::actRevealTopCards(int revealToPlayerId, int amount)
 
     cmd.set_zone_name(ZoneNames::DECK);
     cmd.set_top_cards(amount);
-    // backward compatibility: servers before #1051 only permits to reveal the first card
+    // backward compatibility: older servers only permit to reveal the first card
     cmd.add_card_id(0);
 
     sendGameCommand(cmd);

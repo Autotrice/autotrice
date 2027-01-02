@@ -1,5 +1,5 @@
 /** @file t8_677_etb_roll_chain_test.cpp
- *  @brief t8-677 p1: "as it enters, roll two dice, its base power and toughness become the results" (Vedalken
+ *  @brief "as it enters, roll two dice, its base power and toughness become the results" (Vedalken
  *  Squirrel-Whacker's ETBReplacement chain).
  *  @ingroup Tests
  */

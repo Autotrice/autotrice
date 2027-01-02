@@ -1,4 +1,4 @@
-// t8-318 cost parts: unless cost (part 2): a cost written as the card's own mana cost (DefinedCost_Self), an
+// Unless cost: a cost written as the card's own mana cost (DefinedCost_Self), an
 // AddMana upkeep cost, Behold, and an AddCounter on a permanent the trigger's player picks. Scripts are made-up
 // cards in Forge syntax, shaped like the real ones (Disruption Aura, Braid of Fire, Elven Passage, Thelon's Chant).
 

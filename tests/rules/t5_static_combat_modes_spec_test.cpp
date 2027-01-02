@@ -1,4 +1,4 @@
-// t5b-static-combat-modes: printed combat statics (Plan 5 long tail). Scripts are made-up cards in Forge syntax,
+// Printed combat statics. Scripts are made-up cards in Forge syntax,
 // copied from the real card lines named in each test.
 
 #include <gtest/gtest.h>
@@ -23,7 +23,7 @@ void expectSupported(const QString &staticLine, const QString &extra = {})
     EXPECT_EQ(reasons.join(QLatin1Char(' ')).toStdString(), std::string()) << staticLine.toStdString();
 }
 
-/// A form the slice leaves manual: it must keep a veto reason (never be silently accepted).
+/// A form left manual: it must keep a veto reason (never be silently accepted).
 void expectManual(const QString &staticLine, const QString &extra = {})
 {
     EXPECT_FALSE(vetoReasons(staticLine, extra).isEmpty()) << staticLine.toStdString();
@@ -63,7 +63,7 @@ TEST(T5StaticCombatModes, CantAttackSelfIsAutomated)
 }
 
 // Giant Turtle / Halls of Mist: "attacked during its controller's last turn" is read from the turn history's
-// per-controller record of last turn's attackers (TurnHistory::attackersLastTurnByController; automated by #2042).
+// per-controller record of last turn's attackers (TurnHistory::attackersLastTurnByController).
 TEST(T5StaticCombatModes, CantAttackAttackedLastTurnIsRead)
 {
     expectSupported(QStringLiteral("Mode$ CantAttack | ValidCard$ Card.Self+attackedLastTurn"));
@@ -107,7 +107,7 @@ TEST(T5StaticCombatModes, CantBlockByScriedThisTurnIsRead)
                     QStringLiteral("SVar:X:Count$YouScryThisTurn\n"));
 }
 
-// Hooded Horror: the most creatures any one player controls is a board property, read since t8-004.
+// Hooded Horror: the most creatures any one player controls is a board property, read.
 TEST(T5StaticCombatModes, CantBlockByMostCreatures)
 {
     expectSupported(

@@ -1,5 +1,5 @@
 /** @file t8_472_one_of_each_sacrifice_and_choosing_a_test.cpp
- *  @brief t8-472: `SacEachValid$` sacrifices one card of each `&` part of the set, and an `UnlockDoor` link picks
+ *  @brief `SacEachValid$` sacrifices one card of each `&` part of the set, and an `UnlockDoor` link picks
  *         its Room from `Choices$` instead of a target. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

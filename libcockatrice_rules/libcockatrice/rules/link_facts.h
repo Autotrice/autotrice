@@ -17,7 +17,7 @@
 #include <QtGlobal>
 
 /**
- * F1-2: what an earlier link of a chain writes and what a later link's condition reads. The condition is measured
+ * What an earlier link of a chain writes and what a later link's condition reads. The condition is measured
  * when the link is planned, before the earlier links have run, so it stands only when no earlier link writes a fact
  * it reads. One table, used by the support check (script_support.cpp) and by the resolver (link_condition_gate.cpp),
  * so a card is never offered and then refused, or the reverse.
@@ -149,7 +149,7 @@ struct Writes
                api == QLatin1String("Nothing");
     }
 
-    /// T8-816: true for a ChangeZoneAll that puts the cards a DigUntil imprinted back in the library (Part in
+    /// True for a ChangeZoneAll that puts the cards a DigUntil imprinted back in the library (Part in
     /// Friendship's "put the rest on the bottom"). It moves only cards still in the library when it runs, so a Branch
     /// arm that took the found card out first leaves it alone; the arm that ran does not change what this link does.
     static bool isImprintedRest(const ScriptAbility &link)
@@ -163,7 +163,7 @@ struct Writes
                !link.has(QStringLiteral("ConditionCheckSVar")) && !link.has(QStringLiteral("ConditionDefined"));
     }
 
-    /// T8-816: true for a plain move of the cards an earlier link remembered from the library to the battlefield or
+    /// True for a plain move of the cards an earlier link remembered from the library to the battlefield or
     /// hand (Part in Friendship's found card). It reads the remembered set the plan hands the guard and asks nobody.
     static bool isRememberedFromLibrary(const ScriptAbility &link)
     {
@@ -188,7 +188,7 @@ struct Writes
         return true;
     }
 
-    /// T8-463: true when @p link may follow a guarded step without working from what it produced: a neutral API, or a
+    /// True when @p link may follow a guarded step without working from what it produced: a neutral API, or a
     /// Shuffle that names nothing an earlier link remembered (it only reorders a library). The write table keeps
     /// counting a Shuffle as a write, so a gate on the library's contents is still disturbed by it; only the
     /// later-link walks (guardedWhenReached, laterLinksAgree) use this narrower test.
@@ -214,11 +214,11 @@ struct Writes
         return true;
     }
 
-    /// T8-605 (GUARD-TAIL-INDEPENDENT, rule a): true when @p link, which runs ungated after a guarded step, takes
+    /// True when @p link, which runs ungated after a guarded step, takes
     /// nothing from the chain: no remembered, imprinted, chosen, targeted or parent card, no gate, target or question
     /// of its own, no producer of remembered cards, only literal amounts and no selector or value that names an SVar
     /// (`cmcEQX`, `Defined$ X`). A step that reads no result of the guarded link works the same whether that link ran
-    /// or was skipped (rule 4 cannot be broken). Used by guardedWhenReached and guardedeffect::laterLinksAgree, so
+    /// or was skipped. Used by guardedWhenReached and guardedeffect::laterLinksAgree, so
     /// parser and server agree. When @p reads is given, it receives the facts the link's selectors read.
     static bool readsNothingFromChain(const ScriptAbility &link, Facts *reads = nullptr)
     {
@@ -270,7 +270,7 @@ struct Writes
         return true;
     }
 
-    /// T8-605 (GUARD-TAIL-INDEPENDENT, rule a): true when @p tail, running ungated after the guarded link @p guarded,
+    /// True when @p tail, running ungated after the guarded link @p guarded,
     /// reads nothing @p guarded wrote: it takes nothing from the chain (readsNothingFromChain) and the facts its
     /// selectors read, and the facts it works on, are not among the facts @p guarded writes. Skipping @p guarded then
     /// leaves @p tail working the same.
@@ -307,7 +307,7 @@ struct Writes
         return false;
     }
 
-    /// T8-667 (GUARD-TAIL-REMEMBERED): true when @p tail moves only the cards @p guarded remembered: @p guarded is a
+    /// True when @p tail moves only the cards @p guarded remembered: @p guarded is a
     /// ChangeZone that remembers what it moved without asking anyone, and @p tail is an ungated, untargeted, unasked
     /// ChangeZone on `Defined$ Remembered` from a zone other than the battlefield. Skipping @p guarded leaves nothing
     /// remembered, so @p tail has nothing to move. @p rememberedElsewhere: some other link before @p tail (one before
@@ -389,7 +389,7 @@ struct Writes
         }
         Facts written;
         if (api == QLatin1String("BidLife")) {
-            // T8-446: the bidding is asked while the chain is expanded and the marker link changes nothing itself:
+            // The bidding is asked while the chain is expanded and the marker link changes nothing itself:
             // the winning bid's chain (BidSubAbility$) is spliced after it and adds its own writes.
             written.bits = 0;
         } else if (api == QLatin1String("Fog")) {
@@ -402,7 +402,7 @@ struct Writes
         } else if (api == QLatin1String("Draw")) {
             written.bits = Hand | Library;
         } else if (api == QLatin1String("WinsGame")) {
-            // T8-605: the game ends for a player; no permanent, zone, counter or life total changes.
+            // The game ends for a player; no permanent, zone, counter or life total changes.
             written.bits = Game;
         } else if (api == QLatin1String("Scry")) {
             written.bits = Library;
@@ -438,7 +438,7 @@ struct Writes
             // else (its enters triggers wait on the stack).
             tokens.bits |= Members | Control;
         } else if (api == QLatin1String("Amass")) {
-            // T8-643: puts +1/+1 counters on an Army the named player controls, making a 0/0 Goblin Army token first.
+            // Puts +1/+1 counters on an Army the named player controls, making a 0/0 Goblin Army token first.
             // The Army is another permanent, so a read of the chain's own targets only sees the counters; a read of
             // anything else also sees the token (who is on the battlefield, who controls it, its types).
             written.kinds = {QStringLiteral("P1P1"), QStringLiteral("M1M1")};
@@ -446,16 +446,16 @@ struct Writes
             newArmy.bits = Members | Control | Other;
             others.add(newArmy);
         } else if (api == QLatin1String("Sacrifice")) {
-            // P1a: the sacrificed permanents leave the battlefield, and with them what a static ability gave others.
+            // The sacrificed permanents leave the battlefield, and with them what a static ability gave others.
             // A replacement may send one to hand, library or exile instead. Nothing else changes life during the
             // resolve (a dies trigger waits on the stack).
             written.bits = AllFacts & ~static_cast<quint32>(Life);
         } else if (api == QLatin1String("Counter")) {
-            // P1a: a countered spell leaves the stack for a graveyard, or where the spell or a replacement sends it
+            // A countered spell leaves the stack for a graveyard, or where the spell or a replacement sends it
             // (hand, library, exile). The battlefield, life and counters stay.
             written.bits = Hand | Library | Other;
         } else if (api == QLatin1String("Dig") && !digsOntoBattlefield(link)) {
-            // P1a: looks at the top of the library and moves cards to hand, graveyard or the library. A Dig that
+            // Looks at the top of the library and moves cards to hand, graveyard or the library. A Dig that
             // looks at one card and puts it back on top changes nothing.
             if (!digsNothing(link)) {
                 written.bits = Hand | Library | Other;
@@ -466,7 +466,7 @@ struct Writes
                    api == QLatin1String("UntapAll")) {
             written.bits = Tapped;
         } else if (movesOffBattlefield(link)) {
-            // H6: a move between hidden zones and the graveyard or exile ("return target creature card from your
+            // A move between hidden zones and the graveyard or exile ("return target creature card from your
             // graveyard to your hand") leaves the battlefield as it was: who is on it, who controls it, tapped state.
             written.bits = Hand | Library | Other;
         } else if (movesOwnTargets(link)) {
@@ -528,7 +528,7 @@ struct Writes
     /// battlefield and the stack. A replacement effect can't send such a card to the battlefield.
     static bool movesOffBattlefield(const ScriptAbility &link)
     {
-        // T8-991: a ChangeZoneAll between the same plain zones (a hand shuffled into the library) moves just as much.
+        // A ChangeZoneAll between the same plain zones (a hand shuffled into the library) moves just as much.
         if ((link.api != QLatin1String("ChangeZone") && link.api != QLatin1String("ChangeZoneAll")) ||
             link.has(QStringLiteral("GainControl"))) {
             return false;
@@ -567,7 +567,7 @@ struct Writes
     }
 };
 
-/// #3576: @p link without the "you may" that was answered before its chain was planned, so its `ConditionCheckSVar$`
+/// @p link without the "you may" that was answered before its chain was planned, so its `ConditionCheckSVar$`
 /// can be read when the step is reached like that of a link nobody is asked about. A declined link is not in the chain
 /// at all. Unchanged when the link asks later on (a Sacrifice's own pick, a drawer's own "may") or has another gate.
 inline ScriptAbility withoutAnsweredMay(const ScriptAbility &link)
@@ -611,7 +611,7 @@ inline bool conflicts(const Reads &reads, const Writes &writes)
     return overlaps(reads.facts, all);
 }
 
-/// T8-1050: whether @p link's own writes disturb @p reads when the permanents it puts onto the battlefield are left
+/// Whether @p link's own writes disturb @p reads when the permanents it puts onto the battlefield are left
 /// out. A neutral link (Writes::isNeutral) writes nothing and a Token link writes only new permanents, so neither is
 /// named; every other link is judged by its own writes. Only picks which link a refusal label names: the conflict
 /// itself still counts the tokens (conflicts()).
@@ -694,7 +694,7 @@ inline bool selectorSurvivesMove(const QString &selector)
     return !lost.match(selector).hasMatch();
 }
 
-/// P6a: a count fixed when the spell was cast (or the ability activated): the paid X, an optional additional cost's
+/// A count fixed when the spell was cast (or the ability activated): the paid X, an optional additional cost's
 /// answer, an alternative cost, how often it was kicked or foretold, how much mana of a colour was spent on it
 /// (Adamant), and where it was cast from. No link of the resolve can change it.
 inline bool castFixedCount(const QString &text)
@@ -713,7 +713,7 @@ inline bool eventFixedCount(const QString &text)
            text.trimmed().startsWith(QLatin1String("TriggerCountMax$"));
 }
 
-/// P1a: what a `ConditionCheckSVar$` count reads, for the forms whose reads are known: the battlefield (`Count$Valid`,
+/// What a `ConditionCheckSVar$` count reads, for the forms whose reads are known: the battlefield (`Count$Valid`,
 /// the most one opponent has, `PlayerCountOpponents$HighestValid`, and a player property such as
 /// `PlayerCountOpponents$HasPropertywithMoreLandsThanYou`), the counters on the source
 /// (`Count$CardCounters.<KIND>`), life totals, the hand and library sizes, a literal `Number$`, and counts fixed at
@@ -910,7 +910,7 @@ bool anyAmount(const ScriptAbility &link, const QMap<QString, QString> &svars, c
     return false;
 }
 
-/// T8-816: the basic land types a ChangeZoneAll takes off the battlefield, when that is all it does: a literal
+/// The basic land types a ChangeZoneAll takes off the battlefield, when that is all it does: a literal
 /// `ChangeType$` of basic land types (`Island`, `Plains,Swamp`), `Origin$ Battlefield`, no target and a destination
 /// that is not the battlefield. Empty for any other link. Omen of Fire returns "all Islands" before its sacrifice loop.
 inline QStringList basicLandsMoved(const ScriptAbility &link)
@@ -933,7 +933,7 @@ inline QStringList basicLandsMoved(const ScriptAbility &link)
     return out;
 }
 
-/// T8-816: true when every alternative of the `Valid` selector @p selector asks for a colour or for a basic land type
+/// True when every alternative of the `Valid` selector @p selector asks for a colour or for a basic land type
 /// other than @p moved, so the lands a basicLandsMoved() link returns are not what it reads. A land that is a colour
 /// or has two types can still match; the server checks the cards actually moved before it runs the chain.
 inline bool selectorSkipsBasicLands(const QString &selector, const QStringList &moved)
@@ -969,7 +969,7 @@ inline bool countsRememberedInZone(const ScriptAbility &link, const QMap<QString
     return anyAmount(link, svars, [](const CountExpr &expr) { return expr.countsRememberedInZone(); });
 }
 
-/// #4241 (CR 608.2c): whether @p link acts on permanents an earlier Token link of its chain makes, which exist only
+/// CR 608.2c: whether @p link acts on permanents an earlier Token link of its chain makes, which exist only
 /// once that link's steps run, so the link is planned in the resumed segment on the real board. It reads them by
 /// `Remembered` (@p memoryPending: tokens remembered or imprinted by the earlier link; @p imprintedPending adds
 /// `Imprinted`, a gate's SVar included) or has a `Choices$` list whose text contains `token`

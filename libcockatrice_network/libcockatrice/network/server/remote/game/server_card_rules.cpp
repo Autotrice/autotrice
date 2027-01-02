@@ -1,6 +1,7 @@
-// Server_Card per-card rules members kept out of server_card.h (#4657).
+// Server_Card per-card rules members kept out of server_card.h.
 
 #include "server_card.h"
+#include "server_trigger_event.h"
 
 void Server_Card::undoLoyaltyAct(int prevEpoch)
 {
@@ -97,6 +98,235 @@ void Server_Card::clearTempCopy()
     rules.tempBeforeCopyOf.clear();
     rules.tempBeforeMods = {};
     rules.tempBeforeNote.clear();
+}
+
+CardOfferState &Server_Card::offerMut()
+{
+    if (!offer_) {
+        offer_ = std::make_unique<CardOfferState>();
+    }
+    return *offer_;
+}
+
+const CardOfferState &Server_Card::offer() const
+{
+    static const CardOfferState empty;
+    return offer_ ? *offer_ : empty;
+}
+
+bool Server_Card::isOfferedTrigger() const
+{
+    return offer().offeredTrigger >= 0 || offer().offeredAbility >= 0;
+}
+
+bool Server_Card::isOfferedAbility() const
+{
+    return offer().offeredAbility >= 0;
+}
+
+int Server_Card::getRiderActivationIndex() const
+{
+    return offer().riderActivationIndex;
+}
+
+void Server_Card::setRiderActivationIndex(int index)
+{
+    offerMut().riderActivationIndex = index;
+}
+
+int Server_Card::getOfferedAbility() const
+{
+    return offer().offeredAbility;
+}
+
+const QStringList &Server_Card::getOfferedActivationKinds() const
+{
+    return offer().offeredActivationKinds;
+}
+
+void Server_Card::setOfferedActivationKinds(const QStringList &kinds)
+{
+    offerMut().offeredActivationKinds = kinds;
+}
+
+int Server_Card::getOfferedTrigger() const
+{
+    return offer().offeredTrigger;
+}
+
+const QString &Server_Card::getOfferedTriggerSvar() const
+{
+    return offer().offeredTriggerSvar;
+}
+
+void Server_Card::setOfferedTriggerSvar(const QString &svar)
+{
+    offerMut().offeredTriggerSvar = svar;
+}
+
+int Server_Card::getOfferedChosenPlayerId() const
+{
+    return offer().offeredChosenPlayerId;
+}
+
+void Server_Card::setOfferedChosenPlayerId(int id)
+{
+    offerMut().offeredChosenPlayerId = id;
+}
+
+bool Server_Card::getOfferedCantCopy() const
+{
+    return offer().offeredCantCopy;
+}
+
+void Server_Card::setOfferedCantCopy(bool value)
+{
+    offerMut().offeredCantCopy = value;
+}
+
+Server_Card *Server_Card::getOfferedTriggerSource() const
+{
+    return static_cast<Server_Card *>(offer().offeredTriggerSource.data());
+}
+
+Server_Card *Server_Card::getOriginalHost() const
+{
+    return static_cast<Server_Card *>(offer().originalHost.data());
+}
+
+void Server_Card::setOriginalHost(Server_Card *host)
+{
+    offerMut().originalHost = host;
+}
+
+const TriggerEventRecord &Server_Card::getOfferedEvent() const
+{
+    return offer().offeredEvent;
+}
+
+void Server_Card::setOfferedEvent(const TriggerEventRecord &event)
+{
+    offerMut().offeredEvent = event;
+}
+
+const TriggerEventRecord &Server_Card::getSpawnerEvent() const
+{
+    return offer().spawnerEvent;
+}
+
+bool Server_Card::hasSpawnerEvent() const
+{
+    return offer().spawnerEventSet;
+}
+
+int Server_Card::getOfferCount() const
+{
+    return 1 + int(offer().offeredQueue.size());
+}
+
+const QList<OfferedMember> &Server_Card::getOfferedQueue() const
+{
+    return offer().offeredQueue;
+}
+
+void Server_Card::appendOfferedMember(const OfferedMember &member)
+{
+    offerMut().offeredQueue.append(member);
+}
+
+int Server_Card::getOfferedEventPlayer() const
+{
+    return offer().offeredEvent.player;
+}
+
+void Server_Card::setOfferedEventPlayer(int playerId)
+{
+    offerMut().offeredEvent.player = playerId;
+}
+
+int Server_Card::getOfferedEventCmc() const
+{
+    return offer().offeredEvent.cmc;
+}
+
+void Server_Card::setOfferedEventCmc(int cmc)
+{
+    offerMut().offeredEvent.cmc = cmc;
+}
+
+int Server_Card::getOfferedEventOwner() const
+{
+    return offer().offeredEvent.owner;
+}
+
+void Server_Card::setOfferedEventOwner(int playerId)
+{
+    offerMut().offeredEvent.owner = playerId;
+}
+
+int Server_Card::getOfferedEventAmount() const
+{
+    return offer().offeredEvent.amount;
+}
+
+void Server_Card::setOfferedEventAmount(int amount)
+{
+    offerMut().offeredEvent.amount = amount;
+}
+
+int Server_Card::getOfferedEventScryBottom() const
+{
+    return offer().offeredEvent.scryBottom;
+}
+
+void Server_Card::setOfferedEventScryBottom(int bottom)
+{
+    offerMut().offeredEvent.scryBottom = bottom;
+}
+
+int Server_Card::getOfferedEventRememberedAmount() const
+{
+    return offer().offeredEvent.rememberedAmount;
+}
+
+void Server_Card::setOfferedEventRememberedAmount(int amount)
+{
+    offerMut().offeredEvent.rememberedAmount = amount;
+}
+
+int Server_Card::getOfferedEventOpponentsAttacked() const
+{
+    return offer().offeredEvent.opponentsAttacked;
+}
+
+Server_Card *Server_Card::getOfferedEventCard() const
+{
+    return offer().offeredEvent.cardPtr();
+}
+
+void Server_Card::setOfferedEventCard(Server_Card *card)
+{
+    offerMut().offeredEvent.card = card;
+}
+
+Server_Card *Server_Card::getOfferedEventSpell() const
+{
+    return offer().offeredEvent.spellPtr();
+}
+
+void Server_Card::setOfferedEventSpell(Server_Card *card)
+{
+    offerMut().offeredEvent.spell = card;
+}
+
+Server_Card *Server_Card::getOfferedEventSourceSa() const
+{
+    return offer().offeredEvent.sourceSaPtr();
+}
+
+void Server_Card::setOfferedEventSourceSa(Server_Card *card)
+{
+    offerMut().offeredEvent.sourceSa = card;
 }
 
 OfferedMember Server_Card::currentOfferedMember() const

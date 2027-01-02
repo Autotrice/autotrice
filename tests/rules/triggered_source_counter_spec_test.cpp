@@ -27,19 +27,19 @@ TEST(TriggeredSourceCounter, DamageDoneModes)
 
 TEST(TriggeredSourceCounter, SeveralSourcesOrOtherApisStayManual)
 {
-    // The RememberCards$ form's family reason is settled with the trigger's scope (automated by #1871).
+    // The RememberCards$ form's family reason is settled with the trigger's scope.
     EXPECT_TRUE(supported("DamageDone", QString(kPut) + " | RememberCards$ True"));
     EXPECT_FALSE(supported("DamageDoneOnce", kPut));
-    // H10b: Destroy reads the damage source too (the resolver names it), but only with one source per offer.
+    // Destroy reads the damage source too (the resolver names it), but only with one source per offer.
     EXPECT_TRUE(supported("DamageDone", "DB$ Destroy | Defined$ TriggeredSourceLKICopy"));
     EXPECT_TRUE(supported("DamageDone", "DB$ Destroy | Defined$ TriggeredSource"));
     EXPECT_FALSE(supported("DamageDoneOnce", "DB$ Destroy | Defined$ TriggeredSourceLKICopy"));
     EXPECT_FALSE(supported("ChangesZone", "DB$ Destroy | Defined$ TriggeredSourceLKICopy"));
-    // Pump reads the damage source through definedresolver too (automated by #1958).
+    // Pump reads the damage source through definedresolver too.
     EXPECT_TRUE(supported("DamageDone", "DB$ Pump | Defined$ TriggeredSourceLKICopy | NumAtt$ 1"));
 }
 
-// DR2b: TriggeredSourceController and the card form of TriggeredTarget.
+// TriggeredSourceController and the card form of TriggeredTarget.
 static bool supportedTrigger(const QString &trigger, const QString &effect)
 {
     CardFace f;

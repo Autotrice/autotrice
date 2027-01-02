@@ -24,7 +24,7 @@ bool isFlashbackPump(const ScriptAbility &ability)
     if (keyword == QLatin1String("Flashback")) {
         return true;
     }
-    // FLASHBACK-GRANT: `Flashback:<plain mana>` (The Fugitive Doctor) prices the cast instead of the card's own cost,
+    // `Flashback:<plain mana>` (The Fugitive Doctor) prices the cast instead of the card's own cost,
     // the same form a continuous grant reads. A cost with anything but plain mana stays out.
     if (!keyword.startsWith(QLatin1String("Flashback:"))) {
         return false;
@@ -42,7 +42,7 @@ bool hasPayableManaCost(const QString &manaCost)
 namespace
 {
 
-/// FLASHBACK-GRANT: "each instant and sorcery card in your graveyard has flashback" (`AffectedZone$ Graveyard |
+/// "each instant and sorcery card in your graveyard has flashback" (`AffectedZone$ Graveyard |
 /// AddKeyword$ Flashback`). Only this exact form is taken over; anything else (another keyword beside it, a printed
 /// cost, a selector or a gate that can't be read) is not present here and keeps the reasons of the keyword grants.
 PlayPermissionStatic parseFlashbackStatic(const ScriptAbility &ability)
@@ -183,7 +183,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
                 result.reasons.append(QStringLiteral("mayplay:param.MayPlayWithFlash"));
             }
         } else if (key == QLatin1String("MayPlayAltManaCost") || key == QLatin1String("MayPlayAlternativeCost")) {
-            // MAYPLAY-ALT: plain mana here replaces the card's mana cost (the server parses plain mana costs with
+            // Plain mana here replaces the card's mana cost (the server parses plain mana costs with
             // ManaCost::parse); any other price (`PayLife<..>`) is still paid by hand.
             result.altCost = ability.param(key).trimmed();
         } else if (key == QLatin1String("RaiseCost")) {
@@ -229,7 +229,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("ValidSA")) {
             validSA = ability.param(key).trimmed();
         } else if (key == QLatin1String("MayPlayLimit")) {
-            // LIVE-LIMIT: a per-turn count of N plays among whatever Affected$ matches: a remembered/exiled set an
+            // A per-turn count of N plays among whatever Affected$ matches: a remembered/exiled set an
             // Effect is tracking, or (on a card's own static) every card the selector matches in the zone. Either
             // way the server tracks the count itself, keyed by the host and this static line.
             bool ok = false;
@@ -373,7 +373,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
             }
         }
     }
-    // MAYPLAY-AFTERSTACK: `ValidAfterStack$ Spell.<props>` limits the spells cast this way; a land is played, not
+    // `ValidAfterStack$ Spell.<props>` limits the spells cast this way; a land is played, not
     // cast, so a land alternative is left as it is. An alternative that can be a land or a spell ("Card.X") is split
     // in two. The test is made on the card in its zone (an X spell's mana value on the stack differs from the card's).
     if (!afterStack.isEmpty()) {

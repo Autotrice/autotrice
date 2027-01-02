@@ -82,7 +82,7 @@ const char *kScripts[][2] = {
     {"dye", "Name:Test Dye\nManaCost:2\nTypes:Sorcery\n"
             "A:SP$ ChooseColor | Defined$ You | SubAbility$ DBNext\n"
             "SVar:DBNext:DB$ Animate | ValidTgts$ Creature | Colors$ ChosenColor | OverwriteColors$ True\n"},
-    // Shapes outside this slice stay manual.
+    // Shapes outside these forms stay manual.
     {"pair", "Name:Test Pair\nManaCost:2\nTypes:Sorcery\n"
              "A:SP$ ChooseColor | Defined$ You | TwoColors$ True | SubAbility$ DBNext\n"
              "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.ChosenColor\n"},

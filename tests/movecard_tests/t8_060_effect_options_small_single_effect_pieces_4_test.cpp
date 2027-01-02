@@ -1,5 +1,5 @@
 /** @file t8_060_effect_options_small_single_effect_pieces_4_test.cpp
- *  @brief t8-060 effect options small single-effect pieces 4: PutCounter's `EachExistingCounter$` (one counter of
+ *  @brief PutCounter's `EachExistingCounter$` (one counter of
  *         every kind already on the subject), its support check, resolve and undo.
  *  @ingroup Tests
  */

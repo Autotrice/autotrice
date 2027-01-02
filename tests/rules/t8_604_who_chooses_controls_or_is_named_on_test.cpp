@@ -1,4 +1,4 @@
-// t8-604: PumpAll Defined$ TargetedOrController (the targeted player, or the targeted card's controller).
+// PumpAll Defined$ TargetedOrController (the targeted player, or the targeted card's controller).
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

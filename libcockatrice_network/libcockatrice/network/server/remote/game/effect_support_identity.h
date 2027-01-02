@@ -12,7 +12,7 @@ struct EffectStatic;
 /**
  * CR 400.7 object identity: whether a recorded card is still the same object, and the source an offered trigger or
  * ability came from.
- * Part of effect_support.h (#4657); include this header for these helpers alone.
+ * Part of effect_support.h; include this header for these helpers alone.
  */
 namespace effectsupport
 {

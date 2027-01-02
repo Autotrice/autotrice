@@ -1,7 +1,7 @@
-// T6 flow, second pass: a Prompt or Branch whose inputs come from an earlier link of the same resolve
+// Flow: a Prompt or Branch whose inputs come from an earlier link of the same resolve
 // (changezone, discard, token, sacrifice, draw ...). A vote, dice roll or clash is spliced into the chain, and the
 // server only pauses a chain it can follow link by link (pausableChain), so a pick inside a branch after an earlier
-// change stays manual (#2443); the modes of a Charm that opens the chain can be followed (#3421); a sacrifice of the
+// change stays manual; the modes of a Charm that opens the chain can be followed; a sacrifice of the
 // source that asks nobody is made when its step runs. Made-up scripts only.
 
 #include <QMap>
@@ -95,7 +95,7 @@ TEST(FlowPromptBranchAfter, AClashBranchPickWithNoEarlierChangeIsAsked)
 
 TEST(FlowPromptBranchAfter, AFlipBranchPickAfterAnEarlierChangeStaysManual)
 {
-    // The flip's branch is spliced in after the bounce, where the server can't pause (#2443).
+    // The flip's branch is spliced in after the bounce, where the server can't pause.
     expectReason(reasonsOf(QStringLiteral("SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ "
                                           "Hand | SubAbility$ Flip"),
                            {{QStringLiteral("Flip"), QStringLiteral("DB$ FlipCoin | WinSubAbility$ Win")},

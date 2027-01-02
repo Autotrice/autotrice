@@ -169,7 +169,7 @@ protected:
     {
         int found = 0;
         for (const Server_Card *card : cards(player, ZoneNames::STACK)) {
-            // G1a: identical offers from one event share a token; count the triggers it stands for.
+            // Identical offers from one event share a token; count the triggers it stands for.
             found += card->isOfferedTrigger() ? card->getOfferCount() : 0;
         }
         return found;

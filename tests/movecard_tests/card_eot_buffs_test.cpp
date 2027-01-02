@@ -1,5 +1,5 @@
 /** @file card_eot_buffs_test.cpp
- *  @brief Tests for until-end-of-turn buffs from Pump and PumpAll (named counters plan, S3).
+ *  @brief Tests for until-end-of-turn buffs from Pump and PumpAll (named counters plan).
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -114,7 +114,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        // PUMP-HIDDEN-KW: real Forge scripts when FORGE_CARDSFOLDER is set (the real-card tests skip without them).
+        // Real Forge scripts when FORGE_CARDSFOLDER is set (the real-card tests skip without them).
         QString root = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
         if (!root.isEmpty() && QFile::exists(root + QStringLiteral("/forge-gui/res/cardsfolder"))) {
             root += QStringLiteral("/forge-gui/res/cardsfolder");
@@ -439,7 +439,7 @@ TEST_F(EotBuffsTest, ManualPlayStillWorksWithABuffActive)
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Test Giant", bear, ges), Response::RespOk);
-    // #1212: a hand edit is kept on top of the automated P/T: 9/9 typed over the 5/5 shown is +4/+4.
+    // A hand edit is kept on top of the automated P/T: 9/9 typed over the 5/5 shown is +4/+4.
     GameCommand command;
     auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
     cmd->set_zone(ZoneNames::TABLE);
@@ -484,7 +484,7 @@ TEST_F(EotBuffsTest, SpellsWithUnsupportedPumpAreRefused)
     EXPECT_EQ(pt(bear), "2/2");
 }
 
-// PUMP-HIDDEN-KW: the three hidden keywords a Pump grants, with real Forge scripts.
+// The three hidden keywords a Pump grants, with real Forge scripts.
 TEST_F(EotBuffsTest, RealCantBlockPumpIsAnEotKeywordAndUndoRemovesIt)
 {
     if (!realCards) {

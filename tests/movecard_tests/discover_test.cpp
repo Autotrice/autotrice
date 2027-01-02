@@ -326,7 +326,7 @@ TEST_F(DiscoverTest, CastTheFoundCardAndTheRestGoToTheBottom)
     ASSERT_EQ(notices.size(), 1);
     EXPECT_EQ(notices[0].value(), 3);
     EXPECT_NE(notices[0].reason().find("Test Forest"), std::string::npos); // the exile is public
-    // cockatrice-commander#636: the revealed cards themselves, top first, so clients can show them.
+    // the revealed cards themselves, top first, so clients can show them.
     ASSERT_EQ(notices[0].revealed_cards_size(), 3);
     for (int i = 0; i < 3; ++i) {
         EXPECT_EQ(notices[0].revealed_cards(i).id(), before[i]);

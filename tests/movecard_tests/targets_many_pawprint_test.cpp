@@ -1,5 +1,5 @@
 /** @file targets_many_pawprint_test.cpp
- *  @brief A4: Draw / GainLife / LoseLife / Mill with several target players, and Charm Pawprint$ (weighted modes
+ *  @brief Draw / GainLife / LoseLife / Mill with several target players, and Charm Pawprint$ (weighted modes
  *         whose total may not pass the budget). Uses made-up scripts only.
  *  @ingroup Tests
  */

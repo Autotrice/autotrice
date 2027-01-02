@@ -19,7 +19,7 @@ class CardScriptLibrary;
 namespace serverrules
 {
 
-/// CAST-OPTION: the one kind of option a cast can use. One list (`castOptionsFor`) feeds CostPayer, the client's
+/// The one kind of option a cast can use. One list (`castOptionsFor`) feeds CostPayer, the client's
 /// card-support answer (Response_CardSupport.alt_costs) and the option stored on the spell for stack-leave rules.
 enum class CastOptionKind
 {
