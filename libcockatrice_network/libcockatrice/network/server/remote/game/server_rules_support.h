@@ -484,6 +484,8 @@ struct OwnSourceKeywords
 {
     bool sourceKnown = false;
     bool keywordsKnown = false;
+    bool keywordsIncomplete = false;
+    const Server_Card *liveSource = nullptr; ///< non-null only when read live from the battlefield (same object)
     QStringList keywords;
     QString name; ///< source card name (the ability's name when the source card has left)
 };

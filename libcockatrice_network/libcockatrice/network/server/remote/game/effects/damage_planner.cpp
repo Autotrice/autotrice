@@ -93,6 +93,34 @@ QList<int> DamagePlanner::linkRetired() const
     return damageLinkRetired ? *damageLinkRetired : retiredEffects;
 }
 
+bool damageKeywordsInDoubt(const rules::CardScriptLibrary &library,
+                           const Server_Card *liveSource,
+                           bool keywordsKnown,
+                           bool keywordsIncomplete)
+{
+    if (!keywordsKnown) {
+        return true;
+    }
+    if (!keywordsIncomplete) {
+        return false;
+    }
+    const Server_CardZone *zone = liveSource ? liveSource->getZone() : nullptr;
+    if (!zone || zone->getName() != ZoneNames::TABLE) {
+        return true;
+    }
+    bool unknown = false;
+    QStringList uncertain;
+    (void)combatKeywordsOf(library, liveSource, &unknown, &uncertain);
+    if (!unknown) {
+        return false;
+    }
+    const effectsupport::KeywordDamage doubtful = effectsupport::keywordDamageOf(uncertain);
+    // Keep uncertain.isEmpty() conservative: combatKeywordsOf sets unknown with an empty uncertain list for
+    // AbilityLossKind::Unknown or an unreadable grant/removal that names no keyword, any of which could affect
+    // damage keywords.
+    return uncertain.isEmpty() || doubtful.lifelink || doubtful.deathtouch || doubtful.minusCounters;
+}
+
 namespace
 {
 
@@ -140,6 +168,10 @@ QString prepareDamageHits(Server_Game *game,
                 const rules::CardFacts facts = serverrules::factsOf(library, hit.source, true, false);
                 QStringList keywords;
                 if (facts.keywordsKnown) {
+                    if (damageKeywordsInDoubt(library, hit.source, true, facts.keywordsIncomplete)) {
+                        return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
+                            .arg(nameOf(hit.source));
+                    }
                     keywords = facts.keywords;
                 } else {
                     // A token without a script (or a card the facts cannot read) has no printed keywords; combat
@@ -1189,29 +1221,13 @@ QString DamagePlanner::damageRefusal(const Server_Card *source,
         // T8-914: a creature that died deals its damage as it last was, so its departed keywords decide.
         const rules::CardFacts facts =
             lastKnown ? *lastKnown : serverrules::factsOf(library, source, sourceMine, false);
-        const auto cantTell = [&] {
+        // CR 708.2a: a face-down permanent has no abilities of its own, but it still keeps keywords granted from
+        // outside, so an unreadable keyword state is refused for it too. Only a doubt about a keyword that changes
+        // damage matters: one about flying doesn't stop the damage.
+        if (damageKeywordsInDoubt(library, lastKnown ? nullptr : source, facts.keywordsKnown,
+                                  facts.keywordsIncomplete)) {
             return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
                 .arg(nameOf(source));
-        };
-        // CR 708.2a: a face-down permanent has no abilities of its own, but it still keeps keywords granted from
-        // outside, so an unreadable keyword state is refused for it too.
-        if (!facts.keywordsKnown) {
-            return cantTell();
-        }
-        // Only a doubt about a keyword that changes damage matters: one about flying doesn't stop the damage.
-        if (!lastKnown && facts.keywordsIncomplete) {
-            const Server_CardZone *zone = source->getZone();
-            if (!zone || zone->getName() != ZoneNames::TABLE) {
-                return cantTell();
-            }
-            bool unknown = false;
-            QStringList uncertain;
-            (void)combatKeywordsOf(library, source, &unknown, &uncertain);
-            const effectsupport::KeywordDamage doubtful = effectsupport::keywordDamageOf(uncertain);
-            if (unknown &&
-                (uncertain.isEmpty() || doubtful.lifelink || doubtful.deathtouch || doubtful.minusCounters)) {
-                return cantTell();
-            }
         }
         sourceKeywords = facts.keywords;
     } else {
@@ -1223,7 +1239,7 @@ QString DamagePlanner::damageRefusal(const Server_Card *source,
             const serverrules::OwnSourceKeywords own = serverrules::ownSourceKeywords(
                 library, card, sourcePermanent, effectDamageSourceController == caster->getPlayerId());
             if (own.sourceKnown) {
-                if (!own.keywordsKnown) {
+                if (damageKeywordsInDoubt(library, own.liveSource, own.keywordsKnown, own.keywordsIncomplete)) {
                     return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
                         .arg(own.name.isEmpty() ? nameOf(card) : own.name);
                 }

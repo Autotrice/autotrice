@@ -158,20 +158,24 @@ const char *kScripts[][2] = {
                   "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Bogus$ 1\n"},
     {"flylifelink", "Name:Test Fly Lifelink\nManaCost:2\nTypes:Enchantment\n"
                     "S:Mode$ Continuous | Affected$ Creature.withFlying | AddKeyword$ Lifelink\n"},
+    {"pinger", "Name:Test Pinger\nManaCost:1 R\nTypes:Creature Goblin\nPT:1/1\n"
+               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+               "Execute$ TrigDmg | TriggerDescription$ When CARDNAME enters, it deals 1 damage to any target.\n"
+               "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Duel",          "Test Bear",           "Test Golem",      "Test Leech",       "Test Snake",
-          "Test Blight",        "Test Phyrex",         "Test Banner",     "Test Spark",       "Test Spill",
-          "Test Clash",         "Test Phantom",        "Test Barrage",    "Test Trample",     "Test Stomp",
-          "Test Rampage",       "Test Magnet",         "Test Brancher",   "Test Torture",     "Test Brute",
-          "Test Boarding",      "Test Headcount",      "Test Lifecount",  "Test Killcount",   "Test Ward",
-          "Test Battleward",    "Test Fury",           "Test Hydra",      "Test Spark Any",   "Test Basilisk",
-          "Test Sourced Spark", "Test Walker",         "Test Siege",      "Test Ogre",        "Test Collar",
-          "Test Bad Lifelink",  "Test Bad Deathtouch", "Test Bad Flying", "Test Fly Lifelink"}) {
+         {"Test Duel",          "Test Bear",           "Test Golem",      "Test Leech",        "Test Snake",
+          "Test Blight",        "Test Phyrex",         "Test Banner",     "Test Spark",        "Test Spill",
+          "Test Clash",         "Test Phantom",        "Test Barrage",    "Test Trample",      "Test Stomp",
+          "Test Rampage",       "Test Magnet",         "Test Brancher",   "Test Torture",      "Test Brute",
+          "Test Boarding",      "Test Headcount",      "Test Lifecount",  "Test Killcount",    "Test Ward",
+          "Test Battleward",    "Test Fury",           "Test Hydra",      "Test Spark Any",    "Test Basilisk",
+          "Test Sourced Spark", "Test Walker",         "Test Siege",      "Test Ogre",         "Test Collar",
+          "Test Bad Lifelink",  "Test Bad Deathtouch", "Test Bad Flying", "Test Fly Lifelink", "Test Pinger"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -1099,4 +1103,63 @@ TEST_F(FightKeywordsTest, DamageRefusalRefusesFaceDownSourceWithUnknownLastKnown
     const QString reason = planner.damageRefusal(bear, false, {}, &unknown);
     EXPECT_TRUE(reason.contains(QStringLiteral("a face-down card"))) << reason.toStdString();
     EXPECT_FALSE(reason.contains(QStringLiteral("Test Bear"))) << reason.toStdString();
+}
+
+// #4862: a permanent's own triggered damage reads ownSourceKeywords and must also refuse an unreadable Lifelink grant,
+// while an unreadable Flying grant still deals its damage.
+TEST_F(FightKeywordsTest, OwnTriggeredDamageRefusesUnreadableLifelinkAndDealsUnreadableFlying)
+{
+    const auto enter = [this](Server_Player *player, const QString &name) {
+        Server_Card *card = put(player, name, ZoneNames::HAND);
+        EXPECT_NE(card, nullptr);
+        if (!card) {
+            return;
+        }
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    };
+    const auto findTrigger = [](Server_Player *player) -> Server_Card * {
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger() && !card->isOfferedAbility()) {
+                return card;
+            }
+        }
+        return nullptr;
+    };
+
+    startGame();
+    put(players[1], "Test Bad Lifelink");
+    Server_Card *golem = put(players[2], "Test Golem");
+    enter(players[1], "Test Pinger");
+    Server_Card *trigger = findTrigger(players[1]);
+    ASSERT_NE(trigger, nullptr);
+    ASSERT_EQ(arrow(players[1], trigger, golem), Response::RespOk);
+    GameEventStorage refused;
+    EXPECT_NE(resolve(players[1], trigger, refused), Response::RespOk);
+    EXPECT_TRUE(refusalOf(refused).contains(QStringLiteral("can't tell what Test Pinger does")))
+        << refusalOf(refused).toStdString();
+    EXPECT_EQ(golem->getDamage(), 0);
+
+    delete game;
+    startGame();
+    put(players[1], "Test Bad Flying");
+    golem = put(players[2], "Test Golem");
+    enter(players[1], "Test Pinger");
+    trigger = findTrigger(players[1]);
+    ASSERT_NE(trigger, nullptr);
+    ASSERT_EQ(arrow(players[1], trigger, golem), Response::RespOk);
+    GameEventStorage dealt;
+    ASSERT_EQ(resolve(players[1], trigger, dealt), Response::RespOk) << refusalOf(dealt).toStdString();
+    EXPECT_EQ(golem->getDamage(), 1);
 }
