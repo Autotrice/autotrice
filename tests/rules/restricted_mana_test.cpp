@@ -242,7 +242,7 @@ SpendPurpose cast(const QStringList &types, const char *from)
     SpendPurpose p = spell(types);
     p.facts.castFromKnown = from != nullptr;
     if (from) {
-        p.facts.castFromZone = QString::fromLatin1(from);
+        p.facts.mutableCold().castFromZone = QString::fromLatin1(from);
     }
     p.facts.youControl = true;
     return p;

@@ -140,7 +140,7 @@ TEST(T6uTriggerB, SpellAbilityCastReadsValidCardForSpellAndSource)
     spell.spell.card.name = QStringLiteral("Grizzly Bears");
     spell.spell.card.nameKnown = true;
     spell.spell.card.sourceChosenKnown = true;
-    spell.spell.card.sourceChosenName = QStringLiteral("Grizzly Bears");
+    spell.spell.card.mutableCold().sourceChosenName = QStringLiteral("Grizzly Bears");
     EXPECT_TRUE(eventMatches("SpellCast", TriggerSpec::Event::SpellCast, spec, spell));
     spell.spell.card.name = QStringLiteral("Bear Cub");
     EXPECT_FALSE(eventMatches("SpellCast", TriggerSpec::Event::SpellCast, spec, spell));
@@ -149,7 +149,7 @@ TEST(T6uTriggerB, SpellAbilityCastReadsValidCardForSpellAndSource)
     activation.facts.name = QStringLiteral("Grizzly Bears");
     activation.facts.nameKnown = true;
     activation.facts.sourceChosenKnown = true;
-    activation.facts.sourceChosenName = QStringLiteral("Grizzly Bears");
+    activation.facts.mutableCold().sourceChosenName = QStringLiteral("Grizzly Bears");
     EXPECT_TRUE(eventMatches("AbilityCast", TriggerSpec::Event::AbilityActivated, spec, activation));
     activation.facts.name = QStringLiteral("Bear Cub");
     EXPECT_FALSE(eventMatches("AbilityCast", TriggerSpec::Event::AbilityActivated, spec, activation));

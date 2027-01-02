@@ -214,7 +214,7 @@ TEST_F(MadnessExileTriggersTest, CastingAMadnessCardOffersSpellCastTriggers)
     // The cast is in the turn's history, as one from exile.
     ASSERT_FALSE(game->getTurnHistory()->casts.isEmpty());
     EXPECT_EQ(game->getTurnHistory()->casts.first().casterId, players[0]->getPlayerId());
-    EXPECT_EQ(game->getTurnHistory()->casts.first().spell.card.castFromZone, QString(ZoneNames::EXILE));
+    EXPECT_EQ(game->getTurnHistory()->casts.first().spell.card.coldData().castFromZone, QString(ZoneNames::EXILE));
 }
 
 TEST_F(MadnessExileTriggersTest, DecliningTheMadnessQuestionOffersNothing)
