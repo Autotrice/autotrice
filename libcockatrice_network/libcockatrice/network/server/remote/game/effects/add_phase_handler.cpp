@@ -239,11 +239,6 @@ public:
         }
         return {};
     }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
-    {
-        game->removeExtraPhase(step.data.value(QStringLiteral("id")).toInt());
-    }
 };
 
 } // namespace

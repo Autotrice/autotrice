@@ -24,7 +24,6 @@ public:
     struct Change
     {
         Server_Player *player;
-        int before;
         int after;
     };
 
@@ -38,7 +37,6 @@ public:
             change.player->setSpeed(change.after, ges);
             ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
             step.data.insert(QStringLiteral("player"), change.player->getPlayerId());
-            step.data.insert(QStringLiteral("before"), change.before);
             step.data.insert(QStringLiteral("after"), change.after);
             undoSteps.append(step);
         }
@@ -92,7 +90,7 @@ public:
                 after = before - 1;
             }
             if (after != before) {
-                changes.append({player, before, after});
+                changes.append({player, after});
             }
         }
         if (!changes.isEmpty()) {
@@ -108,13 +106,6 @@ public:
             return QStringLiteral("a player's speed has changed since the resolve");
         }
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        if (Server_Player *player = playerOf(game, step)) {
-            player->setSpeed(step.data.value(QStringLiteral("before")).toInt(), ges);
-        }
     }
 };
 

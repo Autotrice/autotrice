@@ -88,15 +88,6 @@ public:
         }
         return {};
     }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
-    {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-        if (Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr) {
-            permanent->setExerted(false);
-        }
-    }
 };
 
 } // namespace

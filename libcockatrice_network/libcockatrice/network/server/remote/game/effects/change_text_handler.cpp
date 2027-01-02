@@ -28,7 +28,6 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("ChangeText");
-const QString kBeforeNote = QStringLiteral("beforeNote");
 const QString kAfterNote = QStringLiteral("afterNote");
 const QString kZone = QStringLiteral("zone");
 const QString kPrefix = QStringLiteral("Text change: ");
@@ -62,7 +61,6 @@ public:
         owner->setCardAttrHelper(ges, owner->getPlayerId(), zone->getName(), card->getId(), AttrAnnotation, after);
         ResolveUndoStep step = effecthandlers::handlerStep(kFamily, owner->getPlayerId(), card->getId());
         step.data.insert(kZone, zone->getName());
-        step.data.insert(kBeforeNote, before);
         step.data.insert(kAfterNote, after);
         undoSteps.append(step);
     }
@@ -205,13 +203,6 @@ public:
             return QStringLiteral("the text change on %1 has been edited since").arg(nameOf(card));
         }
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        p->setCardAttrHelper(ges, step.playerId, step.data.value(kZone).toString(), step.cardId, AttrAnnotation,
-                             step.data.value(kBeforeNote).toString());
     }
 };
 

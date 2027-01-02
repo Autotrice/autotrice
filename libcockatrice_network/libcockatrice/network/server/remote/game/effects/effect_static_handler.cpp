@@ -1576,7 +1576,7 @@ public:
         }
     }
 
-    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &) override
     {
         QList<Server_Card *> cards;
         if (link.api == QLatin1String("PumpAll")) {
@@ -1589,8 +1589,6 @@ public:
                 }
             }
         }
-        QStringList keys;
-        QStringList keywordIds;
         // Escape or Unearth granted to the cards; empty for a Flashback pump.
         const QString graveyardKeyword = graveyardKeywordOf(link);
         for (Server_Card *card : cards) {
@@ -1609,7 +1607,7 @@ public:
                 grant.zoneChanges = card->getZoneChanges();
                 grant.epoch = game->getTurnHistoryEpoch();
                 grant.keyword = graveyardKeyword;
-                keywordIds.append(QString::number(game->getPlayBook().addCastKeyword(grant)));
+                (void)game->getPlayBook().addCastKeyword(grant);
                 continue;
             }
             // A `Flashback:<plain mana>` prices the cast instead of the card's own cost; a bare
@@ -1642,13 +1640,8 @@ public:
             }
             if (!had) {
                 game->getPlayBook().add(g);
-                keys.append(key);
             }
         }
-        ResolveUndoStep step = effecthandlers::handlerStep(kFlashbackFamily, caster->getPlayerId(), -1);
-        step.data.insert(QStringLiteral("grants"), keys.join(QLatin1Char(';')));
-        step.data.insert(QStringLiteral("castKeywords"), keywordIds.join(QLatin1Char(',')));
-        undoSteps.append(step);
     }
 
 private:
@@ -1731,18 +1724,6 @@ public:
         }
         out.effects.append(std::make_shared<FlashbackGrantEffect>(ctx, named, link, source));
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
-    {
-        for (const QString &key :
-             step.data.value(QStringLiteral("grants")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
-            game->getPlayBook().remove(playPermissionFromKey(key));
-        }
-        for (const QString &id :
-             step.data.value(QStringLiteral("castKeywords")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            game->getPlayBook().removeCastKeyword(id.toInt()); // The granted Escape / Unearth
-        }
     }
 };
 

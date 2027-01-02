@@ -29,7 +29,6 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("ExchangeTextBox");
-const QString kSwapId = QStringLiteral("swapId");
 
 class ExchangeTextBoxEffect : public PlannedEffect
 {
@@ -38,17 +37,15 @@ public:
     {
     }
 
-    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &) override
     {
-        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
-        step.data.insert(kSwapId, store(swap));
-        undoSteps.append(step);
+        store(swap);
     }
 
     Server_Game *gameOf = nullptr;
 
 private:
-    int store(TextBoxSwap record) const
+    void store(TextBoxSwap record) const
     {
         QList<TextBoxSwap> &all = gameOf->textBoxSwaps();
         int id = 0;
@@ -58,7 +55,6 @@ private:
         record.id = id;
         all.append(record);
         serverrules::invalidateActiveEvalCache(gameOf);
-        return id;
     }
 
     TextBoxSwap swap;
@@ -147,18 +143,6 @@ public:
         effect->gameOf = ctx.game;
         out.effects.append(effect);
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
-    {
-        const int id = step.data.value(kSwapId).toInt();
-        QList<TextBoxSwap> &all = game->textBoxSwaps();
-        for (int i = all.size() - 1; i >= 0; --i) {
-            if (all[i].id == id) {
-                all.removeAt(i);
-            }
-        }
-        serverrules::invalidateActiveEvalCache(game);
     }
 };
 
