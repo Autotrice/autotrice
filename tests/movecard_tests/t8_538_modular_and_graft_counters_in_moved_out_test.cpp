@@ -1,5 +1,5 @@
 /** @file t8_538_modular_and_graft_counters_in_moved_out_test.cpp
- *  @brief t8-538: Modular and Graft expand into an etbCounter line plus a trigger the server resolves. Scripts are
+ *  @brief Modular and Graft expand into an etbCounter line plus a trigger the server resolves. Scripts are
  * made-up cards in Forge syntax.
  *  @ingroup Tests
  */

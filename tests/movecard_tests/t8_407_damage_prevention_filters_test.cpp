@@ -1,5 +1,5 @@
 /** @file t8_407_damage_prevention_filters_test.cpp
- *  @brief t8-407: damage prevention filters. A chosen-source prevention shield with no `ValidTarget$` stops the chosen
+ *  @brief Damage prevention filters. A chosen-source prevention shield with no `ValidTarget$` stops the chosen
  *         source's damage to any victim (a player or a card), and a redirect line is still not kept as a shield.
  *         Made-up scripts only.
  *  @ingroup Tests
@@ -60,7 +60,7 @@ const char *kScripts[][2] = {
                 "SVar:DBShield:DB$ Effect | Name$ Test Any Ward Shield | ReplacementEffects$ RPrevent\n"
                 "SVar:RPrevent:Event$ DamageDone | ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard | "
                 "Prevent$ True | Description$ Prevent it.\n"},
-    // The Reflect Damage shape: the chosen source's damage is dealt to its controller instead (#3854).
+    // The Reflect Damage shape: the chosen source's damage is dealt to its controller instead.
     {"reflect", "Name:Test Reflect\nManaCost:W\nTypes:Instant\n"
                 "A:SP$ ChooseSource | Defined$ You | Choices$ Card,Emblem | SubAbility$ DBShield\n"
                 "SVar:DBShield:DB$ Effect | Name$ Test Reflect Shield | ReplacementEffects$ RSend\n"
@@ -317,7 +317,7 @@ TEST_F(DamagePreventionFiltersTest, NoTargetShieldUseUndoes)
     EXPECT_GT(game->buffs().preventShieldOf(0, -1, boltA), 0);
 }
 
-// The redirect line makes a shield that deals the damage to the source's controller instead (#3854).
+// The redirect line makes a shield that deals the damage to the source's controller instead.
 TEST_F(DamagePreventionFiltersTest, RedirectLineSendsTheDamageToTheSourcesController)
 {
     startGame();

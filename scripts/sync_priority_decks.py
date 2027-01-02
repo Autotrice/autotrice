@@ -87,7 +87,7 @@ def parse_decklist(text):
 
 
 def split_commanders(text):
-    # " / " (single slash) separates partners in the S1 converter's deck files; "//" is a split or MDFC card.
+    # " / " (single slash) separates partners in the converter's deck files; "//" is a split or MDFC card.
     parts = re.split(r"\s*(?:\n|;|\+| & |(?<!/)\s/\s(?!/))\s*", text.strip())
     return [normalize_name(p) for p in parts if p.strip()]
 
@@ -431,11 +431,11 @@ def main(argv=None, issues=None):
     ap.add_argument("--comment", action="store_true",
                     help="post comments and close processed issues (never default)")
     ap.add_argument("--from-branch", metavar="REF",
-                    help="also fold in decks added on this ref (e.g. commander/%s) relative to --base-ref" %
+                    help="also fold in decks added on this ref (e.g. origin/%s) relative to --base-ref" %
                     SUBMISSIONS_BRANCH)
     ap.add_argument("--from-inbox", metavar="DIR",
                     help="also fold in JSON deck files from fetch_submissions.py inbox directory")
-    ap.add_argument("--base-ref", default="commander/commander-rules",
+    ap.add_argument("--base-ref", default="origin/develop",
                     help="ref the submissions branch is compared against (default: %(default)s)")
     ap.add_argument("--repo-dir", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."),
                     help="git clone holding --from-branch (default: this checkout)")

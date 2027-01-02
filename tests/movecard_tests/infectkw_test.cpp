@@ -1,5 +1,5 @@
 /** @file infectkw_test.cpp
- *  @brief Infect keyword forms: Infect keyword forms
+ *  @brief Infect keyword forms
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -55,7 +55,7 @@ const char *kScripts[][2] = {
     {"banner", "Name:Test Banner\nManaCost:2 B\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | "
                "AddKeyword$ Infect\n"},
     {"snake", "Name:Test Snake\nManaCost:1 B\nTypes:Creature Snake\nPT:2/2\nK:Toxic:1\n"},
-    // #2992: Melira, the Living Cure's line, which the server can't apply.
+    // Melira, the Living Cure's line, which the server can't apply.
     {"oddity", "Name:Test Oddity\nManaCost:G\nTypes:Enchantment\n"
                "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl | "
                "ReplaceWith$ Mystery | Description$ something odd\n"
@@ -270,7 +270,7 @@ TEST_F(InfectkwTest, WithoutTheStaticABearDealsPlainDamage)
     EXPECT_EQ(poisonOf(players[1]), 0);
 }
 
-/// I9: infect damage from a commander poisons the player and counts as commander damage, without costing life;
+/// Infect damage from a commander poisons the player and counts as commander damage, without costing life;
 /// undoing it restores both counters and the life total.
 TEST_F(InfectkwTest, CommanderWithInfectPoisonsAndRecordsCommanderDamage)
 {
@@ -428,7 +428,7 @@ TEST_F(InfectkwTest, RedirectedToxicCombatDamageChecksCounterLinesWhereItLands)
     EXPECT_EQ(bear->getDamage(), 0);
 }
 
-/// #3019: a blocked infect creature's damage sent to its controller poisons them instead of costing life.
+/// A blocked infect creature's damage sent to its controller poisons them instead of costing life.
 TEST_F(InfectkwTest, RedirectedInfectCombatDamagePoisonsInsteadOfCostingLife)
 {
     for (const bool granted : {false, true}) {
@@ -464,7 +464,7 @@ TEST_F(InfectkwTest, RedirectedInfectCombatDamagePoisonsInsteadOfCostingLife)
     }
 }
 
-/// #3019 / #2992: a blocked infect creature's damage redirected to its controller checks counter lines there.
+/// A blocked infect creature's damage redirected to its controller checks counter lines there.
 TEST_F(InfectkwTest, RedirectedInfectCombatDamageChecksCounterLinesWhereItLands)
 {
     startGame(true);
@@ -483,7 +483,7 @@ TEST_F(InfectkwTest, RedirectedInfectCombatDamageChecksCounterLinesWhereItLands)
     EXPECT_EQ(bear->getCounter(bear->counterIdForType("M1M1")), 0);
 }
 
-/// #2992, #4679: hand-sent damage redirected to a player checks the counter lines there too.
+/// Hand-sent damage redirected to a player checks the counter lines there too.
 TEST_F(InfectkwTest, RedirectedHandSentToxicDamageChecksCounterLinesWhereItLands)
 {
     startGame(true);
@@ -507,7 +507,7 @@ TEST_F(InfectkwTest, RedirectedHandSentToxicDamageChecksCounterLinesWhereItLands
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
-/// #3019, #4679: hand-sent infect damage redirected to a player is poison (CR 702.90b), whatever flag is sent.
+/// Hand-sent infect damage redirected to a player is poison (CR 702.90b), whatever flag is sent.
 TEST_F(InfectkwTest, RedirectedHandSentInfectDamageGivesPoisonWhateverIsSent)
 {
     struct Case

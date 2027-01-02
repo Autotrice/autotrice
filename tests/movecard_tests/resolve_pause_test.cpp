@@ -124,7 +124,7 @@ const char *kScripts[][2] = {
     {"ahead", "Name:Test Ahead\nManaCost:W\nTypes:Enchantment Saga\nK:Read ahead\nK:Chapter:2:DBOne,DBTwo\n"
               "SVar:DBOne:DB$ GainLife | LifeAmount$ 1\nSVar:DBTwo:DB$ GainLife | LifeAmount$ 1\n"},
     {"leaf", "Name:Test Leaf\nManaCost:1\nTypes:Artifact\n"},
-    // F3-4: clears what it remembers, asks what to sacrifice, then remembers what it destroys; a second ability reads
+    // Clears what it remembers, asks what to sacrifice, then remembers what it destroys; a second ability reads
     // it.
     {"archive", "Name:Test Archive\nManaCost:1\nTypes:Artifact\n"
                 "A:AB$ Token | Cost$ 0 | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | "
@@ -516,7 +516,7 @@ TEST_F(ResolvePauseTest, BounceThenOwnerDiscardsTheBouncedCard)
 }
 
 /// With one card in hand there is nothing to choose: the whole spell resolves at once.
-/// F3-4: the Cleanup ran before the question, so the old memory is gone when the chain remembers after the answer.
+/// The Cleanup ran before the question, so the old memory is gone when the chain remembers after the answer.
 TEST_F(ResolvePauseTest, DeathtouchDamageStillKillsACreatureAfterAPause)
 {
     startGame();
@@ -838,7 +838,7 @@ TEST_F(ResolvePauseTest, UndoWhileWaitingRevertsFirstPart)
     EXPECT_EQ(names(players[1], ZoneNames::HAND), (QStringList{"Test Leaf", "Test Rock"}));
 }
 
-/// #4364 review: undo while waiting closes the question for the clients and reaches finishPausedResolve, and the
+/// Undo while waiting closes the question for the clients and reaches finishPausedResolve, and the
 /// reconcile resyncs the restored board.
 TEST_F(ResolvePauseTest, UndoWhileWaitingClosesThePromptForClients)
 {
@@ -954,7 +954,7 @@ TEST_F(ResolvePauseTest, ResponderLeaves)
     ASSERT_EQ(leave(players[1]), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Recoil"}) << "left to the caster";
-    // #3687: undo entries name cards of the player who left, and those are deleted, so the history goes too.
+    // Undo entries name cards of the player who left, and those are deleted, so the history goes too.
     EXPECT_FALSE(game->hasResolveHistory());
     EXPECT_TRUE(partialReason(uis[0]).contains("stays on the stack")) << partialReason(uis[0]).toStdString();
 }
@@ -1279,7 +1279,7 @@ TEST_F(ResolvePauseTest, TimeoutFlushesHeldTriggersOnce)
     ASSERT_EQ(moveByHand(players[1], ZoneNames::DECK, ZoneNames::EXILE, 0), Response::RespOk);
     EXPECT_EQ(offers(players[0]), 1) << "not again with the next command";
     EXPECT_EQ(offers(players[2]), 1);
-    // #2131: player 1's hand move is an undo entry of its own on top of the resolve; player 0's undo would only ask
+    // Player 1's hand move is an undo entry of its own on top of the resolve; player 0's undo would only ask
     // them to approve rewinding it, so player 1 takes it back first.
     ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
@@ -1457,7 +1457,7 @@ TEST_F(ResolvePauseTest, VanishedSagaTokenLeavesItsChapterToThePlayer)
     EXPECT_EQ(notices(done, Event_GameLogNotice::RESOLVE_REFUSED), 1);
 }
 
-/// T8-678: a Charm's second mode is a pick that follows the first mode's token; the chain pauses for the pick once the
+/// A Charm's second mode is a pick that follows the first mode's token; the chain pauses for the pick once the
 /// token exists (Lorehold Command's shape) instead of the pick being left manual.
 TEST_F(ResolvePauseTest, CharmModesPickAfterTheTokenModeHasRun)
 {

@@ -1,5 +1,5 @@
 /** @file t6_repl_count_events_test.cpp
- *  @brief T6-REPL-COUNT-EVENTS: amount-modifier replacement leftovers a second pass reads. This one covers the
+ *  @brief Amount-modifier replacement leftovers a second pass reads. This one covers the
  *         Mill replacements (Bruvac the Grandiloquent, The Water Crystal). Uses made-up scripts only.
  *  @ingroup Tests
  */

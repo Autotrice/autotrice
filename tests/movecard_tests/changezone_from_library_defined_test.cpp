@@ -1,5 +1,5 @@
 /** @file changezone_from_library_defined_test.cpp
- *  @brief Q2b: Defined moves out of the library and two-zone hidden picks (59 cards): Q2b: Defined moves out of the
+ *  @brief Defined moves out of the
  * library and two-zone hidden picks (59 cards) Uses made-up scripts only.
  *  @ingroup Tests
  */

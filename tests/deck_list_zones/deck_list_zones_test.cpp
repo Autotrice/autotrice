@@ -468,7 +468,7 @@ TEST(DeckListCommanderFlag, ParsesTrueAndLegacyCommanderZone)
 
 TEST(DeckListFoil, ReadsFinishesAndPlainFlagsAndRejectsJunk)
 {
-    // DECK-FOIL (webatrice#287): `foil` names the finish; a plain flag is traditional foil; anything that isn't a short
+    // `foil` names the finish; a plain flag is traditional foil; anything that isn't a short
     // lowercase word is dropped rather than sent to every player.
     const QString xml = "<cockatrice_deck version=\"1\"><zone name=\"main\">"
                         "<card number=\"1\" name=\"Galaxy\" foil=\"Galaxy\"/>"

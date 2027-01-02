@@ -51,7 +51,7 @@ namespace
 
 const QString kFamily = QStringLiteral("GameEnd");
 
-/// t8-832: an Effect's "the next time you would lose the game, instead ..." body is used up once it ran. Undo puts the
+/// An Effect's "the next time you would lose the game, instead ..." body is used up once it ran. Undo puts the
 /// Effect back.
 class RetireGameLossEffect : public PlannedEffect
 {
@@ -281,7 +281,7 @@ private:
                                const QList<Server_Player *> &affected,
                                bool wins)
     {
-        // S5c: a GameWin shield stops that player from winning: the win does nothing for them. With no winner left
+        // A GameWin shield stops that player from winning: the win does nothing for them. With no winner left
         // there is no notice and no concede offer.
         QList<Server_Player *> winners = affected;
         if (wins) {
@@ -298,7 +298,7 @@ private:
                     losers.append(p);
                 }
             }
-            // S5c: a `GameLoss | Layer$ CantHappen` line keeps its player in the game, so they are not asked to
+            // A `GameLoss | Layer$ CantHappen` line keeps its player in the game, so they are not asked to
             // concede for another player's win. A held "would lose" body does not stop an opponent from winning
             // (CR 104.1 / 104.2b).
             losers.removeIf([&](Server_Player *p) { return ctx.game->gameEndShielded(p, {}, false); });

@@ -1,5 +1,5 @@
-// t8-016: static abilities, small single-effect pieces (2 of 4). Scripts are the real Forge cards named by the
-// slice's reason tags (the tests skip without FORGE_CARDSFOLDER); the synthetic forms are made up.
+// Static abilities, small single-effect pieces (2 of 4). Scripts are the real Forge cards named by the
+// reason tags (the tests skip without FORGE_CARDSFOLDER); the synthetic forms are made up.
 
 #include <QFile>
 #include <gtest/gtest.h>
@@ -50,7 +50,7 @@ QStringList effectReasons(const QString &link, const QMap<QString, QString> &sva
 }
 } // namespace
 
-// CAST-FLASH-EFFECT: the server reads a CastWithFlash static hosted by an Effect for loyalty abilities
+// The server reads a CastWithFlash static hosted by an Effect for loyalty abilities
 // (activationHasFlash: Jace's Machinations, Teferi, Temporal Archmage).
 TEST(T8_016StaticPieces2, EffectHostedFlashCoversLoyaltyAbilities)
 {
@@ -61,7 +61,7 @@ TEST(T8_016StaticPieces2, EffectHostedFlashCoversLoyaltyAbilities)
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 
-// CAST-FLASH-EFFECT: AffectedZone$ is never read for flash (Winding Canyons names every zone), so it is no reason.
+// AffectedZone$ is never read for flash (Winding Canyons names every zone), so it is no reason.
 TEST(T8_016StaticPieces2, EffectHostedFlashIgnoresAffectedZoneList)
 {
     const QStringList reasons =
@@ -71,7 +71,7 @@ TEST(T8_016StaticPieces2, EffectHostedFlashIgnoresAffectedZoneList)
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 
-// UNTAP-OTHER-EFFECT: an Effect (an emblem) may host the untap-step static (Teferi, Who Slows the Sunset).
+// An Effect (an emblem) may host the untap-step static (Teferi, Who Slows the Sunset).
 TEST(T8_016StaticPieces2, EffectHostedUntapOtherPlayerIsRead)
 {
     const QStringList reasons =
@@ -105,7 +105,7 @@ TEST_F(RealScriptsTest, UntapOtherPlayerEmblemIsRead)
     expectNoReason(QStringLiteral("t/teferi_who_slows_the_sunset.txt"), QStringLiteral("static:mode.UntapOtherPlayer"));
 }
 
-// Forms of the slice's tags already accepted on develop, pinned here so they stay accepted.
+// Forms that are already accepted, pinned here so they stay accepted.
 TEST_F(RealScriptsTest, EffectHostedCantBeCastFormsStayRead)
 {
     for (const char *file :

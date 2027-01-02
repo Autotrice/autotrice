@@ -1,5 +1,5 @@
 /** @file t8_209_triggered_attackers_blockers_and_attacked_play_test.cpp
- *  @brief T8-209: SacrificeAll reads the event's attackers and blockers (Defined$ TriggeredAttackers /
+ *  @brief SacrificeAll reads the event's attackers and blockers (Defined$ TriggeredAttackers /
  *         TriggeredBlockers) from an attack or block trigger's record. Scripts are made-up cards.
  *  @ingroup Tests
  */

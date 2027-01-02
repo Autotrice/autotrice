@@ -414,7 +414,7 @@ TEST_F(DrawBodyTest, EachDrawerIsAskedMayThenHowManyBeforeTheNextDrawer)
     }
 }
 
-// A RememberDrawn$ draw keeps develop's order: every drawer's "may draw" first, then every "how many".
+// A RememberDrawn$ draw keeps this order: every drawer's "may draw" first, then every "how many".
 TEST_F(DrawBodyTest, RememberedDrawAsksEveryMayThenEveryHowMany)
 {
     startGame();
@@ -487,7 +487,7 @@ TEST_F(DrawBodyTest, LaterDrawLinkSeesWhatAnEarlierLinksBodyTook)
     EXPECT_EQ(size(players[2], ZoneNames::HAND), hand2);
 }
 
-// #4441: a body that uses no library leaves a later RememberDrawn draw alone.
+// A body that uses no library leaves a later RememberDrawn draw alone.
 TEST_F(DrawBodyTest, BodyWithoutALibraryAllowsALaterRememberedDraw)
 {
     startGame();

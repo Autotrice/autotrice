@@ -1,4 +1,4 @@
-// T8-463: later steps of one resolve that check a remembered card.
+// Later steps of one resolve that check a remembered card.
 // One link moves or picks cards and remembers them, a later link is gated on that remembered set, and an ungated
 // tail follows it. The guard of the gated step reads the remembered set when the step runs, so a tail that reads
 // nothing from it (a Shuffle) must not turn the whole chain manual. The write table still counts a Shuffle as a
@@ -70,7 +70,7 @@ TEST(T8_463LaterStepsRemembered, SignalTheClansIsSupported)
 }
 
 // Whirlpool Whelm: Clash, a win branch that remembers the target, then a size gate on Remembered$Amount. The branch is
-// spliced in ahead of the gate, and a lost clash leaves a known empty set (T8-675).
+// spliced in ahead of the gate, and a lost clash leaves a known empty set.
 TEST(T8_463LaterStepsRemembered, WhirlpoolWhelmReadsWhatTheClashBranchRemembered)
 {
     const QStringList reasons =

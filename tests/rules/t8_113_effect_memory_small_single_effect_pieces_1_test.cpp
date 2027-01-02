@@ -1,4 +1,4 @@
-// t8-113: effect-memory single-effect pieces (1 of 2). This file covers the pieces that are read at parse time:
+// Effect-memory single-effect pieces (1 of 2). This file covers the pieces that are read at parse time:
 // a `Remembered` base narrowed by properties, and the `Imprinted.ExiledWithSource` reference (the imprinted cards
 // still in exile). Scripts are made-up cards unless a real card is named.
 

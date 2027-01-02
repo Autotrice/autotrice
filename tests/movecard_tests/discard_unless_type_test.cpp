@@ -313,7 +313,7 @@ TEST_F(DiscardUnlessTypeTest, StrippedPromptHidesMatchingCardCount)
     EXPECT_EQ(full.prompt().total(), full.prompt().options_size());
     EXPECT_EQ(full.prompt().max(), 1);
 
-    // The other players get the question, but not how many matching cards are hidden in hand (#3131).
+    // The other players get the question, but not how many matching cards are hidden in hand.
     EXPECT_EQ(stripped.prompt().options_size(), 0);
     EXPECT_FALSE(stripped.prompt().has_total());
     EXPECT_FALSE(stripped.prompt().has_max());

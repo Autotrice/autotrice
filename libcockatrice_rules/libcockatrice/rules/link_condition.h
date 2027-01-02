@@ -21,7 +21,7 @@
 namespace rules
 {
 
-/// T8-816: true when @p link puts the card an earlier ChooseCard chose from the library onto the battlefield
+/// True when @p link puts the card an earlier ChooseCard chose from the library onto the battlefield
 /// (`ChangeZone | Origin$ Library | Destination$ Battlefield | Defined$ ChosenCard`, no target). The resolver notes the
 /// cards such a link really moves while it plans, so a later gate on the chosen card reads them as moved instead of
 /// the board the move has not reached yet.
@@ -48,7 +48,7 @@ inline bool isRecordedChosenMove(const ScriptAbility &link)
            !link.has(QStringLiteral("GainControl"));
 }
 
-/// True when @p link changes nothing a gate on the chosen card's zone reads (T8-816): the recorded move itself, or the
+/// True when @p link changes nothing a gate on the chosen card's zone reads: the recorded move itself, or the
 /// look and the choice that name the card (neither moves a card).
 inline bool leavesChosenCardZone(const ScriptAbility &link)
 {
@@ -78,7 +78,7 @@ inline bool readsChosenMoves(const ScriptAbility &link)
 }
 
 /**
- * RAMP-SEARCH: the `ConditionDefined$` / `ConditionPresent$` / `ConditionCompare$` gate on one chain link ("if you
+ * The `ConditionDefined$` / `ConditionPresent$` / `ConditionCompare$` gate on one chain link ("if you
  * control four or more lands, untap that land"; "put it onto the battlefield if it's a land card"). Only the two
  * readable forms are supported: `ConditionDefined$ Remembered` counts the remembered cards matching the selector; no
  * `ConditionDefined$` counts the permanents on the battlefield matching it (`YouCtrl` and the like are relative to the
@@ -132,7 +132,7 @@ struct LinkCondition
             if (form == QLatin1String("Remembered")) {
                 out.onRemembered = true;
             } else {
-                // BLOCKER-ATTRIBUTION: name the form itself, not the API that asked for it.
+                // Name the form itself, not the API that asked for it.
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
         }
@@ -179,7 +179,7 @@ struct LinkCondition
 };
 
 /**
- * CONDITION-GATE: the generic `ConditionPresent$` / `ConditionDefined$` / `ConditionCompare$` (and `ConditionZone$
+ * The generic `ConditionPresent$` / `ConditionDefined$` / `ConditionCompare$` (and `ConditionZone$
  * Battlefield`) gate on any chain link: the link runs only when the number of objects matching the selector satisfies
  * the compare (Forge's default GE1). The objects are the cards `ConditionDefined$` names (Self, Targeted,
  * ParentTarget, Enchanted, Equipped, Remembered, TriggeredCard, ChosenCard, Imprinted), or, without it, the permanents
@@ -262,7 +262,7 @@ struct LinkGate
     bool stateDependent = false;
     /// The selector reads control (`YouCtrl` ...): only a board change (GainControl counts as one) can alter it.
     bool controlDependent = false;
-    /// What the gate reads (F1-2). An earlier link that writes none of it can't change the gate's answer.
+    /// What the gate reads. An earlier link that writes none of it can't change the gate's answer.
     linkfacts::Reads reads;
     /// Why it can't be measured: `valid:<part>`, `defined:<form>`, or `param:<api>.Condition*` for the keys' own shape.
     QStringList reasons;
@@ -274,7 +274,7 @@ struct LinkGate
 
     static bool hasPresenceKeys(const ScriptAbility &link)
     {
-        // T8-514: ConditionCompare$ belongs to the generic ConditionCheckSVar$ guard when the link has one (the
+        // ConditionCompare$ belongs to the generic ConditionCheckSVar$ guard when the link has one (the
         // resolver measures it when the step is reached); it is no presence count of its own then.
         return link.has(QStringLiteral("ConditionPresent")) || link.has(QStringLiteral("ConditionDefined")) ||
                (link.has(QStringLiteral("ConditionCompare")) && !link.has(QStringLiteral("ConditionCheckSVar"))) ||
@@ -456,7 +456,7 @@ struct LinkGate
                                              Kind::Sacrificed,
                                              Kind::DiscardedCards};
         if (spec.kind == Kind::StackObject) {
-            // STACK-OBJECTS: the spell a SpellCast trigger is about.
+            // The spell a SpellCast trigger is about.
             return spec.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
         }
         return spec.isSupported() && readable.contains(spec.kind);
@@ -468,7 +468,7 @@ struct LinkGate
         return definedForm(DefinedSpec::parse(form));
     }
 
-    /// Effects that read these keys themselves (RAMP-SEARCH Untap/ChangeZone from the library, DelayedTrigger's
+    /// Effects that read these keys themselves (Untap/ChangeZone from the library, DelayedTrigger's
     /// remembered objects, ImmediateTrigger, Tap/Untap), so the generic gate stays out of their way.
     static bool readsItself(const ScriptAbility &link)
     {
@@ -476,20 +476,20 @@ struct LinkGate
         if (api == QLatin1String("ImmediateTrigger") || api == QLatin1String("DelayedTrigger")) {
             return true;
         }
-        // H8: only the untap of the remembered cards counts its own gate (UntapRememberedEffect). Every other Tap and
+        // Only the untap of the remembered cards counts its own gate (UntapRememberedEffect). Every other Tap and
         // Untap ("untap it if the land was nonbasic", "tap it if it is untapped") is gated by the generic reader.
         if (api == QLatin1String("Untap")) {
             return !link.has(QStringLiteral("ValidTgts")) &&
                    link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered");
         }
-        // J4d: only the move of the remembered cards reads its own gate; a plain search ("if you control four or fewer
+        // Only the move of the remembered cards reads its own gate; a plain search ("if you control four or fewer
         // lands, search your library...") is gated by the generic reader like any other link.
         return api == QLatin1String("ChangeZone") &&
                link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
                link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered");
     }
 
-    /// F3-11: whether a `ConditionDefined$ RememberedLKI` selector reads only what a card keeps after it left the
+    /// Whether a `ConditionDefined$ RememberedLKI` selector reads only what a card keeps after it left the
     /// battlefield. Control, counters, P/T, combat and attachment state, and tokens (which no longer exist) are the
     /// last-known state the server does not keep, so those stay manual.
     static bool lkiSelectorReadable(const QString &present)
@@ -541,7 +541,7 @@ struct LinkGate
                 }
             }
             if (hasNamedCondition(link) && !out.blessing) {
-                // T5A: `Condition$ <named>` is the named condition a static ability reads (StaticCondition): judge
+                // `Condition$ <named>` is the named condition a static ability reads (StaticCondition): judge
                 // it from the board the same way.
                 ScriptAbility namedOnly;
                 namedOnly.kind = link.kind;
@@ -695,7 +695,7 @@ struct LinkGate
                 if (out.lki && !lkiSelectorReadable(present)) {
                     out.reasons.append(QStringLiteral("defined:") + form);
                 }
-                // STACK-OBJECTS: `ConditionDefined$ TriggeredSpellAbility` reads the spell a SpellCast trigger is
+                // `ConditionDefined$ TriggeredSpellAbility` reads the spell a SpellCast trigger is
                 // about (the link gate names it from the offer's record).
                 if (!out.parentTarget && !definedForm(out.defined)) {
                     out.reasons.append(QStringLiteral("defined:") + form);
@@ -756,7 +756,7 @@ struct LinkGate
             if (link.has(QStringLiteral("ConditionPresent2"))) {
                 out.reasons.append(prefix + QStringLiteral("ConditionPresent2"));
             }
-            // H8: Forge only tests the defined cards against ConditionPresent$; `ConditionDefined$ Targeted` alone
+            // Forge only tests the defined cards against ConditionPresent$; `ConditionDefined$ Targeted` alone
             // ("untap it") names what the link acts on and gates nothing.
             if (link.has(QStringLiteral("ConditionDefined")) && !link.has(QStringLiteral("ConditionCompare")) &&
                 !link.has(QStringLiteral("ConditionZone"))) {
@@ -924,7 +924,7 @@ struct LinkGate
     static bool xStableAfter(const QString &svar, bool onlyMovesEarlier, const linkfacts::Writes &writes)
     {
         const QString expr = svar.trimmed();
-        return linkfacts::castFixedCount(expr) ||  // P6a: counts fixed at cast read no board fact
+        return linkfacts::castFixedCount(expr) ||  // Counts fixed at cast read no board fact
                linkfacts::eventFixedCount(expr) || // the trigger event's record is not changed by a link
                linkfacts::svarStableAfter(expr, writes) || sourceStatStable(expr, writes) ||
                (onlyMovesEarlier && expr.startsWith(QLatin1String("Count$YourCounters")));

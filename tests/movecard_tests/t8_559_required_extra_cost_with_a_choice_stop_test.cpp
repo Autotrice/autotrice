@@ -1,5 +1,5 @@
 /** @file t8_559_required_extra_cost_with_a_choice_stop_test.cpp
- *  @brief T8-559 (block 17a): `K:AlternateAdditionalCost` is a required extra cost with a choice the
+ *  @brief `K:AlternateAdditionalCost` is a required extra cost with a choice the
  *         server can't price on its own, so the payment stops auto-paying the printed cost and asks the
  *         caster to confirm; nothing leaves the pool until it does.
  *         Uses made-up scripts only.

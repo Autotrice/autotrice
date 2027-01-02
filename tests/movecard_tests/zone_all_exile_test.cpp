@@ -80,7 +80,7 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigGain\n"
      "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
      "SVar:X:Count$ValidExile Card.ExiledWithSource$CardPower\n"},
-    // J4d: the same exile, but the return is a hidden pick that takes control of what it brings back.
+    // The same exile, but the return is a hidden pick that takes control of what it brings back.
     {"thief",
      "Name:Test Thief\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"
@@ -362,7 +362,7 @@ TEST_F(ZoneAllExileTest, AnAmountCountsTheCardsExiledWithTheSource)
     EXPECT_EQ(life->getCount(), before + 2);
 }
 
-// #4660: the cards exiled with the source are found by the source's serial: a stale address hint on the record (another
+// The cards exiled with the source are found by the source's serial: a stale address hint on the record (another
 // card now sits at that address) neither hides them nor counts a stranger's.
 TEST_F(ZoneAllExileTest, AnAmountFindsTheExiledCardsWhenTheRecordsAddressHintIsStale)
 {

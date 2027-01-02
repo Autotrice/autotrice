@@ -1,5 +1,5 @@
 /** @file changezone_chooser_player_test.cpp
- *  @brief B2: ChangeZone Chooser and DefinedPlayer: B2: ChangeZone Chooser and DefinedPlayer
+ *  @brief ChangeZone Chooser and DefinedPlayer.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -63,7 +63,7 @@ const char *kScripts[][2] = {
     {"askopp", "Name:Test Askopp\nManaCost:1 B\nTypes:Sorcery\n"
                "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
                "DefinedPlayer$ You | Chooser$ Opponent | Shuffle$ True\n"},
-    // review-G1 (#4386): `Chooser$ Player.Other` is the same "an opponent chooses" word as `Opponent`.
+    // `Chooser$ Player.Other` is the same "an opponent chooses" word as `Opponent`.
     {"askother", "Name:Test Askother\nManaCost:1 B\nTypes:Sorcery\n"
                  "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
                  "DefinedPlayer$ You | Chooser$ Player.Other | Shuffle$ True\n"},
@@ -282,7 +282,7 @@ TEST_F(ChangezoneChooserPlayerTest, AutomationOffMovesNothing)
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
 }
 
-// B2: the caster (`Chooser$ You`) searches each opponent's library and picks what goes to that opponent's exile.
+// The caster (`Chooser$ You`) searches each opponent's library and picks what goes to that opponent's exile.
 TEST_F(ChangezoneChooserPlayerTest, CasterSearchesEachOpponentsLibraryAndOnlyTheCasterIsAsked)
 {
     startGame();
@@ -327,7 +327,7 @@ TEST_F(ChangezoneChooserPlayerTest, CasterSearchesEachOpponentsLibraryAndOnlyThe
     EXPECT_EQ(libraryIds(players[2]), beforeC) << "the order the shuffle replaced is back";
 }
 
-// B2: `Chooser$ Opponent` with two opponents: the caster picks which one, then only that opponent searches.
+// `Chooser$ Opponent` with two opponents: the caster picks which one, then only that opponent searches.
 TEST_F(ChangezoneChooserPlayerTest, CasterPicksWhichOpponentSearchesTheCastersLibrary)
 {
     startGame();
@@ -370,7 +370,7 @@ TEST_F(ChangezoneChooserPlayerTest, CasterPicksWhichOpponentSearchesTheCastersLi
     EXPECT_EQ(libraryIds(players[0]), beforeA) << "the order the shuffle replaced is back";
 }
 
-// review-G1 (#4386): `Chooser$ Player.Other` reads like `Chooser$ Opponent`: the caster picks which opponent
+// `Chooser$ Player.Other` reads like `Chooser$ Opponent`: the caster picks which opponent
 // searches the caster's library, and only that opponent answers the search.
 TEST_F(ChangezoneChooserPlayerTest, PlayerOtherChooserIsReadLikeOpponent)
 {
@@ -406,7 +406,7 @@ TEST_F(ChangezoneChooserPlayerTest, PlayerOtherChooserIsReadLikeOpponent)
     EXPECT_EQ(libraryIds(players[0]), beforeA);
 }
 
-// B2: the caster picks two cards from each opponent's library and orders them on top of that library.
+// The caster picks two cards from each opponent's library and orders them on top of that library.
 TEST_F(ChangezoneChooserPlayerTest, CasterPicksAndOrdersCardsOnTopOfEachOpponentsLibrary)
 {
     startGame();
@@ -438,7 +438,7 @@ TEST_F(ChangezoneChooserPlayerTest, CasterPicksAndOrdersCardsOnTopOfEachOpponent
     EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
 }
 
-// B2: the caster picks a creature from each opponent's library; it enters that opponent's battlefield, not the
+// The caster picks a creature from each opponent's library; it enters that opponent's battlefield, not the
 // caster's.
 TEST_F(ChangezoneChooserPlayerTest, CasterPicksACreatureOntoEachOpponentsBattlefield)
 {
@@ -480,7 +480,7 @@ static Server_Card *elfInHand(Server_Player *player)
     return nullptr;
 }
 
-// J4c: inside a RepeatEach over players, `DefinedPlayer$ Player.IsRemembered` is the iteration's player: each player
+// Inside a RepeatEach over players, `DefinedPlayer$ Player.IsRemembered` is the iteration's player: each player
 // puts a creature from their own hand onto the battlefield, and one undo takes it all back.
 TEST_F(ChangezoneChooserPlayerTest, EachPlayerPutsACreatureFromTheirOwnHandAndUndoes)
 {
@@ -507,7 +507,7 @@ TEST_F(ChangezoneChooserPlayerTest, EachPlayerPutsACreatureFromTheirOwnHandAndUn
     }
 }
 
-// J4c: `DefinedPlayer$ ChosenPlayer` is the opponent the ChoosePlayer link picked: the caster takes a creature out of
+// `DefinedPlayer$ ChosenPlayer` is the opponent the ChoosePlayer link picked: the caster takes a creature out of
 // that player's graveyard.
 TEST_F(ChangezoneChooserPlayerTest, TheChosenPlayersGraveyardIsTheOneSearched)
 {
@@ -541,7 +541,7 @@ TEST_F(ChangezoneChooserPlayerTest, TheChosenPlayersGraveyardIsTheOneSearched)
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Elf"), 1);
 }
 
-// t8-786: ChooseSubAbility$ runs right after the pick and reads the player picked.
+// ChooseSubAbility$ runs right after the pick and reads the player picked.
 TEST_F(ChangezoneChooserPlayerTest, ChooseSubAbilityRunsOnTheChosenPlayer)
 {
     startGame();
@@ -560,7 +560,7 @@ TEST_F(ChangezoneChooserPlayerTest, ChooseSubAbilityRunsOnTheChosenPlayer)
     EXPECT_EQ(players[1]->getLifeTotal() + players[2]->getLifeTotal(), 40 + 40 + 3) << "the chosen opponent gained 3";
 }
 
-// t8-786: with nobody to pick, CantChooseSubAbility$ runs instead of the resolve stopping.
+// With nobody to pick, CantChooseSubAbility$ runs instead of the resolve stopping.
 TEST_F(ChangezoneChooserPlayerTest, CantChooseSubAbilityRunsWhenNobodyCanBePicked)
 {
     startGame();
@@ -594,7 +594,7 @@ static Server_Card *toTop(Server_Player *player, const QString &name)
     return deck->getCards().first();
 }
 
-// t8-941 (Omen Machine): at another player's draw step the exiled top card is a land: that player puts it onto the
+// Omen Machine: at another player's draw step the exiled top card is a land: that player puts it onto the
 // battlefield.
 TEST_F(ChangezoneChooserPlayerTest, TriggeredPlayerPutsTheExiledLandOntoTheirBattlefield)
 {
@@ -626,7 +626,7 @@ TEST_F(ChangezoneChooserPlayerTest, TriggeredPlayerPutsTheExiledLandOntoTheirBat
     EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
 }
 
-// t8-941: a nonland among the remembered cards leaves nothing to put onto the battlefield.
+// A nonland among the remembered cards leaves nothing to put onto the battlefield.
 TEST_F(ChangezoneChooserPlayerTest, TriggeredPlayerPutsNothingWhenTheExiledCardIsNoLand)
 {
     startGame();
@@ -642,7 +642,7 @@ TEST_F(ChangezoneChooserPlayerTest, TriggeredPlayerPutsNothingWhenTheExiledCardI
     EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 1);
 }
 
-// t8-941: the checker reads the Omen Machine and Dimensional Breach shapes; other pickers stay manual.
+// The checker reads the Omen Machine and Dimensional Breach shapes; other pickers stay manual.
 TEST_F(ChangezoneChooserPlayerTest, TriggeredPlayerExilePickShapesAreChecked)
 {
     const auto reasons = [](const QString &text) { return rules::checkAbilityLink(rules::ScriptAbility::parse(text)); };
@@ -658,7 +658,7 @@ TEST_F(ChangezoneChooserPlayerTest, TriggeredPlayerExilePickShapesAreChecked)
                      .isEmpty());
 }
 
-// t8-941 (Dimensional Breach): the exiled permanents come back one at a time, each at its owner's upkeep, and only that
+// Dimensional Breach: the exiled permanents come back one at a time, each at its owner's upkeep, and only that
 // player is asked.
 TEST_F(ChangezoneChooserPlayerTest, BreachReturnsOneOwnedCardAtEachPlayersUpkeep)
 {

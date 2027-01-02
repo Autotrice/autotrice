@@ -1,4 +1,4 @@
-// t5a-repeateach-own-params: the RepeatEach header parameters that don't change what the repeat runs are read,
+// The RepeatEach header parameters that don't change what the repeat runs are read,
 // and the ones that pick a different loop set stay manual with their reason. Scripts are made-up cards unless
 // they are the real shapes quoted from Forge.
 
@@ -66,7 +66,7 @@ TEST(RepeatEachOwnParams, UnknownRepeatZoneStaysManual)
         EXPECT_FALSE(plan.isSupported()) << zone;
         EXPECT_EQ(plan.reasons, QStringList{QStringLiteral("param:RepeatEach.Zone:%1").arg(QLatin1String(zone))});
     }
-    // The sideboard is a zone the server has, so it is read (#2580).
+    // The sideboard is a zone the server has, so it is read.
     const RepeatEachPlan sideboard = planFor(QStringLiteral("RepeatCards$ Creature | Zone$ Sideboard"));
     EXPECT_TRUE(sideboard.isSupported()) << sideboard.reasons.join(",").toStdString();
     EXPECT_EQ(sideboard.zones, QStringList{QStringLiteral("sb")});
@@ -99,7 +99,7 @@ TEST(RepeatEachOwnParams, RepeatOptionalMessageAloneIsText)
 {
     const RepeatEachPlan text = planFor(QStringLiteral("RepeatPlayers$ Player | RepeatOptionalMessage$ Pick?"));
     EXPECT_TRUE(text.isSupported()) << text.reasons.join(",").toStdString();
-    // On a player loop, the flag asks each player in turn (#2700).
+    // On a player loop, the flag asks each player in turn.
     const RepeatEachPlan optional =
         planFor(QStringLiteral("RepeatPlayers$ Player | RepeatOptionalForEachPlayer$ True | "
                                "RepeatOptionalMessage$ Pick?"));
@@ -148,7 +148,7 @@ TEST(RepeatEachOwnParams, RepeatPlayersFormsOutsideTheTwoGroupsStayManual)
     // Forge reads RepeatPlayers through its generic defined-player reader; the resolver here repeats over the
     // table's players (Player), the caster's opponents (Opponent), the caster (You) and the few forms of the next test
     // only, so every other form names a set the rules layer can't hand it. `LTX` needs the face's X, missing here.
-    // (The targeted forms are read since #3799, the imprinted cards' owners since #4321.)
+    // (The targeted forms are read, the imprinted cards' owners.)
     for (const char *form : {"RememberedController", "ImprintedController", ".Chosen", "Player.HasCardsInHand_Card_LTX",
                              "OppNonRememberedController", "TriggeredAttackedTarget"}) {
         const RepeatEachPlan plan = planFor(QStringLiteral("RepeatPlayers$ %1").arg(QString::fromLatin1(form)));
@@ -213,7 +213,7 @@ TEST(RepeatEachOwnParams, AmountFromVotesOverPlayersNeedsAnEarlierVoteForPlayers
 
 TEST(RepeatEachOwnParams, MissingRepeatPlayersStaysManual)
 {
-    // #2514: RepeatTypesFrom$ is its own loop source, so no player group is missing; a pool it cannot read keeps the
+    // RepeatTypesFrom$ is its own loop source, so no player group is missing; a pool it cannot read keeps the
     // link manual with that pool's reason.
     const RepeatEachPlan plan = planFor(QStringLiteral("RepeatTypesFrom$ Card"));
     EXPECT_FALSE(plan.isSupported());
@@ -234,7 +234,7 @@ TEST(RepeatEachOwnParams, LoopChangingHeaderParamsStayManual)
         const RepeatEachPlan plan = planFor(QString::fromLatin1(header));
         EXPECT_FALSE(plan.isSupported()) << header;
     }
-    // One question to the caster before the first pass is read since #3168.
+    // One question to the caster before the first pass is read.
     const RepeatEachPlan may =
         planFor(QStringLiteral("RepeatPlayers$ Player | Optional$ True | OptionPrompt$ Clone them?"));
     EXPECT_TRUE(may.isSupported()) << may.reasons.join(",").toStdString();
@@ -254,11 +254,11 @@ TEST(RepeatEachOwnParams, NestedRepeatEachStaysManual)
 
 TEST(RepeatEachOwnParams, DefinedCardsFormsTheIterationCanNotNameStayManual)
 {
-    // #2173 plans DefinedCards$ ChosenCard over the cards an earlier ChooseCard of the chain chose.
+    // DefinedCards$ ChosenCard is planned over the cards an earlier ChooseCard of the chain chose.
     const RepeatEachPlan chosen = planFor(QStringLiteral("DefinedCards$ ChosenCard"));
     EXPECT_TRUE(chosen.isSupported()) << chosen.reasons.join(",").toStdString();
     EXPECT_TRUE(chosen.fromChosen);
-    // Remembered cards as they last were, and those of a type, are read since #3223.
+    // Remembered cards as they last were, and those of a type, are read.
     for (const char *defined : {"RememberedLKI", "Remembered.Plains"}) {
         const RepeatEachPlan plan = planFor(QStringLiteral("DefinedCards$ %1").arg(QString::fromLatin1(defined)));
         EXPECT_TRUE(plan.isSupported()) << defined << ": " << plan.reasons.join(",").toStdString();

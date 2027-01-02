@@ -1,5 +1,5 @@
 /** @file t8_269_effect_memory_remembered_and_imprinted_produc_p3_test.cpp
- *  @brief T8-269 (part 3): effect memory - which links count as Remembered producers for the
+ *  @brief Effect memory - which links count as Remembered producers for the
  *         without-producer gates, and the Remembered value forms the shared reader takes.
  *         Uses made-up scripts only.
  *  @ingroup Tests

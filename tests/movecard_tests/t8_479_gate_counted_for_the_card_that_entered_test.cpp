@@ -1,5 +1,5 @@
 /** @file t8_479_gate_counted_for_the_card_that_entered_test.cpp
- *  @brief T8-479: `CheckOnTriggeredCard$` on an entering trigger is counted for the card that entered (the land), so
+ *  @brief `CheckOnTriggeredCard$` on an entering trigger is counted for the card that entered (the land), so
  *         its gate reads `CardController` as that card's controller. Uses made-up scripts only.
  *  @ingroup Tests
  */

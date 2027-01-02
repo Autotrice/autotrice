@@ -1,5 +1,5 @@
 /** @file t8_683_attach_and_attached_to_parameters_rest_test.cpp
- *  @brief t8-683 rest: Attach and AttachedTo$ forms, played on a server with the real Forge scripts from
+ *  @brief Attach and AttachedTo$ forms, played on a server with the real Forge scripts from
  *         FORGE_CARDSFOLDER (skipped without it). The creatures are made up.
  *  @ingroup Tests
  */

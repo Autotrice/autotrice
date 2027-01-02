@@ -61,7 +61,7 @@ CantDrawStatic CantDrawStatic::parse(const ScriptAbility &ability)
     static const QSet<QString> allowed = {"ValidPlayer", "DrawLimit", "EffectZone"};
     noteUnknownParams(ability, allowed, out.reasons);
 
-    // ZONE-WORDS: the battlefield and the command zone (an emblem or effect) are read; any other zone is refused.
+    // The battlefield and the command zone (an emblem or effect) are read; any other zone is refused.
     staticZoneOk(ability, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, out.reasons,
                  QStringLiteral("EffectZone"), nullptr, &out.commandZone);
 
@@ -388,6 +388,18 @@ IgnoreLegendRuleStatic IgnoreLegendRuleStatic::parse(const ScriptAbility &abilit
     out.condition = StaticCondition::parseParams(ability);
     out.reasons.append(out.condition.reasons);
     out.reasons.removeDuplicates();
+    return out;
+}
+
+CantModeCardStatic CantModeCardStatic::parse(const ScriptAbility &ability, QLatin1String modeName)
+{
+    CantModeCardStatic out;
+    if (!ability.isValid() || !ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts).contains(modeName)) {
+        return out;
+    }
+    out.present = true;
+    out.card = ValidSelector::parse(ability.param(QStringLiteral("ValidCard"), QStringLiteral("Card")));
+    out.condition = StaticCondition::parseParams(ability);
     return out;
 }
 

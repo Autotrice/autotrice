@@ -1,5 +1,5 @@
 /** @file train_t8_501_mana_abilities_that_target_test.cpp
- *  @brief t8-501: a mana ability that targets is not a mana ability (CR 605.1a). It is activated on the
+ *  @brief A mana ability that targets is not a mana ability (CR 605.1a). It is activated on the
  *         stack, its target is chosen there, and resolving it gives the mana to that target.
  *         Uses made-up scripts only.
  *  @ingroup Tests
@@ -247,7 +247,7 @@ TEST_F(ManaAbilitiesThatTargetTest, TargetingManaAbilityMayTargetItself)
     EXPECT_EQ(pool(players[0], "g"), 1);
 }
 
-// GAP-LOG: a targeted Mana line is activated on the stack, so its refusal is a gap like any other activation's. It
+// A targeted Mana line is activated on the stack, so its refusal is a gap like any other activation's. It
 // must not be dropped as if every Mana line were a mana ability.
 TEST_F(ManaAbilitiesThatTargetTest, RefusedTargetingManaAbilityIsLoggedAsAGap)
 {

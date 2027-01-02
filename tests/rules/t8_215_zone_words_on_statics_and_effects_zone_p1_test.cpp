@@ -1,4 +1,4 @@
-// t8-215 (part 1): zone words on ChangeZone effects. A move names the zones its card may come from; this reads the
+// Zone words on ChangeZone effects. A move names the zones its card may come from; this reads the
 // defined-card origin lists the server can find the card in, and pins the shapes that stay manual.
 
 #include "test_helpers.h"
@@ -108,7 +108,7 @@ TEST(T8_215ZoneWordsP1, RememberedExiledWithSourceFromExileStaysManual)
 
 TEST(T8_215ZoneWordsP1, ImprintedPickFromGraveyardOrExileIsRead)
 {
-    // Blanchwood Prowler: the milled cards are imprinted and one comes back. T8-799: the two-zone pick reads a type
+    // Blanchwood Prowler: the milled cards are imprinted and one comes back. The two-zone pick reads a type
     // filtered by `IsImprinted` like an `IsRemembered` one.
     const QStringList reasons =
         reasonsOf("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand | "
@@ -119,7 +119,7 @@ TEST(T8_215ZoneWordsP1, ImprintedPickFromGraveyardOrExileIsRead)
 
 TEST(T8_215ZoneWordsP1, TargetedStackBattlefieldOrGraveyardCardIsRead)
 {
-    // Endless Detour: a targeted spell, permanent or graveyard card is put into its owner's library (T8-953).
+    // Endless Detour: a targeted spell, permanent or graveyard card is put into its owner's library.
     const QStringList reasons =
         reasonsOf("SP$ ChangeZone | ValidTgts$ Card.inZoneStack,Permanent.nonLand,Card.inZoneGraveyard | "
                   "TgtZone$ Battlefield,Stack,Graveyard | Origin$ Battlefield,Stack,Graveyard | Destination$ Library | "
@@ -140,7 +140,7 @@ TEST(T8_215ZoneWordsP1, ChangeZoneAllExchangeIsAutomated)
 {
     // Mordenkainen's ultimate: hand to library, library to hand, then shuffle. The library-to-hand move takes the
     // cards that were already there while planning, and the later shuffle makes the order the first move left
-    // irrelevant (t8-518: shuffleChainSafe reads that exchange).
+    // irrelevant (shuffleChainSafe reads that exchange).
     const QMap<QString, QString> svars{
         {QStringLiteral("DBChangeZoneAll"),
          QStringLiteral("DB$ ChangeZoneAll | ChangeType$ Card.YouCtrl+!IsRemembered | Origin$ Library | "

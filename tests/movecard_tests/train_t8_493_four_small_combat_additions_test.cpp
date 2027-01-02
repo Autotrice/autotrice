@@ -1,5 +1,5 @@
 /** @file t8_493_four_small_combat_additions_test.cpp
- *  @brief t8-493: four small combat additions - the players a Mode$ Attacks declaration attacked, RemoveFromCombat
+ *  @brief Four small combat additions - the players a Mode$ Attacks declaration attacked, RemoveFromCombat
  *         remembering what it removed (and a delayed trigger carrying it), AttackVigilance skipping the tap, and
  *         BeenDealtCombatDamageSinceLastTurn. Made-up scripts only.
  *  @ingroup Tests

@@ -1,4 +1,4 @@
-// t8-738 (Ulamog's Despoiler shape): a `Static$ True` ChangesZone line on the permanent itself whose chain pays an
+// Ulamog's Despoiler shape: a `Static$ True` ChangesZone line on the permanent itself whose chain pays an
 // optional exile-to-graveyard cost and then puts counters on it. The server offers it as the permanent enters and
 // reuses the cost-choice prompt. Scripts are made-up cards, plus the real one when FORGE_CARDSFOLDER is set.
 

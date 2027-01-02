@@ -1,5 +1,5 @@
-// ZONE-MOVE-OPTIONS follow-up: zone-move and sacrifice options left manual by earlier slices.
-// DESTROY-SAC: `Sacrifice | ... | Destroy$ True` destroys the picked permanents instead of sacrificing them
+// Zone-move and sacrifice options.
+// `Sacrifice | ... | Destroy$ True` destroys the picked permanents instead of sacrificing them
 // (discard_sacrifice_arm notes them for Mode$ Destroyed and skips an indestructible pick).
 // Scripts are made-up cards.
 

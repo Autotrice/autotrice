@@ -1,4 +1,4 @@
-// t8-063: small step-sequencing pieces with no shared reader: delayed triggers set up from an A: line (also when the
+// Small step-sequencing pieces with no shared reader: delayed triggers set up from an A: line (also when the
 // line is granted by another card), a delayed ChangesZone from Origin$ Any, a link whose gate uses Forge's bare
 // CheckSVar$ / SVarCompare$ spelling, a Repeat with no fixed count, and RepeatEach over spells/abilities.
 // Scripts are made-up cards in Forge's syntax; no card names are branched on.
@@ -45,7 +45,7 @@ QString delayedReasons(const QString &lines, int index = 0)
 
 } // namespace
 
-// DELAYED-ABILITY-LINE: an A: line's delayed trigger is read back from the synthetic SVar CardScript::parse stores.
+// An A: line's delayed trigger is read back from the synthetic SVar CardScript::parse stores.
 
 TEST(T8StepSequencingPieces, DelayedTriggerFromAChainSvarIsSupported)
 {
@@ -107,7 +107,7 @@ TEST(T8StepSequencingPieces, DelayedChangesZoneFromOriginAnyIsSupported)
     EXPECT_FALSE(reasons.contains(QStringLiteral("delayed:ChangesZone.Origin"))) << reasons.toStdString();
 }
 
-// REG-COND-SVAR: Forge writes the resolver gate without the Condition prefix on links.
+// Forge writes the resolver gate without the Condition prefix on links.
 
 TEST(T8StepSequencingPieces, ABareCheckSVarGateOnADrawIsRead)
 {
@@ -141,7 +141,7 @@ TEST(T8StepSequencingPieces, RepeatWithNoFixedCountIsAnOptionalLoop)
     EXPECT_TRUE(reasons.isEmpty()) << reasons.toStdString();
 }
 
-// REPEAT-EACH: RepeatEach over spells and abilities has no iteration yet.
+// RepeatEach over spells and abilities has no iteration yet.
 
 TEST(T8StepSequencingPieces, RepeatEachOverSpellAbilitiesStaysManual)
 {

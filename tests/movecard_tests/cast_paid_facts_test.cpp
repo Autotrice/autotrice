@@ -1,5 +1,5 @@
 /** @file cast_paid_facts_test.cpp
- *  @brief CS3: cost-paid facts on the paid event (26 cards): CS3: cost-paid facts on the paid event (26 cards)
+ *  @brief Cost-paid facts on the paid event (26 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

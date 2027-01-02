@@ -1,5 +1,5 @@
 /** @file t6_repl_dmg_redirect_test.cpp
- *  @brief t6-repl-dmg-redirect: a DamageDone redirect sends the damage to the permanent an aura is attached to,
+ *  @brief A DamageDone redirect sends the damage to the permanent an aura is attached to,
  *         and a permanent's own redirect gated by `IsPresent$` applies only while the gate holds.
  *         Uses made-up scripts only.
  *  @ingroup Tests

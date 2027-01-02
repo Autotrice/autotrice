@@ -296,7 +296,7 @@ TEST_F(EquipPricingTest, WithoutTheStaticEquipCostsItsPrice)
     EXPECT_EQ(previewActivation(players[0], plain, 0).cost(), "3");
 }
 
-// Issue #4064 (1): activating a second equip before the first is paid does not charge the first one.
+// Activating a second equip before the first is paid does not charge the first one.
 TEST_F(EquipPricingTest, TheFirstEquipOnTheStackIsStillFreeWhenASecondIsActivated)
 {
     startGame();
@@ -311,7 +311,7 @@ TEST_F(EquipPricingTest, TheFirstEquipOnTheStackIsStillFreeWhenASecondIsActivate
     EXPECT_EQ(previewPayment(players[0], second).cost(), "3");
 }
 
-// Issue #4064 (2): with two entries carrying the same token value, the later one is not free.
+// With two entries carrying the same token value, the later one is not free.
 TEST_F(EquipPricingTest, TwoEntriesWithTheSameTokenValueMakeTheLaterOneNotFree)
 {
     startGame();

@@ -1,5 +1,5 @@
 /** @file mana_effect_test.cpp
- *  @brief Tests for SP$ Mana / DB$ Mana (MANA-S9): the support check, adding the mana to the caster's pool on
+ *  @brief Tests for SP$ Mana / DB$ Mana: the support check, adding the mana to the caster's pool on
  *         resolve and undoing it. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -313,7 +313,7 @@ TEST_F(ManaEffectTest, CounterPlannedEarlierIsCountedByTheManaAmount)
 }
 } // namespace
 
-/// #2596: the amount is counted before the +1/+1 counter is on, so the server must not add that mana itself.
+/// The amount is counted before the +1/+1 counter is on, so the server must not add that mana itself.
 TEST_F(ManaEffectTest, ManaEqualToPowerAfterACounterFromTheSameAbilityIsLeftToThePlayer)
 {
     startGame();
@@ -342,7 +342,7 @@ TEST_F(ManaEffectTest, RestrictedManaIsAddedAsALot)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     EXPECT_EQ(pool(players[0], "r"), 2);
-    // F4-S5: the restriction is enforced by the ledger now, so no "spend it only" notice is posted.
+    // The restriction is enforced by the ledger now, so no "spend it only" notice is posted.
     for (const GameEventStorageItem *item : ges.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
         if (event.HasExtension(Event_GameLogNotice::ext)) {
@@ -434,7 +434,7 @@ QStringList reasonsOf(const QString &script)
 
 } // namespace
 
-// H7: `Count$TriggerRememberAmount` is the number a DelayedTrigger | RememberNumber$ True chain carries (Mana Drain).
+// `Count$TriggerRememberAmount` is the number a DelayedTrigger | RememberNumber$ True chain carries (Mana Drain).
 TEST(ManaAmountExprTest, TriggerRememberAmountIsTheDelayedTriggersNumber)
 {
     EXPECT_EQ(reasonsOf(QStringLiteral(
@@ -455,7 +455,7 @@ TEST(ManaAmountExprTest, TriggerRememberAmountIsTheDelayedTriggersNumber)
     EXPECT_EQ(expr.evaluate(board), 4);
 }
 
-// H7: `Minus.Remembered$Amount`: an operand that is an expression rather than an SVar name (Cruel Grimnarch).
+// `Minus.Remembered$Amount`: an operand that is an expression rather than an SVar name (Cruel Grimnarch).
 TEST(ManaAmountExprTest, MathOperandMayBeAnExpression)
 {
     rules::BoardView board;
@@ -489,7 +489,7 @@ TEST(ManaAmountExprTest, GainLifeAndDrawReadTheRememberedDiscards)
               QStringList{});
 }
 
-// H7: "that much damage" off a DiscardedAll trigger reads the batch's size.
+// "that much damage" off a DiscardedAll trigger reads the batch's size.
 TEST(ManaAmountExprTest, DiscardedAllAmountFeedsDamage)
 {
     const QString trigger =
@@ -503,7 +503,7 @@ TEST(ManaAmountExprTest, DiscardedAllAmountFeedsDamage)
     EXPECT_TRUE(reasonsOf(single).contains(QStringLiteral("expr:DealDamage.NumDmg")));
 }
 
-// The counters a cost removed and the mana spent to cast a spell (CS9) are both recorded by the payment, so both
+// The counters a cost removed and the mana spent to cast a spell are both recorded by the payment, so both
 // counts are read (at resolve they are unknown after a payment by hand, which the resolver refuses then).
 TEST(ManaAmountExprTest, CostCountersRemovedAndSnowManaAreCounted)
 {

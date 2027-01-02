@@ -1,4 +1,4 @@
-// A6: Live power and toughness on animated permanents: A6: Live power and toughness on animated permanents
+// Live power and toughness on animated permanents
 // Scripts are made-up cards.
 
 #include "test_helpers.h"
@@ -13,7 +13,6 @@ using namespace rules;
 namespace
 {
 using rules_test::supported;
-} // namespace
 
 // A made-up land that animates itself with a live count (a staticAbilities$ SetPower$ X line).
 const char *kLive =
@@ -27,6 +26,7 @@ AnimateSpec parseLive(const QString &lines)
     return AnimateSpec::parse(ScriptAbility::parse(QStringLiteral("SP$ ") + lines.section('\n', 0, 0)),
                               script.faces[0].svars);
 }
+} // namespace
 
 TEST(LiveAnimatePtSpecTest, LiveCountOnTheStaticIsKeptAsAnExpressionAndSupported)
 {

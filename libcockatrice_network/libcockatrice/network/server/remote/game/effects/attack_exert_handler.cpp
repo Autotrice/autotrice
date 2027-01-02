@@ -8,6 +8,7 @@
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -34,7 +35,7 @@ public:
             return; // already exerted: nothing to change or undo
         }
         card->setExerted(true);
-        // P5d: Mode$ Exerted triggers see the exerted permanent.
+        // Mode$ Exerted triggers see the exerted permanent.
         controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::Exerted, card);
         ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         undoSteps.append(undoStep);
@@ -75,11 +76,20 @@ public:
         return {};
     }
 
+    static Server_Card *findPhysicalCard(Server_Game *game, int playerId, int cardId)
+    {
+        // Undo restores the physical card even if it phased out.
+        for (Server_Card *card : serverrules::tableCardsOf(findLivePlayer(game, playerId))) {
+            if (card->getId() == cardId) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-        const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
+        const Server_Card *permanent = findPhysicalCard(game, step.playerId, step.cardId);
         if (!permanent) {
             return QStringLiteral("an exerted permanent is no longer on the battlefield");
         }
@@ -91,9 +101,7 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-        if (Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr) {
+        if (Server_Card *permanent = findPhysicalCard(game, step.playerId, step.cardId)) {
             permanent->setExerted(false);
         }
     }

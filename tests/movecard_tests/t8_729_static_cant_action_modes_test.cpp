@@ -1,5 +1,5 @@
 /** @file t8_729_static_cant_action_modes_test.cpp
- *  @brief T8-729: CantBeCopied (this spell can't be copied) and CantDiscard (opponent effects) statics. Made-up cards.
+ *  @brief CantBeCopied (this spell can't be copied) and CantDiscard (opponent effects) statics. Made-up cards.
  *  @ingroup Tests
  */
 

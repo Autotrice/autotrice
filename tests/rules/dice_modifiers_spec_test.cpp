@@ -100,7 +100,7 @@ TEST(DiceModifiersSpecTest, ComputedAmountAndModifierParseWithSvars)
     // Without the face's SVars the count can't be read, and an unreadable count stays manual.
     EXPECT_FALSE(spec("DB$ RollDice | Amount$ X").reasons.isEmpty());
     EXPECT_FALSE(specWith("DB$ RollDice | Amount$ Nope", kCounts).reasons.isEmpty());
-    // #2734: a coin flip counts its flips the same way.
+    // A coin flip counts its flips the same way.
     const DiceSpec coins = specWith("DB$ FlipCoin | Amount$ X", kCounts);
     EXPECT_TRUE(coins.reasons.isEmpty()) << coins.reasons.join(",").toStdString();
     EXPECT_EQ(coins.amountText, QStringLiteral("X"));

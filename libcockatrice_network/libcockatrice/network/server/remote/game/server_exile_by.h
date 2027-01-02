@@ -8,7 +8,7 @@ class GameEventStorage;
 class Server_Card;
 class Server_Game;
 
-/// EXILED-BY: which permanent holds a card in exile. The link is an EffectStatic entry marked exileLink (exiled "until
+/// Which permanent holds a card in exile. The link is an EffectStatic entry marked exileLink (exiled "until
 /// <source> leaves the battlefield") or exiledWith (Hideaway, Imprint: "exiled with <source>"); this tells clients.
 namespace exileby
 {

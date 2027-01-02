@@ -1,4 +1,4 @@
-// t5a-repeateach-remember-keys: an inner link's Remember*/Forget* key is planned instead of refused.
+// An inner link's Remember*/Forget* key is planned instead of refused.
 // Each iteration runs the chain against the same remembered set, so a read inside the iteration is planned only when
 // a Cleanup frames it; a write alone feeds the links after the RepeatEach, as Forge's shared memory does.
 // Scripts are made-up cards.

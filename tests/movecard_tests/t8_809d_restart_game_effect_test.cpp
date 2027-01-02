@@ -334,7 +334,7 @@ TEST_F(RestartGameEffectTest, OldBattlefieldReplacementDoesNotBlockTheRestart)
     EXPECT_EQ(count(players[1], "table", "Test Priest"), 0);
 }
 
-// #3932, CR 727.1: the game restarts as the ability finishes resolving; the spell and the trigger below it never
+// CR 727.1: the game restarts as the ability finishes resolving; the spell and the trigger below it never
 // resolve.
 TEST_F(RestartGameEffectTest, WhatWaitsBelowTheAbilityNeverResolves)
 {

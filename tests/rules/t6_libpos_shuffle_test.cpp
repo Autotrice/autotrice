@@ -1,4 +1,4 @@
-// T6-LIBPOS-SHUFFLE: `Shuffle` / `NoShuffle` combinations on a ChangeZone library search.
+// `Shuffle` / `NoShuffle` combinations on a ChangeZone library search.
 // The search handler reads `Shuffle$ False` and `NoShuffle$ True` itself (it does not shuffle); the final ChangeZone
 // check settles them once for every shape instead of demanding that a later link shuffle.
 // Scripts are made-up cards.
@@ -57,7 +57,7 @@ TEST(T6LibposShuffle, SearchShuffleFalseThenRememberedFollowUpsAreSupported)
 
 TEST(T6LibposShuffle, NoShuffleIsReadEvenWhenAnotherParameterStaysManual)
 {
-    // Tezzeret's Reckoning / Junkyard Scrapper: both the random exile pick (#2763) and the shuffle parameter are read.
+    // Tezzeret's Reckoning / Junkyard Scrapper: both the random exile pick and the shuffle parameter are read.
     const QStringList read =
         reasons("ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | Hidden$ True | "
                 "AtRandom$ True | NoShuffle$ True | Mandatory$ True | NoLooking$ True | RememberChanged$ True");

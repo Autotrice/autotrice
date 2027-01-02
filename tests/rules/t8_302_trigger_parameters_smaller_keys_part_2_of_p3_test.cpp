@@ -1,4 +1,4 @@
-// t8-302 part 3: Mode$ LifeLostAll ValidAmountEach$ <compare>. Each player's loss is its own event the watcher judges,
+// Mode$ LifeLostAll ValidAmountEach$ <compare>. Each player's loss is its own event the watcher judges,
 // so the compare reads that loss exactly as LifeAmount$ does. LifeGained Spell/ValidSource, Sacrificed WhileKeyword,
 // Phase UpcomingTurn and ManaAdded ValidSA need engine facts that do not exist yet and stay refused.
 

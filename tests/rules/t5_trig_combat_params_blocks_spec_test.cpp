@@ -1,4 +1,4 @@
-// T5B-TRIG-COMBAT-PARAMS (blocks.cpp part): ValidBlockerAmount$ on AttackerBlocked, ValidBlocked$ on
+// ValidBlockerAmount$ on AttackerBlocked, ValidBlocked$ on
 // AttackerBlockedByCreature and ValidDefender$ on AttackerUnblocked, and the server facts they judge. Scripts are
 // made-up cards.
 

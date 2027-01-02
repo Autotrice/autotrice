@@ -1,5 +1,5 @@
 /** @file t6u_bookkeeping_storesvar_test.cpp
- *  @brief TRAIN-T6U-BOOKKEEPING-STORESVAR: StoreSVar expression shapes and Bookkeeping memory links, resolved and
+ *  @brief StoreSVar expression shapes and Bookkeeping memory links, resolved and
  *         undone by the server.
  *         Uses made-up scripts only.
  *  @ingroup Tests

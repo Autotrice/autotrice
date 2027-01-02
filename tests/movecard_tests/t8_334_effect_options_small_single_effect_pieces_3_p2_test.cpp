@@ -1,5 +1,5 @@
 /** @file t8_334_effect_options_small_single_effect_pieces_3_p2_test.cpp
- *  @brief t8-334: Effect options small single-effect pieces 3 part 2. A delayed trigger's `Stackable$ False` keeps
+ *  @brief Effect options small single-effect pieces 3 part 2. A delayed trigger's `Stackable$ False` keeps
  *         one identical entry (the phase trigger fires once, not once per resolve); `True` makes every copy.
  *         Uses made-up scripts only.
  *  @ingroup Tests

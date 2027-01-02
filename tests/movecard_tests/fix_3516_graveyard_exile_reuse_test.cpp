@@ -1,5 +1,5 @@
 /** @file fix_3516_graveyard_exile_reuse_test.cpp
- *  @brief #3516: a card an ability exiles from a graveyard can still be used by a later link of the same ability
+ *  @brief A card an ability exiles from a graveyard can still be used by a later link of the same ability
  *         (Dimir Doppelganger becomes a copy of it, a card like Soul Separator makes a token of it), with undo.
  *  @ingroup Tests
  */

@@ -1,4 +1,4 @@
-// t8-238 part 5: shares-with references (`sharesCreatureTypeWith Valid <selector>`, `sharesCreatureTypeWithAll
+// Shares-with references (`sharesCreatureTypeWith Valid <selector>`, `sharesCreatureTypeWithAll
 // Tapped`, `sharesNameWith MovedToGrave`, `sharesNameWith Valid <selector>`, `sharesOwnerWith TriggeredCard`,
 // `sharesPermanentTypeWith`). Made-up cards.
 

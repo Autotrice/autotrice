@@ -20,7 +20,7 @@ namespace rules
 class CardScriptLibrary;
 }
 
-/// F2-7: "If damage would be dealt to this, prevent that damage and remove a +1/+1 counter from it."
+/// "If damage would be dealt to this, prevent that damage and remove a +1/+1 counter from it."
 /// (ReplacementSpec::DamageCounterRemovalLine). One damage event is replaced once, however many sources it has
 /// (CR 510.2, 614.5), so the event is judged as a whole before anything changes. Damage that can't be prevented is
 /// dealt and the counters go all the same (CR 615.12).
@@ -55,7 +55,7 @@ struct Outcome
     QString counterType;    ///< `+1/+1`
     bool asking = false;    ///< the choice was not answered: stop, nothing is decided
     QString refusal;        ///< why the server can't work it out
-    /// t8-484: the links after the removal (`SubAbility$`), planned with the removed count remembered as a number
+    /// the links after the removal (`SubAbility$`), planned with the removed count remembered as a number
     /// and the replaced damage bound as `ReplaceCount$DamageAmount`. The caller runs them after the counters come off.
     QList<std::shared_ptr<PlannedEffect>> followUp;
 };

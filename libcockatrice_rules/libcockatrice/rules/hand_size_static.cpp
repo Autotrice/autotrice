@@ -90,7 +90,7 @@ HandSizeStatic HandSizeStatic::parse(const ScriptAbility &ability, const QMap<QS
         }
     }
 
-    // ZONE-WORDS: a hand-size static from the battlefield or the command zone (an emblem or effect) is read.
+    // A hand-size static from the battlefield or the command zone (an emblem or effect) is read.
     staticZoneOk(ability, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, result.reasons);
 
     const QString affected = ability.param(QStringLiteral("Affected")).trimmed();

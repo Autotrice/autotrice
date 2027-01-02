@@ -1,5 +1,5 @@
 /** @file t8_827_counter_amount_and_replacement_forms_test.cpp
- *  @brief T8-827: a FlipCoin that flips until a loss and whose win branch reads `Wins` (Crazed Firecat) runs the
+ *  @brief A FlipCoin that flips until a loss and whose win branch reads `Wins` (Crazed Firecat) runs the
  *         branch once with the win count; a PutCounter amount of `Wins` is read. Undo restores. Made-up scripts.
  *  @ingroup Tests
  */

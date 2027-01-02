@@ -1,5 +1,5 @@
 /** @file attach_nonspell_test.cpp
- *  @brief Tests for `DB$ Attach` steps (ATTACH-NONSPELL): an enters trigger that attaches its source to a target,
+ *  @brief Tests for `DB$ Attach` steps: an enters trigger that attaches its source to a target,
  *         a trigger that attaches to the card that triggered it, attach-all onto the source, an Aura moved by a
  *         spell's second target, refusals, undo, and manual play with automation off. Real-card scripts.
  *  @ingroup Tests
@@ -102,7 +102,7 @@ const char *kScripts[][2] = {
     // spell enters unattached and is attached by hand.
     {"landaura", "Name:Test Land Aura\nManaCost:G\nTypes:Enchantment Aura\nK:Enchant:Land\n"
                  "A:SP$ Attach | Cost$ G | ValidTgts$ Land | AILogic$ Pump\n"},
-    // ATTACH-PARAMS: "up to one target" (TargetMin$ 0) and an Equipment targeted onto the source (Object$ Targeted).
+    // "up to one target" (TargetMin$ 0) and an Equipment targeted onto the source (Object$ Targeted).
     {"optcoat",
      "Name:Optional Coat\nManaCost:3\nTypes:Artifact Equipment\nK:Equip:3\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAttach | "
@@ -115,7 +115,7 @@ const char *kScripts[][2] = {
      "TriggerDescription$ When CARDNAME enters, attach up to one target Equipment you control to it.\n"
      "SVar:TrigAttach:DB$ Attach | ValidTgts$ Equipment.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | TgtPrompt$ Select up "
      "to one target Equipment you control | Object$ Targeted | Defined$ Self\n"},
-    // ATTACH-CHOICES: the caster picks the host (Object$ Self) or the Equipment (only Defined$) from `Choices$`.
+    // The caster picks the host (Object$ Self) or the Equipment (only Defined$) from `Choices$`.
     {"giftcoat",
      "Name:Gift Coat\nManaCost:3\nTypes:Artifact Equipment\nK:Equip:3\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAttach | "
@@ -141,7 +141,7 @@ const char *kScripts[][2] = {
     {"brawler", "Name:Test Creature Lima\nManaCost:2 R\nTypes:Creature Goblin Warrior\nPT:2/2\nK:First Strike\n"
                 "S:Mode$ CantAttach | ValidCard$ Card.Equipment | Target$ Card.Self | Description$ CARDNAME can't be "
                 "equipped.\n"},
-    // ATTACH-PLAYER: a `DB$ Attach` that puts a Curse on the player its trigger targeted.
+    // A `DB$ Attach` that puts a Curse on the player its trigger targeted.
     {"hex", "Name:Test Hex\nManaCost:1 B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n"},
     {"cursekeeper",
      "Name:Curse Keeper\nManaCost:2 B\nTypes:Creature Human Wizard\nPT:2/2\n"
@@ -149,27 +149,27 @@ const char *kScripts[][2] = {
      "TriggerDescription$ When CARDNAME enters, attach a Curse you control to target player.\n"
      "SVar:TrigAttach:DB$ Attach | ValidTgts$ Player | TgtPrompt$ Select target player | Object$ Valid Aura.YouCtrl | "
      "Defined$ Targeted\n"},
-    // ATTACH-PLAYER: `PlayerChoices$` picks the host player.
+    // `PlayerChoices$` picks the host player.
     {"cursemover",
      "Name:Curse Mover\nManaCost:2 B\nTypes:Creature Human Wizard\nPT:2/2\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAttach | "
      "TriggerDescription$ When CARDNAME enters, move a Curse you control to an opponent of your choice.\n"
      "SVar:TrigAttach:DB$ Attach | Object$ Valid Aura.YouCtrl | PlayerChoices$ Opponent | ChoiceTitle$ Choose an "
      "opponent\n"},
-    // ATTACH-CHOOSER: an opponent's creature triggers the Attach, and that player (the triggering card's
+    // An opponent's creature triggers the Attach, and that player (the triggering card's
     // controller) picks the host instead of the Aura's controller.
     {"chooseraura", "Name:Chooser Aura\nManaCost:G\nTypes:Enchantment Aura\nK:Enchant:Land\n"
                     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
                     "TriggerZones$ Battlefield | Execute$ TrigAttach | TriggerDescription$ Whenever an opponent's "
                     "creature enters, attach CARDNAME to a land of that player's choice.\n"
                     "SVar:TrigAttach:DB$ Attach | Choices$ Land | Object$ Self | Chooser$ TriggeredCardController\n"},
-    // ATTACH-NONCREATURE: a `DB$ Attach` that puts an Aura on a targeted non-creature permanent.
+    // A `DB$ Attach` that puts an Aura on a targeted non-creature permanent.
     {"landbinder",
      "Name:Land Binder\nManaCost:2 G\nTypes:Creature Human Druid\nPT:2/2\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAttach | "
      "TriggerDescription$ When CARDNAME enters, attach an Aura you control to target land.\n"
      "SVar:TrigAttach:DB$ Attach | ValidTgts$ Land | Object$ Valid Aura.YouCtrl | Defined$ Targeted\n"},
-    // ATTACH-PLAYER: an Equipment can't be attached to a player.
+    // An Equipment can't be attached to a player.
     {"swordbearer",
      "Name:Sword Bearer\nManaCost:2 W\nTypes:Creature Human Soldier\nPT:2/2\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAttach | "
@@ -410,11 +410,11 @@ TEST_F(AttachNonSpellTest, SupportCheck)
           "DB$ Attach | Defined$ Valid Creature",
           "AB$ Attach | Cost$ 1 | ValidTgts$ Aura.AttachedTo Creature | Object$ Targeted | Choices$ Creature | "
           "Move$ True",
-          // ATTACH-PLAYER: a Curse's player host, named or picked.
+          // A Curse's player host, named or picked.
           "DB$ Attach | Defined$ Opponent", "DB$ Attach | Defined$ Player", "DB$ Attach | Defined$ Targeted",
           "DB$ Attach | ValidTgts$ Player | Object$ Valid Aura.YouCtrl | Defined$ Targeted",
           "DB$ Attach | Object$ Valid Aura.YouCtrl | PlayerChoices$ Opponent | ChoiceTitle$ Choose an opponent",
-          // #2956: another player may pick the host.
+          // Another player may pick the host.
           "DB$ Attach | Choices$ Creature | Chooser$ Opponent"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(line)), QStringList{}) << line;
     }
@@ -430,18 +430,18 @@ TEST_F(AttachNonSpellTest, SupportCheck)
           "DB$ Attach | ValidTgts$ Creature | Move$ True | Choices$ Creature | Chooser$ Defined",
           "DB$ Attach | Choices$ Creature | PlayerChoices$ Player", "DB$ Attach | Defined$ Self & Remembered",
           "DB$ Attach | ValidTgts$ Creature | Defined$ Self",
-          // #2145 made a lone `Defined$ Valid <sel>` host supported (asserted below); combined with another host it
+          // A lone `Defined$ Valid <sel>` host is supported (asserted below); combined with another host it
           // is still more than one host.
           "DB$ Attach | Defined$ Valid Creature & Self", "DB$ Attach",
           "DB$ Attach | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ MaxTargets",
           "DB$ Attach | ValidTgts$ Creature | TargetMax$ 2",
           "DB$ Attach | ValidTgts$ Equipment | Object$ Targeted | Defined$ Targeted",
           "DB$ Attach | ValidTgts$ Equipment | Object$ Targeted",
-          // ATTACH-PLAYER: a player target without a host form to read it, and two choice forms.
+          // A player target without a host form to read it, and two choice forms.
           "DB$ Attach | ValidTgts$ Player", "DB$ Attach | Choices$ Creature | PlayerChoices$ Opponent"}) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(line)).isEmpty()) << line;
     }
-    // #2145: a `Valid <sel>` host is read; the handler refuses at resolve when it names more than one permanent.
+    // A `Valid <sel>` host is read; the handler refuses at resolve when it names more than one permanent.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Attach | Defined$ Valid Creature")), QStringList{});
     // A face whose only gap was the step is now fully automated.
     const auto lookup = server.library.find(QStringLiteral("Test Creature Charlie"));
@@ -824,7 +824,7 @@ TEST_F(AttachNonSpellTest, TheChosenEquipmentMovesToTheSourceAndUndoPutsItBack)
 
 TEST_F(AttachNonSpellTest, ACurseIsAttachedToTheTargetedPlayerAndUndoPutsItBack)
 {
-    // ATTACH-PLAYER: `DB$ Attach | ValidTgts$ Player | Object$ Valid Aura.YouCtrl | Defined$ Targeted`.
+    // `DB$ Attach | ValidTgts$ Player | Object$ Valid Aura.YouCtrl | Defined$ Targeted`.
     startGame();
     Server_Card *hex = put(players[0], "Test Hex", ZoneNames::TABLE);
     ASSERT_NE(hex, nullptr);
@@ -843,7 +843,7 @@ TEST_F(AttachNonSpellTest, ACurseIsAttachedToTheTargetedPlayerAndUndoPutsItBack)
 
 TEST_F(AttachNonSpellTest, PlayerChoicesAsksWhichOpponentAndMovesTheCurse)
 {
-    // ATTACH-PLAYER: the Curse starts on player A and `PlayerChoices$ Opponent` asks the caster which opponent.
+    // The Curse starts on player A and `PlayerChoices$ Opponent` asks the caster which opponent.
     startGame();
     Server_Card *hex = put(players[0], "Test Hex", ZoneNames::TABLE);
     ASSERT_NE(hex, nullptr);
@@ -870,7 +870,7 @@ TEST_F(AttachNonSpellTest, PlayerChoicesAsksWhichOpponentAndMovesTheCurse)
 
 TEST_F(AttachNonSpellTest, TheChooserOfAnAttachChoiceIsAskedInsteadOfTheCaster)
 {
-    // ATTACH-CHOOSER: `Chooser$ TriggeredCardController` asks the controller of the triggering card, not the
+    // `Chooser$ TriggeredCardController` asks the controller of the triggering card, not the
     // controller of the Aura that runs the Attach (Kudzu / Steam Vines).
     startGame();
     Server_Card *hostA = put(players[0], "Forest", ZoneNames::TABLE);
@@ -910,7 +910,7 @@ TEST_F(AttachNonSpellTest, TheChooserOfAnAttachChoiceIsAskedInsteadOfTheCaster)
 
 TEST_F(AttachNonSpellTest, AnAuraIsAttachedToATargetedLand)
 {
-    // ATTACH-NONCREATURE: an Aura on a non-creature permanent, judged by its Enchant restriction.
+    // An Aura on a non-creature permanent, judged by its Enchant restriction.
     startGame();
     Server_Card *growth = put(players[0], "Test Aura India", ZoneNames::TABLE);
     Server_Card *forest = put(players[0], "Forest", ZoneNames::TABLE);
@@ -942,7 +942,7 @@ TEST_F(AttachNonSpellTest, AnEquipmentCantBeAttachedToAPlayer)
 
 TEST_F(AttachNonSpellTest, AnAuraMovedToTheBattlefieldChoosesAHostAndAttaches)
 {
-    // AURA-HOST (CR 303.4f): an Aura entering without being cast chooses a legal Enchant host as it enters.
+    // CR 303.4f: an Aura entering without being cast chooses a legal Enchant host as it enters.
     startGame();
     Server_Card *bears = put(players[0], "Test Creature Kilo", ZoneNames::TABLE);
     ASSERT_NE(bears, nullptr);
@@ -959,7 +959,7 @@ TEST_F(AttachNonSpellTest, AnAuraMovedToTheBattlefieldChoosesAHostAndAttaches)
 
 TEST_F(AttachNonSpellTest, ACurseMovedToTheBattlefieldChoosesAPlayer)
 {
-    // AURA-HOST: `K:Enchant:Player` offers players: every one at the table for `Player`.
+    // `K:Enchant:Player` offers players: every one at the table for `Player`.
     startGame();
     ServerInfo_Prompt ask;
     Server_Card *hex = enter(players[0], "Test Hex", &ask);

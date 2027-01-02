@@ -1,5 +1,5 @@
 /** @file t6_repeateach_amounts_test.cpp
- *  @brief t6-repeateach-amounts (second pass): an inner amount whose SVar is a count of the iteration's cards is
+ *  @brief An inner amount whose SVar is a count of the iteration's cards is
  *         evaluated once per iteration, in any zone the count reads and with a named SVar in its math. Uses
  *         made-up scripts shaped like the real cards.
  *  @ingroup Tests

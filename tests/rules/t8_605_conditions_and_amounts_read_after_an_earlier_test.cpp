@@ -1,4 +1,4 @@
-// t8-605: conditions and amounts read after an earlier effect. Scripts are made-up cards or copies of the shapes.
+// Conditions and amounts read after an earlier effect. Scripts are made-up cards or copies of the shapes.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -44,7 +44,7 @@ TEST(T8605AfterEarlierTest, FblthpShapeIsReadable)
 }
 
 // A tail that reads the guarded link's remembered cards is not independent of it (rule 4), but one that only moves
-// them does nothing when the guard skips the link (t8-667, Jace, Vryn's Prodigy); see t8_667's rules test.
+// them does nothing when the guard skips the link (Jace, Vryn's Prodigy); see t8_667's rules test.
 TEST(T8605AfterEarlierTest, ATailThatOnlyMovesTheGuardedLinksRememberedCardsIsRead)
 {
     const QStringList jace = triggerReasons(

@@ -1,4 +1,4 @@
-// t5a-sel-numeric-var-b: the numeric shapes of Valid$ selectors that compare a card's numbers:
+// The numeric shapes of Valid$ selectors that compare a card's numbers:
 // parity (cmcEven/cmcOdd, powerEven/powerOdd, toughnessEven/toughnessOdd), modulo (cmcM20/cmcM21),
 // totalPT_ comparisons, equalPT, power/toughness against the base P/T, card-type counts, a counter
 // test whose amount is an SVar, and the ManaSpent comparison.

@@ -1,5 +1,5 @@
 /** @file doubled_triggers_mutate_test.cpp
- *  @brief W21-13: Doubled triggers (Panharmonicon coverage across ZoneChanged, ChangesZoneAll,
+ *  @brief Doubled triggers (Panharmonicon coverage across ZoneChanged, ChangesZoneAll,
  *         AttackersDeclared/OneTarget, Ward, DamageDoneOnce totals, granted triggers, and off-battlefield guards)
  *         and mutate trigger manual refusal. Uses made-up scripts only.
  *  @ingroup Tests
@@ -108,7 +108,7 @@ const char *kScripts[][2] = {
                  "CombatDamage$ True | Execute$ TrigGain\n"
                  "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
                  "SVar:X:TriggerCount$DamageAmount\n"},
-    // #1220: Roaming Throne's statics (the chosen type is set by the test instead of the enters prompt).
+    // Roaming Throne's statics (the chosen type is set by the test instead of the enters prompt).
     {"throne", "Name:Test Throne\nManaCost:4\nTypes:Artifact Creature Golem\nPT:4/4\nK:Ward:2\n"
                "S:Mode$ Continuous | AffectedDefined$ Self | AddType$ ChosenType\n"
                "S:Mode$ Panharmonicon | ValidCard$ Creature.Other+YouCtrl+ChosenType\n"},
@@ -320,7 +320,7 @@ protected:
         return result;
     }
 
-    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    /// How many triggers @p player's offers stand for (identical ones from one event share a token).
     static int memberCount(Server_Player *player)
     {
         int members = 0;
@@ -533,7 +533,7 @@ TEST_F(DoubledTriggersMutateTest, PanharmoniconAnyDoublesWardAndDamageDoneOnceWi
     EXPECT_EQ(offers(players[0]).size(), 1);
 }
 
-// #1220: Roaming Throne doubles the triggers of OTHER creatures of the chosen type, never its own ward.
+// Roaming Throne doubles the triggers of OTHER creatures of the chosen type, never its own ward.
 TEST_F(DoubledTriggersMutateTest, RoamingThroneDoesNotDoubleItsOwnWard)
 {
     startGame();

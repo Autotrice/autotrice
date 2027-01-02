@@ -1,5 +1,5 @@
 /** @file t8_920b_remembered_owner_test.cpp
- *  @brief t8-920b: EffectOwner RememberedOwner.Opponent over a remembered player set
+ *  @brief EffectOwner RememberedOwner.Opponent over a remembered player set
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

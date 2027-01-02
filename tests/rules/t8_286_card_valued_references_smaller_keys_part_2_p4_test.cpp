@@ -1,4 +1,4 @@
-// T8-286 (part 2, part 4 of 5): card-valued references read through the one Defined$ reader.
+// Card-valued references read through the one Defined$ reader.
 // `ParentTarget` names the target of the targeted link just before the reading link, and a
 // player property carrying a count (`Opponent.LostLifeThisTurn GE3`) keeps only the players it
 // measures. Scripts are the real cards' lines.
@@ -109,7 +109,7 @@ TEST(T8_286CardValuedReferencesPart2P4, LostLifeThisTurnKeepsItsBaseAndCount)
 }
 
 // Wheel of Potential / Turtles in Time: the noted-for-* players are Forge's Bookkeeping notes, which the server keeps
-// by name (#3261). Both the note and the Draw that reads it are read.
+// by name. Both the note and the Draw that reads it are read.
 TEST(T8_286CardValuedReferencesPart2P4, NotedForPlayersAreRead)
 {
     for (const char *noter : {"Player.NotedForExileDraw", "Player.NotedForStargate"}) {

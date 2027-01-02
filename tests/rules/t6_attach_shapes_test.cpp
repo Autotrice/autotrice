@@ -1,6 +1,6 @@
-// Second pass over the Attach / Unattach shapes (Plan 6): Choices and Chooser forms, the Unattach
+// Attach / Unattach shapes: Choices and Chooser forms, the Unattach
 // Defined$ forms the handler resolves, and Animate's target beside a Defined$ that names it.
-// Scripts are made-up cards mirroring the Forge scripts that were still blocked.
+// Scripts are made-up cards mirroring the Forge scripts.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -43,7 +43,7 @@ TEST(T6AttachShapesTest, AttachChooserAsksTheNamedPlayer)
 
 TEST(T6AttachShapesTest, AttachChoicesReadTheHostsController)
 {
-    // Simic Guildmage (#2733): another permanent with the same controller as the one the targeted Aura is on.
+    // Simic Guildmage: another permanent with the same controller as the one the targeted Aura is on.
     EXPECT_EQ(reasons("AB$ Attach | ValidTgts$ Aura.AttachedTo Permanent | Object$ Targeted | "
                       "Choices$ Permanent.sharesControllerWith AttachedBy Targeted | Move$ True"),
               QStringList{});

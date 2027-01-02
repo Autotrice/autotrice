@@ -1,5 +1,5 @@
 /** @file t8_kw_cipher_test.cpp
- *  @brief Cipher keyword slice: K:Cipher on a spell expands into the encode trigger (the Haunt link to a creature the
+ *  @brief Cipher keyword: K:Cipher on a spell expands into the encode trigger (the Haunt link to a creature the
  *         caster controls) and the combat-damage trigger the exiled card runs. Made-up scripts only.
  *  @ingroup Tests
  */
@@ -10,6 +10,7 @@
 #include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_trigger_event.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -414,7 +415,7 @@ TEST_F(CipherTest, WithNoCreatureTheSpellStaysInTheGraveyardAndAsksNothing)
     EXPECT_TRUE(hauntLinks(game).isEmpty());
 }
 
-// #3975 / #4367: a phased-out creature is not on the battlefield (CR 702.26b), so it is not offered as a Cipher host.
+// A phased-out creature is not on the battlefield (CR 702.26b), so it is not offered as a Cipher host.
 TEST_F(CipherTest, APhasedOutCreatureIsNotOfferedAsAHost)
 {
     startGame();

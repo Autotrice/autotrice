@@ -1,4 +1,4 @@
-// T6-EXPR-BUILTIN-AMOUNTS: amounts on the built-in APIs (Draw, GainLife, LoseLife, Pump, PutCounter, Token) are read
+// Amounts on the built-in APIs (Draw, GainLife, LoseLife, Pump, PutCounter, Token) are read
 // through the shared amount reader, so a shape the server computes must not be refused by the support check.
 // Scripts are made-up cards in Forge's syntax.
 
@@ -27,7 +27,7 @@ QString card(const QString &lines)
 }
 } // namespace
 
-// SPAWNER-REF: a reflex link's Execute chain runs on the spawner's record, so `Spawner>`-prefixed trigger values
+// A reflex link's Execute chain runs on the spawner's record, so `Spawner>`-prefixed trigger values
 // read what the spawning trigger supplied (the prefix is a namespace, not another count).
 TEST(T6ExprBuiltinAmounts, SpawnerPrefixedTriggerAmountIsRead)
 {
@@ -57,7 +57,7 @@ TEST(T6ExprBuiltinAmounts, SpawnerPrefixDoesNotInventATriggerValue)
     EXPECT_TRUE(faceReasons(missing).contains(QStringLiteral("count:NoSuchThing")));
 }
 
-// THIS-TARGETED-PLAYER: `ThisTargetedPlayer$` names the player this link targets, which the `TargetedPlayer$` counts
+// `ThisTargetedPlayer$` names the player this link targets, which the `TargetedPlayer$` counts
 // read, so its hand, life and permanents are computable when the link has an arrow to that player.
 TEST(T6ExprBuiltinAmounts, ThisTargetedPlayerCountsAreRead)
 {
@@ -82,7 +82,7 @@ TEST(T6ExprBuiltinAmounts, ThisTargetedPlayerKeepsUnknownPropertiesManual)
     EXPECT_FALSE(reasons.isEmpty()) << reasons.join(' ').toStdString();
 }
 
-// UNTAP-ALL-AMOUNT: an UntapAll offer is a batch, and the number of matching untapped permanents is exactly the
+// An UntapAll offer is a batch, and the number of matching untapped permanents is exactly the
 // TriggerCount$Amount the effect reads.
 TEST(T6ExprBuiltinAmounts, UntapAllBatchCountIsRead)
 {
@@ -112,7 +112,7 @@ TEST(T6ExprBuiltinAmounts, CostCountersAndFlipCoinWinsAreRead)
         card(QStringLiteral("A:AB$ GainLife | Cost$ T SubCounter<All/ELIXIR> | Defined$ You | LifeAmount$ X\n"
                             "SVar:X:SVar$CostCountersRemoved/Twice\n")));
     EXPECT_TRUE(counters.isEmpty()) << counters.join(' ').toStdString();
-    // #3893: with FlipUntilYouLose$ the win branch runs once, with the flips won stored under `Wins`.
+    // With FlipUntilYouLose$ the win branch runs once, with the flips won stored under `Wins`.
     const QStringList wins = faceReasons(card(QStringLiteral(
         "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigFlip\n"
         "SVar:TrigFlip:DB$ FlipCoin | FlipUntilYouLose$ True | WinSubAbility$ DBPutCounter\n"

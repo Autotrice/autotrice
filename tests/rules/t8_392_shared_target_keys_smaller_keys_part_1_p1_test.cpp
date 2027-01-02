@@ -1,4 +1,4 @@
-// t8-392 part 1 (Shared target keys: smaller keys): the shared target-key gate reads the forms this part's cards
+// The shared target-key gate reads the forms this part's cards
 // use - ParentTargetedController on a later link of a chain, a damage trigger's TriggeredDefendingPlayer, and
 // TargetsWithControllerProperty$ cmcLECardsInGraveyard. Scripts are made-up cards.
 

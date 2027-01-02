@@ -1,5 +1,5 @@
 /** @file server_prerelease_event.h
- *  @brief A prerelease event run from a lobby game: Swiss rounds, one match game per table (cockatrice-commander#720).
+ *  @brief A prerelease event run from a lobby game: Swiss rounds, one match game per table.
  *  @ingroup Server
  */
 #ifndef SERVER_PRERELEASE_EVENT_H
@@ -170,7 +170,7 @@ private:
 };
 
 /**
- * The result keeper of one prerelease match game (cockatrice-commander#721): counts game wins, and the match is over
+ * The result keeper of one prerelease match game: counts game wins, and the match is over
  * at 2 wins, after 3 games (the leader wins, level is a draw), or on an agreed draw. The result goes to the event
  * through a queued call on the room, since a game ends inside a game command with the room's game locks held.
  */

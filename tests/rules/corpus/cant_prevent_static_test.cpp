@@ -59,7 +59,7 @@ TEST(CantPreventStaticTest, AnythingElseIsManual)
         EXPECT_TRUE(parse(params).present) << params;
         EXPECT_FALSE(parse(params).supported()) << params;
     }
-    // automated by #1805: a spell's own line on the stack.
+    // automated: a spell's own line on the stack.
     const auto stack = parse(" | ValidSource$ Spell.Self | EffectZone$ Stack");
     EXPECT_TRUE(stack.supported());
     EXPECT_TRUE(stack.stackOnly);
@@ -131,7 +131,7 @@ TEST(CantPreventStaticTest, PreventionStopper)
     face.abilities = {ScriptAbility::parse("SP$ Effect | StaticAbilities$ ST | SubAbility$ Dmg")};
     EXPECT_EQ(rules::preventionStopper(face), &face.abilities.first());
     // Every condition of the shared Condition* family is left to the caller (stopsPreventionItself), which measures
-    // it with the resolver's LinkGate. Since #1921 that includes any named Condition$ on a spell; one the gate
+    // it with the resolver's LinkGate. That includes any named Condition$ on a spell; one the gate
     // can't read carries a reason, so the caller's check fails and the spell stops nothing.
     face.abilities = {ScriptAbility::parse(
         "SP$ Effect | StaticAbilities$ ST | SubAbility$ Dmg | ConditionPresent$ Creature.YouCtrl+powerGE4")};

@@ -1,5 +1,5 @@
 /** @file dig_multiple_test.cpp
- *  @brief Tests for DigMultiple (one card of each listed kind) and DigUntil with a computed Amount$ (W22-13). Scripts
+ *  @brief Tests for DigMultiple (one card of each listed kind) and DigUntil with a computed Amount$. Scripts
  *         are made-up cards.
  *  @ingroup Tests
  */
@@ -543,7 +543,7 @@ TEST_F(DigMultipleTest, SupportCheck)
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | "
                                                       "ChangeLater$ True"))
                     .contains(QStringLiteral("param:DigMultiple.ChangeLater")));
-    // T8-740: ChosenZone$ with the one-card ChooseAmount$ is read; alone (no ChooseAmount$) it stays manual.
+    // ChosenZone$ with the one-card ChooseAmount$ is read; alone (no ChooseAmount$) it stays manual.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | "
                                                       "ChooseAmount$ 1 | ChosenZone$ Battlefield"))
                     .isEmpty());

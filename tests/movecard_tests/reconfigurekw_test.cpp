@@ -1,5 +1,5 @@
 /** @file reconfigurekw_test.cpp
- *  @brief Reconfigure keyword: Reconfigure keyword
+ *  @brief Reconfigure keyword
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

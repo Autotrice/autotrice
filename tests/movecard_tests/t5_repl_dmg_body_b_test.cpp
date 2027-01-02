@@ -1,5 +1,5 @@
 /** @file t5_repl_dmg_body_b_test.cpp
- *  @brief t5b-repl-dmg-body-b: a DamageDone run chain still binds `ReplaceCount$DamageAmount` and now also runs
+ *  @brief A DamageDone run chain still binds `ReplaceCount$DamageAmount` and now also runs
  *         DealDamage (reflect), ImmediateTrigger, ChangeZone and RemoveCounter links, with undo.
  *         Uses made-up scripts only.
  *  @ingroup Tests
@@ -12,6 +12,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_trigger_event.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"

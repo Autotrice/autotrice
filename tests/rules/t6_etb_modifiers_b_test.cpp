@@ -1,4 +1,4 @@
-// T6-ETB-MODIFIERS-B: the copy exceptions a token copy keeps, second pass: the counters the new tokens enter with
+// The copy exceptions a token copy keeps, second pass: the counters the new tokens enter with
 // (WithCountersType$ / WithCountersAmount$). Scripts are made-up cards.
 
 #include <gtest/gtest.h>

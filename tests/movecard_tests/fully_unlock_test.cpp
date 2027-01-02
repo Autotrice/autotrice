@@ -1,5 +1,5 @@
 /** @file fully_unlock_test.cpp
- *  @brief W20-14 CRIME-UNLOCK: Mode$ FullyUnlock is offered once, when a Room's second door is unlocked.
+ *  @brief Mode$ FullyUnlock is offered once, when a Room's second door is unlocked.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -507,7 +507,7 @@ TEST_F(RoomTest, LockingADoorShowsTheHalfThatStaysUnlockedAndUndoes)
     EXPECT_EQ(room->getActiveFace(), QString("Test Cellar"));
 }
 
-/// ROOM-UNLOCK: Command_ActivateAbility.unlock_door is the paid special action.
+/// Command_ActivateAbility.unlock_door is the paid special action.
 class RoomUnlockTest : public RoomTest
 {
 protected:
@@ -708,7 +708,7 @@ TEST_F(RoomUnlockTest, GlimmerDoesNotPriceCastingTheRoomAsASpell)
     ges.sendToGame(game);
 }
 
-/// #4245 item 1: unlocking another door by hand since the payment stays unlocked when Undo mana locks the paid one.
+/// Unlocking another door by hand since the payment stays unlocked when Undo mana locks the paid one.
 TEST_F(RoomUnlockTest, UndoManaLocksOnlyTheDoorItOpened)
 {
     startGame();
@@ -729,7 +729,7 @@ TEST_F(RoomUnlockTest, UndoManaLocksOnlyTheDoorItOpened)
     EXPECT_EQ(room->getActiveFace(), QString("Test Cellar"));
 }
 
-/// #4245 item 2: with no door open before, the undo shows the empty face and tells the clients so.
+/// With no door open before, the undo shows the empty face and tells the clients so.
 TEST_F(RoomUnlockTest, UndoManaOfTheFirstDoorSendsAnEmptyFace)
 {
     startGame();

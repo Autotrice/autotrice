@@ -1,4 +1,4 @@
-// E5: Soulbond pairing: `K:Soulbond` is written as its two pairing triggers and the `DB$ Soulbond` link is checked.
+// Soulbond pairing: `K:Soulbond` is written as its two pairing triggers and the `DB$ Soulbond` link is checked.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

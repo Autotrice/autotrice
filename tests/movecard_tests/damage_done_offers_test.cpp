@@ -1,5 +1,5 @@
 /** @file damage_done_offers_test.cpp
- *  @brief DamageDone triggers offered when damage is dealt (TRIG-S7b): combat damage and the Damage effect.
+ *  @brief DamageDone triggers offered when damage is dealt: combat damage and the Damage effect.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_trigger_event.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -19,46 +20,45 @@
 
 #include <QList>
 #include <QMap>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 // The global `RNG_Abstract *rng` is defined by the shared movecard_rng helper, not here.
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
-
 
 namespace
 {
@@ -158,7 +158,9 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        server.library.addTokenScript("g_1_1_saproling", "Name:Saproling Token\nManaCost:no cost\nColors:green\nTypes:Creature Saproling\nPT:1/1\nOracle:\n");
+        server.library.addTokenScript(
+            "g_1_1_saproling",
+            "Name:Saproling Token\nManaCost:no cost\nColors:green\nTypes:Creature Saproling\nPT:1/1\nOracle:\n");
         MoveCardTestBase::SetUp();
     }
 
@@ -193,11 +195,11 @@ protected:
                 for (Server_Card *card : zone(player, to)->getCards()) {
                     if (!before.contains(card)) {
                         // The server only knows P/T from the client's card database; tests set it.
-                        static const QMap<QString, QString> pts = {{"Test Bear", "2/2"},      {"Test Scout", "2/2"},
-                                                                   {"Test Brawler", "2/2"},   {"Test Odd Scout", "2/2"},
-                                                                   {"Test Guard Dog", "1/4"}, {"Test Souls", "1/4"}, {"Test Ogre", "4/4"},
-                                                                   {"Test Biter", "3/3"},     {"Test Specter", "2/2"},
-                                                                   {"Test Basilisk", "1/1"},  {"Test Ruiner", "2/2"}};
+                        static const QMap<QString, QString> pts = {
+                            {"Test Bear", "2/2"},      {"Test Scout", "2/2"},     {"Test Brawler", "2/2"},
+                            {"Test Odd Scout", "2/2"}, {"Test Guard Dog", "1/4"}, {"Test Souls", "1/4"},
+                            {"Test Ogre", "4/4"},      {"Test Biter", "3/3"},     {"Test Specter", "2/2"},
+                            {"Test Basilisk", "1/1"},  {"Test Ruiner", "2/2"}};
                         card->setPT(pts.value(name));
                         return card;
                     }
@@ -209,8 +211,8 @@ protected:
     }
 
     /// A client's Command_MoveCard of @p card from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, Server_Card *card, const char *from, const char *to,
-                                   int faceDown = -1)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, Server_Card *card, const char *from, const char *to, int faceDown = -1)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -496,7 +498,7 @@ TEST_F(DamageDoneOffersTest, DamageFromASpellIsOfferedAndUndoRemovesIt)
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
-// DISCARD-TRIGGERED: Defined$ TriggeredTarget names the player the damage went to, not the trigger's controller.
+// Defined$ TriggeredTarget names the player the damage went to, not the trigger's controller.
 TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheDamagedPlayer)
 {
     startGame();
@@ -518,7 +520,7 @@ TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheDamagedPlayer)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1) << "the controller discards nothing";
 }
 
-// DISCARD-TRIGGERED: with three players, TriggeredTarget is the player the damage went to, not the first opponent.
+// With three players, TriggeredTarget is the player the damage went to, not the first opponent.
 TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheThirdPlayerItDamaged)
 {
     startGame();
@@ -540,7 +542,7 @@ TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheThirdPlayerItDamaged)
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 1) << "the other opponent discards nothing";
 }
 
-// TRIGGERED-TARGET-2: Defined$ TriggeredTargetLKICopy names the permanent the damage went to.
+// Defined$ TriggeredTargetLKICopy names the permanent the damage went to.
 TEST_F(DamageDoneOffersTest, TriggeredTargetCardIsTheDamagedCreature)
 {
     startGame();
@@ -559,7 +561,7 @@ TEST_F(DamageDoneOffersTest, TriggeredTargetCardIsTheDamagedCreature)
     EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().first()->getName(), "Test Ogre");
 }
 
-// TRIGGERED-TARGET-2: ControlledBy TriggeredTarget in a ValidTgts filter: only the damaged player's artifact is legal.
+// ControlledBy TriggeredTarget in a ValidTgts filter: only the damaged player's artifact is legal.
 TEST_F(DamageDoneOffersTest, ControlledByTriggeredTargetLimitsTheTargets)
 {
     startGame();
@@ -596,7 +598,7 @@ TEST_F(DamageDoneOffersTest, ControlledByTriggeredTargetLimitsTheTargets)
     EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
 }
 
-// TRIGGERED-TARGET-2: the damaged player's artifact is a legal target and is destroyed.
+// The damaged player's artifact is a legal target and is destroyed.
 TEST_F(DamageDoneOffersTest, ControlledByTriggeredTargetAllowsTheDamagedPlayersArtifact)
 {
     startGame();

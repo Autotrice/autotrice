@@ -1,4 +1,4 @@
-// t8-429 one-off effect types and keywords: AssignGroup. The caster sorts every player into one of the two Choices$
+// AssignGroup. The caster sorts every player into one of the two Choices$
 // groups (friend / foe); each choice then runs once per player of its group, that player remembered. Scripts are
 // made-up Forge syntax, except the card shapes the coverage dump listed (Pir's Whim, Virtus's Maneuver, Khorvath's
 // Fury).

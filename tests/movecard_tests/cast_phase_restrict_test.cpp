@@ -1,5 +1,5 @@
 /** @file cast_phase_restrict_test.cpp
- *  @brief CAST-RESTRICT: CantBeCast, CantBeActivated and CastWithFlash statics.
+ *  @brief CantBeCast, CantBeActivated and CastWithFlash statics.
  *         Made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -216,7 +216,7 @@ TEST(CastPhaseParser, ReadsCombatWindowAndSorcerySpeedOnly)
         reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | OnlySorcerySpeed$ True | Caster$ Opponent").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Phases$ Upkeep->Draw").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | OnlySorcerySpeed$ False").isEmpty());
-    // W23-1: the combat window is read for activations too (CR 602.5); a combined mode line stays with the combat
+    // The combat window is read for activations too (CR 602.5); a combined mode line stays with the combat
     // reader.
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeActivated | ValidCard$ Card | Phases$ BeginCombat->EndCombat").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeActivated | ValidCard$ Card | Phases$ Upkeep->Draw").isEmpty());

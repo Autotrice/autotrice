@@ -23,7 +23,7 @@ struct CardScript;
 namespace serverrules
 {
 
-/// Bit positions of ServerInfo_Game.rules_capabilities. A bit is only ever set by the slice that ships the
+/// Bit positions of ServerInfo_Game.rules_capabilities. A bit is only ever set by the change that ships the
 /// feature, so older servers simply leave it clear. Never renumber.
 enum RulesCapability : int
 {
@@ -58,7 +58,7 @@ bool faceFullyAutomated(const rules::CardFace &face);
 /// Fills @p out with the checkSupport verdict for @p cardName. With @p faceName empty a card that has several faces
 /// is reported by its least automated face; a name that is one face of a card selects that face. Returns false
 /// when @p faceName names no face of the card (out is then NO_SCRIPT). @p tokenScript, when set, is the script of a
-/// token on the table (cockatrice-commander#1199): it is judged instead of looking @p cardName up, since a script-made
+/// token on the table: it is judged instead of looking @p cardName up, since a script-made
 /// token ("Treasure Token") is no cardsfolder card.
 bool describeCardSupport(const rules::CardScriptLibrary *library,
                          const QString &cardName,
@@ -73,7 +73,7 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
 /// stack, else `reason` says why. Mana abilities are left to Command_TapForMana.
 void appendGrantedAbilities(Server_Game *game, int activatorId, const Server_Card *card, Response_CardSupport &out);
 
-/// CAST-OPTION: appends to @p out the cast options @p card has in @p zone for @p askerId (normal cost, printed and
+/// Appends to @p out the cast options @p card has in @p zone for @p askerId (normal cost, printed and
 /// granted alternative costs, graveyard keyword costs, permission statics), each with the Command_PayCost key.
 void appendCastOptions(Server_Game *game,
                        int askerId,

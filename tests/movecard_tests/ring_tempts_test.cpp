@@ -1,5 +1,5 @@
 /** @file ring_tempts_test.cpp
- *  @brief Tests for "the Ring tempts you" (RING-TEMPTS): the support check, the Ring emblem in the command zone and its
+ *  @brief Tests for "the Ring tempts you": the support check, the Ring emblem in the command zone and its
  *         level, choosing the Ring-bearer, the RingTemptsYou trigger, and undo. The cards are made-up scripts.
  *  @ingroup Tests
  */
@@ -542,7 +542,7 @@ TEST_F(RingTemptsTest, NoCreatureStillTemptsButChoosesNoBearer)
     EXPECT_EQ(offers(a), 1);
 }
 
-// #4733 (In the Darkness Bind Them): a creature made earlier in the same resolve can be the Ring-bearer.
+// In the Darkness Bind Them: a creature made earlier in the same resolve can be the Ring-bearer.
 TEST_F(RingTemptsTest, ACreatureMadeJustBeforeBecomesTheOnlyBearer)
 {
     startGame();

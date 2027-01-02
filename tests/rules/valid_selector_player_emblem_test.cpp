@@ -1,4 +1,4 @@
-// W21-16: Player, emblem, and multi-kicked valid selectors.
+// Player, emblem, and multi-kicked valid selectors.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

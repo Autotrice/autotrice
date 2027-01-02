@@ -1,4 +1,4 @@
-// t6-remember-zone-move-producers-b: the second pass over RememberDrawn. The first pass read the
+// The second pass over RememberDrawn. The first pass read the
 // plain "read how many were drawn" shapes; these are the followers that read the drawn cards through
 // the count reader (their size, a player property of their controllers) and the reflexive trigger or
 // the each-of loop that runs on them. Dig RememberRevealed without a full reveal and the spliced

@@ -1,4 +1,4 @@
-// t8-138: trigger player or card predicates tied to an enchanting Curse or a player's counters/lands.
+// Trigger player or card predicates tied to an enchanting Curse or a player's counters/lands.
 // Uses made-up scripts only: the shared player reader now answers Player.EnchantedBy, Player.IsRemembered,
 // Player.withMoreLandsThanYou and Player.counters_<compare>_<type> for event triggers that can supply the fact.
 

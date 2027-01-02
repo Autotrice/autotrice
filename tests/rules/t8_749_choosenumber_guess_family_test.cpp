@@ -1,4 +1,4 @@
-// t8-749: as in Forge, Count$Random.A.B rolls anew and never reads the number ChooseNumber picked. A random pick
+// As in Forge, Count$Random.A.B rolls anew and never reads the number ChooseNumber picked. A random pick
 // whose only "reader" is one stays refused (manual): running it would announce one number and use another.
 // Scripts are made-up cards.
 #include <gtest/gtest.h>

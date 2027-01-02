@@ -1,5 +1,5 @@
 /** @file generic_choice_test.cpp
- *  @brief Tests for GENERIC-CHOICE: a GenericChoice ability asks its chooser (the controller, or the player Defined$
+ *  @brief Tests for generic choices: a GenericChoice ability asks its chooser (the controller, or the player Defined$
  *         names) to pick one Choices$ SVar through the PICK_MODE prompt, then runs only that sub-ability chain. Real
  *         card scripts are read from FORGE_CARDSFOLDER; the opponent-chooser card is a made-up script.
  *  @ingroup Tests
@@ -416,7 +416,7 @@ TEST_F(GenericChoiceTest, CardTargetIsReadByThePickedChoice)
     EXPECT_EQ(theirs->getZone()->getName(), QString(ZoneNames::TABLE));
 }
 
-// P4a: a choice behind an earlier targeted link reads that link's target as `Defined$ Targeted`.
+// A choice behind an earlier targeted link reads that link's target as `Defined$ Targeted`.
 TEST_F(GenericChoiceTest, ChoiceReadsTheTargetOfAnEarlierLink)
 {
     startGame();
@@ -436,7 +436,7 @@ TEST_F(GenericChoiceTest, ChoiceReadsTheTargetOfAnEarlierLink)
     EXPECT_EQ(theirs->getZone()->getName(), QString(ZoneNames::TABLE));
 }
 
-// DR2h: TempRemember$ Chooser reads the chooser as `Remembered` in the picked branch; FallbackAbility$ runs for them
+// TempRemember$ Chooser reads the chooser as `Remembered` in the picked branch; FallbackAbility$ runs for them
 // when no branch can be paid.
 TEST_F(GenericChoiceTest, FallbackRunsForTheChooserWhenNoBranchCanBePaid)
 {
@@ -523,7 +523,7 @@ TEST_F(GenericChoiceTest, ABranchTheChooserCanPayIsOfferedBesideTheOther)
 TEST_F(GenericChoiceTest, UnsupportedShapesStayManualWithAReason)
 {
     startGame();
-    // Test Random (AtRandom$ True) is no longer manual (automated by #1922): see AtRandomPicksABranchWithoutAsking.
+    // Test Random (AtRandom$ True) is no longer manual: see AtRandomPicksABranchWithoutAsking.
     for (const char *name : {"Test Gated", "Test Remember"}) {
         CAST(spell, name, players[0]);
         GameEventStorage ges;
@@ -534,7 +534,7 @@ TEST_F(GenericChoiceTest, UnsupportedShapesStayManualWithAReason)
     }
 }
 
-// automated by #1922 (RANDOM-PICKS): `AtRandom$ True` picks one of the Choices$ with the server's RNG, so nobody is
+// automated: `AtRandom$ True` picks one of the Choices$ with the server's RNG, so nobody is
 // asked and exactly one branch runs.
 TEST_F(GenericChoiceTest, AtRandomPicksABranchWithoutAsking)
 {

@@ -51,7 +51,7 @@ TEST(RepeatEachCardAmount, DealDamageReadsToughnessAndManaValueAndClampsAtZero)
 
 TEST(RepeatEachCardAmount, OtherCardReadsAreLeftToTheResolver)
 {
-    // #2545 (T8-439): an amount of the iteration card that the plan can't bake but the shared amount reader can is
+    // An amount of the iteration card that the plan can't bake but the shared amount reader can is
     // left in the link; the resolver reads it while it plans each pass, with that pass's card framed as the
     // remembered one.
     for (const char *x : {"Remembered$CardPower/Plus.1", "Remembered$Colors"}) {

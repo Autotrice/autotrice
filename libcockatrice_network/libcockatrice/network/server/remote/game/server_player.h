@@ -53,7 +53,7 @@ private:
     int manaActionsRecorded = 0;
     /// COMPANION (CR 702.139): the once-per-game special action has been taken; Undo mana gives it back.
     bool companionActionUsed = false;
-    /// F4-S3: the floating mana that may be spent only as a restriction allows (a subset of the pool counters).
+    /// The floating mana that may be spent only as a restriction allows (a subset of the pool counters).
     rules::RestrictedMana restrictedLots;
     /// PersistentMana$ True: floating mana that stays across step/phase transitions until end of turn.
     rules::ManaPool persistentMana;
@@ -63,31 +63,31 @@ private:
     /// The only way to add to manaHistory: records a mana action for undo and counts it, so that the trigger offers of
     /// the command that made it are kept with it and withdrawn when it is undone.
     void recordManaAction(const ManaRecord &record);
-    /// MADNESS-MORE: exiled madness cards (state Pending) not yet asked, in discard order; ids are re-checked when
+    /// Exiled madness cards (state Pending) not yet asked, in discard order; ids are re-checked when
     /// asked.
     QList<int> madnessQueue;
-    /// MADNESS-MORE: set while an undone discard takes its madness cards back, so no new question opens meanwhile.
+    /// Set while an undone discard takes its madness cards back, so no new question opens meanwhile.
     bool madnessHold = false;
-    /// KW-MIRACLE: spells cast through a miracle question, with their zone-change count on the stack and the keyword
+    /// Spells cast through a miracle question, with their zone-change count on the stack and the keyword
     /// (`Miracle:<cost>`) read when the question opened (a granted keyword is gone once the card leaves the hand).
     struct MiracleCast
     {
         /// The spell's stable serial (Server_Card::getSerial), not its address, which another card can take once the
-        /// spell is deleted (#4660).
+        /// spell is deleted.
         quintptr spellSerial = 0;
         int zoneChanges = -1;
         QString keyword;
         bool operator==(const MiracleCast &) const = default;
     };
     QList<MiracleCast> miracleCasts;
-    /// KW-MIRACLE: offers waiting for the current resolve or question to finish (a draw during a resolve).
+    /// Offers waiting for the current resolve or question to finish (a draw during a resolve).
     struct DeferredMiracle
     {
         int cardId;
         QString keyword; ///< empty: only the notice that the server can't tell (tellUnsureMiracle)
     };
     QList<DeferredMiracle> deferredMiracles;
-    /// KW-MIRACLE: the `Miracle:<cost>` keyword @p card has in hand (printed first, then granted), or empty; @p unsure
+    /// The `Miracle:<cost>` keyword @p card has in hand (printed first, then granted), or empty; @p unsure
     /// is set when it has one whose cost the server can't read, or a grant it can't decide might give it one.
     QString miracleKeywordInHand(const Server_Card *card, bool &unsure) const;
 
@@ -96,7 +96,7 @@ private:
     // the owner detaches them from every opponent's damage map (see detachCommanderDamage).
     // Owned commanders are tracked separately from commanderTaxCounters so deleting a tax counter
     // never drops ownership or leaves dangling pointers in opponents' damage maps.
-    // #4660: all three name the commander by Server_Card::getSerial() (a serial survives zone changes, CR 903.3, and is
+    // All three name the commander by Server_Card::getSerial() (a serial survives zone changes, CR 903.3, and is
     // never reused), so a deleted card's address taken by a new one is not mistaken for a commander.
     QList<quintptr> commanders;
     QMap<quintptr, int> commanderTaxCounters;    // own commander's serial -> tax counter id
@@ -133,7 +133,7 @@ protected:
     void getPlayerProperties(ServerInfo_PlayerProperties &result) override;
 
 public:
-    /// #4682: the most counters one player holds; creating more is refused.
+    /// The most counters one player holds; creating more is refused.
     static constexpr int MaxCounters = 100;
     bool isCompanionActionUsed() const
     {
@@ -154,7 +154,7 @@ public:
                   bool _judge,
                   Server_AbstractUserInterface *_handler);
     ~Server_Player() override;
-    /// F4-S3: this player's floating restricted mana. Kept in step with the pool counters by the counter hooks.
+    /// This player's floating restricted mana. Kept in step with the pool counters by the counter hooks.
     rules::RestrictedMana &restrictedMana()
     {
         return restrictedLots;
@@ -279,25 +279,25 @@ public:
                                       GameEventStorage *miracleGes = nullptr);
     /// Notes the trigger events of @p drawn cards this player just drew (one Drawn per card, numbered by the turn's
     /// draw count, and the library-to-hand batch): called by drawCardsWithUndo for every game draw.
-    /// KW-MIRACLE: with @p miracleGes (a hand-made draw only) the first card drawn this turn asks its owner to cast it
+    /// With @p miracleGes (a hand-made draw only) the first card drawn this turn asks its owner to cast it
     /// for its miracle cost; a Draw effect passes none and leaves that to manual play (it would open mid-resolve).
     void noteDrawEvents(int drawn, GameEventStorage *miracleGes = nullptr);
     /// Command_ActivateAbility with `cycle`: pay a plain Cycling cost, discard the card from hand, draw.
     Response::ResponseCode cycleFromHand(const Command_ActivateAbility &cmd, GameEventStorage &ges);
     /// `Command_ActivateAbility.ignore_effect`: pays a static's `IgnoreEffectCost$` (server_ignore_effect.cpp).
     Response::ResponseCode payToIgnoreEffect(const Command_ActivateAbility &cmd, GameEventStorage &ges);
-    /// ROOM-UNLOCK (CR 709.5, 116.2): Command_ActivateAbility.unlock_door.
+    /// CR 709.5, 116.2: Command_ActivateAbility.unlock_door.
     Response::ResponseCode unlockRoomDoor(const Command_ActivateAbility &cmd, GameEventStorage &ges);
-    /// Command_ActivateAbility with `unearth` (ALT-S2): pay the Unearth cost, return the card from the graveyard to the
+    /// Command_ActivateAbility with `unearth`: pay the Unearth cost, return the card from the graveyard to the
     /// battlefield with haste; it is exiled at the end step or if it would leave (Server_Game::exileUnearthed).
     Response::ResponseCode unearthFromGrave(const Command_ActivateAbility &cmd, GameEventStorage &ges);
-    /// Command_ActivateAbility with `cast_prepared` (PREPARED-3, CR 723.3c): cast a copy of the prepare spell of the
+    /// Command_ActivateAbility with `cast_prepared` (CR 723.3c): cast a copy of the prepare spell of the
     /// prepared permanent @p cmd names on the sender's battlefield. The permanent loses `prepared` as the spell is
     /// cast.
     Response::ResponseCode castPreparedFromTable(const Command_ActivateAbility &cmd, GameEventStorage &ges);
-    /// PREPARED-3 undo: whether the newest payment record paid for the spell with id @p spellId.
+    /// Undo: whether the newest payment record paid for the spell with id @p spellId.
     bool lastPaymentIsFor(int spellId) const;
-    /// PREPARED-3 undo: takes back the newest payment record when it paid for @p spellId; false (nothing changed) if
+    /// Undo: takes back the newest payment record when it paid for @p spellId; false (nothing changed) if
     /// not.
     bool undoLastPaymentFor(int spellId, GameEventStorage &ges);
     void forgetDrawnCard(int cardId);
@@ -356,7 +356,7 @@ public:
     Response::ResponseCode validateDeck(DeckList *newDeck, ResponseContainer &rc);
     /// Takes over a validated @p newDeck as this player's deck and tells the game (cmdDeckSelect's events).
     void installDeck(DeckList *newDeck, GameEventStorage &ges);
-    /// The user whose saved decks Command_DeckSelect.deck_id names: the controlling admin's for a test player (#2325).
+    /// The user whose saved decks Command_DeckSelect.deck_id names: the controlling admin's for a test player.
     int deckOwnerUserId() const;
     Response::ResponseCode
     cmdSetSideboardPlan(const Command_SetSideboardPlan &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
@@ -402,7 +402,7 @@ public:
     cmdPromptResponse(const Command_PromptResponse &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
     cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
-    /// KW-MORPH: `pay_cost` pays the permanent's Morph or Disguise cost first (server_morph.cpp); otherwise the base
+    /// `pay_cost` pays the permanent's Morph or Disguise cost first (server_morph.cpp); otherwise the base
     /// flip.
     Response::ResponseCode
     cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
@@ -411,7 +411,7 @@ public:
     Response::ResponseCode
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     /// Whether the newest mana action came after number @p serial and Undo mana would take it back now. What a mana
-    /// ability did besides the mana isn't checked, but a refusal counts while the game is as it was then (#3695).
+    /// ability did besides the mana isn't checked, but a refusal counts while the game is as it was then.
     [[nodiscard]] bool canUndoManaSince(int serial);
     /// Whether a payment for the spell or ability @p spellId is in the mana history.
     [[nodiscard]] bool hasPaymentFor(int spellId) const;
@@ -448,48 +448,48 @@ public:
     /// Opens the prompt a PayCost result asks for (an alternative-cost pick, or the convoke creatures); false when
     /// another question is open.
     bool openCostPrompt(Server_Card *spell, const CostPayResult &result, CostPayRequest request, GameEventStorage &ges);
-    /// ALT-COST-PICK: the answer to the pick prompt of a spell's alternative cost: pays the cost with it.
+    /// The answer to the pick prompt of a spell's alternative cost: pays the cost with it.
     Response::ResponseCode
     answerAltCostPay(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
-    /// KW-MADNESS: a card just discarded to exile for its madness (state Pending) asks its owner to cast it for the
+    /// A card just discarded to exile for its madness (state Pending) asks its owner to cast it for the
     /// madness cost; when the question can't be asked the card goes to the graveyard as the rule says.
     void openMadnessPrompt(Server_Card *card, GameEventStorage &ges);
     Response::ResponseCode answerMadness(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
-    /// KW-MIRACLE (CR 702.94): the first card this player drew this turn, still in hand, asks them to reveal it and
+    /// CR 702.94: the first card this player drew this turn, still in hand, asks them to reveal it and
     /// cast it for @p keyword (`Miracle:<cost>`, printed or granted in hand). False when the question can't be asked.
     bool openMiraclePrompt(Server_Card *card, const QString &keyword, GameEventStorage &ges);
-    /// KW-MIRACLE: tells this player, and nobody else, that the card they drew may have miracle, to cast by hand.
+    /// Tells this player, and nobody else, that the card they drew may have miracle, to cast by hand.
     void tellUnsureMiracle(const Server_Card *card, GameEventStorage &ges) const;
-    /// KW-MIRACLE: keeps an offer (or, without a @p keyword, the notice above) for the drawn card until the current
+    /// Keeps an offer (or, without a @p keyword, the notice above) for the drawn card until the current
     /// resolve or question is done.
     void deferMiracle(Server_Card *card, const QString &keyword);
-    /// KW-MIRACLE: opens the oldest deferred offer when nothing else is pending.
+    /// Opens the oldest deferred offer when nothing else is pending.
     void openDeferredMiraclePrompt(GameEventStorage &ges);
     Response::ResponseCode answerMiracle(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
-    /// KW-MIRACLE: the `Miracle:<cost>` keyword @p spell was cast for from hand by its miracle question, or empty. Only
+    /// The `Miracle:<cost>` keyword @p spell was cast for from hand by its miracle question, or empty. Only
     /// while the spell is still the object that went onto the stack (its zone-change count is unchanged).
     QString miracleKeywordOf(const Server_Card *spell) const;
-    /// KW-MADNESS: the card in exile (state Pending) goes to its owner's graveyard instead.
+    /// The card in exile (state Pending) goes to its owner's graveyard instead.
     void madnessToGraveyard(int cardId, GameEventStorage &ges);
-    /// MADNESS-MORE: a card just exiled for madness (state Pending) joins this player's waiting list, in discard order.
+    /// A card just exiled for madness (state Pending) joins this player's waiting list, in discard order.
     void queueMadness(int cardId)
     {
         madnessQueue.append(cardId);
     }
-    /// MADNESS-MORE: asks the next waiting madness card (discarding player's in discard order, then the other players
+    /// Asks the next waiting madness card (discarding player's in discard order, then the other players
     /// in turn order from the active player) unless another question is open. A card that can't be asked goes to the
     /// graveyard and the one after it is tried.
     void askNextMadness(GameEventStorage &ges);
-    /// MADNESS-MORE: an undone discard takes the card back out of exile: closes its question if it is the open one and
+    /// An undone discard takes the card back out of exile: closes its question if it is the open one and
     /// puts it in the graveyard without asking the next waiting card.
     void withdrawMadness(int cardId, GameEventStorage &ges);
-    /// KW-CREW-COST: opens the question that pays a Crew ability's cost, on the ability @p token of @p vehicle.
+    /// Opens the question that pays a Crew ability's cost, on the ability @p token of @p vehicle.
     bool openCrewPrompt(Server_Card *vehicle,
                         Server_Card *token,
                         int needed,
                         const QList<CrewCandidate> &options,
                         GameEventStorage &ges);
-    /// KW-CREW-COST: the answer to that question: taps the chosen creatures as the cost (one undo unit,
+    /// The answer to that question: taps the chosen creatures as the cost (one undo unit,
     /// Command_UndoMana).
     Response::ResponseCode
     answerCrewCost(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
@@ -509,25 +509,25 @@ public:
     void clearTappedNote(int tokenId);
     /// Plans (and, once every choice is answered, executes) the resolve of @p card with the
     /// @p answers given so far. Asks the next question when one is missing. No prompt may be open.
-    /// @p resolvedById: the opponent who pressed Resolve (OPPONENT-RESOLVES), -1 when this player did.
+    /// @p resolvedById: the opponent who pressed Resolve, -1 when this player did.
     Response::ResponseCode advanceResolve(Server_Card *card,
                                           Server_CardZone *stack,
                                           const QList<QStringList> &answers,
                                           GameEventStorage &ges,
                                           const QString &faceName = {},
                                           int resolvedById = -1);
-    /// #1748: merges the other offers of @p card's trigger on this player's stack into its group.
+    /// Merges the other offers of @p card's trigger on this player's stack into its group.
     Response::ResponseCode
     mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary &library, GameEventStorage &ges);
-    /// PROMPT-AFTER: @p pending (already closed unanswered) listed cards an earlier Draw link would draw. Performs the
+    /// @p pending (already closed unanswered) listed cards an earlier Draw link would draw. Performs the
     /// links up to and including that draw as one undoable resolve and leaves the spell on the stack for the rest.
-    /// MODES-AT-CAST: asks the caster of @p spell (just put on the stack) for the modes a Charm spell takes, as part of
+    /// Asks the caster of @p spell (just put on the stack) for the modes a Charm spell takes, as part of
     /// casting it (CR 601.2b). Opens nothing unless the spell is a Charm that needs the choice and no other prompt is
     /// open.
     void openCastChoice(Server_Card *spell, GameEventStorage &ges);
-    /// ANNOUNCED-NUMBER / ANNOUNCED-COST: true while @p spell still has a number its caster must announce.
+    /// True while @p spell still has a number its caster must announce.
     bool castNumberUnanswered(const Server_Card *spell) const;
-    /// KW-CHORUS: @p spell is a creature spell with a Chorus permanent on the battlefield (or was already announced
+    /// @p spell is a creature spell with a Chorus permanent on the battlefield (or was already announced
     /// that way): its caster may pay {1} any number of times, announced after the spell's own announced costs.
     bool chorusApplies(const Server_Card *spell) const;
     /// Asks the next of those numbers (CR 601.2b); false when there is none to ask.
@@ -538,7 +538,7 @@ public:
     Response::ResponseCode
     answerSpliceOffer(const PendingResolve &offer, const QStringList &keys, GameEventStorage &ges);
     void drawThenManual(const PendingResolve &pending, const QString &why, GameEventStorage &ges);
-    /// OPPONENT-RESOLVES: the opponent whose click the next cmdResolveCard of this player carries out (-1: their own).
+    /// The opponent whose click the next cmdResolveCard of this player carries out (-1: their own).
     void setResolvePressedBy(int id)
     {
         resolvePressedBy = id;

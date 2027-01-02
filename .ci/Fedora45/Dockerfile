@@ -12,6 +12,7 @@ RUN dnf install -y --nodocs \
         ninja-build \
         openssl-devel \
         protobuf-devel \
+        python3 \
         qt6-{qtdeclarative,qtmultimedia,qtshadertools,qtsvg,qttools,qtwebsockets}-devel \
         qt6-qtimageformats \
         rpm-build \

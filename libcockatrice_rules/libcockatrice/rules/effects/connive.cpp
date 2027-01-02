@@ -70,7 +70,7 @@ namespace
 void triggeredCardInContext(const CheckContext &context, CheckResult &out)
 {
     const ScriptAbility &ability = context.ability;
-    // DR2d: Connive / Endure read `Defined$ TriggeredCard[LKICopy]` from the offer's record. The family check ran
+    // Connive / Endure read `Defined$ TriggeredCard[LKICopy]` from the offer's record. The family check ran
     // without the trigger, so it refused the form; it stands when this trigger's event fills the triggering card.
     if (context.trigger().readsTriggeredCard() && !ability.has(QStringLiteral("ValidTgts")) &&
         DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind == DefinedSpec::Triggered) {

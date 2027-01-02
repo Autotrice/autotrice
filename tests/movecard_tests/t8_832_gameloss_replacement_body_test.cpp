@@ -1,5 +1,5 @@
 /** @file t8_832_gameloss_replacement_body_test.cpp
- *  @brief t8-832: an Effect-held GameLoss replacement body (Nira, Stunning Reversal, Puresteel Angel): when a player
+ *  @brief An Effect-held GameLoss replacement body (Nira, Stunning Reversal, Puresteel Angel): when a player
  *         would lose the game the body runs instead, the Effect is used up and undo puts it back.
  *         Real Forge scripts are checked for support (skipped without FORGE_CARDSFOLDER).
  *  @ingroup Tests
@@ -92,7 +92,7 @@ const char *kScripts[][2] = {
      "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
      "SVar:DBExile:DB$ ChangeZone | Defined$ Self | Origin$ Stack | Destination$ Exile\n"},
     {"doom", "Name:Test Doom\nManaCost:B\nTypes:Sorcery\nA:SP$ LosesGame | Defined$ You\n"},
-    // t8-924: The Book of Exalted Deeds' grant, on a creature that animates itself.
+    // The Book of Exalted Deeds' grant, on a creature that animates itself.
     {"angel",
      "Name:Test Angel\nManaCost:W\nTypes:Creature Angel\nPT:2/2\n"
      "A:AB$ Animate | Cost$ 0 | Defined$ Self | Duration$ Permanent | Replacements$ DBYouCantLose,DBOppCantWin\n"
@@ -107,7 +107,7 @@ std::string makeDeck()
     for (const char *name : {"Test Reversal", "Test Shuffler", "Test Doom", "Test Victory", "Test Angel"}) {
         deck.addCard(name, "main");
     }
-    deck.addCard("Test Doom", "main"); // the t8-924 test casts it twice
+    deck.addCard("Test Doom", "main"); // the test casts it twice
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -479,7 +479,7 @@ TEST(T832GameLossBody, PuresteelAngelStaysManualForItsPoisonRemoval)
 
 TEST(T832GameLossBody, NefariousLichDamageReplacementWithALossLinkIsSupported)
 {
-    // t8-963: the gated graveyard exile and the loss that follows it are a damage replacement the server runs.
+    // The gated graveyard exile and the loss that follows it are a damage replacement the server runs.
     const QString lich = QStringLiteral(
         "Name:Test Lich\nManaCost:3 B B\nTypes:Enchantment\n"
         "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ ExileCards\n"

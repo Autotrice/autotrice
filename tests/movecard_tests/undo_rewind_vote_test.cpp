@@ -1,5 +1,5 @@
 /** @file undo_rewind_vote_test.cpp
- *  @brief UNDO-S4: an undo or rewind-to-point whose range holds other players' entries asks those players first. An
+ *  @brief An undo or rewind-to-point whose range holds other players' entries asks those players first. An
  *  own-only range runs at once; otherwise one request is pending until everyone asked approves (the rewind runs),
  *  one denies, the requester withdraws, a state-changing command arrives, the time runs out, or the asked player
  *  leaves. Made-up cards.
@@ -388,7 +388,7 @@ TEST_F(UndoRewindVoteTest, EveryoneApprovingRunsTheRewind)
     EXPECT_EQ(entries(), s.entriesBefore);
 }
 
-// #4732: a {T} cost paid by activating is in the activator's own entry: they are asked, and the approved rewind untaps.
+// A {T} cost paid by activating is in the activator's own entry: they are asked, and the approved rewind untaps.
 TEST_F(UndoRewindVoteTest, AnotherPlayersTapAbilityIsAskedAboutAndUntapped)
 {
     Server_Player *a = active();
@@ -442,7 +442,7 @@ TEST_F(UndoRewindVoteTest, OnlyAskedPlayersMayAnswerAndTheRequesterMayWithdraw)
     expectSame(now);
 }
 
-// #4683: an answer to an earlier request does not count for this one, and a player who conceded has no say.
+// An answer to an earlier request does not count for this one, and a player who conceded has no say.
 TEST_F(UndoRewindVoteTest, AStaleOrConcededAnswerIsRefused)
 {
     const auto s = setup();
@@ -556,7 +556,7 @@ TEST_F(UndoRewindVoteTest, ARangeOfSystemAndOwnEntriesNeedsNoVote)
     EXPECT_FALSE(rewindvote::isPending(game));
 }
 
-// #2863: B's bear carries two -1/-1 counters set outside any command, so the next command's sweep kills it.
+// B's bear carries two -1/-1 counters set outside any command, so the next command's sweep kills it.
 TEST_F(UndoRewindVoteTest, AStateBasedActionAfterMyCommandIsMineToUndoAtOnce)
 {
     Server_Player *a = active();

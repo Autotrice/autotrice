@@ -108,7 +108,7 @@ const char *kScripts[][2] = {
              "ManaCost:1 G\n"
              "Types:Creature Bear\n"
              "PT:2/2\n"},
-    // DR2j: the player forms. The reflexive chain reads the carried player as `Defined$ Remembered`.
+    // The player forms. The reflexive chain reads the carried player as `Defined$ Remembered`.
     {"player_returner", "Name:Test Player Returner\n"
                         "ManaCost:U\n"
                         "Types:Sorcery\n"
@@ -594,7 +594,7 @@ TEST_F(ImmediateTriggerRememberTest, SupportCheckAcceptsTheOtherCarriedForms)
         const QByteArray line = QByteArray("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ ") + rem;
         EXPECT_FALSE(reasons(line.constData(), reads).contains(key)) << rem;
     }
-    // DR2j: the card-carrying forms the server holds too (the chosen card, the paid cards).
+    // The card-carrying forms the server holds too (the chosen card, the paid cards).
     for (const char *rem : {"ChosenCard", "Sacrificed", "Discarded"}) {
         const QByteArray line = QByteArray("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ ") + rem;
         EXPECT_FALSE(reasons(line.constData(), reads).contains(key)) << rem;
@@ -642,7 +642,7 @@ TEST_F(ImmediateTriggerRememberTest, SupportCheckAcceptsOnlyTheManaValueRead)
     EXPECT_FALSE(reasons("DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card | "
                          "Execute$ Go | RememberObjects$ RememberedLKI",
                          svars)
-                     .contains(key)); // RememberedLKI is carried like Remembered (DR2j)
+                     .contains(key)); // RememberedLKI is carried like Remembered
     svars["Go"] = "DB$ ChangeZone | Defined$ IsRemembered | Destination$ Hand";
     EXPECT_TRUE(reasons(line, svars).contains(key));
     svars["Go"] = "DB$ ChangeZone | Defined$ Remembered | Destination$ Hand";
@@ -650,7 +650,7 @@ TEST_F(ImmediateTriggerRememberTest, SupportCheckAcceptsOnlyTheManaValueRead)
     EXPECT_TRUE(reasons("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ Remembered", svars).contains(key));
 }
 
-// DR2j: a condition on the carried card (ConditionDefined$ Remembered, from DelayTriggerRememberedLKI) is measured
+// A condition on the carried card (ConditionDefined$ Remembered, from DelayTriggerRememberedLKI) is measured
 // against the reflexive trigger's own memory.
 TEST_F(ImmediateTriggerRememberTest, SupportCheckReadsAConditionOnTheCarriedSacrificedCard)
 {
@@ -670,7 +670,7 @@ TEST_F(ImmediateTriggerRememberTest, SupportCheckReadsAConditionOnTheCarriedSacr
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(",").toStdString();
 }
 
-// DR2j: the reflexive trigger carries the remaining RememberObjects$ objects into its own memory, where its chain
+// The reflexive trigger carries the remaining RememberObjects$ objects into its own memory, where its chain
 // reads them as `Remembered` / `ChosenCard`. Made-up cards.
 TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesTheTargetedPlayer)
 {

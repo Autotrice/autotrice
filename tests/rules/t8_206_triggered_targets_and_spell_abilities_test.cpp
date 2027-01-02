@@ -1,4 +1,4 @@
-// T8-206: triggered targets and spell abilities.
+// Triggered targets and spell abilities.
 // A Triggered* form reads the offer's event record: the damaged player for a player effect (a rad counter, a Dig
 // from their library), the cause's controller for a life loss, and the triggering spell's targets for a stack
 // effect (gain control, change targets). Scripts are made-up cards.

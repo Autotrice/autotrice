@@ -14,12 +14,12 @@
 #include <QDebug>
 #include <libcockatrice/protocol/pb/event_game_say.pb.h>
 #include <libcockatrice/rules/card_script.h>
-#include <libcockatrice/rules/link_specs/vote_done_link_spec.h>
+#include <libcockatrice/rules/effects/vote_done_spec.h>
 
 namespace
 {
 
-/// VOTE-REVEAL: tells every player the votes cast (a plain table line; nothing to undo).
+/// Tells every player the votes cast (a plain table line; nothing to undo).
 class RevealVotesNotice : public PlannedEffect
 {
 public:
@@ -74,38 +74,26 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        // VOTE-REVEAL: the vote's entries ("<voter>: <choice>"), base64-encoded and comma-separated, written by
+        const std::shared_ptr<const rules::VoteDoneSpec> voteSpec = rules::VoteDoneSpec::cached(link);
+        // The vote's entries ("<voter>: <choice>"), base64-encoded and comma-separated, written by
         // voteexpand once every vote is in.
-        const QString reveal = rules::VoteDoneLinkSpec(link).voteReveal();
-        if (!reveal.isEmpty() && ctx.game) {
-            QStringList votes;
-            for (const QString &part : reveal.split(',', Qt::SkipEmptyParts)) {
-                const QString entry = QString::fromUtf8(QByteArray::fromBase64(part.toLatin1()));
-                if (!entry.isEmpty()) {
-                    votes.append(entry);
-                }
-            }
-            if (!votes.isEmpty()) {
-                const QString source = ctx.spell ? effecthandlers::nameOf(ctx.spell) : ctx.sourceLabel();
-                const QString list = votes.join(QStringLiteral(", "));
-                const QString message = source.isEmpty() ? QStringLiteral("The votes are %1.").arg(list)
-                                                         : QStringLiteral("%1: the votes are %2.").arg(source, list);
-                out.effects.append(
-                    std::make_shared<RevealVotesNotice>(ctx.caster ? ctx.caster->getPlayerId() : -1, message));
-            }
+        if (!voteSpec->revealEntries.isEmpty() && ctx.game) {
+            const QString source = ctx.spell ? effecthandlers::nameOf(ctx.spell) : ctx.sourceLabel();
+            const QString list = voteSpec->revealEntries.join(QStringLiteral(", "));
+            const QString message = source.isEmpty() ? QStringLiteral("The votes are %1.").arg(list)
+                                                     : QStringLiteral("%1: the votes are %2.").arg(source, list);
+            out.effects.append(
+                std::make_shared<RevealVotesNotice>(ctx.caster ? ctx.caster->getPlayerId() : -1, message));
         }
         // VoteResults$ "<playerId>=<key>,..." ("|" would end the param) in voting order, written by voteexpand.
+        if (!voteSpec->resultsValid) {
+            return QStringLiteral("this vote's result can't be read; resolve it by hand");
+        }
         QList<int> voters;
         QStringList choices;
-        for (const QString &part : rules::VoteDoneLinkSpec(link).voteResults().split(',', Qt::SkipEmptyParts)) {
-            const QStringList f = part.split('=');
-            bool ok = false;
-            const int id = f.value(0).toInt(&ok);
-            if (f.size() != 2 || !ok) {
-                return QStringLiteral("this vote's result can't be read; resolve it by hand");
-            }
-            voters.append(id);
-            choices.append(f.at(1));
+        for (const rules::VoteDoneSpec::VoteEntry &entry : voteSpec->results) {
+            voters.append(entry.voterId);
+            choices.append(entry.key);
         }
         if (ctx.game && !voters.isEmpty()) {
             out.effects.append(std::make_shared<VoteDoneEffect>(ctx.game, voters, choices));

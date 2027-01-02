@@ -1,5 +1,5 @@
 /** @file t8_253_spell_and_ability_property_selector_selector_p3_test.cpp
- *  @brief t8-253: spell and ability property selector (part 3): the foretell special action (`Static.Foretelling`)
+ *  @brief Spell and ability property selector (part 3): the foretell special action (`Static.Foretelling`)
  *         read by the cost modifiers, and the Station payment kinds of `Mode$ TapPowerValue`. Uses made-up scripts
  *         only.
  *  @ingroup Tests

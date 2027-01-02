@@ -1,5 +1,5 @@
 /** @file facedown_identity_test.cpp
- *  @brief #4368: one public identity helper for face-down cards. A face-down permanent is a nameless, colourless,
+ *  @brief One public identity helper for face-down cards. A face-down permanent is a nameless, colourless,
  *         colourless 2/2 creature (CR 708.2): name matches, trigger events, explore, cipher and face-down casts all
  *         use its public identity, and its hidden face never appears in an event, a NameRef or an offer.
  *  @ingroup Tests

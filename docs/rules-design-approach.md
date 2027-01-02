@@ -171,8 +171,8 @@ Branching, slice order (parser, server, webatrice) and which tests to run: see `
 and target `develop`. In addition:
 
 - A parser slice adds a spec type with its own test file and no server changes.
-- Reserve protocol numbers before coding, as [proto-registry.md](proto-registry.md) describes, and add them to
-  the registry in the PR that adds the `.proto` change. Run `proto_numbers_test` when `.proto` files change.
+- Pick free protocol numbers from [proto-registry.md](proto-registry.md) (and check open PRs). When `.proto` files
+  change, run `python3 scripts/gen_proto_registry.py` and `proto_numbers_test`.
 - Breakage outside what a slice touched is fixed on the base branch after merges.
 
 ## Checklist for a new slice

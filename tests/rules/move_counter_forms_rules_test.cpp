@@ -1,4 +1,4 @@
-// MoveCounter forms (W23-4): `CounterType$ All` and `CounterNum$ All`, `Source$ ParentTarget`, the triggering permanent
+// MoveCounter forms: `CounterType$ All` and `CounterNum$ All`, `Source$ ParentTarget`, the triggering permanent
 // as the receiver, and `TargetsWithSameController$ True` on the two-target form. The support side only.
 
 #include <gtest/gtest.h>
@@ -81,8 +81,8 @@ TEST(MoveCounterForms, TargetsWithSameControllerOnlyOnTheTwoTargetForm)
 
 TEST(MoveCounterForms, ManyGiversOrReceiversStayManual)
 {
-    // #2651 reads ValidSource$ with Defined$ Self, one fixed kind and CounterNum$ All (t8_420 covers it; with several
-    // givers its replacement effects are wrong, #2658). A number per giver, several kinds or another receiver stays
+    // ValidSource$ is read with Defined$ Self, one fixed kind and CounterNum$ All (with several
+    // givers its replacement effects are wrong). A number per giver, several kinds or another receiver stays
     // manual.
     for (const char *line :
          {"DB$ MoveCounter | ValidSource$ Creature.YouCtrl | Defined$ Self | CounterType$ P1P1 | "

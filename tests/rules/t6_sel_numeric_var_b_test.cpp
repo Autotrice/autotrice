@@ -1,4 +1,4 @@
-// t6-sel-numeric-var-b: the numeric Valid$ shapes left after the first pass: a stat compared with the chosen
+// The numeric Valid$ shapes left after the first pass: a stat compared with the chosen
 // number (cmcEQChosen, powerEQChosen, toughnessEQChosen, cmcEQCount$ChosenNumber), the mana value's parity
 // against the chosen even/odd quality (cmcChosenEvenOdd), and a stat against a built-in Count$ value
 // (powerLTCount$CardPower). Facts are built by hand; no cards.

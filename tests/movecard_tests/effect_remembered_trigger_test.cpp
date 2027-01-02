@@ -1,5 +1,5 @@
 /** @file effect_remembered_trigger_test.cpp
- *  @brief EFFECT-REMEMBERED: triggers of a resolved Effect that read `ValidCard$ ...IsRemembered`. Made-up cards.
+ *  @brief Triggers of a resolved Effect that read `ValidCard$ ...IsRemembered`. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -228,10 +228,10 @@ TEST_F(EffectRememberedTriggerTest, SupportCheck)
                          "Graveyard | Execute$ ";
     EXPECT_TRUE(reasons(dies + "Heal").isEmpty()) << reasons(dies + "Heal").join(' ').toStdString();
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Creature.IsRemembered | Execute$ Heal").isEmpty());
-    // P3c: the chain reads the set too (the server seeds the offer with it as `Remembered`).
+    // The chain reads the set too (the server seeds the offer with it as `Remembered`).
     EXPECT_FALSE(reasons(dies + "Mine").contains("trigger:remembered"))
         << reasons(dies + "Mine").join(' ').toStdString();
-    // F3-10: SpellCast and LandPlayed judge the remembered card now; damage events judge it as well (F3-10).
+    // SpellCast and LandPlayed judge the remembered card now; damage events judge it as well.
     EXPECT_TRUE(reasons("Mode$ SpellCast | ValidCard$ Card.IsRemembered | Execute$ Heal").isEmpty());
     EXPECT_TRUE(reasons("Mode$ DamageDone | ValidSource$ Creature.IsRemembered | Execute$ Heal").isEmpty());
     // A Phase trigger reads a remembered player, so a link that remembers a card still refuses it.

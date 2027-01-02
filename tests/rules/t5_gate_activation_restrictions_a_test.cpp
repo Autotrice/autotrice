@@ -1,4 +1,4 @@
-// T5a gate activation restrictions: IsPresent$ / PresentCompare$ / PresentZone$ / PresentDefined$ are the
+// Gate activation restrictions: IsPresent$ / PresentCompare$ / PresentZone$ / PresentDefined$ are the
 // shared presence gate. On a non-activated link the resolver's LinkGate owns and measures them like a
 // ConditionPresent$ gate, except on a spell line where they are the cast restriction (castTimingRefusal); on an
 // activated ability the activation command measures them through StaticCondition, so a registered family's parser

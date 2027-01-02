@@ -51,7 +51,7 @@ TEST(CloneGainAbilitySpecTest, OtherFormsStayManual)
     // AddSVars$ would need the SVar copied over as well.
     EXPECT_FALSE(
         parseLine("AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ True | AddSVars$ X").isSupported());
-    // #2637: a temporary activated clone is read (activating it again while it is a copy is #2643). The forms above
+    // A temporary activated clone is read (activating it again while it is a copy is not covered). The forms above
     // stay refused with a duration too.
     EXPECT_TRUE(
         landSupported("AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ True | Duration$ UntilEndOfTurn"));

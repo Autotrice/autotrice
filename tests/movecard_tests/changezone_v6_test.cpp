@@ -1,5 +1,5 @@
 /** @file changezone_v6_test.cpp
- *  @brief CHANGEZONE-V6: `TargetsWithDefinedController$` and the trigger / parent-target forms of `DefinedPlayer$` on
+ *  @brief `TargetsWithDefinedController$` and the trigger / parent-target forms of `DefinedPlayer$` on
  * ChangeZone, with the real Krosan Reclamation and Aphetto Vulture scripts: the support check, the move into the named
  * player's library, and the refusal of a target in anyone else's zone.
  *  @ingroup Tests
@@ -280,7 +280,7 @@ TEST_F(ChangeZoneV6Test, SupportCheck)
         checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ "
                                               "Card | TargetsWithDefinedController$ ParentTarget")),
         QStringList{});
-    // The opponents of a named player are read too (automated by #1741).
+    // The opponents of a named player are read too.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | "
                                                     "ValidTgts$ Card | TargetsWithDefinedController$ Player.OpponentOf "
                                                     "TriggeredPlayer")),

@@ -12,7 +12,7 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
-/// A8: the one place a sacrifice cost's candidate list is built from a player's battlefield.
+/// The one place a sacrifice cost's candidate list is built from a player's battlefield.
 namespace costparts
 {
 
@@ -48,8 +48,7 @@ inline bool sacrificeable(const Server_Card *card, Server_Player *payer, const S
 inline QList<Server_Card *> sacrificeCandidates(Server_Player *payer, const SacrificeFilter &filter = {})
 {
     QList<Server_Card *> result;
-    const Server_CardZone *table = payer->getZones().value(ZoneNames::TABLE, nullptr);
-    for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+    for (Server_Card *card : serverrules::permanentsOf(payer)) {
         if (sacrificeable(card, payer, filter)) {
             result.append(card);
         }

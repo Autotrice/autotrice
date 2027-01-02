@@ -1,4 +1,4 @@
-// The shared colour and zone tables (#4656). Each lookup replaced an inline copy, so these pin the exact words,
+// The shared colour and zone tables. Each lookup replaced an inline copy, so these pin the exact words,
 // order and case that every copy used.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/rules_primitives.h>

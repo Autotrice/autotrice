@@ -1,5 +1,5 @@
 /** @file g6_latelink_record_test.cpp
- *  @brief review-G6-L3: the late link records (late_link.h) move with the planned chain's indexes: a splice drops
+ *  @brief The late link records (late_link.h) move with the planned chain's indexes: a splice drops
  *         the marker's record and shifts the later ones, an insert opens a gap, and the records of a chain spliced in
  *         land at its offset.
  *  @ingroup Tests

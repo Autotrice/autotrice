@@ -1,4 +1,4 @@
-// W23-2: Attacks trigger Attacked$ Player.* forms parse like the bare You / Opponent forms.
+// Attacks trigger Attacked$ Player.* forms parse like the bare You / Opponent forms.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

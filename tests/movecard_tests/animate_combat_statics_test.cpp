@@ -1,5 +1,5 @@
 /** @file animate_combat_statics_test.cpp
- *  @brief AG2: combat and regenerate statics from animations and grants (23 cards)
+ *  @brief Combat and regenerate statics from animations and grants (23 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

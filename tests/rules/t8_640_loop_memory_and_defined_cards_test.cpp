@@ -1,4 +1,4 @@
-// t8-640 loop memory and defined cards: `ClearRememberedBeforeLoop$ True` on a RepeatEach over players. A pass over
+// `ClearRememberedBeforeLoop$ True` on a RepeatEach over players. A pass over
 // players frames its own player as the remembered one, so the cleared set is never read by the body. Scripts are
 // made-up Forge syntax.
 
@@ -71,7 +71,7 @@ TEST(T8_640LoopMemoryAndDefinedCards, ASubAbilityLoopAfterEarlierLinksKeepsTheRe
                     .contains(QStringLiteral("param:RepeatEach.ClearRememberedBeforeLoop")));
 }
 
-// t8-977: a loop over `Player.NotedFor<name>` with ClearRememberedBeforeLoop$ no longer reports either tag.
+// A loop over `Player.NotedFor<name>` with ClearRememberedBeforeLoop$ no longer reports either tag.
 TEST(T8_640LoopMemoryAndDefinedCards, NotedForLoopReportsNeitherNotedForTag)
 {
     const QString text = QStringLiteral(

@@ -1,5 +1,5 @@
 /** @file t8_383_static_abilities_small_single_effect_pieces_3_p2_test.cpp
- *  @brief T8-383 p2: printed `CantTransform` is read by the parser, `CantBecomeMonarch` (printed and Effect-hosted)
+ *  @brief Printed `CantTransform` is read by the parser, `CantBecomeMonarch` (printed and Effect-hosted)
  *         is enforced where the designation is given, and an Effect's `CantGainLife` reads remembered players.
  *  @ingroup Tests
  */

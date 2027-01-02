@@ -3,7 +3,7 @@
 #ifndef COCKATRICE_RULES_TRIGGER_SELF_STATE_H
 #define COCKATRICE_RULES_TRIGGER_SELF_STATE_H
 
-// TRIGGER-VALID-SADDLE: the two `ValidCard$` terms that read a card's own history rather than its characteristics,
+// The two `ValidCard$` terms that read a card's own history rather than its characteristics,
 // `IsSaddled` (CR 702.171, the Mount was saddled this turn) and `wasCastByYou` (the permanent was cast, not put onto
 // the battlefield). They live in trigger code, not in ValidSelector: TriggerSelfState::strip() lifts them out of a
 // single-alternative selector ("Card.Self+IsSaddled" becomes "Card.Self") and matches() judges them against the

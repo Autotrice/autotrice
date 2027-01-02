@@ -1,5 +1,5 @@
 /** @file t8_903_damage_amount_chosen_player_victim_test.cpp
- *  @brief t8-903: Sawhorn Nemesis' damage doubling reads the player it chose: damage to that player or a permanent they
+ *  @brief Sawhorn Nemesis' damage doubling reads the player it chose: damage to that player or a permanent they
  *         control doubles, damage to anyone else does not, and with no choice nothing doubles.
  *  @ingroup Tests
  */

@@ -186,7 +186,7 @@ TEST_F(PumpZoneTest, StackPumpZoneFollowsTheSpell)
     Server_Card *spell = put(players[0], "Zone Stack", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
-    // M5c: a card on the stack is followed until the turn ends, so the +1 is kept for when it becomes a permanent.
+    // A card on the stack is followed until the turn ends, so the +1 is kept for when it becomes a permanent.
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, EndOfTurnBuff::kOffBattlefield);
     EXPECT_EQ(game->buffs().getEotBuffs().first().duration.card.data(), spell);

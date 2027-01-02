@@ -1,5 +1,5 @@
 /** @file fix_3135_chosen_player_pt_test.cpp
- *  @brief #3135: a P/T static that counts `Creature.ChosenCtrl` reads the player the permanent chose, so a
+ *  @brief A P/T static that counts `Creature.ChosenCtrl` reads the player the permanent chose, so a
  *         characteristic-defining `*`/`*` of "creatures the chosen player controls, plus one" is computed.
  *  @ingroup Tests
  */

@@ -181,7 +181,7 @@ enum class Legality
     Unknown, ///< the server can't tell; resolve refuses and the query leaves the card unmarked
 };
 
-/// One targeted link of a spell, as MUST-TARGET reads it.
+/// One targeted link of a spell, as the must-target check reads it.
 struct MustTargetLink
 {
     const rules::ScriptAbility *link = nullptr;
@@ -526,7 +526,7 @@ QString umbraSave(Server_Game *game,
                   GameEventStorage &ges,
                   int noticePlayerId);
 
-/// The mana a payer chose to pay for an UnlessCost$ link (PROMPT-S6), taken from their pool when the resolve runs.
+/// The mana a payer chose to pay for an UnlessCost$ link, taken from their pool when the resolve runs.
 /// Undone through the resolver's own Counter steps.
 class UnlessPaymentEffect : public PlannedEffect
 {
@@ -563,7 +563,7 @@ private:
     rules::ManaPool spend;
 };
 
-/// F1-4: a pick that asks nobody ("sacrifice this", "discard your hand", "discard N at random") behind an earlier
+/// A pick that asks nobody ("sacrifice this", "discard your hand", "discard N at random") behind an earlier
 /// effect of the same resolve. Nothing is chosen, shown or removed while planning: the cards are collected when the
 /// step runs, so a card an earlier step drew or fetched counts. A change of mind at run time (a replacement effect, a
 /// source that is gone) skips the step with the notice guarded steps use, and changes nothing.
@@ -666,8 +666,8 @@ private:
     void sacrifice(GameEventStorage &ges)
     {
         Server_Player *controller = findLivePlayer(game, playerIds.first());
-        Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
-        Server_Card *source = table ? table->getCard(sourceId) : nullptr;
+        // CR 702.26b: a phased-out source does not exist to be sacrificed.
+        Server_Card *source = controller ? serverrules::tableCard(game, controller->getPlayerId(), sourceId) : nullptr;
         // Gone, or gone and back as a new object (it is a different card then, with a new zone-change count).
         if (!source || source->getZoneChanges() != sourceZoneChanges) {
             skipped(ges, QStringLiteral("the source is no longer on the battlefield"));
@@ -706,7 +706,7 @@ private:
     std::shared_ptr<std::function<void(const Step &)>> leaveStep;
 };
 
-/// F3-4: writes the cards a chain remembered together with the tokens its Token links make, which exist only once the
+/// Writes the cards a chain remembered together with the tokens its Token links make, which exist only once the
 /// plan runs. The resolver binds the groups of tokens made so far just before it runs this step.
 class RememberWithTokensEffect : public PlannedEffect
 {
@@ -757,7 +757,7 @@ namespace resolvearms
 class CommitTokenEnterEffect;
 class TokenBatcher;
 
-// RESOLVER-SPLIT: the Token link's plan arm (moved out of runResolveSegment as is). The enter plans of its tokens
+// The Token link's plan arm (moved out of runResolveSegment as is). The enter plans of its tokens
 // wait in the TokenBatcher when the passes of one RepeatEach only make tokens.
 
 /// What the Token arm reads and changes beyond PlanArmContext.
@@ -777,7 +777,7 @@ QString planTokenArm(PlanArmContext &arm,
                      int linkIndex,
                      ArmOutcome &outcome);
 
-// RESOLVER-SPLIT: the enter plans of the tokens a resolve makes. The passes of one RepeatEach that only make tokens
+// The enter plans of the tokens a resolve makes. The passes of one RepeatEach that only make tokens
 // enter as one batch (CR 616.1: they are one event), so their enter plans wait in the TokenBatcher and commit together
 // once the last pass has made its tokens. Any other Token link commits its plan at once.
 
@@ -811,9 +811,9 @@ public:
         for (int idx : stepIndices) {
             const ResolveUndoStep &st = undoSteps.at(idx);
             Server_Player *owner = qobject_cast<Server_Player *>(game->getPlayers().value(st.playerId, nullptr));
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
             for (int tokenId : st.createdTokenIds) {
-                if (Server_Card *token = table ? table->getCard(tokenId) : nullptr) {
+                if (Server_Card *token =
+                        owner ? serverrules::tableCard(game, owner->getPlayerId(), tokenId) : nullptr) {
                     createdCards.append(token);
                     controllers.append(owner);
                 }

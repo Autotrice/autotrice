@@ -1,5 +1,5 @@
 /** @file count_expr_1909_test.cpp
- *  @brief #1909: counts that read this resolve's ChooseCard picks (Spry and Mighty) or a zone an earlier link of the
+ *  @brief Counts that read this resolve's ChooseCard picks (Spry and Mighty) or a zone an earlier link of the
  *  resolve changes (Roiling Terrain) give the right number or stay manual, never a wrong one. Made-up scripts only.
  *  @ingroup Tests
  */

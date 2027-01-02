@@ -1,5 +1,5 @@
 /** @file train_t5b_api_turn_structure_test.cpp
- *  @brief T5B-API-TURN-STRUCTURE: EndOfTurn arms an end-step duty (with undo), EndCombatPhase ends the combat phase
+ *  @brief EndOfTurn arms an end-step duty (with undo), EndCombatPhase ends the combat phase
  *         and exiles the stack, ReverseTurnOrder flips the turn order (with undo), and AddPhase inserts a beginning
  *         phase. Uses made-up card scripts only.
  *  @ingroup Tests

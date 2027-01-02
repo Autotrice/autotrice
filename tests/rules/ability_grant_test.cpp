@@ -74,7 +74,7 @@ TEST(AbilityGrant, UnreadableAbilityNamesItsApi)
                             "SVar:Weird:AB$ NoSuchApi | Cost$ T\n");
     const AbilityGrant g = grantOf(f);
     EXPECT_FALSE(g.supported());
-    // AG1: the legacy reason stays first; the inner reasons follow with the `granted:` prefix.
+    // The legacy reason stays first; the inner reasons follow with the `granted:` prefix.
     ASSERT_GE(g.unsupported.size(), 2);
     EXPECT_EQ(g.unsupported.first(), "static-param:Continuous.AddAbility.NoSuchApi");
     for (qsizetype i = 1; i < g.unsupported.size(); ++i) {
@@ -100,7 +100,7 @@ TEST(AbilityGrant, AddSvarNeedsTheGrantorsSvar)
                             "SVar:Trig:Mode$ Taps | ValidCard$ Card.Self | Execute$ D\n"
                             "SVar:D:DB$ Draw | Defined$ You | NumCards$ 1\n");
     const AbilityGrant g = grantOf(f);
-    // AG1: a name the grantor lacks is an inert AI hint, not a refusal.
+    // A name the grantor lacks is an inert AI hint, not a refusal.
     EXPECT_FALSE(g.unsupported.contains("svar-missing:Gone"));
     EXPECT_TRUE(g.supported()) << g.unsupported.join(",").toStdString();
     EXPECT_TRUE(checkStaticLine(f, f.statics.value(0)).isEmpty());
@@ -159,31 +159,31 @@ TEST(AbilityGrant, ManaGrantsRunAndNothingElseDoes)
                                 "SVar:D:DB$ Effect | StaticAbilities$ St\n"
                                 "SVar:St:Mode$ Continuous | Affected$ Card.Self | AddKeyword$ Flying\n");
     EXPECT_FALSE(grantOf(rider).manaOnly);
-    // T5b-CONT-ADDABILITY: the mana path's own reason is named beside the granted API.
+    // The mana path's own reason is named beside the granted API.
     EXPECT_EQ(checkStaticLine(rider, rider.statics.value(0)),
               QStringList({"static-param:Continuous.AddAbility.Mana", "granted:grant:Mana.rider"}));
     const CardFace draw = lord("S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ Dr\n"
                                "SVar:Dr:AB$ Draw | Cost$ T | NumCards$ 1\n");
     EXPECT_FALSE(grantOf(draw).manaOnly);
-    // CONT-ADDABILITY: a granted activated ability that is not mana runs through the activate path now.
+    // A granted activated ability that is not mana runs through the activate path now.
     EXPECT_TRUE(grantOf(draw).activatedOnly);
     EXPECT_TRUE(checkStaticLine(draw, draw.statics.value(0)).isEmpty());
     EXPECT_EQ(parseGrantedMana(f, ScriptAbility::parse(f.svars.value("Mana")), "G:7:Mana").source, "G:7:Mana");
     const CardFace t = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ Trig\n"
                             "SVar:Trig:Mode$ Taps | ValidCard$ Card.Self | Execute$ D\n"
                             "SVar:D:DB$ Draw | Defined$ You | NumCards$ 1\n");
-    EXPECT_TRUE(grantOf(t).triggerOnly); // CONT-ADDTRIGGER: a trigger-only grant now runs
+    EXPECT_TRUE(grantOf(t).triggerOnly); // A trigger-only grant now runs
     EXPECT_TRUE(checkStaticLine(t, t.statics.value(0)).isEmpty());
     const CardFace s = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ Inner\n"
                             "SVar:Inner:Mode$ Continuous | Affected$ Card.Self | AddPower$ 1\n");
-    // GRANT-STATIC: a keyword or P/T static granted to other permanents runs (the server reads it as theirs).
+    // A keyword or P/T static granted to other permanents runs (the server reads it as theirs).
     EXPECT_TRUE(grantOf(s).otherStatics);
     EXPECT_TRUE(checkStaticLine(s, s.statics.value(0)).isEmpty());
 }
 
 TEST(AbilityGrant, SacrificeAndDiscardCostsRunOnTheActivatePath)
 {
-    // CONT-GRANTS-2: one Sac/Discard/Return part the ability-cost picker reads, the rest a cost v1 pays.
+    // One Sac/Discard/Return part the ability-cost picker reads, the rest a cost v1 pays.
     const CardFace sac = lord("S:Mode$ Continuous | Affected$ Sliver | AddAbility$ L\n"
                               "SVar:L:AB$ GainLife | Cost$ Sac<1/CARDNAME> | LifeAmount$ 3 | Defined$ You\n");
     EXPECT_TRUE(grantOf(sac).activatedOnly);
@@ -193,7 +193,7 @@ TEST(AbilityGrant, SacrificeAndDiscardCostsRunOnTheActivatePath)
     EXPECT_TRUE(grantOf(discard).activatedOnly);
     EXPECT_TRUE(grantedCostPayable("2 Sac<1/Creature>"));
     EXPECT_TRUE(grantedCostPayable("T"));
-    // R6a: the grantor as the sacrifice is read (OriginalHost); two picks and putting counters are not.
+    // The grantor as the sacrifice is read (OriginalHost); two picks and putting counters are not.
     EXPECT_TRUE(grantedCostPayable("T Sac<1/OriginalHost/Blazing Torch>"));
     EXPECT_FALSE(grantedCostPayable("Sac<1/CARDNAME> Discard<1/Card>"));
     EXPECT_TRUE(grantedCostPayable("3 Q"));
@@ -213,7 +213,7 @@ TEST(AbilityGrant, HintSvarsAloneChangeNothing)
     EXPECT_TRUE(grantOf(hint).hintOnly);
     EXPECT_FALSE(grantOf(hint).runs);
     EXPECT_TRUE(checkStaticLine(hint, hint.statics.value(0)).isEmpty());
-    // AG1: a name that is no SVar on the face, or an SVar that is no ability line, is an inert hint too.
+    // A name that is no SVar on the face, or an SVar that is no ability line, is an inert hint too.
     const CardFace missing = lord("S:Mode$ Continuous | Affected$ Creature | AddSVar$ Nope\n");
     EXPECT_TRUE(grantOf(missing).hintOnly);
     EXPECT_TRUE(checkStaticLine(missing, missing.statics.value(0)).isEmpty());
@@ -223,7 +223,7 @@ TEST(AbilityGrant, HintSvarsAloneChangeNothing)
     EXPECT_TRUE(checkStaticLine(count, count.statics.value(0)).isEmpty());
 }
 
-// AG1: AddSVar$ never adds a reason of its own beside other keys; the line's reasons come from those keys.
+// AddSVar$ never adds a reason of its own beside other keys; the line's reasons come from those keys.
 TEST(AbilityGrant, AddSvarBesideOtherKeysNeverRefusesAlone)
 {
     const CardFace pt = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddSVar$ Nope\n");
@@ -239,7 +239,7 @@ TEST(AbilityGrant, AddSvarBesideOtherKeysNeverRefusesAlone)
     EXPECT_FALSE(reasons.contains("static-param:Continuous.AddSVar")) << reasons.join(",").toStdString();
 }
 
-// AG1: `Secondary$ True` on the outer Continuous line is a text marker in every reader of the line.
+// `Secondary$ True` on the outer Continuous line is a text marker in every reader of the line.
 TEST(AbilityGrant, SecondaryMarkerOnTheOuterLineIsIgnored)
 {
     const CardFace pt = lord("S:Mode$ Continuous | Secondary$ True | Affected$ Creature.YouCtrl | AddPower$ 1\n");
@@ -261,7 +261,7 @@ TEST(AbilityGrant, SecondaryMarkerOnTheOuterLineIsIgnored)
     EXPECT_FALSE(checkStaticLine(odd, odd.statics.value(0)).isEmpty());
 }
 
-// AG1: a refused granted line keeps the legacy reason and adds its own reasons with the `granted:` prefix.
+// A refused granted line keeps the legacy reason and adds its own reasons with the `granted:` prefix.
 TEST(AbilityGrant, RefusedGrantedLinesAddInnerReasons)
 {
     const CardFace trig = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ T\n"
@@ -318,7 +318,7 @@ TEST(AbilityGrant, AddSVarNamesMaySplitOnCommas)
     EXPECT_TRUE(g.triggerOnly);
 }
 
-// GRANT-COST: an AddStaticAbility$ line that is a cost mode runs as the receiver's own cost static, apart from the
+// An AddStaticAbility$ line that is a cost mode runs as the receiver's own cost static, apart from the
 // keyword / P/T statics (otherStatics); a mix of the two, a Station line or another zone does not run.
 TEST(AbilityGrant, CostStaticsAreGrantedAsTheReceiversOwn)
 {
@@ -351,7 +351,7 @@ TEST(AbilityGrant, CostStaticsAreGrantedAsTheReceiversOwn)
     EXPECT_FALSE(grantOf(elsewhere).costStatics);
 }
 
-// J2c: a granted Phase trigger and a granted trigger whose body is a counter chain are judged like printed ones.
+// A granted Phase trigger and a granted trigger whose body is a counter chain are judged like printed ones.
 TEST(AbilityGrant, GrantedPhaseTriggerIsRead)
 {
     const CardFace f = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ Up\n"
@@ -385,7 +385,7 @@ TEST(AbilityGrant, GrantedCounterChainTriggerIsRead)
     EXPECT_TRUE(grantOf(move).supported()) << grantOf(move).unsupported.join(",").toStdString();
 }
 
-// J2c: `Secondary$ True` on a granted inner static only marks a repeated text line, so the grant still runs (the
+// `Secondary$ True` on a granted inner static only marks a repeated text line, so the grant still runs (the
 // max-speed self grants: a static with a Condition that grants the real static to itself).
 TEST(AbilityGrant, SecondaryMarkerOnAGrantedStaticIsIgnored)
 {
@@ -411,7 +411,7 @@ TEST(AbilityGrant, SecondaryMarkerOnAGrantedStaticIsIgnored)
     EXPECT_FALSE(grantOf(odd).runs);
 }
 
-// R6a: OriginalHost on a granted ability names the grantor, so the chain is read.
+// OriginalHost on a granted ability names the grantor, so the chain is read.
 TEST(AbilityGrant, OriginalHostIsReadForGrantedAbilities)
 {
     const CardFace defined =
@@ -421,7 +421,7 @@ TEST(AbilityGrant, OriginalHostIsReadForGrantedAbilities)
     EXPECT_TRUE(checkStaticLine(defined, defined.statics.value(0)).isEmpty());
 }
 
-// R6a: the grant categories with their own server reader, and a static no reader runs stays manual.
+// The grant categories with their own server reader, and a static no reader runs stays manual.
 TEST(AbilityGrant, PlayPanharmoniconAndReplacementGrants)
 {
     const CardFace play = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ P\n"

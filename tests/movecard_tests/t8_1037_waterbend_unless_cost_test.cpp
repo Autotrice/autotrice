@@ -1,5 +1,5 @@
 /** @file t8_1037_waterbend_unless_cost_test.cpp
- *  @brief t8-1037: Waterbending Lesson, Waterbend unless-cost payer (tap artifacts and creatures to pay generic)
+ *  @brief Waterbending Lesson, Waterbend unless-cost payer (tap artifacts and creatures to pay generic)
  *         `Waterbend<N>` as an unless cost: tap artifacts and creatures, each paying {1}, and/or pay mana.
  *  @ingroup Tests
  */

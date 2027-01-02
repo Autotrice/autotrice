@@ -67,7 +67,7 @@ message SessionCommand {
         REPLAY_GET_CODE = 1104;
         REPLAY_SUBMIT_CODE = 1105;
         REPORT = 1200;
-        // 1201-1203 reserved: removed during squash
+        reserved 1201 to 1203;
         REPORT_MY_LIST = 1204;
         REPORT_ADD_COMMENT = 1205;
         REPORT_DETAILS = 1206;
@@ -277,7 +277,7 @@ message Command_SubmitPasswordVerifier {
     required string password_verifier = 1;
 }
 
-// Proxy art (DanFLewis/webatrice#277): player-uploaded card images. Registered accounts only.
+// Proxy art: player-uploaded card images. Registered accounts only.
 // Answered with Response_UploadProxyArt; the image is checked and re-encoded by the server.
 message Command_UploadProxyArt {
     extend SessionCommand {

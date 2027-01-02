@@ -1,5 +1,5 @@
 /** @file players_as_targets_test.cpp
- *  @brief E4: Players as targets and trigger subjects: E4: Players as targets and trigger subjects
+ *  @brief Players as targets and trigger subjects
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file t5_api_villainous_choice_test.cpp
- *  @brief T5B-API-VILLAINOUS-CHOICE: api:VillainousChoice is a choice each Defined$ player (or the player ValidTgts$
+ *  @brief api:VillainousChoice is a choice each Defined$ player (or the player ValidTgts$
  *         targeted) makes among Choices$ SVars. The picked chain runs for the ability's controller and `Remembered`
  *         names the chooser. Scripts are made-up cards.
  *  @ingroup Tests

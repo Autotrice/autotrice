@@ -1,5 +1,5 @@
 /** @file shuffle_defined_player_test.cpp
- *  @brief #4504: Shuffle reads Defined$ through definedresolver::resolvePlayers, its refusals have their own texts,
+ *  @brief Shuffle reads Defined$ through definedresolver::resolvePlayers, its refusals have their own texts,
  *         and every player form the resolver supports is handled or refused with a reason naming the form. Includes
  *         the real Knowledge Exploitation script when FORGE_CARDSFOLDER is set.
  *  @ingroup Tests
@@ -13,6 +13,7 @@
 #include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_trigger_event.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"

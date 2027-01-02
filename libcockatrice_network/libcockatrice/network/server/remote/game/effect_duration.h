@@ -1,5 +1,5 @@
 /** @file effect_duration.h
- *  @brief DURATION-RECORD: how long a temporary effect lasts, as one value.
+ *  @brief How long a temporary effect lasts, as one value.
  *  @ingroup ServerLogic
  *
  *  An EndOfTurnBuff records its lifetime in a Duration instead of a handful of flags. expiredAt() answers the

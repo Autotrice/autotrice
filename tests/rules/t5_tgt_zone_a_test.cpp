@@ -1,4 +1,4 @@
-// t5a-tgt-zone-a: reasons that embed a comma list of zone words (`Origin$ Hand,Graveyard`) keep one tag per zone.
+// Reasons that embed a comma list of zone words (`Origin$ Hand,Graveyard`) keep one tag per zone.
 // The coverage dump joins reasons with commas, so a list hidden inside one reason used to read as a bare reason
 // (`Graveyard`) of its own. Scripts are made-up cards.
 

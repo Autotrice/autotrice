@@ -1,4 +1,4 @@
-// KW-COMBAT-TEXT: sentence keywords with combat meaning (`MustBeBlockedBy <ValidCard>`, the
+// Sentence keywords with combat meaning (`MustBeBlockedBy <ValidCard>`, the
 // `Prevent all ... damage ... CARDNAME.` forms, `Living Weapon`, `Umbra armor`) and the numbered combat
 // families (`Annihilator`, `Bloodthirst`, `Bushido`, `Firebending`, `Soulshift`, `Toxic`).
 // Scripts are made-up cards.
@@ -58,13 +58,13 @@ TEST(KwCombatText, NumberedFamiliesAreRecognised)
 TEST(KwCombatText, BloodthirstXIsReadWithOrWithoutAnSvar)
 {
     EXPECT_TRUE(parsed("Bloodthirst:X", "SVar:X:Count$CardCounters.P1P1\n"));
-    // Bloodthirst X is the damage dealt to opponents this turn, so it needs no SVar (#3096).
+    // Bloodthirst X is the damage dealt to opponents this turn, so it needs no SVar.
     EXPECT_TRUE(parsed("Bloodthirst:X"));
 }
 
 TEST(KwCombatText, XOnAKeywordThatBecomesATriggerIsRefused)
 {
-    // Bushido (#2797) and Annihilator (#2808) with a number are turned into their triggers. X is left out, so nothing
+    // Bushido and Annihilator with a number are turned into their triggers. X is left out, so nothing
     // would run it. No card prints either: Fumiko the Lowblood and Ulamog, the Defiler get theirs from a static.
     for (const char *family : {"Bushido", "Annihilator"}) {
         const QByteArray line = QByteArray(family) + ":X";

@@ -1,5 +1,5 @@
 /** @file t8_523_cast_and_damage_triggers_ingest_extort_increme_test.cpp
- *  @brief t8-523 Ingest / Extort / Increment: `K:Ingest` exiles the damaged player's top card after combat damage,
+ *  @brief Ingest / Extort / Increment: `K:Ingest` exiles the damaged player's top card after combat damage,
  *         `K:Increment` counters the source when a spell cost more than its power, and `K:Extort` is
  *         covered in t8_carry_extort_lifelost_test. Uses made-up scripts only.
  *  @ingroup Tests
@@ -52,7 +52,7 @@ using movecard_test::QuietUserInterface;
 
 using movecard_test::ScriptedServer;
 
-// Made-up cards in Forge syntax: the keyword line is exactly what the slice expands. `Test Bolt` costs two mana
+// Made-up cards in Forge syntax: the keyword line is exactly what gets expanded. `Test Bolt` costs two mana
 // and `Test Cheap` one, so a cast of each says what the Increment gate sees.
 const char *kScripts[][2] = {
     {"ingestor", "Name:Test Ingestor\nManaCost:1 U\nTypes:Creature Eldrazi Drone\nPT:2/2\nK:Ingest\n"},

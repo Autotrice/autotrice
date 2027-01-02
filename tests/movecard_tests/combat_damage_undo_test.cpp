@@ -412,7 +412,7 @@ TEST_F(CombatDamageUndo, SecondUndoOpensARewindVoteAndAThirdIsRefused)
     startGame();
     damageDealt();
     ASSERT_EQ(undo(players[0]), Response::RespOk);
-    // #2131: the defender's blocker confirmation is an undo entry of its own now, so a second undo does not take back
+    // The defender's blocker confirmation is an undo entry of its own now, so a second undo does not take back
     // anything: it only asks player 1 to approve rewinding their action. A third undo while that asks is refused.
     EXPECT_EQ(undo(players[0]), Response::RespOk);
     EXPECT_TRUE(rewindvote::isPending(game));

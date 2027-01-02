@@ -161,7 +161,7 @@ QStringList reasonsOf(const QString &text)
 
 TEST(T81034DanceWithCalamitySupport, TheRealScriptIsFullySupported)
 {
-    // Both branches resolve: the loop, or the Play with the loop skipped (its memory is empty, #4406). This one reads
+    // Both branches resolve: the loop, or the Play with the loop skipped (its memory is empty). This one reads
     // the card file, so it skips when FORGE_CARDSFOLDER is unset.
     const QString text = danceText();
     if (text.isEmpty()) {
@@ -173,7 +173,7 @@ TEST(T81034DanceWithCalamitySupport, TheRealScriptIsFullySupported)
 
 TEST(T81034DanceWithCalamitySupport, ANonLoopBranchBesideAnOptionalRepeatIsSupported)
 {
-    // #4406: picking the non-loop branch resolves with the loop's memory produced and empty, so the checker supports
+    // Picking the non-loop branch resolves with the loop's memory produced and empty, so the checker supports
     // the shape with no card file needed.
     const QString text = QStringLiteral(
         "Name:T\nManaCost:1\nTypes:Sorcery\nA:SP$ GenericChoice | Choices$ DBRepeat,DBGain | Defined$ You\n"
@@ -393,7 +393,7 @@ TEST_F(T81034DanceFillerTest, ANonSpellExiledCardIsNotOffered)
 
 TEST_F(T81034DanceFillerTest, PickingThePlayBranchResolvesWithNothingExiledOrCast)
 {
-    // The Play branch picked with no loop run (#4406): the loop's memory counts as produced and empty, so the Play
+    // The Play branch picked with no loop run: the loop's memory counts as produced and empty, so the Play
     // reads an empty set and casts nothing; the resolve is fine and undo puts the spell back.
     startGame();
     Server_Player *p = players[0];

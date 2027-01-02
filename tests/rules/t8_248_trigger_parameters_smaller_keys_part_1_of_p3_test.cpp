@@ -1,4 +1,4 @@
-// t8-248: trigger parameters, smaller keys (part 3 of 5): Taps reads `Attacker$` (whether the tap was the declaration
+// Trigger parameters, smaller keys (part 3 of 5): Taps reads `Attacker$` (whether the tap was the declaration
 // of an attacker) and the `+Active` / `+!Active` qualifier of `ValidPlayer$`; TapsForMana reads `Activator$`'s turn
 // relation; SpellCast reads `IsSingleTarget$` from the target event even without `TargetsValid$`; and
 // `ConditionCheckSVar$` on a trigger is not read as the intervening-if gate. The keys this part cannot judge
@@ -148,7 +148,7 @@ TEST(T8248TriggerParameters, SpellCastReadsIsSingleTargetWithoutTargetsValid)
 }
 
 // `ConditionCheckSVar$` is judged when the trigger resolves. Read as the gate, a count that fails at first but would
-// hold by then would stop the offer, so the trigger stays manual, with or without a compare (#2697).
+// hold by then would stop the offer, so the trigger stays manual, with or without a compare.
 TEST(T8248TriggerParameters, ConditionCheckSVarIsNotReadAsTheGate)
 {
     const TriggerSpec spec = parseTrigger(

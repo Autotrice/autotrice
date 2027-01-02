@@ -1,4 +1,4 @@
-// LIFE-GAIN-REPLACE: "you gain that much life plus N" / "you gain twice that much life" lines
+// "you gain that much life plus N" / "you gain twice that much life" lines
 // (rules::ReplacementSpec::LifeGainAmountLine) applied to one life gain. Header only; kept out of every CMake HEADERS
 // list. The gaining player picks the order (CR 616.1) and wants the most life, so every order is tried with
 // replacement_order.h and the largest total wins; each line applies once (CR 614.5).
@@ -199,7 +199,7 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
     return result.state;
 }
 
-/// S5c: the life @p loser really loses when @p amount is lost (damage when @p isDamage): each face-up battlefield
+/// The life @p loser really loses when @p amount is lost (damage when @p isDamage): each face-up battlefield
 /// permanent's or resolved Effect's `LifeReducedLine` about that player applies once (CR 614.5), limiting the loss so
 /// the total does not drop below the highest floor (`Worship`, `Ali from Cairo`, `Elderscale Wurm`, `Angel of Grace`).
 /// When a line the server can't apply could apply, @p amount is returned unchanged and @p unknownReplacer names the
@@ -235,7 +235,7 @@ inline int replacedLifeLoss(const rules::CardScriptLibrary &library,
                  (!game || game->getDesignationHolder(Command_SetDesignation::MONARCH) != holder->getPlayerId()))) {
                 return;
             }
-            // #1976: a gated line (IsPresent$, CheckSVar$ ...) applies only while its gate holds.
+            // A gated line (IsPresent$, CheckSVar$ ...) applies only while its gate holds.
             const rules::Match condition =
                 lifeReplacementCondition(spec.lifeReduced.condition, face, players, holder, card, library);
             if (condition == rules::Match::Unknown) {
@@ -289,9 +289,8 @@ inline int replacedLifeLoss(const rules::CardScriptLibrary &library,
         unknown = unknown ? unknown : card;
     };
     for (Server_Player *holder : players) {
-        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            if (permanent->getFaceDown() || permanent->getPhasedOut()) {
+        for (const Server_Card *permanent : serverrules::permanentsOf(holder)) {
+            if (permanent->getFaceDown()) {
                 continue;
             }
             const rules::CardFace *face = serverrules::faceOf(library, permanent);

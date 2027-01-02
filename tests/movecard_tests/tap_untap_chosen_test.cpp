@@ -1,5 +1,5 @@
 /** @file tap_untap_chosen_test.cpp
- *  @brief Tests for "untap up to N lands" (W11-UNTAP-PARAMS: Untap with UntapType$, Amount$ and UntapUpTo$ /
+ *  @brief Tests for "untap up to N lands" (Untap with UntapType$, Amount$ and UntapUpTo$ /
  *         UntapExactly$): the support check, the pick on any battlefield, picking none, and undo.
  *  @ingroup Tests
  */

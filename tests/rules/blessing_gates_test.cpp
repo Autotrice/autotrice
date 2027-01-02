@@ -1,4 +1,4 @@
-// Rules tests for Slice 2 City's Blessing gates (Blessing$ True, Activation$ Blessing, DB$ ... | Condition$ Blessing).
+// Rules tests for City's Blessing gates (Blessing$ True, Activation$ Blessing, DB$ ... | Condition$ Blessing).
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

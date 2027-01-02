@@ -408,7 +408,7 @@ TEST_F(T8KwCasualtyTest, UndoingThePaymentClearsTheSacrificeRecord)
     EXPECT_EQ(spell->getBargained(), -1) << "a sacrifice by hand is still possible";
 }
 
-// #4014: paid by hand after answering "sacrifice". The trigger can't tell, so it refuses instead of making no copy.
+// Paid by hand after answering "sacrifice". The trigger can't tell, so it refuses instead of making no copy.
 TEST_F(T8KwCasualtyTest, ASacrificeByHandIsNotTakenForDeclined)
 {
     startGame();

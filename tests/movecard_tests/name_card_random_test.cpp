@@ -1,5 +1,5 @@
 /** @file name_card_random_test.cpp
- *  @brief Q3c: NameCard at random, mana-value name filters, conjure the chosen name (27 cards): Q3c: NameCard at
+ *  @brief NameCard at random, mana-value name filters, conjure the chosen name (27 cards): NameCard at
  * random, mana-value name filters, conjure the chosen name (27 cards) Uses made-up scripts only.
  *  @ingroup Tests
  */

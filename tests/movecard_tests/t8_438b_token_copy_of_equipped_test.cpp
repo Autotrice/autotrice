@@ -1,5 +1,5 @@
 /** @file t8_438b_token_copy_of_equipped_test.cpp
- *  @brief t8-438b: a `TokenScript$ Chosen | ValidChoices$ Card.EquippedBy|EnchantedBy` token line (Mirrormind Crown,
+ *  @brief A `TokenScript$ Chosen | ValidChoices$ Card.EquippedBy|EnchantedBy` token line (Mirrormind Crown,
  *         Moonlit Meditation): the first creation each turn may instead make copies of the permanent the holder is
  *         attached to. Made-up scripts shaped like the real cards.
  *  @ingroup Tests
@@ -221,7 +221,7 @@ TEST(T8438bTokenCopyParse, ChosenCopyLinesParseOnlyForTheAttachedPermanentSelect
     EXPECT_TRUE(equipped.tokenAmount.copyOfAttached);
     EXPECT_TRUE(equipped.tokenAmount.oncePerTurn);
     EXPECT_EQ(parse("Card.EnchantedBy").kind, ReplacementSpec::TokenAmountLine);
-    // Esix's pick among creatures is t8-438c; any other gate stays manual.
+    // Esix's pick among creatures is tested elsewhere; any other gate stays manual.
     EXPECT_EQ(parse("Card.EquippedBy", "EQ1").kind, ReplacementSpec::Unsupported);
 }
 

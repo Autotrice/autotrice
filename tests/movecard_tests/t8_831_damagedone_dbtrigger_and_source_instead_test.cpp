@@ -1,5 +1,5 @@
 /** @file t8_831_damagedone_dbtrigger_and_source_instead_test.cpp
- *  @brief t8-831: Effect-held DamageDone prevention bodies that hit the damaging creature or its controller.
+ *  @brief Effect-held DamageDone prevention bodies that hit the damaging creature or its controller.
  *  @ingroup Tests
  */
 

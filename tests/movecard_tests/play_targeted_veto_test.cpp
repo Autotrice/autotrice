@@ -1,5 +1,5 @@
 /** @file play_targeted_veto_test.cpp
- *  @brief PLAY-TARGETED veto: a Play with ValidTgts$ and TgtZone$ Graveyard|Exile no longer carries
+ *  @brief Targeted play veto: a Play with ValidTgts$ and TgtZone$ Graveyard|Exile does not carry
  *         `param:Play.nothing-remembered`, and casts the arrowed card from own and opponent graveyards.
  *         Made-up cards only; other Play forms keep the veto.
  *  @ingroup Tests

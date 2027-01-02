@@ -1,5 +1,5 @@
 /** @file train_t8_796c_unless_late_repeat_each_test.cpp
- *  @brief t8-796c: a late unless inside RepeatEach pass bodies (join forces)
+ *  @brief A late unless inside RepeatEach pass bodies (join forces)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

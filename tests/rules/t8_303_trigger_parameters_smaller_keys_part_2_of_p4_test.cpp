@@ -1,4 +1,4 @@
-// t8-303 part 4: Mode$ Attacks TargetMin$/TargetMax$ 1 (the chain's ValidTgts targets) and an inert ValidSource$;
+// Mode$ Attacks TargetMin$/TargetMax$ 1 (the chain's ValidTgts targets) and an inert ValidSource$;
 // Mode$ ChangesZone ValidCards$ read as the ValidCard$ typo. Attached TargetRelativeToSource and AbilityTriggered
 // ValidSpellAbility need engine facts that do not exist yet and stay refused.
 

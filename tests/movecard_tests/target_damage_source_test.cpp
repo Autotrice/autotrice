@@ -1,6 +1,7 @@
 /** @file target_damage_source_test.cpp
- *  @brief Tests for TARGET-DAMAGE-SOURCE: DealDamage's DamageSource$ Targeted / ParentTarget names a card an earlier
- *         targeted link chose (a bite). Its power and keywords decide the damage, and the amount reads its power.
+ *  @brief Tests for a targeted damage source: DealDamage's DamageSource$ Targeted / ParentTarget names a card an
+ *         earlier targeted link chose (a bite). Its power and keywords decide the damage, and the amount reads its
+ *         power.
  *  @ingroup Tests
  */
 

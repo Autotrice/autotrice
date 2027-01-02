@@ -25,7 +25,7 @@ OptionalAttackCost OptionalAttackCost::parse(const ScriptAbility &ability)
             result.reasons.append(reason);
         }
     }
-    // OPT-ATTACK-COST: an `IsPresent$` / `Condition$` / `CheckSVar$` gate is kept only when the shared condition
+    // An `IsPresent$` / `Condition$` / `CheckSVar$` gate is kept only when the shared condition
     // parser can read it; an unread one keeps the stable per-key reason.
     result.condition = StaticCondition::parseParams(ability);
     if (result.condition.conditional && !result.condition.isSupported()) {

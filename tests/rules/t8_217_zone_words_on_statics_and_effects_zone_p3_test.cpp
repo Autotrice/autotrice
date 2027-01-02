@@ -1,4 +1,4 @@
-// t8-217 (part 3): zone words on statics. One shared reader (rules::staticZoneOk) reads a static's EffectZone list,
+// Zone words on statics. One shared reader (rules::staticZoneOk) reads a static's EffectZone list,
 // so every static accepts the zones it can actually run and refuses the rest with the same `zone:<word>` reason.
 
 #include <gtest/gtest.h>
@@ -133,7 +133,7 @@ TEST(T8_217ZoneWordsP3, CastWithFlashFromCommandZone)
 
 TEST(T8_217ZoneWordsP3, CantBeCastFromCommandZoneIsRead)
 {
-    // t8-615: a vanguard or scheme card's cast prohibition is read from the command zone (server_cast_restrictions).
+    // A vanguard or scheme card's cast prohibition is read from the command zone (server_cast_restrictions).
     const CastRestrictionStatic parsed =
         CastRestrictionStatic::parse(line("Mode$ CantBeCast | ValidCard$ Card | EffectZone$ Command"));
     EXPECT_FALSE(has(parsed.reasons, "zone:Command")) << joined(parsed.reasons);

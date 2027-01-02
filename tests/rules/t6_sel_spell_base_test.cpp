@@ -1,4 +1,4 @@
-// t6-sel-spell-base: the `Spell` base at every call site, and the parameter named for a refused target.
+// The `Spell` base at every call site, and the parameter named for a refused target.
 //
 // `Spell` used to need a stack-aware caller. A card spell on the stack is judged exactly by the facts
 // (`onStackZone` / `abilityOnStack`), and away from the stack Forge writes `Spell` for an instant or sorcery card
@@ -152,7 +152,7 @@ TEST(T6SelSpellBase, CardShapesReadSpell)
                     .isEmpty());
     // Surrak, Elusive Hunter: "this spell can't be countered".
     EXPECT_TRUE(faceReasons("R:Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen\n").isEmpty());
-    // Goblin Artisans: `ValidTarget$ Spell` is read, and so is the named ability source (#3757).
+    // Goblin Artisans: `ValidTarget$ Spell` is read, and so is the named ability source.
     const QStringList artisans =
         faceReasons("T:Mode$ BecomesTarget | ValidSource$ Activated.Creature+Other+namedGoblin Artisans | ValidTarget$ "
                     "Spell | Execute$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ You\n");

@@ -20,7 +20,7 @@ public:
     }
 };
 
-/// #3313: a player can't pass a step or the turn while a trigger waits, but a judge can. A test about what a step or a
+/// A player can't pass a step or the turn while a trigger waits, but a judge can. A test about what a step or a
 /// turn offers, not about passing, sends its passes as a judge's, so it may leave a trigger waiting and go on.
 inline void passAsJudge(const GameCommand &command, GameEventStorage &ges)
 {
@@ -29,7 +29,7 @@ inline void passAsJudge(const GameCommand &command, GameEventStorage &ges)
     }
 }
 
-/// #4680: a seat resolves the top of the stack. A test about what a resolution does, not about the order, calls this to
+/// A seat resolves the top of the stack. A test about what a resolution does, not about the order, calls this to
 /// resolve a buried card: @p ges is then forced by a judge. A test of the order refusal must not call it.
 template <typename Player> inline void asJudgeIfBuried(Player *player, int cardId, GameEventStorage &ges)
 {

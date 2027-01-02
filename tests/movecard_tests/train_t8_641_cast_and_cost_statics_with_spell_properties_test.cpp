@@ -1,5 +1,5 @@
 /** @file t8_641_cast_and_cost_statics_with_spell_properties_test.cpp
- *  @brief T8-641: `Mode$ AlternativeCost | ValidSA$ Spell` statics on a permanent (Fist of Suns, Rooftop Storm,
+ *  @brief `Mode$ AlternativeCost | ValidSA$ Spell` statics on a permanent (Fist of Suns, Rooftop Storm,
  *         Runeforge Champion) are read at payment for the controller's spells the line names.
  *  @ingroup Tests
  */
@@ -167,7 +167,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

@@ -1,6 +1,5 @@
 /** @file copy_foretell_rest_test.cpp
- *  @brief W22-12 + W23-12: Temporary clones, GainThisAbility, and remaining foretell shapes: W22-12 + W23-12: Temporary
- * clones, GainThisAbility, and remaining foretell shapes Uses made-up scripts only.
+ *  @brief Temporary clones, GainThisAbility, and remaining foretell shapes. Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -223,7 +222,7 @@ TEST_F(CopyForetellRestTest, UndoingAnEndOfTurnCloneClearsTheTimer)
     EXPECT_TRUE(shell->getCopyOf().isEmpty());
 }
 
-// #3682: the copy is tied to its source, which is still on the battlefield.
+// The copy is tied to its source, which is still on the battlefield.
 TEST_F(CopyForetellRestTest, CloneUntilHostLeavesPlayIsTiedToItsSource)
 {
     startGame();

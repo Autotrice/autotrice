@@ -71,7 +71,7 @@ const char *kScripts[][2] = {
     {"gatedthorn",
      "Name:Test Gated Thorn\nManaCost:1 G\nTypes:Creature Elemental\nPT:2/2\n"
      "S:Mode$ AssignCombatDamageAsUnblocked | ValidCard$ Card.Self | Optional$ True | Condition$ Bogus\n"},
-    // I5a: spells whose Effect names the targeted player's creatures through `RememberedPlayerCtrl`.
+    // Spells whose Effect names the targeted player's creatures through `RememberedPlayerCtrl`.
     {"hush", "Name:Test Hush\nManaCost:1 U\nTypes:Sorcery\n"
              "A:SP$ Effect | ValidTgts$ Player | StaticAbilities$ NoAttack | RememberObjects$ Targeted\n"
              "SVar:NoAttack:Mode$ CantAttack | ValidCard$ Creature.RememberedPlayerCtrl | Description$ x\n"},
@@ -338,7 +338,7 @@ TEST_F(CombatStaticFormsTest, MustAttackNamesTheCreatureThatStayedHome)
     EXPECT_TRUE(issues({attack(fury, 0, 1)}).isEmpty());
 }
 
-// I4: an optional "assign as though it weren't blocked" static asks the attacker's controller at damage.
+// An optional "assign as though it weren't blocked" static asks the attacker's controller at damage.
 TEST_F(CombatStaticFormsTest, OptionalAssignUnblockedSendsDamageToThePlayerWhenChosen)
 {
     startGame();
@@ -363,7 +363,7 @@ TEST_F(CombatStaticFormsTest, OptionalAssignUnblockedSendsDamageToThePlayerWhenC
     EXPECT_EQ(thorn->getDamage(), 0);
 }
 
-// G14: dealing damage again while its choice is open is answered Ok and leaves the choice (and the board) alone.
+// Dealing damage again while its choice is open is answered Ok and leaves the choice (and the board) alone.
 TEST_F(CombatStaticFormsTest, DealingAgainWhileTheDamageChoiceIsOpenIsOkAndKeepsTheChoice)
 {
     startGame();
@@ -441,7 +441,7 @@ TEST_F(CombatStaticFormsTest, OptionalAssignUnblockedWithAnUnsupportedConditionS
     EXPECT_EQ(spider->getDamage(), 2);
 }
 
-// I5a: `RememberedPlayerCtrl` (the targeted player's creatures) in a combat static an Effect makes.
+// `RememberedPlayerCtrl` (the targeted player's creatures) in a combat static an Effect makes.
 namespace
 {
 using StaticMap = QMap<QString, QString>;
@@ -492,7 +492,7 @@ TEST(CombatStaticEffectForms, RememberedDefenderFilterIsReadAndOtherUnreadFormsS
                     .isEmpty());
 }
 
-// Already supported before I5a (no change needed): a named attacker and the optional unblocked assignment.
+// Already supported (no change needed): a named attacker and the optional unblocked assignment.
 TEST(CombatStaticEffectForms, NamedAttackerAndOptionalUnblockedAlreadyWork)
 {
     EXPECT_TRUE(effectReasons("DB$ Effect | StaticAbilities$ S",

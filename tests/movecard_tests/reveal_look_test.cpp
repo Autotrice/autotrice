@@ -1,5 +1,5 @@
 /** @file reveal_look_test.cpp
- *  @brief Tests for RearrangeTopOfLibrary and RevealHand (REVEAL-LOOK): the support check, the order prompt, who
+ *  @brief Tests for RearrangeTopOfLibrary and RevealHand: the support check, the order prompt, who
  *         sees the cards, shuffling, remembered cards and undo. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -296,7 +296,7 @@ TEST_F(RevealLookTest, SupportCheck)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ RevealHand | ValidTgts$ Opponent | Look$ True")),
               QStringList{});
-    // automated by #1953: ImprintRevealed$ True keeps the revealed hand as Imprinted; another value stays manual.
+    // automated: ImprintRevealed$ True keeps the revealed hand as Imprinted; another value stays manual.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ RevealHand | ValidTgts$ Opponent | ImprintRevealed$ True")),
               QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ RevealHand | ValidTgts$ Opponent | ImprintRevealed$ Maybe"))

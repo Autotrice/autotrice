@@ -1,7 +1,7 @@
 #ifndef REWIND_VOTE_H
 #define REWIND_VOTE_H
 
-/// UNDO-S4: an undo or rewind-to-point whose range holds other players' entries asks those players first. One
+/// An undo or rewind-to-point whose range holds other players' entries asks those players first. One
 /// request is pending per game (undoentries::State::rewind). All asked players approve: the rewind runs as if the
 /// requester had been allowed to. One denies, the requester withdraws, a state-changing command arrives, the timeout
 /// passes: it is cancelled and nothing changes. A judge's undo is never asked about.

@@ -1,5 +1,5 @@
 /** @file t8_913d_web_slinging_returned_mv_test.cpp
- *  @brief t8-913d: Scarlet Spider enters with counters equal to the web-slinging returned creature's mana value. Uses
+ *  @brief Scarlet Spider enters with counters equal to the web-slinging returned creature's mana value. Uses
  *  made-up scripts only.
  *  @ingroup Tests
  */

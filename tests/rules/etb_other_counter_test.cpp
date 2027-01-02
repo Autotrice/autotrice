@@ -69,7 +69,7 @@ TEST(EtbOtherCounter, OptionalAndExtraPutCounterParamsStayManual)
     EXPECT_TRUE(badSupport.keywordLines.first().reasons.contains(QStringLiteral("keyword:ETBReplacement.variant")));
 }
 
-// #4901: the lines as the real cards have them.
+// The lines as the real cards have them.
 TEST(EtbOtherCounter, DescriptionTextAndCountedAmountsAreRead)
 {
     const auto parsed = [](const QString &number, const QString &amount = {}, const QString &extra = {}) {

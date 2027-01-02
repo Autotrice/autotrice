@@ -1,5 +1,5 @@
 /** @file t8_327_cast_and_cost_statics_remaining_forms_mayplay_p1_test.cpp
- *  @brief t8-327: MayPlay statics that name the Sideboard zone, `Card.ExiledByYou` and `Card.surveilledThisTurn`.
+ *  @brief MayPlay statics that name the Sideboard zone, `Card.ExiledByYou` and `Card.surveilledThisTurn`.
  * Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -264,7 +264,7 @@ TEST_F(MayplayP1Test, SideboardCastSourcesNotedByPosition)
 
 } // namespace
 
-// The undo comparison sees the two card-state fields this slice adds: a state that differs only in one of them is not
+// The undo comparison sees the two card-state fields involved: a state that differs only in one of them is not
 // the same state, so the difference is kept in the undo data.
 TEST_F(MayplayP1Test, UndoComparisonSeesExiledByAndSurveilledEpoch)
 {

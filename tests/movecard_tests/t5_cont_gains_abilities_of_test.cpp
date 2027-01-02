@@ -1,5 +1,5 @@
 /** @file t5_cont_gains_abilities_of_test.cpp
- *  @brief GRANTED-ABILITIES-REST: `GainsValidAbilities$` filters and `GainsAbilitiesOfDefined$ Self|ChosenCard` on
+ *  @brief `GainsValidAbilities$` filters and `GainsAbilitiesOfDefined$ Self|ChosenCard` on
  *         `GainsAbilitiesOf$` statics: only the named abilities are offered, read from the live board.
  *  @ingroup Tests
  */
@@ -189,7 +189,7 @@ TEST_F(GainsAbilitiesOfTest, GainsAbilitiesOfDefinedSelfReadsTheStaticsSource)
     Server_Card *host = put(players[0], "Defined Host");
     ASSERT_NE(walker, nullptr);
     ASSERT_NE(host, nullptr);
-    // #2057: the other planeswalker gains the host's loyalty abilities (not its mana-cost one); the host, which
+    // The other planeswalker gains the host's loyalty abilities (not its mana-cost one); the host, which
     // Planeswalker.Other leaves out, gains nothing from itself.
     const QList<GainedAbility> gained = gainedAbilitiesOf(game, server.library, walker);
     ASSERT_EQ(gained.size(), 3);
@@ -203,7 +203,7 @@ TEST_F(GainsAbilitiesOfTest, GainsAbilitiesOfDefinedSelfReadsTheStaticsSource)
 
 TEST_F(GainsAbilitiesOfTest, GainsAbilitiesOfDefinedSelfReadsASourceOffTheBattlefield)
 {
-    // #2057: Self is the static's source wherever it is hosted, not only in GainsAbilitiesOfZones$ (the battlefield).
+    // Self is the static's source wherever it is hosted, not only in GainsAbilitiesOfZones$ (the battlefield).
     // No Forge card has this today (Kasmina's static is EffectZone$ Battlefield); the walk allows it, so it is read.
     startGame();
     Server_Card *creature = put(players[0], "Chosen Source");
@@ -216,7 +216,7 @@ TEST_F(GainsAbilitiesOfTest, GainsAbilitiesOfDefinedSelfReadsASourceOffTheBattle
     EXPECT_EQ(gained[0].line.param("LifeAmount"), "2");
 }
 
-// #2057: a gained loyalty ability is activated like a printed one, and shares its one activation a turn (CR 606.3).
+// A gained loyalty ability is activated like a printed one, and shares its one activation a turn (CR 606.3).
 int loyaltyOf(const Server_Card *card)
 {
     return card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0);

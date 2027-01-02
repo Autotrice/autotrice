@@ -42,7 +42,7 @@ TEST(CostModifierParse, SelfReductionIsParsedAndConditionIsFlagged)
     EXPECT_TRUE(plain.isSupported());
     const CostModifier conditional = mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | "
                                          "EffectZone$ All | IsPresent$ Wizard.YouCtrl");
-    EXPECT_TRUE(conditional.isSupported()); // COST-COND: measured at cast time
+    EXPECT_TRUE(conditional.isSupported()); // Measured at cast time
     EXPECT_TRUE(conditional.condition.conditional);
     EXPECT_TRUE(conditional.condition.hasPresence);
     const CostModifier second = mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | IsPresent$ "
@@ -51,7 +51,7 @@ TEST(CostModifierParse, SelfReductionIsParsedAndConditionIsFlagged)
     EXPECT_TRUE(second.reasons.contains("cond:IsPresent2"));
 }
 
-// #4455: a parameter nobody reads may be a condition, so its line is not one the server applies.
+// A parameter nobody reads may be a condition, so its line is not one the server applies.
 TEST(CostModifierParse, AnUnreadParameterIsAReason)
 {
     const QString line = QStringLiteral("Mode$ %1 | ValidCard$ Card | Type$ Spell | Amount$ 1 | %2");
@@ -185,7 +185,7 @@ TEST(CostModifierParse, RaiseWithAmountAndWithCost)
     const CostModifier life =
         mod("Mode$ RaiseCost | ValidTarget$ Card.Self | Activator$ Opponent | Type$ Spell | Cost$ PayLife<3>");
     EXPECT_EQ(life.extraParts.size(), 1);
-    EXPECT_TRUE(life.isSupported()); // ValidTarget$ is matched at cast time (COST-COND)
+    EXPECT_TRUE(life.isSupported()); // ValidTarget$ is matched at cast time
 }
 
 TEST(CostModifierParse, AbilityModifiers)
@@ -318,7 +318,7 @@ TEST(CostModifierAffinity, ReducesGenericOnly)
     EXPECT_EQ(floor.mana.manaValue(), 1);
 }
 
-// KW-HARMONIZE: the reduction a creature tapped while casting pays, its power read from the board by the server.
+// The reduction a creature tapped while casting pays, its power read from the board by the server.
 TEST(CostModifierHarmonize, TappedCreaturePowerReducesGenericOnly)
 {
     const CostModifier m = CostModifier::fromHarmonizeTap(3);
@@ -352,7 +352,7 @@ CardFacts gyCard(const QStringList &types)
 }
 } // namespace
 
-// REDUCECOST-X: a cost reduction whose X counts the permanent cards (or historic cards) in your graveyard.
+// A cost reduction whose X counts the permanent cards (or historic cards) in your graveyard.
 TEST(CostModifierAmountX, PermanentCardsInYourGraveyardSkipInstantsAndSorceries)
 {
     const QMap<QString, QString> svars = {{"X", "Count$ValidGraveyard Permanent.YouOwn"}};
@@ -425,11 +425,11 @@ TEST(CostModifierParse, UnreadableSelectorsStayManual)
 {
     const CostModifier m =
         mod("Mode$ ReduceCost | ValidCard$ Card.NoSuchWordXyz | Type$ Spell | Activator$ You | Amount$ 2");
-    // (wasCastFromYourGraveyard is read since WASCAST-SELECTORS, so an unknown word stands in.)
+    // (wasCastFromYourGraveyard is read, so an unknown word stands in.)
     EXPECT_FALSE(m.isSupported());
 }
 
-// REDUCECOST-X: "costs {1} less for each counter among players and permanents".
+// "costs {1} less for each counter among players and permanents".
 TEST(CostModifierAmountX, CountersAmongPlayersAndPermanents)
 {
     const QMap<QString, QString> svars = {{"X", "SVar$Y/Plus.Z"},

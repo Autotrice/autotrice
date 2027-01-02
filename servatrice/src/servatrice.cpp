@@ -416,7 +416,7 @@ bool Servatrice::initServer()
                                 }),
                                 {}, this);
 
-    // GAP-LOG: a record of what the rules engine could not automate, one report per game with automation on.
+    // A record of what the rules engine could not automate, one report per game with automation on.
     // With a SQL database, each report is a `gap_report` item in the submissions table (read on the web page). A
     // game/gaps_dir that is set also keeps a local JSON file per game. With the queue off, files go to a `gaps`
     // folder beside servatrice.ini unless game/gaps_dir is set. An explicitly empty game/gaps_dir turns it all off.

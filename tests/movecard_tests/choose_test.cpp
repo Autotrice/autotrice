@@ -1,5 +1,5 @@
 /** @file choose_test.cpp
- *  @brief Tests for ChooseType / ChooseColor (PROMPT-S4): the support check, the pick prompt, the chosen value on the
+ *  @brief Tests for ChooseType / ChooseColor: the support check, the pick prompt, the chosen value on the
  *         card (ServerInfo_Card.chosen, annotation), a static reading `ChosenType`, and undo. Made-up cards.
  *  @ingroup Tests
  */
@@ -111,7 +111,7 @@ const char *kScripts[][2] = {
                    "A:AB$ ChooseType | Cost$ T | Type$ Creature | AtRandom$ True | SubAbility$ DBAsk\n"
                    "SVar:DBAsk:DB$ ChooseNumber | Min$ 1 | Max$ 3 | SubAbility$ DBDraw\n"
                    "SVar:DBDraw:DB$ Draw | NumCards$ Y\nSVar:Y:Count$ChosenNumber\n"},
-    // RANDOM-PICKS: a RepeatEach pass plans its links once per iteration (Lydari Druid's pass is a random basic land
+    // A RepeatEach pass plans its links once per iteration (Lydari Druid's pass is a random basic land
     // type): each pass must draw its own type, not reuse the first pass's.
     {"repeater", "Name:Test Repeater\nManaCost:2\nTypes:Artifact\n"
                  "A:AB$ RepeatEach | Cost$ T | RepeatPlayers$ Player | RepeatSubAbility$ DBPick\n"
@@ -128,7 +128,7 @@ const char *kScripts[][2] = {
                 "SVar:Pick:DB$ ChooseCard | Defined$ You | Choices$ Creature.YouCtrl | Mandatory$ True\n"},
     {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // CHOSEN-STATE: modelled on an imprint mox, a choose-a-permanent removal spell and a choose-a-colour anthem.
+    // Modelled on an imprint mox, a choose-a-permanent removal spell and a choose-a-colour anthem.
     {"goblin", "Name:Test Goblin\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"},
     {"mox", "Name:Test Mox\nManaCost:0\nTypes:Artifact\n"
             "A:AB$ ChangeZone | Cost$ T | Origin$ Hand | Destination$ Exile | ChangeType$ Creature | ChangeNum$ 1 | "
@@ -138,7 +138,7 @@ const char *kScripts[][2] = {
                "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | Mandatory$ True | SubAbility$ DBDestroy\n"
                "SVar:DBDestroy:DB$ Destroy | Defined$ ChosenCard\n"
                "A:AB$ ChooseCard | Cost$ T | Defined$ You | Choices$ Creature | ChoiceZone$ Library\n"},
-    // RANDOM-PICKS (#1925): the server draws the Charm modes and keeps the draw on the spell.
+    // The server draws the Charm modes and keeps the draw on the spell.
     {"randomcharm", "Name:Test Random Charm\nManaCost:1 B\nTypes:Sorcery\n"
                     "A:SP$ Charm | Choices$ ModeA,ModeB | Random$ True\n"
                     "SVar:ModeA:DB$ GainLife | LifeAmount$ 1 | SpellDescription$ Gain 1 life.\n"
@@ -157,7 +157,7 @@ const char *kScripts[][2] = {
     {"freechooser", "Name:Test Freechooser\nManaCost:2\nTypes:Artifact\n"
                     "A:AB$ ChooseNumber | Random$ True | SubAbility$ DBGain\n"
                     "SVar:DBGain:DB$ GainLife | LifeAmount$ Count$ChosenNumber\n"},
-    // M3-1: the server draws the pick (AtRandom$); nobody is asked.
+    // The server draws the pick (AtRandom$); nobody is asked.
     {"dicer", "Name:Test Dicer\nManaCost:2\nTypes:Artifact\n"
               "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | AtRandom$ True | SubAbility$ DBDestroy\n"
               "SVar:DBDestroy:DB$ Destroy | Defined$ ChosenCard\n"},
@@ -181,7 +181,7 @@ const char *kScripts[][2] = {
      "SVar:TrigChooseType:DB$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBDraw\n"
      "SVar:DBDraw:DB$ Draw | NumCards$ X\nSVar:X:Count$Valid Creature.ChosenType+YouCtrl\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
-    // G10: untargeted ChangeZone picks of `Permanent` from the hand and the graveyard.
+    // Untargeted ChangeZone picks of `Permanent` from the hand and the graveyard.
     {"handputter", "Name:Test Handputter\nManaCost:2\nTypes:Artifact\n"
                    "A:AB$ ChangeZone | Cost$ T | Origin$ Hand | Destination$ Battlefield | ChangeType$ Permanent | "
                    "ChangeNum$ 1 | Mandatory$ True\n"},
@@ -191,7 +191,7 @@ const char *kScripts[][2] = {
     {"bouncer", "Name:Test Bouncer\nManaCost:2\nTypes:Artifact\n"
                 "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | Mandatory$ True | SubAbility$ DBBounce\n"
                 "SVar:DBBounce:DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ ChosenCard\n"},
-    // J6a: every player (or every opponent) chooses among their own creatures; the rest are sacrificed.
+    // Every player (or every opponent) chooses among their own creatures; the rest are sacrificed.
     {"sweep", "Name:Test Sweep\nManaCost:2\nTypes:Artifact\n"
               "A:AB$ ChooseCard | Cost$ T | Defined$ Player | Choices$ Creature | ControlledByPlayer$ Chooser | "
               "Mandatory$ True | SubAbility$ DBSac\n"
@@ -200,13 +200,13 @@ const char *kScripts[][2] = {
               "A:AB$ ChooseCard | Cost$ T | Defined$ Opponent | Choices$ Creature | ControlledByPlayer$ Chooser | "
               "Mandatory$ True | SubAbility$ DBSac\n"
               "SVar:DBSac:DB$ SacrificeAll | ValidCards$ Creature.nonChosenCard+OppCtrl\n"},
-    // J6a: how many to choose is counted when it resolves (the opponents' creatures).
+    // How many to choose is counted when it resolves (the opponents' creatures).
     {"culler", "Name:Test Culler\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | Amount$ X | Mandatory$ True | "
                "SubAbility$ DBSac\n"
                "SVar:DBSac:DB$ SacrificeAll | ValidCards$ Creature.YouCtrl+nonChosenCard\n"
                "SVar:X:Count$Valid Creature.OppCtrl\n"},
-    // J6a: "target opponent chooses a creature they control" and "target player chooses a card in their hand".
+    // "target opponent chooses a creature they control" and "target player chooses a card in their hand".
     {"tgtpurge", "Name:Test Tgtpurge\nManaCost:2\nTypes:Artifact\n"
                  "A:AB$ ChooseCard | Cost$ T | ValidTgts$ Opponent | Choices$ Creature.TargetedPlayerCtrl | "
                  "Mandatory$ True | SubAbility$ DBSac\n"
@@ -218,11 +218,11 @@ const char *kScripts[][2] = {
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ ChooseColor | Cost$ T | Defined$ You\n"
                "S:Mode$ Continuous | Affected$ Creature.ChosenColor+YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
-    // Q8b: ChooseCard with no Choices$ takes the whole zone as its pool.
+    // ChooseCard with no Choices$ takes the whole zone as its pool.
     {"barepicker", "Name:Test Barepicker\nManaCost:2\nTypes:Artifact\n"
                    "A:AB$ ChooseCard | Cost$ T | ChoiceZone$ Graveyard | Mandatory$ True | SubAbility$ DBLife\n"
                    "SVar:DBLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
-    // Q8b: ChooseCard over the cards an earlier link remembered.
+    // ChooseCard over the cards an earlier link remembered.
     {"digpicker", "Name:Test Digpicker\nManaCost:2\nTypes:Artifact\n"
                   "A:AB$ Dig | Cost$ T | DigNum$ 2 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | "
                   "SubAbility$ DBPick\n"
@@ -543,7 +543,7 @@ TEST_F(ChooseTest, EveryRepeatPassDrawsItsOwnRandomType)
     EXPECT_EQ(counting.calls, 2) << "each RepeatEach pass draws, instead of reusing the first pass's draw";
 }
 
-/// #1925: the random Charm's draw stays on the spell, so undo-and-redo picks the same mode again (CountingRng
+/// The random Charm's draw stays on the spell, so undo-and-redo picks the same mode again (CountingRng
 /// returns a different value on every call, so a fresh draw would pick the other mode). The mode is announced.
 TEST_F(ChooseTest, ARandomCharmKeepsItsModeAcrossUndo)
 {
@@ -575,7 +575,7 @@ TEST_F(ChooseTest, ARandomCharmKeepsItsModeAcrossUndo)
     EXPECT_EQ(counting.calls, 1) << "the redo read the kept draw instead of drawing again";
 }
 
-/// #1925: with MinCharmNum$ below CharmNum$ the random count is drawn between the two (Forge's CharmEffect rule),
+/// With MinCharmNum$ below CharmNum$ the random count is drawn between the two (Forge's CharmEffect rule),
 /// not always the most.
 TEST_F(ChooseTest, ARandomCharmTakesACountBetweenMinCharmNumAndCharmNum)
 {
@@ -591,7 +591,7 @@ TEST_F(ChooseTest, ARandomCharmTakesACountBetweenMinCharmNumAndCharmNum)
     EXPECT_EQ(players[0]->getLifeTotal(), life + 2) << "one mode ran; always taking the maximum would gain 3";
 }
 
-/// #1925: a random Charm never picks a mode with no legal target; with no creature anywhere only the life mode is
+/// A random Charm never picks a mode with no legal target; with no creature anywhere only the life mode is
 /// on offer (a wrong pick of the destroy mode would change no life and could refuse the resolve).
 TEST_F(ChooseTest, ARandomCharmNeverPicksAModeWithNoLegalTarget)
 {
@@ -606,7 +606,7 @@ TEST_F(ChooseTest, ARandomCharmNeverPicksAModeWithNoLegalTarget)
     EXPECT_EQ(players[0]->getLifeTotal(), life + 1);
 }
 
-/// #1925: an unbounded random number would draw from kMaxFree, an engine limit rather than a card rule; the server
+/// An unbounded random number would draw from kMaxFree, an engine limit rather than a card rule; the server
 /// refuses it with a gap instead of picking an arbitrary number.
 TEST_F(ChooseTest, AnUnboundedRandomNumberIsRefused)
 {
@@ -619,7 +619,7 @@ TEST_F(ChooseTest, AnUnboundedRandomNumberIsRefused)
         << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
 }
 
-/// Autotrice/autotrice-web#410: the creature types on the chooser's own cards come first, most common first (Elf: Test
+/// The creature types on the chooser's own cards come first, most common first (Elf: Test
 /// Elf and Test Pol), then the types one card has, then any other type, each group in the library's order.
 TEST_F(ChooseTest, TheChoosersOwnCreatureTypesAreOfferedFirst)
 {
@@ -697,7 +697,7 @@ TEST_F(ChooseTest, ChosenTypeSelectorReadsTheSourcesChoice)
     EXPECT_EQ(selector.matches(facts), rules::Match::Yes);
     facts.sourceChosenType = QStringLiteral("Bear");
     EXPECT_EQ(selector.matches(facts), rules::Match::No);
-    EXPECT_TRUE(rules::ValidSelector::parse(QStringLiteral("Creature.ChosenColor")).isSupported()); // CHOSEN-STATE
+    EXPECT_TRUE(rules::ValidSelector::parse(QStringLiteral("Creature.ChosenColor")).isSupported());
 }
 
 TEST_F(ChooseTest, AStaticReadsTheChosenType)
@@ -806,7 +806,7 @@ TEST_F(ChooseTest, EntersChoiceStaysManualWhenItCannotBeRead)
     ASSERT_NE(fancy, nullptr);
     EXPECT_EQ(pendingId(), 0u);
     EXPECT_FALSE(reasonOf(*lastMove, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
-    // T8-157: a choice of a player is read now (see t8_157_rest_of_persist_chosen_player_on_permanent_test): asked.
+    // A choice of a player is read now (see t8_157_rest_of_persist_chosen_player_on_permanent_test): asked.
     Server_Card *other = enter(players[0], QStringLiteral("Test Player"));
     ASSERT_NE(other, nullptr);
     ASSERT_NE(pendingId(), 0u);
@@ -834,13 +834,13 @@ TEST_F(ChooseTest, EntersChoiceSpecReadsOnlyTheSupportedShape)
     EXPECT_TRUE(EtbChooseSpec::parseLine("ETBReplacement:Other:A", face).isReadable());
     EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Other:B", face).isReadable());
     EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Other:A:Optional", face).isReadable());
-    EXPECT_TRUE(EtbChooseSpec::parseLine("ETBReplacement:Other:C", face).isReadable()); // T8-157: a player choice
+    EXPECT_TRUE(EtbChooseSpec::parseLine("ETBReplacement:Other:C", face).isReadable()); // A player choice
     face.svars.insert("D", "DB$ ChoosePlayer | Defined$ You | Choices$ Player.withMostLife");
     EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Other:D", face).isReadable());
     EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Copy:A", face).present);
 }
 
-// #4337: "As this enters, choose <one of these names>" keeps only the name.
+// "As this enters, choose <one of these names>" keeps only the name.
 TEST_F(ChooseTest, EntersNamedModeSpecReadsOnlyTheSupportedShape)
 {
     using rules::EtbChooseSpec;
@@ -874,7 +874,7 @@ TEST_F(ChooseTest, EntersNamedModeSpecReadsOnlyTheSupportedShape)
     EXPECT_TRUE(noMode.unsupported.contains(QStringLiteral("etbchoose:mode-param")));
 }
 
-// #4359: every Choose*/GenericChoice ETBReplacement:Other line is present, readable or refused (never skipped);
+// Every Choose*/GenericChoice ETBReplacement:Other line is present, readable or refused (never skipped);
 // non-choice enter replacements stay outside this spec.
 TEST_F(ChooseTest, UnreadEnterChoicesStayPresentWithAReason)
 {
@@ -998,7 +998,7 @@ TEST_F(ChooseTest, CreatureTypesComeFromTheCardScripts)
         rules::ChooseSpec::parse(rules::ScriptAbility::parse("DB$ ChooseType | Type$ Card"), &none).options.isEmpty());
 }
 
-// --- CHOSEN-STATE -----------------------------------------------------------------------------------------------
+// --- Chosen state -----------------------------------------------------------------------------------------------
 
 class ChosenStateTest : public ChooseTest
 {
@@ -1136,7 +1136,7 @@ TEST_F(ChosenStateTest, RulesReadTheNewForms)
         checkAbilityLink(
             ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Hand | ChoiceController$ Opponent"))
             .isEmpty());
-    // J6a: every player (or opponent) may choose in turn; other player words stay manual
+    // Every player (or opponent) may choose in turn; other player words stay manual
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Defined$ Player | Choices$ Creature")).isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Defined$ Opponent | Choices$ Creature | "
@@ -1254,7 +1254,7 @@ TEST_F(ChosenStateTest, AtRandomChoiceIsDrawnByTheServerWithoutAPromptAndUndone)
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 3);
 }
 
-// CARD-STATE-LIFECYCLE: undo puts the whole rules state back, not only the copy.
+// Undo puts the whole rules state back, not only the copy.
 TEST_F(ChosenStateTest, UndoRestoresTheFullRulesStateAfterDestroy)
 {
     checkUndoRestoresRules(QStringLiteral("Test Picker"));
@@ -1454,7 +1454,7 @@ TEST_F(ChosenStateTest, ChooseCardFromHandOffersOnlyTheChoosersHand)
     EXPECT_TRUE(handpicker->getChosenCards().isEmpty());
 }
 
-// #2989: `Reveal$ True` shows the card picked from the hand to everyone, and only that card.
+// `Reveal$ True` shows the card picked from the hand to everyone, and only that card.
 TEST_F(ChosenStateTest, HandChoiceRevealsOnlyThePick)
 {
     startGame();
@@ -1504,7 +1504,7 @@ TEST_F(ChosenStateTest, PermanentChoiceInHandExcludesNonPermanents)
     EXPECT_EQ(picker->getChosenCards().first(), elf);
 }
 
-// G10 (player report #1215): `ChangeType$ Permanent` outside the battlefield must not offer an instant.
+// `ChangeType$ Permanent` outside the battlefield must not offer an instant.
 TEST_F(ChosenStateTest, ChangeZonePermanentFromHandSkipsInstants)
 {
     startGame();

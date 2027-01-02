@@ -1,4 +1,4 @@
-// t8-908: ChangeZone `DefinedPlayer$ TargetedController | Chooser$ TargetedController | Optional$ True` to Exile: the
+// ChangeZone `DefinedPlayer$ TargetedController | Chooser$ TargetedController | Optional$ True` to Exile: the
 // controller of the targeted card is asked and may exile it. Made-up cards in Forge's syntax; no card names are
 // branched on.
 

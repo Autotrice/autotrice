@@ -261,7 +261,7 @@ TEST_F(NamesTest, AfterEveryNameIsChosenTheAbilityDoesNothingAndAsksNothing)
     EXPECT_EQ(namer->getChosenNames().size(), 6);
 }
 
-// Issue #2806: with every name chosen, a later step must not fall back to the last name and offer it again.
+// With every name chosen, a later step must not fall back to the last name and offer it again.
 TEST_F(NamesTest, AfterEveryNameIsChosenNoMoreCopiesAreOffered)
 {
     startGame();
@@ -286,7 +286,7 @@ TEST_F(NamesTest, AfterEveryNameIsChosenNoMoreCopiesAreOffered)
     EXPECT_EQ(namer->getChosenNames().size(), 3);
 }
 
-// Issue #2806: with every name chosen there is no card to conjure, and nothing to make by hand either.
+// With every name chosen there is no card to conjure, and nothing to make by hand either.
 TEST_F(NamesTest, AfterEveryNameIsChosenNoCardIsConjured)
 {
     startGame();

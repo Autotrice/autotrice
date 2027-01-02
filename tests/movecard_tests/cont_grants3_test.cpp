@@ -1,5 +1,5 @@
 /** @file cont_grants3_test.cpp
- *  @brief CONT-GRANTS-3: `Continuous | AffectedDefined$ Enchanted | GainControl$ You` auras move the enchanted
+ *  @brief `Continuous | AffectedDefined$ Enchanted | GainControl$ You` auras move the enchanted
  *         permanent while attached and give it back when they leave. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -60,27 +60,27 @@ const char *kScripts[][2] = {
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"
              "A:SP$ DealDamage | Cost$ R | ValidTgts$ Any | NumDmg$ 3 | SpellDescription$ Test Bolt deals 3 damage to "
              "any target.\n"},
-    // R6a: a granted ability whose Defined$ OriginalHost names the grantor, not the receiver.
+    // A granted ability whose Defined$ OriginalHost names the grantor, not the receiver.
     {"relic", "Name:Test Relic\nManaCost:2\nTypes:Artifact\n"
               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Mark\n"
               "SVar:Mark:AB$ PutCounter | Cost$ T | Defined$ OriginalHost | CounterType$ P1P1 | CounterNum$ 1 | "
               "SpellDescription$ Put a +1/+1 counter on ORIGINALHOST.\n"},
-    // R6a: a granted ability whose cost sacrifices the grantor.
+    // A granted ability whose cost sacrifices the grantor.
     {"sacrelic", "Name:Test Sac Relic\nManaCost:1\nTypes:Artifact\n"
                  "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Pay\n"
                  "SVar:Pay:AB$ Draw | Cost$ Sac<1/OriginalHost/Test Sac Relic> | NumCards$ 1 | "
                  "SpellDescription$ Sacrifice ORIGINALHOST: Draw a card.\n"},
-    // R6a: a MayPlay static granted to another permanent.
+    // A MayPlay static granted to another permanent.
     {"mentor", "Name:Test Yard Mentor\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ GravePermit\n"
                "SVar:GravePermit:Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | "
                "Description$ You may play lands from your graveyard.\n"},
-    // R6a: a Station line whose MayPlay grant holds only at its charge threshold.
+    // A Station line whose MayPlay grant holds only at its charge threshold.
     {"station", "Name:Test Station\nManaCost:2\nTypes:Artifact\nK:Station\n"
                 "S:Mode$ Continuous | AffectedDefined$ Self | Station$ 1 | AddStaticAbility$ StationPermit\n"
                 "SVar:StationPermit:Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ "
                 "True | Description$ You may play lands from your graveyard.\n"},
-    // R6a: a replacement line granted to another permanent.
+    // A replacement line granted to another permanent.
     {"totem", "Name:Test Ward Totem\nManaCost:2\nTypes:Artifact\n"
               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddReplacementEffect$ WardLine\n"
               "SVar:WardLine:Event$ DamageDone | ValidTarget$ You | Prevent$ True | "
@@ -260,7 +260,7 @@ TEST_F(ContGrants3Test, SupportCheck)
                     face, rules::ScriptAbility::parse(
                               "Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Permanent | GainControl$ You"))
                     .isEmpty());
-    // t8-358: the monarch form is run by the server (see train_t8_358_..._p3_test).
+    // The monarch form is run by the server (see train_t8_358_..._p3_test).
     EXPECT_TRUE(rules::checkStaticLine(
                     face, rules::ScriptAbility::parse(
                               "Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ Player.isMonarch"))
@@ -305,7 +305,7 @@ TEST_F(ContGrants3Test, OffboardEffectZoneSupportCheck)
     EXPECT_FALSE(reasons("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | SharedKeywordsZone$ "
                          "Library | SharedRestrictions$ Creature")
                      .isEmpty());
-    // A protection the keyword walk carries is taken off like the printed one (automated by #2097).
+    // A protection the keyword walk carries is taken off like the printed one.
     EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | CantHaveKeyword$ Protection from black").isEmpty());
     EXPECT_TRUE(
         reasons("Mode$ Continuous | Affected$ Creature | CantHaveKeyword$ Protection:Player.Opponent:Protection from "
@@ -429,7 +429,7 @@ TEST_F(ContGrants3Test, NothingMovesWithAutomationOff)
     EXPECT_EQ(onTable(players[1]), 1);
 }
 
-// R6a: OriginalHost on a granted ability is the grantor, for Defined$ and for a cost part alike.
+// OriginalHost on a granted ability is the grantor, for Defined$ and for a cost part alike.
 namespace
 {
 std::string grantKey(const Server_Card *grantor, const char *svar)

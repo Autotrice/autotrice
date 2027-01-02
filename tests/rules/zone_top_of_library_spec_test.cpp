@@ -1,4 +1,4 @@
-// ZO1: library cards named by Defined$ TopOfLibrary (23 cards): ZO1: library cards named by Defined$ TopOfLibrary (23
+// Library cards named by Defined$ TopOfLibrary (23
 // cards) Scripts are made-up cards.
 
 #include "test_helpers.h"

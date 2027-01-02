@@ -117,7 +117,7 @@ TEST(CostParse, CounterAndXParts)
 {
     const Cost c = Cost::parse("SubCounter<1/LOYALTY>");
     EXPECT_EQ(c.parts[0].selector, "LOYALTY");
-    // PW-LOYALTY: a loyalty part is paid by CostPayer, so it is no reason; other counters still are.
+    // A loyalty part is paid by CostPayer, so it is no reason; other counters still are.
     EXPECT_TRUE(c.unsupportedReasons().isEmpty());
     EXPECT_EQ(c.loyaltyDelta().value_or(99), -1);
     EXPECT_EQ(Cost::parse("AddCounter<0/LOYALTY>").loyaltyDelta().value_or(99), 0);
@@ -132,7 +132,7 @@ TEST(CostParse, CounterAndXParts)
 TEST(CostParse, UnsupportedMarkers)
 {
     EXPECT_EQ(Cost::parse("Q").unsupportedReasons(), QStringList{"cost:Q"});
-    // Snow, Phyrexian and twobrid shards are payable (W10-MANA-PAYCOST-BUNDLE): no longer unsupported.
+    // Snow, Phyrexian and twobrid shards are payable: no longer unsupported.
     EXPECT_TRUE(Cost::parse("2 S").unsupportedReasons().isEmpty());
     EXPECT_TRUE(Cost::parse("1 BP").unsupportedReasons().isEmpty());
     EXPECT_TRUE(Cost::parse("2W 2W").unsupportedReasons().isEmpty());

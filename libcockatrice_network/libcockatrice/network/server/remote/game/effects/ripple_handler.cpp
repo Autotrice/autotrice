@@ -32,8 +32,8 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/ripple_spec.h>
 #include <libcockatrice/rules/gap_report.h>
-#include <libcockatrice/rules/link_specs/ripple_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -88,7 +88,7 @@ public:
             effecthandlers::makeNotice(Event_GameLogNotice::DIG_UNTIL, spellName, {}, std::nullopt,
                                        effecthandlers::kNoticeCardIdUnset, ZoneNames::DECK);
         if (!deck || !stack || libraryIds(deck).mid(0, result.revealed.size()) != result.revealed) {
-            rules::reportGap(QStringLiteral("manual:library-changed"), spellName); // GAP-LOG-2
+            rules::reportGap(QStringLiteral("manual:library-changed"), spellName);
             notice.set_value(0);
             notice.set_card_id(-1);
             notice.set_reason(
@@ -120,7 +120,7 @@ public:
             }
             cast.append(card->getId());
             castNames.append(result.castNames.value(i));
-            // CS3: the free cast pays nothing, so the paid event fires now with zero mana spent.
+            // The free cast pays nothing, so the paid event fires now with zero mana spent.
             card->setManaSpent(QList<int>(6, 0));
             card->setConvoked(0);
             if (Server_Game *game = player->getGame()) {
@@ -205,9 +205,9 @@ public:
         if (!deck || !player->getZones().value(ZoneNames::STACK)) {
             return QStringLiteral("the library is unavailable");
         }
-        bool ok = false;
-        const int amount = rules::RippleLinkSpec(link).amount().trimmed().toInt(&ok);
-        if (!ctx.triggeredSpell || !ok || amount < 1) {
+        const std::shared_ptr<const rules::RippleSpec> rippleSpec = rules::RippleSpec::cached(link);
+        const int amount = rippleSpec->amount;
+        if (!ctx.triggeredSpell || !rippleSpec->validAmount) {
             return QStringLiteral("this ripple is not resolved by the server yet");
         }
         if (amount > kMaxRevealed) {

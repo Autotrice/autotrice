@@ -1,5 +1,5 @@
 /** @file remember_tokens_test.cpp
- *  @brief W16-REMEMBER-TOKENS: later links that read RememberTokens$ tokens.
+ *  @brief Later links that read RememberTokens$ tokens.
  *  @ingroup Tests
  */
 
@@ -282,7 +282,7 @@ TEST_F(RememberTokensTest, TheEnteringAuraMayMoveOntoTheNewToken)
     put(players[0], "Test Chosen", ZoneNames::TABLE);
     Server_Card *ward = enter(players[0], "Test Ward");
     ASSERT_NE(ward, nullptr);
-    // #1781: an Aura put onto the battlefield without being cast first chooses what it enchants (CR 303.4f); Test
+    // An Aura put onto the battlefield without being cast first chooses what it enchants (CR 303.4f); Test
     // Chosen is the only creature. Its enters trigger is offered once the Aura has entered.
     const PendingResolve *host = game->getPendingResolve();
     ASSERT_NE(host, nullptr);

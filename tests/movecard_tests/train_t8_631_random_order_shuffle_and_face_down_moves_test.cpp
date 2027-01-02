@@ -1,5 +1,5 @@
 /** @file train_t8_631_random_order_shuffle_and_face_down_moves_test.cpp
- *  @brief T8-631: a random pick (AtRandom$ True) from a targeted opponent's graveyard, put onto the battlefield under
+ *  @brief A random pick (AtRandom$ True) from a targeted opponent's graveyard, put onto the battlefield under
  *         the caster's control (Tariel, Reckoner of Souls). Made-up scripts.
  *  @ingroup Tests
  */

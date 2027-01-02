@@ -1,4 +1,4 @@
-// param:ChangeZone.Attacking (non-KW-NINJUTSU): the support check for `Attacking$ True` on a ChangeZone move onto
+// param:ChangeZone.Attacking: the support check for `Attacking$ True` on a ChangeZone move onto
 // the battlefield from the hand, a graveyard, a Remembered$ move or an ExiledWith$ move (rule 508.4). Scripts are
 // made-up cards.
 

@@ -1,5 +1,5 @@
 /** @file changezone_attach_control_test.cpp
- *  @brief Q2d: ChangeZone AttachedTo, GainControl from hidden zones, counters on exiled cards.
+ *  @brief ChangeZone AttachedTo, GainControl from hidden zones, counters on exiled cards.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -605,7 +605,7 @@ TEST_F(ChangezoneAttachControlTest, ReanimateAuraLeavingMakesTheCreaturesControl
     EXPECT_NE(findIn(players[1], ZoneNames::GRAVE, QStringLiteral("Test Bear")), nullptr);
 }
 
-// #4660: the state-based check of a reanimating Aura finds its remembered creature by serial: a stale address hint on
+// The state-based check of a reanimating Aura finds its remembered creature by serial: a stale address hint on
 // the delayed trigger's record does not bin an Aura that still enchants it.
 TEST_F(ChangezoneAttachControlTest, TheStateBasedActionKeepsAReanimateAuraWhenItsRecordsAddressHintIsStale)
 {

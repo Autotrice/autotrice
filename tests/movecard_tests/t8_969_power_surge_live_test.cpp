@@ -1,5 +1,5 @@
 /** @file t8_969_power_surge_live_test.cpp
- *  @brief T8-969: Power Surge counts the untapped lands its victim controlled as their turn began (before untap).
+ *  @brief Power Surge counts the untapped lands its victim controlled as their turn began (before untap).
  *  @ingroup Tests
  */
 

@@ -135,7 +135,7 @@ public:
                     }
                 }
                 // The attackers stay blocked through the exchange: keep the "becomes blocked" an early effect
-                // already offered for them (#2069), which taking their blockers out would forget.
+                // already offered for them, which taking their blockers out would forget.
                 QList<AttackerKey> notedBlocked;
                 for (const AttackerKey &attacker : blockedByA + blockedByB) {
                     if (state.effectOfferedBlocked(attacker) && !notedBlocked.contains(attacker)) {
@@ -170,6 +170,11 @@ public:
         combat::sendChanged(game, ges);
         ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, -1, -1);
         undoStep.combatBefore = snapshot;
+        // BLOCK-PARTNERS: a block an effect makes counts for "blocked this turn" like a declared one. Before the
+        // blocks are confirmed, confirming them records it.
+        if (state.getBlockersConfirmed()) {
+            undoStep.blocksAdded = game->noteEffectBlocks();
+        }
         undoSteps.append(undoStep);
         // The triggers of the change are offered after the undo unit: they are not part of what undo puts back.
         if (!blockChanges.isEmpty()) {
@@ -227,6 +232,9 @@ public:
             return;
         }
         game->getCombat() = *step.combatBefore;
+        if (step.blocksAdded) {
+            game->forgetEffectBlocks(*step.blocksAdded);
+        }
         combat::sendChanged(game, ges);
     }
 
@@ -432,9 +440,12 @@ private:
 
     static Server_Card *cardOf(const EffectPlanContext &ctx, int playerId, int cardId)
     {
-        Server_Player *player = findLivePlayer(ctx.game, playerId);
-        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-        return table ? table->getCard(cardId) : nullptr;
+        for (Server_Card *card : serverrules::permanentsOf(findLivePlayer(ctx.game, playerId))) {
+            if (card->getId() == cardId) {
+                return card;
+            }
+        }
+        return nullptr;
     }
 };
 

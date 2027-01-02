@@ -1,4 +1,4 @@
-// KW-RECONFIGURE: `K:Reconfigure:<cost>` is expanded into a gated Attach, a gated Unattach and a "not a creature while
+// `K:Reconfigure:<cost>` is expanded into a gated Attach, a gated Unattach and a "not a creature while
 // attached" static, all of which the support check accepts. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

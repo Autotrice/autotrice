@@ -1,5 +1,5 @@
 /** @file static_trigger_noop_test.cpp
- *  @brief W22-5 slice 1: a `Static$ True` "forget the card that left exile" trigger is a no-op. A card carrying it
+ *  @brief A `Static$ True` "forget the card that left exile" trigger is a no-op. A card carrying it
  *         plays as it does without it: no offer, the exile record still ends the return, and undo is one unit.
  *  @ingroup Tests
  */

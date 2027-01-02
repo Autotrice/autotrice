@@ -44,7 +44,7 @@ TEST(TriggerLifeGate, ARefusedFormKeepsATriggerParamReason)
         EXPECT_FALSE(spec.supported()) << line;
         EXPECT_TRUE(spec.unsupported.contains("trigger-param:Phase.LifeTotal")) << line;
     }
-    // An SVar operand is compared like a literal (automated by #1954).
+    // An SVar operand is compared like a literal.
     EXPECT_TRUE(specOf(kPhase + " | LifeTotal$ You | LifeAmount$ GEX").supported());
 }
 
@@ -61,7 +61,7 @@ TEST(TriggerLifeGate, ACheckSVarOnTheSameLineIsStillJudged)
 
 TEST(TriggerLifeGate, OtherModesKeepTheirReason)
 {
-    // Every mode reads the life gate now (automated by #1954); a gate on another player's life stays manual.
+    // Every mode reads the life gate now; a gate on another player's life stays manual.
     EXPECT_TRUE(
         specOf(QStringLiteral("Mode$ Always | LifeTotal$ You | LifeAmount$ GE40 | Execute$ TrigDo")).supported());
     EXPECT_FALSE(

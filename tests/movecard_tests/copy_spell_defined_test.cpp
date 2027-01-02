@@ -1,6 +1,6 @@
 /** @file copy_spell_defined_test.cpp
- *  @brief Q5b: CopySpellAbility of a Defined spell, CopyPermanent RememberTokens readers, named token copies (33
- * cards): Q5b: CopySpellAbility of a Defined spell, CopyPermanent RememberTokens readers, named token copies (33 cards)
+ *  @brief CopySpellAbility of a Defined spell, CopyPermanent RememberTokens readers, named token copies (33
+ * cards): CopySpellAbility of a Defined spell, CopyPermanent RememberTokens readers, named token copies (33 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -52,7 +52,7 @@ using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // Q5b: tokens a later link reads. Counters on the new tokens are read; a Tap on them stays manual.
+    // Tokens a later link reads. Counters on the new tokens are read; a Tap on them stays manual.
     {"geometry",
      "Name:Test Geometry\nManaCost:1 U\nTypes:Instant\n"
      "A:SP$ CopyPermanent | ValidTgts$ Creature | AddTypes$ Fractal | RememberTokens$ True | SubAbility$ DBPut\n"
@@ -62,11 +62,11 @@ const char *kScripts[][2] = {
                "A:SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBTap\n"
                "SVar:DBTap:DB$ Tap | Defined$ Remembered | SubAbility$ DBCleanup\n"
                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    // T5B-COPY-SOURCE: the copy names what the earlier link targeted, having no target of its own.
+    // The copy names what the earlier link targeted, having no target of its own.
     {"mirror", "Name:Test Mirror\nManaCost:U U\nTypes:Instant\n"
                "A:SP$ TargetOnly | TargetType$ Spell | TgtZone$ Stack | ValidTgts$ Instant | SubAbility$ DBCopy\n"
                "SVar:DBCopy:DB$ CopySpellAbility | Defined$ Targeted | MayChooseTarget$ True\n"},
-    // t8-1003: mana tagged `TriggersWhenSpent$` whose line copies the spell it was spent on.
+    // Mana tagged `TriggersWhenSpent$` whose line copies the spell it was spent on.
     {"goggles", "Name:Test Goggles\nManaCost:2\nTypes:Artifact\n"
                 "A:AB$ Mana | Cost$ T | Produced$ R | TriggersWhenSpent$ TrigCopy\n"
                 "SVar:TrigCopy:Mode$ SpellCast | ValidCard$ Instant.Red,Sorcery.Red | ValidActivatingPlayer$ You | "
