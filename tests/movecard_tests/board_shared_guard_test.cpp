@@ -22,9 +22,8 @@
 
 TEST(BoardSharedGuard, ByValueBuildBoardCallsOnlyShrink)
 {
-    // Callers that mutate their copy (or need a fresh board mid-command) keep the by-value form; lower this
-    // number when one moves to buildBoardShared(), never raise it.
-    constexpr int maxByValueCalls = 32;
+    // All server callers use buildBoardShared() or rules::BoardOverlay; by-value buildBoard() has been removed.
+    constexpr int maxByValueCalls = 0;
     const QString root = QStringLiteral(COCKATRICE_SOURCE_DIR) +
                          QStringLiteral("/libcockatrice_network/libcockatrice/network/server/remote/game");
     const QRegularExpression call(QStringLiteral("(?<![\\w])buildBoard\\("));
@@ -42,17 +41,15 @@ TEST(BoardSharedGuard, ByValueBuildBoardCallsOnlyShrink)
             ++lineNumber;
             const int comment = line.indexOf(QStringLiteral("//"));
             const QString code = (comment >= 0 ? line.left(comment) : line).trimmed();
-            // The declaration and definition of buildBoard() itself are not callers.
-            if (!code.contains(call) || code.startsWith(QStringLiteral("rules::BoardView buildBoard("))) {
+            if (!code.contains(call)) {
                 continue;
             }
             ++found;
             sites.append(QStringLiteral("%1:%2").arg(path.mid(root.size() + 1)).arg(lineNumber));
         }
     }
-    EXPECT_LE(found, maxByValueCalls) << "by-value buildBoard() calls rose; use buildBoardShared():\n"
+    EXPECT_EQ(found, maxByValueCalls) << "by-value buildBoard() calls rose; use buildBoardShared() or BoardOverlay:\n"
                                       << sites.join(QLatin1Char('\n')).toStdString();
-    EXPECT_GE(found, 1) << "the guard no longer finds any buildBoard() call; update it";
 }
 
 // #4654: hot-loop static specs are cached in ParsedSpecs; direct ::parse() calls in server/remote/game are allowed

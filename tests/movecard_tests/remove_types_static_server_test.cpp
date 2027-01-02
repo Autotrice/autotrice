@@ -263,10 +263,10 @@ protected:
     int count(const char *selector, bool typesMutable = false)
     {
         const QList<Server_Player *> all = {players[0], players[1]};
-        const rules::BoardView board = serverrules::buildBoard(all, server.library, players[0], nullptr, typesMutable);
+        const auto board = serverrules::buildBoardShared(all, server.library, players[0], nullptr, typesMutable);
         const rules::ValidSelector valid = rules::ValidSelector::parse(selector);
         int n = 0;
-        for (const rules::CardFacts &facts : board.battlefield) {
+        for (const rules::CardFacts &facts : board->battlefield) {
             const rules::Match m = valid.matches(facts);
             if (m == rules::Match::Unknown) {
                 return -1;

@@ -3,6 +3,7 @@
 #include "count_expr.h"
 
 #include "animate_spec.h"
+#include "board_overlay.h"
 #include "cost.h"
 #include "defined_spec.h"
 #include "rules_primitives.h"
@@ -694,11 +695,20 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
     const bool controllersKnown =
         board.triggeredPlayerId && board.battlefieldControllers.size() == board.battlefield.size();
     const bool chosenKnown = board.chosenPlayerId && board.battlefieldControllers.size() == board.battlefield.size();
-    const auto scan = [&](const QList<CardFacts> &cards, bool offField = false) {
+    const auto scan = [&](const QList<CardFacts> &cards, bool offField = false, bool isGraveyard = false,
+                          bool isBattlefield = false) {
         for (qsizetype i = 0; i < cards.size(); ++i) {
             const CardFacts &card = cards[i];
             CardFacts seen = card;
             seen.offBattlefield = seen.offBattlefield || offField;
+            if (isBattlefield && board.defenderPlayerId) {
+                seen.defenderKnown = i < board.battlefieldControllers.size();
+                seen.defenderCtrl = seen.defenderKnown && board.battlefieldControllers[i] == *board.defenderPlayerId;
+            }
+            if (isGraveyard && board.chosenPlayerMarksGraveyards && board.chosenPlayerId && !seen.chosenPlayerKnown) {
+                seen.chosenPlayerKnown = seen.ownerId >= 0;
+                seen.controlledByChosenPlayer = seen.ownerId == *board.chosenPlayerId;
+            }
             if (!offField && chosenKnown && !seen.chosenPlayerKnown) {
                 seen.chosenPlayerKnown = true;
                 seen.controlledByChosenPlayer = board.battlefieldControllers[i] == *board.chosenPlayerId;
@@ -905,8 +915,10 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
         if (node.command && !board.commandKnown) {
             return std::nullopt; // the server didn't list the command zones, so a count would be a guess
         }
-        if ((node.battlefield && !scan(board.battlefield)) || (node.graveyard && !scan(board.yourGraveyard, true)) ||
-            (node.graveyard && !scan(board.oppGraveyards, true)) || (node.command && !scan(board.commandZone, true))) {
+        if ((node.battlefield && !scan(board.battlefield, false, false, true)) ||
+            (node.graveyard && !scan(board.yourGraveyard, true, true)) ||
+            (node.graveyard && !scan(board.oppGraveyards, true, true)) ||
+            (node.command && !scan(board.commandZone, true))) {
             return std::nullopt;
         }
     }
@@ -7448,6 +7460,18 @@ std::optional<int> CountExpr::evaluate(const BoardView &board) const
         return evaluateNode(*root, withSpell);
     }
     return evaluateNode(*root, board);
+}
+
+std::optional<int> CountExpr::evaluate(const BoardOverlay &board) const
+{
+    if (!root) {
+        return std::nullopt;
+    }
+    if (!board.hasOverrides() && board.base()) {
+        return evaluate(*board.base());
+    }
+    const BoardView effective = board.materialize();
+    return evaluate(effective);
 }
 
 std::optional<LifeComparison> LifeComparison::parse(const QString &prop)

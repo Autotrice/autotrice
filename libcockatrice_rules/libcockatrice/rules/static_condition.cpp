@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "static_condition.h"
 
+#include "board_overlay.h"
 #include "gap_report.h"
 #include "script_support.h"
 
@@ -1076,14 +1077,42 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
                 selector.bindX(*x);
             }
         }
-        const auto scan = [&](const QList<CardFacts> &cards) {
-            for (const CardFacts &card : cards) {
-                const Match m = selector.matches(card);
-                if (m == Match::Unknown) {
-                    known = false;
-                } else if (m == Match::Yes) {
-                    ++total;
+        const auto scanOne = [&](const CardFacts &card, qsizetype battlefieldIndex = -1, bool isGraveyard = false) {
+            CardFacts seen = card;
+            if (battlefieldIndex >= 0) {
+                const bool hasCtrl = battlefieldIndex < board.battlefieldControllers.size();
+                if (board.defenderPlayerId) {
+                    seen.defenderKnown = hasCtrl;
+                    seen.defenderCtrl =
+                        hasCtrl && board.battlefieldControllers[battlefieldIndex] == *board.defenderPlayerId;
                 }
+                if (board.triggeredAttackerControllerId && hasCtrl) {
+                    // "Attacks you" at a declaration is the player, not their planeswalkers or battles (CR 508.5).
+                    seen.attackingYouIsDirect = true;
+                    seen.triggeredAttackerKnown = true;
+                    seen.controlledByTriggeredAttacker =
+                        board.battlefieldControllers[battlefieldIndex] == *board.triggeredAttackerControllerId;
+                }
+                if (board.chosenPlayerId && hasCtrl && !seen.chosenPlayerKnown) {
+                    seen.chosenPlayerKnown = true;
+                    seen.controlledByChosenPlayer =
+                        board.battlefieldControllers[battlefieldIndex] == *board.chosenPlayerId;
+                }
+            } else if (isGraveyard && board.chosenPlayerMarksGraveyards && board.chosenPlayerId &&
+                       !seen.chosenPlayerKnown) {
+                seen.chosenPlayerKnown = seen.ownerId >= 0;
+                seen.controlledByChosenPlayer = seen.ownerId == *board.chosenPlayerId;
+            }
+            const Match m = selector.matches(seen);
+            if (m == Match::Unknown) {
+                known = false;
+            } else if (m == Match::Yes) {
+                ++total;
+            }
+        };
+        const auto scan = [&](const QList<CardFacts> &cards, bool isBattlefield = false, bool isGraveyard = false) {
+            for (qsizetype i = 0; i < cards.size(); ++i) {
+                scanOne(cards[i], isBattlefield ? i : -1, isGraveyard);
             }
         };
         const bool yours = presentPlayer != QLatin1String("Opponent");
@@ -1147,10 +1176,10 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
                     }
                 } else if (zone == QLatin1String("Graveyard")) {
                     if (yours) {
-                        scan(board.yourGraveyard);
+                        scan(board.yourGraveyard, false, true);
                     }
                     if (theirs) {
-                        scan(board.oppGraveyards);
+                        scan(board.oppGraveyards, false, true);
                     }
                 } else if (zone == QLatin1String("Exile")) {
                     if (!board.exileKnown) {
@@ -1164,11 +1193,11 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
                         }
                     }
                 } else if (presentPlayer.isEmpty()) {
-                    scan(board.battlefield);
+                    scan(board.battlefield, true);
                 } else {
-                    for (const CardFacts &card : board.battlefield) {
-                        if (card.youControl == yours) {
-                            scan({card});
+                    for (qsizetype i = 0; i < board.battlefield.size(); ++i) {
+                        if (board.battlefield[i].youControl == yours) {
+                            scanOne(board.battlefield[i], i);
                         }
                     }
                 }
@@ -1185,6 +1214,15 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
         counts.secondPresence = secondPresence->evaluate(secondPresence->measure(board, svars));
     }
     return counts;
+}
+
+StaticConditionCounts StaticCondition::measure(const BoardOverlay &board, const QMap<QString, QString> &svars) const
+{
+    if (!board.hasOverrides() && board.base()) {
+        return measure(*board.base(), svars);
+    }
+    const BoardView effective = board.materialize();
+    return measure(effective, svars);
 }
 
 Match StaticCondition::evaluate(const StaticConditionCounts &counts) const

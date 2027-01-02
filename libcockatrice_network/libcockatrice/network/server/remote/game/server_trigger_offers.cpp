@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rules/board_overlay.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost_words.h>
 #include <libcockatrice/rules/count_expr.h>
@@ -1835,34 +1836,35 @@ void bindSpellX(OfferContext &ctx,
         return;
     }
     const QList<Server_Player *> countPlayers = serverrules::livePlayers(ctx.game);
-    rules::BoardView board = serverrules::buildBoard(countPlayers, *ctx.library, controller, source,
-                                                     serverrules::anyTypeChangingStatic(countPlayers, *ctx.library));
+    rules::BoardOverlay board(
+        serverrules::buildBoardShared(countPlayers, *ctx.library, controller, source,
+                                      serverrules::anyTypeChangingStatic(countPlayers, *ctx.library)));
     if (lki) {
         // CR 608.2h: the source left the battlefield (or is gone): its last values there stand in.
-        board.sourceCounters = lki->lkiCounters;
-        board.sourcePower = lki->lkiPower;
-        board.sourceToughness = lki->lkiToughness;
+        board.setSourceCounters(lki->lkiCounters);
+        board.setSourcePower(lki->lkiPower);
+        board.setSourceToughness(lki->lkiToughness);
     } else {
         const rules::CardFacts own = serverrules::factsOf(*ctx.library, source, true, true);
         if (own.countersKnown) {
-            board.sourceCounters = own.counters;
+            board.setSourceCounters(own.counters);
         }
         if (own.powerKnown) {
-            board.sourcePower = own.power;
-            board.sourceToughness = own.toughness;
+            board.setSourcePower(own.power);
+            board.setSourceToughness(own.toughness);
         }
     }
     // `Count$CardManaCost` in a SpellCast/ValidSA filter names the triggering spell's mana value (Ancient
     // Cellarspawn, Tokka & Rahzar), while CardPower/CardCounters above stay the watcher's.
     if (spell.card.cmcKnown) {
-        board.sourceCard = spell.card;
+        board.setSourceCard(spell.card);
     }
     // The number the watcher kept as it entered; none chosen leaves the value unknown.
     if (source) {
-        board.chosenNumber = source->getChosenNumber();
+        board.setChosenNumber(source->getChosenNumber());
     }
     if (xVar == QLatin1String("ChosenNumber") && !face.svars.contains(xVar)) {
-        spell.card.xValue = board.chosenNumber;
+        spell.card.xValue = board.chosenNumber();
         return;
     }
     spell.card.xValue = rules::CountExpr::parseAmount(xVar, face.svars).evaluate(board);

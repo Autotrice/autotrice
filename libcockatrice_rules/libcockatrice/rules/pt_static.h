@@ -57,6 +57,8 @@ struct PtAmount
         const std::optional<int> value = expr->evaluate(board);
         return value ? std::optional<int>(negate ? -*value : *value) : std::nullopt;
     }
+    /// Same as above over a read-only @ref BoardOverlay.
+    [[nodiscard]] std::optional<int> evaluate(const BoardOverlay &board) const;
 };
 
 /**

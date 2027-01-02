@@ -35,6 +35,7 @@
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rules/board_overlay.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/link_specs/effect_support_damage_link_spec.h>
@@ -837,11 +838,10 @@ int replacedDamageAmount(Server_Game *game,
         int lineAmount = spec.damageAmount().amount;
         if (spec.damageAmount().filter.condition.conditional || !spec.damageAmount().amountVar.isEmpty()) {
             const QList<Server_Player *> live = serverrules::livePlayers(game);
-            rules::BoardView board = serverrules::buildBoard(live, library, holderPlayer, holder,
-                                                             serverrules::anyTypeChangingStatic(live, library));
-            board.yourTurn = game->turn().getActivePlayer() == holderPlayer->getPlayerId();
-            board.chosenNumber =
-                chosenNumber; // an Effect's `SetChosenNumber$`, read by `Plus.Y` with Y:Count$ChosenNumber
+            rules::BoardOverlay board(serverrules::buildBoardSharedForGame(
+                game, live, library, holderPlayer, holder, serverrules::anyTypeChangingStatic(live, library)));
+            board.setChosenNumber(
+                chosenNumber); // an Effect's `SetChosenNumber$`, read by `Plus.Y` with Y:Count$ChosenNumber
             const rules::StaticCondition &gate = spec.damageAmount().filter.condition;
             if (gate.conditional && gate.evaluate(gate.measure(board, lineFace.svars)) != rules::Match::Yes) {
                 return;

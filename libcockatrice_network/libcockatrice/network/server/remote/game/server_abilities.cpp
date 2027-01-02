@@ -23,6 +23,7 @@
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
+#include <libcockatrice/rules/board_overlay.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/link_specs/abilities_link_spec.h>
@@ -778,11 +779,11 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         const rules::StaticCondition gate = rules::StaticCondition::parseParams(ability);
         if (gate.conditional && gate.isSupported()) {
             const QList<Server_Player *> players = serverrules::livePlayers(player->getGame());
-            rules::BoardView board = serverrules::buildBoard(players, library, player, source,
-                                                             serverrules::anyTypeChangingStatic(players, library));
+            rules::BoardOverlay board(serverrules::buildBoardShared(
+                players, library, player, source, serverrules::anyTypeChangingStatic(players, library)));
             const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
             if (own.countersKnown) {
-                board.sourceCounters = own.counters;
+                board.setSourceCounters(own.counters);
             }
             {
                 // "Opponents attacked this combat" (Nemesis Phoenix): the distinct other players the activator's live
@@ -795,7 +796,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                         defenders.insert(attack.defenderPlayerId);
                     }
                 }
-                board.triggerOpponentsAttackedCount = int(defenders.size());
+                board.setTriggerOpponentsAttackedCount(int(defenders.size()));
             }
             if (gate.evaluate(gate.measure(board, face.svars)) == rules::Match::No) {
                 return refused(
@@ -829,10 +830,10 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     if (!restriction.limitText.isEmpty()) {
         // A count limit is worked out against the board as it is now.
         const QList<Server_Player *> players = serverrules::livePlayers(player->getGame());
-        rules::BoardView board = serverrules::buildBoard(players, library, player, source,
-                                                         serverrules::anyTypeChangingStatic(players, library));
+        const std::shared_ptr<const rules::BoardView> board = serverrules::buildBoardShared(
+            players, library, player, source, serverrules::anyTypeChangingStatic(players, library));
         const std::optional<int> computed =
-            rules::CountExpr::parseAmount(restriction.limitText, face.svars).evaluate(board);
+            rules::CountExpr::parseAmount(restriction.limitText, face.svars).evaluate(*board);
         if (!computed) {
             return refused(result,
                            QStringLiteral("%1 can only be activated by hand: its activation limit can't be counted "
