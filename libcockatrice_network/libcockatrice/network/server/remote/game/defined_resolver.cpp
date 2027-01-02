@@ -418,7 +418,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 // match the selector. The host need not stay: a link after a destroy reads what was attached when
                 // the chain was planned.
                 EffectPlanContext hostCtx = ctx;
-                hostCtx.isLeaving = {};
+                hostCtx.clearLeaving();
                 QList<EffectTarget> hosts;
                 if (const QString reason =
                         resolveCardsIn(spec.parts.first(), hostCtx, zoneName, anywhere, hosts, includePhasedOut);

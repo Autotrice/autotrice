@@ -3258,7 +3258,17 @@ int Server_Player::getLifeTotal() const
     return 0;
 }
 
-void Server_Player::changeLife(int delta, GameEventStorage &ges, bool recordGainHistory, bool undo, int *applied)
+void Server_Player::changeLife(int delta, GameEventStorage &ges, bool recordGainHistory, int *applied)
+{
+    changeLifeImpl(delta, ges, recordGainHistory, false, applied);
+}
+
+void Server_Player::changeLife(UndoBypass, int delta, GameEventStorage &ges)
+{
+    changeLifeImpl(delta, ges, false, true, nullptr);
+}
+
+void Server_Player::changeLifeImpl(int delta, GameEventStorage &ges, bool recordGainHistory, bool undo, int *applied)
 {
     if (applied) {
         *applied = 0;
