@@ -317,7 +317,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
                     const int counterId = card->counterIdForType(type);
                     const int before = card->getCounter(counterId);
                     effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card,
-                                                type, amount);
+                                                type, amount, {});
                     const int after = card->getCounter(card->counterIdForType(type));
                     if (after != before) {
                         ResolveUndoStep step;
@@ -791,7 +791,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         const QString type = QStringLiteral("+1/+1");
         const int amount = chosen.size() * devour.perCreature;
         if (amount > 0 && table) {
-            effecthandlers::addCounters(ges, controller, table, card, type, amount, &record.steps);
+            effecthandlers::addCounters(ges, controller, table, card, type, amount, {}, &record.steps);
         }
         if (!record.steps.isEmpty()) {
             game->pushResolveRecord(record);
@@ -846,7 +846,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         const QString type = QStringLiteral("+1/+1");
         const int amount = devoured * devour.perCreature;
         if (amount > 0 && table) {
-            effecthandlers::addCounters(ges, controller, table, card, type, amount, &record.steps);
+            effecthandlers::addCounters(ges, controller, table, card, type, amount, {}, &record.steps);
         }
         if (!record.steps.isEmpty()) {
             game->pushResolveRecord(record);
@@ -1922,11 +1922,9 @@ void enterTapped(Server_Player *controller, Server_Card *card, GameEventStorage 
         return;
     }
     mutators::setCardTapped(controller, ges, card, true, false);
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::ENTERED_TAPPED);
-    notice.set_card_id(card->getId());
-    notice.set_card_name(effecthandlers::nameOf(card).toStdString());
-    notice.set_zone_name(ZoneNames::TABLE);
+    Event_GameLogNotice notice =
+        effecthandlers::makeNotice(Event_GameLogNotice::ENTERED_TAPPED, effecthandlers::nameOf(card), {}, std::nullopt,
+                                   card->getId(), ZoneNames::TABLE);
     ges.enqueueGameEvent(notice, controller->getPlayerId());
 }
 
@@ -2713,11 +2711,9 @@ Response::ResponseCode answerEnterAttachHost(Server_Game *game,
         attach.set_card_id(card->getId());
         attach.set_target_player_id(hostPlayer->getPlayerId());
         ges.enqueueGameEvent(attach, controller->getPlayerId());
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
-        notice.set_card_id(card->getId());
-        notice.set_card_name(effecthandlers::nameOf(card).toStdString());
-        notice.set_reason(hostPlayer->getPlayerName().toStdString());
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::AURA_ATTACHED, effecthandlers::nameOf(card),
+                                       hostPlayer->getPlayerName(), std::nullopt, card->getId());
         ges.enqueueGameEvent(notice, controller->getPlayerId());
     }
     game->openDeferredEnterPrompt(ges);

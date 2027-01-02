@@ -1558,9 +1558,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 // only builds the chain, so it gives nothing. Noted when the plan commits, so a pause or
                 // refusal later in planning gives no gift.
                 if (game && !prompts.castProbe) {
-                    expansion.deferredNotes.append([g = game, giverId = caster->getPlayerId()](GameEventStorage &) {
-                        g->notePlayerEvent(rules::TriggerSpec::Event::GiveGift, giverId);
-                    });
+                    expansion.deferredNotes.append({[g = game, giverId = caster->getPlayerId()](GameEventStorage &) {
+                                                        g->notePlayerEvent(rules::TriggerSpec::Event::GiveGift,
+                                                                           giverId);
+                                                    },
+                                                    /*keepOnFizzle=*/false});
                 }
             }
         }
@@ -3359,12 +3361,9 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
     const auto skipped = [&](const EndStepDuty &duty, const Server_Card *permanent, const QString &why) {
         gaplog::noteResolveGap(game, QStringLiteral("partial:step-skipped"), duty.source, {}, QStringLiteral("AtEOT"),
                                why, QStringLiteral("duty"));
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-        notice.set_card_name(nameOf(permanent).toStdString());
-        notice.set_value(0);
-        notice.set_reason(
-            QStringLiteral("%1 was not dealt with: %2; do it by hand").arg(nameOf(permanent), why).toStdString());
+        Event_GameLogNotice notice = effecthandlers::makeNotice(
+            Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, nameOf(permanent),
+            QStringLiteral("%1 was not dealt with: %2; do it by hand").arg(nameOf(permanent), why), 0);
         game->enqueueRefusal(notice, permanent->getZone() ? permanent->getZone()->getPlayer()->getPlayerId() : -1,
                              permanent, ges);
     };

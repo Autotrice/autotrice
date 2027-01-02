@@ -5,7 +5,8 @@
 Numbers in use or reserved, read from every `.proto` under `libcockatrice_protocol`. After adding or changing a number run
 `python3 scripts/gen_proto_registry.py` and commit the result; `proto_registry_test` and CI fail while this file is out
 of date. `proto_numbers_test` fails on a repeated `extend` number within one extendee, or a repeated value inside one
-enum. A retired number stays taken with a `reserved` statement. Numbers claimed by unmerged branches are not listed
+enum. A retired number stays taken with a `reserved` statement in the matching enum (`ResponseType`,
+`SessionCommandType`, etc.), not in the extended message itself. Numbers claimed by unmerged branches are not listed
 here: check open PRs before picking one.
 
 ## Extensions
@@ -502,6 +503,34 @@ here: check open PRs before picking one.
 - 1000 `GET_SERVER_STATS`
 - 1001 `VIEWLOG_HISTORY`
 
+### `EffectStaticInfo.DutyWhat`
+
+- 1 `DUTY_DESTROY`
+- 2 `DUTY_EXILE`
+- 3 `DUTY_SACRIFICE`
+- 4 `DUTY_REMOVE_COUNTERS`
+- 5 `DUTY_RETURN_TO_HAND`
+
+### `EffectStaticInfo.DutyWhen`
+
+- 1 `WHEN_NEXT_END_STEP`
+- 2 `WHEN_END_OF_COMBAT`
+- 3 `WHEN_YOUR_END_STEP`
+- 4 `WHEN_YOUR_UPKEEP`
+- 5 `WHEN_CLEANUP`
+
+### `EffectStaticInfo.Kind`
+
+- 1 `STATIC`
+- 2 `EXILE_LINK`
+- 3 `REPLACEMENT`
+- 4 `TRIGGER`
+- 5 `DELAYED_TRIGGER`
+- 6 `EMBLEM`
+- 7 `COMBAT_FOG`
+- 8 `GOAD`
+- 9 `END_STEP_DUTY`
+
 ### `Event_ConnectionClosed.CloseReason`
 
 - 1 `OTHER`
@@ -752,6 +781,13 @@ here: check open PRs before picking one.
 - 11 `SESSION_EVENT`
 - 12 `GAME_EVENT_CONTAINER`
 - 13 `ROOM_EVENT`
+
+### `LethalAlert.Reason`
+
+- 1 `LIFE`
+- 2 `POISON`
+- 3 `COMMANDER_DAMAGE`
+- 4 `EMPTY_LIBRARY`
 
 ### `ModeratorCommand.ModeratorCommandType`
 
@@ -1230,6 +1266,7 @@ here: check open PRs before picking one.
 - 1104 `REPLAY_GET_CODE`
 - 1105 `REPLAY_SUBMIT_CODE`
 - 1200 `REPORT`
+- 1201 to 1203 reserved
 - 1204 `REPORT_MY_LIST`
 - 1205 `REPORT_ADD_COMMENT`
 - 1206 `REPORT_DETAILS`
@@ -2251,6 +2288,13 @@ here: check open PRs before picking one.
 - 3 `clientid`
 - 4 `remove_messages`
 
+### `CommanderReturnOffer`
+
+- 1 `card_id`
+- 2 `zone_name`
+- 3 `position`
+- 4 `card_name`
+
 ### `Context_DeckSelect`
 
 - 1 `deck_hash`
@@ -2288,6 +2332,20 @@ here: check open PRs before picking one.
 
 - 1 `card`
 
+### `EffectStaticInfo`
+
+- 1 `kind`
+- 2 `source_player_id`
+- 3 `source_card_id`
+- 4 `source_card_name`
+- 5 `subject_player_id`
+- 6 `subject_card_id`
+- 7 `subject_card_name`
+- 8 `card_text`
+- 9 `duty_what`
+- 10 `duty_when`
+- 11 `duty_source`
+
 ### `Event_AddToList`
 
 - 1 `list_name`
@@ -2314,6 +2372,8 @@ here: check open PRs before picking one.
 - 5 `goaded_by`
 - 6 `must_attack`
 - 7 `mana`
+- 8 `goaded_by_player_ids`
+- 9 `eot_summary`
 
 ### `Event_ChangeZoneProperties`
 
@@ -2444,6 +2504,7 @@ here: check open PRs before picking one.
 - 9 `remaining`
 - 10 `limit`
 - 11 `resolved_by_player_id`
+- 12 `move_notice`
 
 ### `Event_GameSay`
 
@@ -2469,9 +2530,17 @@ here: check open PRs before picking one.
 - 34 `skip_turn_players`
 - 35 `extra_phases`
 - 36 `turn_number`
+- 37 `effect_static_details`
 - 40 `commander_party`
 - 41 `resolve_history`
 - 42 `hand_size_hold`
+- 43 `is_full_state`
+- 44 `lethal_alerts`
+- 45 `game_end_effects`
+- 46 `partial_reminder`
+- 47 `resolve_refusals`
+- 48 `commander_returns`
+- 49 `saga_sacrifices`
 
 ### `Event_Join`
 
@@ -2534,6 +2603,7 @@ here: check open PRs before picking one.
 
 - 1 `player_names`
 - 2 `randomized`
+- 3 `player_ids`
 
 ### `Event_PlayerPropertiesChanged`
 
@@ -2692,6 +2762,12 @@ here: check open PRs before picking one.
 - 2 `card_id`
 - 3 `attribute`
 - 4 `attr_value`
+- 5 `exiled_by_player_id`
+- 6 `exiled_by_card_id`
+- 7 `exiled_until_leaves`
+- 8 `offer_count`
+- 9 `owner_player_id`
+- 10 `annotation_text`
 
 ### `Event_SetCardCounter`
 
@@ -2736,6 +2812,12 @@ here: check open PRs before picking one.
 - 2 `receiver_name`
 - 3 `message`
 
+### `GameEndEffectInfo`
+
+- 1 `player_id`
+- 2 `card_name`
+- 3 `wins`
+
 ### `GameEvent`
 
 - 1 `player_id`
@@ -2773,6 +2855,11 @@ here: check open PRs before picking one.
 - 202 `game_event_container`
 - 203 `room_event`
 
+### `LethalAlert`
+
+- 1 `player_id`
+- 2 `reason`
+
 ### `ListOfCardsToMove`
 
 - 1 `card`
@@ -2782,6 +2869,19 @@ here: check open PRs before picking one.
 - 1 `card_name`
 - 2 `start_zone`
 - 3 `target_zone`
+
+### `OpenResolveRefusal`
+
+- 1 `card_id`
+- 2 `card_name`
+- 3 `reason`
+- 4 `player_id`
+
+### `PartialResolveReminder`
+
+- 1 `card_name`
+- 2 `player_id`
+- 3 `warning`
 
 ### `PrereleasePoolCard`
 
@@ -3453,6 +3553,12 @@ here: check open PRs before picking one.
 
 - 1 `room_id`
 
+### `SagaSacrificeOffer`
+
+- 1 `card_id`
+- 2 `card_name`
+- 3 `chapters`
+
 ### `ServerInfo_Account`
 
 - 1 `name`
@@ -3530,6 +3636,10 @@ here: check open PRs before picking one.
 - 54 `exiled_by_card_id`
 - 55 `exiled_until_leaves`
 - 56 `mana`
+- 57 `goaded_by_player_ids`
+- 58 `owner_player_id`
+- 59 `eot_summary`
+- 60 `annotation_text`
 
 ### `ServerInfo_CardCounter`
 
@@ -3682,6 +3792,31 @@ here: check open PRs before picking one.
 - 2 `name`
 - 10 `file`
 - 11 `folder`
+
+### `ServerInfo_EotSummary`
+
+- 1 `power_delta`
+- 2 `toughness_delta`
+- 3 `sets_power`
+- 4 `sets_toughness`
+- 5 `set_power`
+- 6 `set_toughness`
+- 7 `every_creature_type`
+- 8 `loses_card_types`
+- 9 `loses_subtypes`
+- 10 `removed_types`
+- 11 `added_types`
+- 12 `color_changes`
+- 13 `keywords`
+- 14 `regeneration_shield`
+- 15 `prevent_damage`
+- 16 `prevent_combat_damage`
+- 17 `prevent_all_threshold`
+
+### `ServerInfo_EotSummary.ColorChange`
+
+- 1 `colors`
+- 2 `overwrite`
 
 ### `ServerInfo_Game`
 

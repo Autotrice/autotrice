@@ -31,7 +31,6 @@
 
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -133,26 +132,14 @@ public:
             }
             const int counterId = subject.card->counterIdForType(type);
             const int before = subject.card->getCounter(counterId);
-            Command_SetCardCounter cmd;
-            cmd.set_zone(ZoneNames::TABLE);
-            cmd.set_card_id(subject.card->getId());
-            cmd.set_counter_type(type.toStdString());
-            cmd.set_counter_value(before + subject.count);
-            ResponseContainer rc(0);
             {
+                // The plan already ran the counter replacements on subject.count and judged the blocker lines.
                 const PlacerScope scope(subject.controller->getGame(), placerId);
-                subject.controller->cmdSetCardCounter(cmd, rc, ges);
-            }
-            const int delta = subject.card->getCounter(counterId) - before;
-            if (delta != 0) {
-                ResolveUndoStep undoStep;
-                undoStep.kind = ResolveUndoStep::CardCounter;
-                undoStep.playerId = subject.controller->getPlayerId();
-                undoStep.cardId = subject.card->getId();
-                undoStep.counterId = counterId;
-                undoStep.counterType = Server_Card::normalizeCounterType(type);
-                undoStep.delta = delta;
-                undoSteps.append(undoStep);
+                effecthandlers::addCounters(
+                    ges, subject.controller, table, subject.card, type, subject.count,
+                    {placerId >= 0 ? findLivePlayer(subject.controller->getGame(), placerId) : cause.placer,
+                     cause.ability},
+                    &undoSteps, false, false, true);
             }
             if (adapt) {
                 // Mode$ Adapt triggers see the permanent that adapted (the check above says it had no +1/+1
@@ -905,6 +892,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         if (link.api == QLatin1String("RemoveCounterAll")) {
             return planRemoveAll(link, ctx, out);
         }

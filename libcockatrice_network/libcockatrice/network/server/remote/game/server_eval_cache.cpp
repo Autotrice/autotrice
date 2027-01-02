@@ -18,6 +18,7 @@
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules
@@ -374,12 +375,10 @@ void ensureStaticIndex(BoardEvalCache &cache)
         }
     }
 
-    const std::pair<const char *, QString> offBoard[] = {{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
-                                                         {ZoneNames::EXILE, QStringLiteral("Exile")},
-                                                         {ZoneNames::COMMAND, QStringLiteral("Command")},
-                                                         {ZoneNames::STACK, QStringLiteral("Stack")}};
+    const char *const offBoard[] = {ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::COMMAND, ZoneNames::STACK};
     for (Server_Player *player : players) {
-        for (const auto &[zoneName, zoneWord] : offBoard) {
+        for (const char *zoneName : offBoard) {
+            const QString zoneWord = rules::forgeWordOf(QString::fromLatin1(zoneName));
             const Server_CardZone *zone = player->getZones().value(zoneName, nullptr);
             if (!zone) {
                 continue;

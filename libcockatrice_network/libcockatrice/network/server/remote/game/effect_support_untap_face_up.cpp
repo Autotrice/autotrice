@@ -278,8 +278,7 @@ QList<std::pair<QString, int>> applyTurnFaceUpCounters(GameEventStorage &ges,
 {
     QList<std::pair<QString, int>> put;
     for (const auto &[type, amount] : counters) {
-        const int landed =
-            effecthandlers::addCounters(ges, controller, table, card, type, amount, nullptr, controller, false);
+        const int landed = effecthandlers::addCounters(ges, controller, table, card, type, amount, {}, nullptr, false);
         if (landed > 0) {
             put.append({type, landed}); // what landed, for the undo
         }

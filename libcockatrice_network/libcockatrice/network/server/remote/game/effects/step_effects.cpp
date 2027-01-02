@@ -2,6 +2,7 @@
 
 #include "step_effects.h"
 
+#include "../effect_handler.h"
 #include "../effect_support_board_eval.h"
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_counter_mill.h"
@@ -12,6 +13,8 @@
 #include "../effect_support_offer_lifecycle.h"
 #include "../effect_support_repeat.h"
 #include "../effect_support_replacement_gates.h"
+#include "../server_etb_counters.h"
+#include "../server_mutators.h"
 #include "resolve_internal.h"
 
 #include <libcockatrice/rules/link_builder.h>
@@ -240,10 +243,8 @@ void CardCounterOp::execute(Step &step, StepRun &run) const
         noteDamage(step, step.controller, step.card, -delta);
     }
     if (before > 0 && step.card->getCounter(step.counterId) == 0) {
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::LOYALTY_ZERO);
-        notice.set_card_id(step.card->getId());
-        notice.set_card_name(nameOf(step.card).toStdString());
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::LOYALTY_ZERO, nameOf(step.card),
+                                                                {}, std::nullopt, step.card->getId());
         notices.append(notice);
     }
 }
@@ -339,8 +340,8 @@ void NamedCounterOp::execute(Step &step, StepRun &run) const
     Server_CardZone *controllerTable = step.controller->getZones().value(ZoneNames::TABLE);
     if (step.card->getZone() == controllerTable) {
         effecthandlers::addCounters(ges, step.controller, controllerTable, step.card, step.counterType, step.amount,
-                                    nullptr, step.placerId >= 0 ? findLivePlayer(game, step.placerId) : nullptr, false,
-                                    false, true);
+                                    {step.placerId >= 0 ? findLivePlayer(game, step.placerId) : run.caster, run.card},
+                                    nullptr, false, false, true);
     }
     if (step.placerId >= 0) {
         game->setCounterActor(placerBefore);
@@ -443,10 +444,15 @@ void CreateTokensOp::execute(Step &step, StepRun &run) const
                              step.tokenChosenType;
                 tokenName = step.tokenChosenType + QStringLiteral(" Token");
             }
-            Server_Card *token = owner->createTokenCard(
-                table, {tokenName, QString(), name, tokenTypes}, -1, look.row, look.annotation, true, ges, false,
-                step.tokenChosenColor.isEmpty() ? look.color : step.tokenChosenColor,
-                step.tokenPt.isEmpty() ? look.pt : step.tokenPt);
+            rules::TokenAppearance made = look;
+            made.name = tokenName;
+            made.types = tokenTypes;
+            if (!step.tokenChosenColor.isEmpty()) {
+                made.color = step.tokenChosenColor;
+            }
+            const QList<Server_Card *> created =
+                effecthandlers::createTokens(ges, owner, table, made, name, 1, nullptr, step.tokenPt);
+            Server_Card *token = created.isEmpty() ? nullptr : created.first();
             if (!token) {
                 break; // refused: the token would enter under a chosen opponent's control
             }
@@ -458,7 +464,7 @@ void CreateTokensOp::execute(Step &step, StepRun &run) const
             // removes them with the token.
             if (!step.tokenCounterType.isEmpty() && step.tokenCounterAmount > 0) {
                 (void)effecthandlers::addCounters(ges, owner, table, token, step.tokenCounterType,
-                                                  step.tokenCounterAmount);
+                                                  step.tokenCounterAmount, {owner, run.card});
             }
             undoStep.createdTokenIds.append(token->getId());
             if (!step.tokenGainedTriggers.isEmpty()) {
@@ -482,11 +488,9 @@ void CreateTokensOp::execute(Step &step, StepRun &run) const
                 const QString defenderName =
                     combat::enterAttacking(game, ges, owner, token, step.attackPlayerId, step.attackCardId);
                 if (!defenderName.isEmpty()) {
-                    Event_GameLogNotice notice;
-                    notice.set_notice_type(Event_GameLogNotice::ENTERED_ATTACKING);
-                    notice.set_card_id(token->getId());
-                    notice.set_card_name(nameOf(token).toStdString());
-                    notice.set_reason(defenderName.toStdString());
+                    Event_GameLogNotice notice =
+                        effecthandlers::makeNotice(Event_GameLogNotice::ENTERED_ATTACKING, nameOf(token), defenderName,
+                                                   std::nullopt, token->getId());
                     notices.append(notice);
                 }
             }
@@ -698,10 +702,8 @@ void UmbraOp::execute(Step &step, StepRun &run) const
     if (!reason.isEmpty()) {
         gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
                                QStringLiteral("resolve"));
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-        notice.set_card_name(nameOf(card).toStdString());
-        notice.set_reason(reason.toStdString());
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, nameOf(card), reason);
         notices.append(notice);
     } else if (step.card) {
         // The damage this resolve marked was just healed, so the ledger the leave steps read follows.

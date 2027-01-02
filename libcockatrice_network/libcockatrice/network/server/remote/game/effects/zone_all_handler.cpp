@@ -137,26 +137,22 @@ public:
         }
         if (omitted > 0) {
             rules::reportGap(QStringLiteral("manual:capped"), QString::number(omitted));
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::ZONE_ALL_CAPPED);
-            notice.set_card_name(spellName.toStdString());
-            notice.set_value(omitted);
-            notice.set_reason(QStringLiteral("stopped at %1 cards; %2 more left where they are for you to move by hand")
-                                  .arg(kMaxCards)
-                                  .arg(omitted)
-                                  .toStdString());
+            Event_GameLogNotice notice = effecthandlers::makeNotice(
+                Event_GameLogNotice::ZONE_ALL_CAPPED, spellName,
+                QStringLiteral("stopped at %1 cards; %2 more left where they are for you to move by hand")
+                    .arg(kMaxCards)
+                    .arg(omitted),
+                omitted);
             ges.enqueueGameEvent(notice, caster->getPlayerId());
         }
         if (auras > 0) {
             rules::reportGap(QStringLiteral("manual:aura-target"), QString::number(auras));
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-            notice.set_card_name(spellName.toStdString());
-            notice.set_value(auras);
-            notice.set_reason(QStringLiteral("%1 Aura card(s) need something to enchant and stay where they are; "
-                                             "put them onto the battlefield by hand")
-                                  .arg(auras)
-                                  .toStdString());
+            Event_GameLogNotice notice = effecthandlers::makeNotice(
+                Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, spellName,
+                QStringLiteral("%1 Aura card(s) need something to enchant and stay where they are; "
+                               "put them onto the battlefield by hand")
+                    .arg(auras),
+                auras);
             ges.enqueueGameEvent(notice, caster->getPlayerId());
         }
     }
@@ -310,7 +306,8 @@ private:
                 // that clears the counters, so the step needs no counter undo of its own.
                 for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
                     // Now that the card is there, a line that may be about it leaves the counters to the players.
-                    effecthandlers::addCounters(ges, destPlayer, to, m.card, eachType, counterAmount);
+                    effecthandlers::addCounters(ges, destPlayer, to, m.card, eachType, counterAmount,
+                                                {destPlayer, cause.ability});
                 }
             }
             if (origin != QLatin1String(ZoneNames::EXILE)) {
@@ -464,6 +461,7 @@ public:
 
     QString plan(const rules::ScriptAbility &linkArg, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         rules::ScriptAbility link = linkArg;
         // A plain several-zone list shuffled into a library moves from every zone like UseAllOriginZones$ True (the
         // support check accepts the same shape: distinct Hand/Graveyard/Battlefield, no target, no library position).

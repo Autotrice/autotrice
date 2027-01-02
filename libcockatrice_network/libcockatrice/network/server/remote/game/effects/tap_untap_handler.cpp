@@ -12,6 +12,7 @@
 #include "../server_effect_statics.h"
 #include "../server_eval_cache.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "link_condition_gate.h"
@@ -191,8 +192,7 @@ public:
         }
         ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         undoStep.tappedBefore = card->getTapped();
-        controller->setCardAttrHelper(ges, undoStep.playerId, ZoneNames::TABLE, undoStep.cardId, AttrTapped,
-                                      tap ? QStringLiteral("1") : QStringLiteral("0"));
+        mutators::setCardTapped(controller, ges, card, tap, false);
         if (card->getTapped() == tap && !card->getFaceDown() && !card->isOfferedTrigger()) {
             controller->getGame()->noteCardEvent(
                 tap ? rules::TriggerSpec::Event::Taps : rules::TriggerSpec::Event::Untaps, card,
@@ -951,8 +951,7 @@ public:
             }
             return;
         }
-        p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrTapped,
-                             step.tappedBefore ? QStringLiteral("1") : QStringLiteral("0"));
+        mutators::setCardTapped(p, ges, step.cardId, step.tappedBefore, false);
     }
 };
 

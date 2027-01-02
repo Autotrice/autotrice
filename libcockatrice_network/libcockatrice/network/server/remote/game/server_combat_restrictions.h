@@ -44,6 +44,7 @@ attackRequirementIssues(Server_Game *game, const rules::CardScriptLibrary &libra
 struct AttackRequirementMarker
 {
     QStringList goadedBy;    ///< names of the players goading it, in seat order
+    QList<int> goadedByIds;  ///< their player ids, in the same order
     bool mustAttack = false; ///< a MustAttack static, a MustAttackPlayer$ buff or a goad applies
 };
 

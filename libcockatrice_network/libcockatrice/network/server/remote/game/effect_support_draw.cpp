@@ -4,6 +4,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "effect_handler.h"
 #include "effect_support_replacement_gates.h"
 #include "effects/replacement_order.h"
 #include "server_arrow.h"
@@ -87,13 +88,10 @@ void noteRevealedDraw(GameEventStorage &ges, Server_Player *drawer, const QList<
             names.append(card->getName());
         }
     }
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
-    notice.set_zone_name(ZoneNames::HAND);
-    notice.set_value(names.size());
-    notice.set_reason(QStringLiteral("%1 drew and revealed: %2")
-                          .arg(drawer->getPlayerName(), names.join(QStringLiteral(", ")))
-                          .toStdString());
+    Event_GameLogNotice notice = effecthandlers::makeNotice(
+        Event_GameLogNotice::LIBRARY_LOOKED, QString(),
+        QStringLiteral("%1 drew and revealed: %2").arg(drawer->getPlayerName(), names.join(QStringLiteral(", "))),
+        static_cast<int>(names.size()), effecthandlers::kNoticeCardIdUnset, ZoneNames::HAND);
     ges.enqueueGameEvent(notice, drawer->getPlayerId());
 }
 

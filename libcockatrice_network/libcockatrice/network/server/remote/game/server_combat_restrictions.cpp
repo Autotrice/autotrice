@@ -2722,6 +2722,7 @@ QHash<const Server_Card *, AttackRequirementMarker> attackRequirementMarkers(Ser
         const QString name = playerName(game, goaderId);
         if (!marker.goadedBy.contains(name)) {
             marker.goadedBy.append(name);
+            marker.goadedByIds.append(goaderId);
         }
         marker.mustAttack = true;
     };

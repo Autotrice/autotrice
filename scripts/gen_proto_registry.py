@@ -28,7 +28,8 @@ HEADER = """# Protocol number registry
 Numbers in use or reserved, read from every `.proto` under `libcockatrice_protocol`. After adding or changing a number run
 `python3 scripts/gen_proto_registry.py` and commit the result; `proto_registry_test` and CI fail while this file is out
 of date. `proto_numbers_test` fails on a repeated `extend` number within one extendee, or a repeated value inside one
-enum. A retired number stays taken with a `reserved` statement. Numbers claimed by unmerged branches are not listed
+enum. A retired number stays taken with a `reserved` statement in the matching enum (`ResponseType`,
+`SessionCommandType`, etc.), not in the extended message itself. Numbers claimed by unmerged branches are not listed
 here: check open PRs before picking one.
 """
 

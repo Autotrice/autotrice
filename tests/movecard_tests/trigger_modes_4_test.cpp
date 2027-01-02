@@ -156,6 +156,10 @@ const char *kScripts[][2] = {
     {"renown_solemnity", "Name:Test Renown Solemnity\nManaCost:2\nTypes:Artifact\n"
                          "S:Mode$ CantPutCounter | ValidCard$ Creature.YouCtrl | CounterType$ P1P1 | Description$ no "
                          "counters\n"},
+    {"renown_spark", "Name:Test Renown Spark\nManaCost:G\nTypes:Enchantment\n"
+                     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCause$ Triggered | ValidCard$ "
+                     "Permanent.YouCtrl+inZoneBattlefield | ReplaceWith$ Weird | Description$ odd\n"
+                     "SVar:Weird:DB$ Draw | NumCards$ 1\n"},
     {"renown_doubler", "Name:Test Renown Doubler\nManaCost:2 G\nTypes:Enchantment\n"
                        "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl | "
                        "ValidCounterType$ P1P1 | ReplaceWith$ DoubleCounters | Description$ twice\n"
@@ -205,6 +209,7 @@ std::string makeDeck()
                              "Test Renown Hero",
                              "Test Renown Solemnity",
                              "Test Renown Doubler",
+                             "Test Renown Spark",
                              "Test Renown Opaque",
                              "Test Copy Watcher",
                              "Test Copy Target",
@@ -1031,6 +1036,18 @@ TEST_F(TriggerModes4Test, RenownLeavesAnUnreadableCounterReplacementToThePlayers
     dealRenownCombat(hero);
     EXPECT_FALSE(hero->isRenowned());
     EXPECT_EQ(hero->getCounter(Server_Card::canonicalCounterId("+1/+1")), 0);
+}
+
+// CR 702.112a: renown is a triggered ability, so a line about triggered abilities' counters is about these.
+TEST_F(TriggerModes4Test, RenownCountersAreATriggeredAbilitys)
+{
+    startGame();
+    place(players[0], "Test Renown Spark", ZoneNames::TABLE);
+    Server_Card *hero = place(players[0], "Test Renown Hero", ZoneNames::TABLE);
+    ASSERT_NE(hero, nullptr);
+    dealRenownCombat(hero);
+    EXPECT_FALSE(hero->isRenowned());
+    EXPECT_EQ(hero->getCounter(hero->counterIdForType("P1P1")), 0);
 }
 
 } // namespace

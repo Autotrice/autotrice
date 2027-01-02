@@ -472,11 +472,24 @@ struct EffectPlanContext
     resolvearms::ArmLink *arm = nullptr; ///< set only while an arm handler plans a built-in link
 };
 
+/// Who puts counters and with what, as the counter lines read it. @p placer: the player who puts them (null: the
+/// permanent's controller). @p ability: the spell or ability on the stack that puts them (null: none does).
+/// @p trigger: a triggered ability that never goes on the stack puts them (renown, backup); its keyword.
+struct CounterCause
+{
+    const Server_Player *placer = nullptr;
+    const Server_Card *ability = nullptr;
+    std::optional<QString> trigger;
+};
+
 /// One board change a handler planned. Runs after every link of the chain has been planned.
 class PlannedEffect
 {
 public:
     virtual ~PlannedEffect() = default;
+    /// The player resolving and the spell or ability being resolved, for the counter lines judged as the effect runs.
+    /// Set by plan() through CauseScope; empty for an effect no spell or ability makes.
+    CounterCause cause;
     /// Makes the change through the ordinary primitives (so clients see normal events) and appends what
     /// undo needs to @p undoSteps: steps of kind ResolveUndoStep::Handler with `handler` set to the family.
     virtual void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) = 0;
@@ -538,6 +551,28 @@ struct EffectPlan
     /// Nothing after this link runs in this game (RestartGame: the rest of the chain is the new game's start). The
     /// resolver drops the links that follow.
     bool endsChain = false;
+};
+
+/// Sets PlannedEffect::cause on the effects one plan() appends to its EffectPlan, however it returns.
+class CauseScope
+{
+public:
+    CauseScope(const EffectPlanContext &ctx, EffectPlan &_plan)
+        : plan(_plan), cause{ctx.caster, ctx.spell}, first(_plan.effects.size())
+    {
+    }
+    ~CauseScope()
+    {
+        for (qsizetype i = first; i < plan.effects.size(); ++i) {
+            plan.effects.at(i)->cause = cause;
+        }
+    }
+    Q_DISABLE_COPY_MOVE(CauseScope)
+
+private:
+    EffectPlan &plan;
+    const CounterCause cause;
+    const qsizetype first;
 };
 
 class EffectHandler
@@ -1069,25 +1104,34 @@ void completeDungeonIfDone(Server_Game *game,
 /// evaluation cache. The one place counters are put by an effect: @p delta is the amount before the counter
 /// replacements (CR 614.1, 122.6: Hardened Scales, Doubling Season, a Solemnity stop), which this applies itself
 /// through effectsupport::replacedCounterCount, so a caller passes what the effect says. @p amountReplaced: the caller
-/// fixed the amount earlier (a planned amount that is shown, remembered or divided before the put) and already ran
-/// the replacements; they are not applied twice. It puts nothing, records a gap and tells the players what to put by
-/// hand when effectsupport::counterBlocker finds a line about these counters it can't apply. @p source is the player
-/// who puts them (null: @p controller). @p asItEnters: the lines of permanents entering together with it don't apply
-/// yet (CR 614.12); false for a permanent that is already there. @p byGameRule: a rule of the game puts them, not an
-/// effect (CounterPlacement::byGameRule). Returns how many were put (0 for @p delta <= 0, a counter that can't be put,
-/// a replacement that left none, or a put left to the players). A change is recorded as one CardCounter step in
-/// @p undoSteps when given.
+/// fixed the amount earlier (a planned amount that is shown, remembered or divided before the put), so they are not
+/// applied again. Every put, that one too, is judged against the board as it is now, with who puts it and with what
+/// (@p cause): when effectsupport::counterBlocker finds a line about these counters it can't apply, it puts nothing,
+/// records a gap and tells the players what to put by hand. @p asItEnters: the lines of permanents entering together
+/// with it don't apply yet (CR 614.12); false for a permanent that is already there. @p byGameRule: a rule of the game
+/// puts them, not an effect (CounterPlacement::byGameRule). Returns how many were put (0 for @p delta <= 0, a counter
+/// that can't be put, a replacement that left none, or a put left to the players). A change is recorded as one
+/// CardCounter step in @p undoSteps when given.
 int addCounters(GameEventStorage &ges,
                 Server_Player *controller,
                 Server_CardZone *table,
                 Server_Card *card,
                 const QString &counterType,
                 int delta,
+                const CounterCause &cause,
                 QList<ResolveUndoStep> *undoSteps = nullptr,
-                const Server_Player *source = nullptr,
                 bool asItEnters = true,
                 bool byGameRule = false,
                 bool amountReplaced = false);
+
+/// addCounters() for the counter @p counterId @p card already has, for a counter with no name or a second one of a
+/// name: the same gate and replacements, put by its id. Returns how many landed.
+int addCountersById(GameEventStorage &ges,
+                    Server_Player *controller,
+                    Server_Card *card,
+                    int counterId,
+                    int delta,
+                    const CounterCause &cause);
 
 /// Takes @p amount counters of @p counterType off @p card, which is in @p zone (held by @p controller), the
 /// mirror of addCounters. At most what the card holds comes off; returns how many did (0 for @p amount <= 0, a kind

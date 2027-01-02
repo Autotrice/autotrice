@@ -388,6 +388,15 @@ TEST_F(LossNoticesTest, TheDrawCommandAnnouncesAndUndoDrawDoesNotRepeat)
     Command_UndoDraw undo;
     run([&](GameEventStorage &ges) { players[0]->cmdUndoDraw(undo, container, ges); });
     EXPECT_EQ(emptyNotices(), 1);
+    // Once nothing is left to undo, a request says so.
+    bool saidSo = false;
+    for (int i = 0; i < 200 && !saidSo; ++i) {
+        run([&](GameEventStorage &ges) {
+            players[0]->cmdUndoDraw(undo, container, ges);
+            saidSo = announced(ges, Event_GameLogNotice::UNDO_DRAW_FAILED);
+        });
+    }
+    EXPECT_TRUE(saidSo);
 }
 
 TEST_F(LossNoticesTest, AMulliganIsQuiet)

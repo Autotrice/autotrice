@@ -75,6 +75,7 @@
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/triggers/event_params.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 #include <tuple>
@@ -123,6 +124,13 @@ void applyUpgrades(Server_Game *game,
             ability.eachColorValid = half->eachColorValid;
         }
     }
+}
+
+/// Public display name for refusal/warning text so face-down permanents (e.g. basic lands) never leak their name.
+QString publicCardName(const Server_Card *card)
+{
+    const serverrules::CardPublicIdentity identity = serverrules::publicIdentityOf(card);
+    return identity.faceDown ? QStringLiteral("a face-down permanent") : identity.name;
 }
 
 /// A face-down permanent has no abilities of its own, but a type change that makes it a land with a basic land type
@@ -252,9 +260,7 @@ QList<rules::ManaAbility> manaAbilitiesOf(Server_Game *game,
 {
     const Server_CardZone *zone = card->getZone();
     const QString name = zone ? zone->getName() : QString();
-    const QString here = name == ZoneNames::HAND    ? QStringLiteral("Hand")
-                         : name == ZoneNames::GRAVE ? QStringLiteral("Graveyard")
-                                                    : QString();
+    const QString here = name == ZoneNames::HAND || name == ZoneNames::GRAVE ? rules::forgeWordOf(name) : QString();
     QList<rules::ManaAbility> result = everyManaAbilityOf(game, library, card, face, ignoreUnknownLoss);
     const auto elsewhere = [&here](const rules::ManaAbility &ability) { return ability.activationZone != here; };
     result.erase(std::remove_if(result.begin(), result.end(), elsewhere), result.end());
@@ -2314,14 +2320,7 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
     player->syncRestrictedMana(); // before the counters rise: lots a hook-less change left behind must not be revived
     // Everything checked: tap and add the mana in one batch.
     if (!checked.record.notTapped) {
-        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-        Server_Card *card = table ? table->getCard(checked.record.cardId) : nullptr;
-        if (card) {
-            mutators::setCardTapped(player, ges, card, true, true);
-        } else {
-            player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, checked.record.cardId, AttrTapped,
-                                      QStringLiteral("1"));
-        }
+        mutators::setCardTapped(player, ges, checked.record.cardId, true, true);
     }
     // A `Q` cost untaps the permanent instead of tapping it.
     if (checked.record.untappedSource) {
@@ -2534,7 +2533,7 @@ inspectManaSourceForTap(Server_Game *game, const rules::CardScriptLibrary &libra
 {
     InspectedManaSource out;
     if (!serverrules::exists(card)) {
-        out.blocked = refused(QStringLiteral("%1 is phased out").arg(card->getName())); // PHASING
+        out.blocked = refused(QStringLiteral("%1 is phased out").arg(publicCardName(card))); // PHASING
         return out;
     }
     const rules::CardFace *face = effectiveManaFaceOf(game, library, card);
@@ -2557,19 +2556,19 @@ inspectManaSourceForTap(Server_Game *game, const rules::CardScriptLibrary &libra
             return out;
         }
         out.blocked =
-            refused(QStringLiteral("%1 may have lost its abilities; tap it by hand").arg(card->getName()), true);
+            refused(QStringLiteral("%1 may have lost its abilities; tap it by hand").arg(publicCardName(card)), true);
         return out;
     }
     out.abilities = manaAbilitiesOf(game, library, card, *face);
     if (out.abilities.isEmpty()) {
         if (out.loss.kind == AbilityLossKind::Lost) {
             if (grantedManaOf(game, library, card).unknown) {
-                out.blocked = refused(
-                    QStringLiteral("whether %1 has a mana ability is uncertain; tap it by hand").arg(card->getName()),
-                    true);
+                out.blocked = refused(QStringLiteral("whether %1 has a mana ability is uncertain; tap it by hand")
+                                          .arg(publicCardName(card)),
+                                      true);
                 return out;
             }
-            out.blocked = refused(QStringLiteral("%1 has lost all abilities").arg(card->getName()), false);
+            out.blocked = refused(QStringLiteral("%1 has lost all abilities").arg(publicCardName(card)), false);
             return out;
         }
         out.blocked = refused(noManaAbilityReason(*face), true);
@@ -2909,7 +2908,7 @@ ManaTapResult ManaTapper::check(Server_Card *card,
     if (ability.exhaust && card->isExhausted(ability.source)) {
         // CR 702.177: once per object; play by hand still works.
         if (const auto result =
-                stop(refused(QStringLiteral("%1 already used that exhaust ability").arg(card->getName()), false,
+                stop(refused(QStringLiteral("%1 already used that exhaust ability").arg(publicCardName(card)), false,
                              ManaRefusal::LimitReached))) {
             return *result;
         }
@@ -2919,7 +2918,7 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         card->getActivationCount(limitIndex, game->getTurnEpoch()) >= ability.activationLimit) {
         // Like any ability's `ActivationLimit$`; play by hand still works.
         if (const auto result = stop(refused(QStringLiteral("%1 can only activate this ability %2 time(s) each turn")
-                                                 .arg(card->getName())
+                                                 .arg(publicCardName(card))
                                                  .arg(ability.activationLimit),
                                              false, ManaRefusal::LimitReached))) {
             return *result;
@@ -2933,7 +2932,7 @@ ManaTapResult ManaTapper::check(Server_Card *card,
             !TurnService::isMainPhase(game->turn().getActivePhase()) || !game->stack().getStackOrder().isEmpty()) {
             if (const auto result =
                     stop(refused(QStringLiteral("%1 can only tap for mana in your main phase with an empty stack")
-                                     .arg(card->getName()),
+                                     .arg(publicCardName(card)),
                                  false, ManaRefusal::WrongTime))) {
                 return *result;
             }
@@ -2942,8 +2941,9 @@ ManaTapResult ManaTapper::check(Server_Card *card,
     if (!ability.activationPhases.isEmpty() && !ability.activationPhases.contains(game->turn().getActivePhase())) {
         // `ActivationPhases$` names the phases the ability may be used in (Mana Cache's
         // `Upkeep->Main2`). Play by hand still works.
-        if (const auto result = stop(refused(QStringLiteral("%1 can't tap for mana in this phase").arg(card->getName()),
-                                             false, ManaRefusal::WrongTime))) {
+        if (const auto result =
+                stop(refused(QStringLiteral("%1 can't tap for mana in this phase").arg(publicCardName(card)), false,
+                             ManaRefusal::WrongTime))) {
             return *result;
         }
     }
@@ -2979,7 +2979,7 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         // CR 302.6: sickness does not stop another permanent from being tapped, only this creature's own {T}/{Q}.
         bool unknown = false;
         if (tapBlockedBySickness(game, library, card, &unknown)) {
-            return refused(QStringLiteral("%1 has summoning sickness").arg(card->getName()), unknown,
+            return refused(QStringLiteral("%1 has summoning sickness").arg(publicCardName(card)), unknown,
                            ManaRefusal::SummoningSick);
         }
     }
@@ -2988,7 +2988,7 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         card->getCounters().value(card->counterIdForType(ability.counterCostType), 0) == ability.counterCostAmount;
     if (ability.sacrificesSelf && !serverrules::canSacrifice(card, true, player)) {
         if (const auto result =
-                stop(refused(QStringLiteral("%1 can't be sacrificed to pay a cost").arg(card->getName()), false,
+                stop(refused(QStringLiteral("%1 can't be sacrificed to pay a cost").arg(publicCardName(card)), false,
                              ManaRefusal::CannotPay))) {
             return *result;
         }
@@ -3307,9 +3307,9 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         // nothing but is still a loyalty ability.
         if (card->getLoyaltyActCount(game->getTurnEpoch()) >=
             serverrules::loyaltyActivationLimit(game, library, card)) {
-            if (const auto result =
-                    stop(refused(QStringLiteral("%1 already used a loyalty ability this turn").arg(card->getName()),
-                                 false, ManaRefusal::LimitReached))) {
+            if (const auto result = stop(
+                    refused(QStringLiteral("%1 already used a loyalty ability this turn").arg(publicCardName(card)),
+                            false, ManaRefusal::LimitReached))) {
                 return *result;
             }
         }
@@ -3317,7 +3317,7 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         if (extra.loyalty != 0 && have + extra.loyalty <= 0) {
             // a minus ability that would empty the planeswalker is the state-based death the mana path does not run
             if (const auto result = stop(refused(QStringLiteral("%1 has %2 loyalty and it costs %3")
-                                                     .arg(card->getName())
+                                                     .arg(publicCardName(card))
                                                      .arg(have)
                                                      .arg(-extra.loyalty),
                                                  false, ManaRefusal::CannotPay))) {
@@ -3474,7 +3474,7 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         xHeld = card->getCounters().value(card->counterIdForType(ability.counterCostType), 0);
         if (ability.counterCostAmount > 0 && xHeld < ability.counterCostAmount) {
             if (const auto result = stop(refused(QStringLiteral("%1 needs %2 %3 counters to remove")
-                                                     .arg(card->getName())
+                                                     .arg(publicCardName(card))
                                                      .arg(ability.counterCostAmount)
                                                      .arg(ability.counterCostType.toLower()),
                                                  false, ManaRefusal::CannotPay))) {
@@ -3487,9 +3487,9 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         // X is read from `choice` (ManaAbility::xCounter says how); nothing given asks.
         xHeld = card->getCounters().value(card->counterIdForType(ability.xCounter), 0);
         if (!ability.xAddsBase && xHeld < 1) {
-            if (const auto result = stop(refused(
-                    QStringLiteral("%1 has no %2 counters to remove").arg(card->getName(), ability.xCounter.toLower()),
-                    false, ManaRefusal::CannotPay))) {
+            if (const auto result = stop(refused(QStringLiteral("%1 has no %2 counters to remove")
+                                                     .arg(publicCardName(card), ability.xCounter.toLower()),
+                                                 false, ManaRefusal::CannotPay))) {
                 return *result;
             }
         }
@@ -8124,14 +8124,10 @@ void CostPayer::noticeFreeCast(const Server_Card *spell, GameEventStorage &ges) 
     if (owed <= 0) {
         return;
     }
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::COST_PAID);
-    notice.set_card_id(spell->getId());
-    notice.set_card_name(effecthandlers::nameOf(spell).toStdString());
-    notice.set_value(0);
-    notice.set_reason(QStringLiteral("no mana; another card still makes this free spell cost {%1}: pay it by hand")
-                          .arg(owed)
-                          .toStdString());
+    Event_GameLogNotice notice = effecthandlers::makeNotice(
+        Event_GameLogNotice::COST_PAID, effecthandlers::nameOf(spell),
+        QStringLiteral("no mana; another card still makes this free spell cost {%1}: pay it by hand").arg(owed), 0,
+        spell->getId());
     ges.enqueueGameEvent(notice, player->getPlayerId());
 }
 
@@ -10874,24 +10870,22 @@ std::optional<CostPayResult> CostPayer::applyReductions(PayWork &work) const
             checked = ManaTapper(game, player, *library).check(source, tap.abilityIndex, tap.choice, tap.abilityKey);
         }
         if (checked.status == ManaTapResult::Done && checked.extraCost) {
-            return refusedPayment(
-                result,
-                QStringLiteral("%1: its ability costs more than {T}; use it first, by itself").arg(source->getName()));
+            return refusedPayment(result, QStringLiteral("%1: its ability costs more than {T}; use it first, by itself")
+                                              .arg(publicCardName(source)));
         }
         if (checked.status == ManaTapResult::NeedsChoice) {
-            return refusedPayment(
-                result,
-                QStringLiteral("choose the mana %1 adds (%2)").arg(source->getName(), checked.options.join(QString())));
+            return refusedPayment(result, QStringLiteral("choose the mana %1 adds (%2)")
+                                              .arg(publicCardName(source), checked.options.join(QString())));
         }
         if (checked.status == ManaTapResult::Refused) {
-            return refusedPayment(result, QStringLiteral("%1: %2").arg(source->getName(), checked.reason));
+            return refusedPayment(result, QStringLiteral("%1: %2").arg(publicCardName(source), checked.reason));
         }
         if (!pickTap && checked.status == ManaTapResult::Done && purpose.limitMana) {
             for (const QChar letter : checked.produced) {
                 if (!purpose.onlyMana.contains(letter)) {
                     return refusedPayment(result, QStringLiteral("%1: this ability can be paid only with mana of its "
                                                                  "chosen colour")
-                                                      .arg(source->getName()));
+                                                      .arg(publicCardName(source)));
                 }
             }
         }
@@ -10902,7 +10896,7 @@ std::optional<CostPayResult> CostPayer::applyReductions(PayWork &work) const
                 if (rule.allows(sourceFacts) != rules::Match::Yes) {
                     return refusedPayment(result,
                                           QStringLiteral("%1: this spell can't be paid with mana from that source")
-                                              .arg(source->getName()));
+                                              .arg(publicCardName(source)));
                 }
             }
         }
@@ -10917,17 +10911,17 @@ std::optional<CostPayResult> CostPayer::applyReductions(PayWork &work) const
                     result.pool = possible;
                     return refuseRestricted({serverProse(QStringLiteral("restriction.source_only"),
                                                          QStringLiteral("%1's mana pays only for %2"),
-                                                         {source->getName(), checked.restriction.describe()})});
+                                                         {publicCardName(source), checked.restriction.describe()})});
                 }
                 result.issues << serverProse(QStringLiteral("restriction.source_only"),
                                              QStringLiteral("%1's mana pays only for %2"),
-                                             {source->getName(), checked.restriction.describe()});
+                                             {publicCardName(source), checked.restriction.describe()});
             } else if (answer == rules::Match::Unknown) {
                 result.issues << serverProse(
                     QStringLiteral("restriction.source_unknown"),
                     QStringLiteral("%1's mana pays only for %2; the server can't tell whether it may pay for this"),
-                    {source->getName(), checked.restrictionMixed ? QStringLiteral("what its restriction allows")
-                                                                 : checked.restriction.describe()});
+                    {publicCardName(source), checked.restrictionMixed ? QStringLiteral("what its restriction allows")
+                                                                      : checked.restriction.describe()});
             }
         }
         for (const QChar letter : checked.produced) {

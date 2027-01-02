@@ -1086,13 +1086,9 @@ public:
             case guardedeffect::Verdict::Unreadable: {
                 gaplog::noteResolveGap(game, QStringLiteral("partial:step-skipped"), cardName, {}, {}, what,
                                        QStringLiteral("resolve"));
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-                notice.set_card_name(cardName.toStdString());
-                notice.set_value(0);
-                notice.set_reason(QStringLiteral("%1 could not be checked when it was reached; do it by hand")
-                                      .arg(what)
-                                      .toStdString());
+                Event_GameLogNotice notice = effecthandlers::makeNotice(
+                    Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, cardName,
+                    QStringLiteral("%1 could not be checked when it was reached; do it by hand").arg(what), 0);
                 ges.enqueueGameEvent(notice, playerId);
                 return;
             }

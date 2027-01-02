@@ -77,10 +77,9 @@ public:
         const QString foundZone =
             result.cast ? QString::fromLatin1(ZoneNames::STACK) : QString::fromLatin1(ZoneNames::HAND);
         Server_CardZone *foundTo = player->getZones().value(foundZone);
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::DIG_UNTIL);
-        notice.set_card_name(spellName.toStdString());
-        notice.set_zone_name(ZoneNames::DECK);
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::DIG_UNTIL, spellName, {}, std::nullopt,
+                                       effecthandlers::kNoticeCardIdUnset, ZoneNames::DECK);
         if (!deck || !exile || !foundTo || libraryIds(deck).mid(0, result.revealed.size()) != result.revealed) {
             rules::reportGap(QStringLiteral("manual:library-changed"), spellName);
             notice.set_value(0);

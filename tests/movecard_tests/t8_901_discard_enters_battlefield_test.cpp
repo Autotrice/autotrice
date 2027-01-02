@@ -231,7 +231,9 @@ TEST_F(DiscardEntersBattlefieldTest, AnOpponentsDiscardOfTheCardIsRefusedNotSent
     GameEventStorage ges;
     const Response::ResponseCode code = resolve(players[0], spell, ges);
     EXPECT_EQ(code, Response::RespContextError);
-    EXPECT_TRUE(noticeText(ges).contains("Test Surprise")) << noticeText(ges).toStdString();
+    // The card is hidden in the opponent's hand, so the caster is refused without being told its name, though their own
+    // library holds one too.
+    EXPECT_EQ(noticeText(ges), QStringLiteral("the reason is about a card you can't see"));
     EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Surprise"), 1);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Surprise"), 0);
 }

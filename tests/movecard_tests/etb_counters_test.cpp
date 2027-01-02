@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -853,20 +854,36 @@ TEST_F(EtbCountersTest, AnExtraCounterForEachAngelAlreadyThere)
 TEST_F(EtbCountersTest, AngelsEnteringTogetherDoNotCountEachOther)
 {
     ASSERT_NE(put(players[0], "Test Font"), nullptr);
-    Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
-    QList<CardToMove> moves;
-    for (int i = 0; i < deck->getCards().size() && moves.size() < 2; ++i) {
-        if (deck->getCards()[i]->getName() == QLatin1String("Test Angel")) {
-            CardToMove cardMove;
-            cardMove.set_card_id(i);
-            moves.append(cardMove);
+    for (int found = 0; found < 2; ++found) {
+        Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+        int position = 0;
+        while (position < deck->getCards().size() &&
+               deck->getCards()[position]->getName() != QLatin1String("Test Angel")) {
+            ++position;
+        }
+        CardToMove cardMove;
+        cardMove.set_card_id(position);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, deck, {&cardMove}, zone(players[0], ZoneNames::HAND), 0, 0),
+                  Response::RespOk);
+    }
+    GameCommand together;
+    auto *mv = together.MutableExtension(Command_MoveCard::ext);
+    mv->set_start_player_id(players[0]->getPlayerId());
+    mv->set_start_zone(ZoneNames::HAND);
+    mv->set_target_player_id(players[0]->getPlayerId());
+    mv->set_target_zone(ZoneNames::TABLE);
+    mv->set_x(0);
+    mv->set_y(0);
+    int moved = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
+        if (card->getName() == QLatin1String("Test Angel") && moved < 2) {
+            mv->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+            ++moved;
         }
     }
-    ASSERT_EQ(moves.size(), 2);
-    GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, deck, {&moves[0], &moves[1]}, zone(players[0], ZoneNames::TABLE), 0, 0),
-              Response::RespOk);
-    say(players[0]);
+    ASSERT_EQ(moved, 2);
+    ASSERT_EQ(send(players[0], together), Response::RespOk);
     int angels = 0;
     for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
         if (card->getName() == QLatin1String("Test Angel")) {
@@ -886,7 +903,9 @@ TEST_F(EtbCountersTest, ExtraCountersReadTheToughnessOfThePermanentWithTheLine)
     EXPECT_EQ(big->getCounter(big->counterIdForType("P1P1")), 1);
     ASSERT_EQ(weaver->getPT(), QString("2/1"));
     GameEventStorage ges;
-    effecthandlers::addCounters(ges, players[0], zone(players[0], ZoneNames::TABLE), weaver, QStringLiteral("P1P1"), 2);
+    effecthandlers::addCounters(ges, players[0], zone(players[0], ZoneNames::TABLE), weaver, QStringLiteral("P1P1"), 2,
+                                {});
+    say(players[0]); // the command works out the new power and toughness
     ASSERT_EQ(weaver->getPT(), QString("4/3"));
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);

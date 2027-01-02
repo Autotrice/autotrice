@@ -8,6 +8,7 @@
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 
 class FakeServer : public Server
@@ -46,6 +47,19 @@ inline void asJudgeIfBuried(Player *player, const GameCommand &command, GameEven
     if (command.HasExtension(Command_ResolveCard::ext)) {
         asJudgeIfBuried(player, command.GetExtension(Command_ResolveCard::ext).card_id(), ges);
     }
+}
+
+/// Whether @p ges holds a game log notice of @p type.
+inline bool announced(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /// The position of the option keyed @p key in @p game's open prompt, or -1. The server may order a list (creature

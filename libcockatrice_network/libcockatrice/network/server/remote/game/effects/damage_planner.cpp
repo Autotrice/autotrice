@@ -628,7 +628,7 @@ QString applyDamageEvent(Server_Game *game,
             QList<ResolveUndoStep> counterSteps;
             if (victimTable &&
                 effecthandlers::addCounters(ges, victim, victimTable, victimCard, counterKind, countersOwed,
-                                            &counterSteps, controller, false) > 0 &&
+                                            {controller}, &counterSteps, false) > 0 &&
                 !counterSteps.isEmpty()) {
                 appendStep(counterSteps.first());
             }
@@ -699,7 +699,7 @@ QString applyDamageEvent(Server_Game *game,
                     QList<ResolveUndoStep> counterSteps;
                     const int landing =
                         victimTable ? effecthandlers::addCounters(ges, victim, victimTable, victimCard, counterType,
-                                                                  amount, &counterSteps, controller, false)
+                                                                  amount, {controller}, &counterSteps, false)
                                     : 0;
                     if (landing > 0 && !counterSteps.isEmpty()) {
                         appendStep(counterSteps.first());

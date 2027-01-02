@@ -397,6 +397,16 @@ protected:
         }
     }
 
+    /// Nobody, the actor included, reads the reason: the card it names is one they may not see.
+    void expectWithheld(const std::string &cardName)
+    {
+        for (const auto *ui : {uis[0], uis[1], uis[2], watcher}) {
+            ASSERT_EQ(ui->notices.size(), 1);
+            EXPECT_EQ(ui->notices.first().card_name(), cardName);
+            EXPECT_EQ(ui->notices.first().reason(), kNeutral.toStdString());
+        }
+    }
+
     /// Everyone gets the same notice, and it names @p name.
     void expectPublic(const std::string &name)
     {
@@ -565,6 +575,7 @@ TEST_F(RefusedResolve, AReasonThatNamesTheResolvingSpellIsPublicThoughOneIsInAHa
 }
 
 // The drum tapped a face-down creature; it was untapped by hand, so the mana can't be undone.
+// CR 708.5: the actor may look at their own face-down permanent, so they still read its name.
 TEST_F(RefusalTest, AnUndoneManaNamesTheFaceDownCreatureItTappedOnlyToTheActor)
 {
     startGame();
@@ -581,6 +592,29 @@ TEST_F(RefusalTest, AnUndoneManaNamesTheFaceDownCreatureItTappedOnlyToTheActor)
     hidden->setTapped(false);
     EXPECT_NE(send(Command_UndoMana()), Response::RespOk);
     expectHidden("Test Morph", "Test Drum");
+}
+
+// A face-down card in the actor's exile without permission to look stays hidden even from the actor.
+TEST_F(RefusedResolve, AFaceDownCardInTheActorsExileWithoutLookPermissionIsWithheld)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Morph", ZoneNames::EXILE);
+    ASSERT_NE(card, nullptr);
+    card->setFaceDown(true);
+    refuseOver("Test Morph");
+    expectWithheld("Spell");
+}
+
+// Once the actor may look at that face-down exiled card, the reason is kept for them and hidden from everyone else.
+TEST_F(RefusedResolve, AFaceDownCardInTheActorsExileWithLookPermissionIsKeptForTheActor)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Morph", ZoneNames::EXILE);
+    ASSERT_NE(card, nullptr);
+    card->setFaceDown(true);
+    card->addMayLookFaceDown(players[0]->getPlayerId());
+    refuseOver("Test Morph");
+    expectHidden("Test Morph", "Spell");
 }
 
 // A land type is a card name too. The actor keeps the reason even if only another player has that land.

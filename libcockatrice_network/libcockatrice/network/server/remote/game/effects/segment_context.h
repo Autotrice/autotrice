@@ -143,7 +143,15 @@ struct SegmentContext
     /// What planning noted for the table (trigger events such as FacesDilemma, GiveGift and
     /// PayCumulativeUpkeep, and the chat line of a random Charm pick). Planning can still pause at a prompt or refuse,
     /// and is then planned again, so these run only once the segment commits (flushDeferredNotes), in the order noted.
-    QList<std::function<void(GameEventStorage &)>> deferredNotes;
+    struct DeferredNote
+    {
+        std::function<void(GameEventStorage &)> run;
+        /// True for cast-time choice notes (FacesDilemma and random Charm mode announcements, CR 601.2b) that still
+        /// happened if the spell or ability later fizzles or is countered by Ward. False for resolution-only notes
+        /// (GiveGift, PayCumulativeUpkeep, post-reveal GenericChoice) that are dropped when fizzled.
+        bool keepOnFizzle = false;
+    };
+    QList<DeferredNote> deferredNotes;
     std::shared_ptr<resolvepause::PausedResolve> paused;
     ResolveRecord *existingRecord = nullptr;
     /// What the expansion left of the unless questions (payer id -> mana pool after the payments planned so
@@ -161,12 +169,15 @@ struct SegmentContext
 };
 
 /// Runs and clears @p notes (what a plan noted for the table), now that the plan commits.
-inline void flushDeferredNotes(QList<std::function<void(GameEventStorage &)>> &notes, GameEventStorage &ges)
+/// When @p fizzled is true, only notes marked keepOnFizzle run; resolution-only notes are dropped.
+inline void flushDeferredNotes(QList<SegmentContext::DeferredNote> &notes, GameEventStorage &ges, bool fizzled = false)
 {
-    const QList<std::function<void(GameEventStorage &)>> pending = std::move(notes);
+    const QList<SegmentContext::DeferredNote> pending = std::move(notes);
     notes.clear();
-    for (const auto &note : pending) {
-        note(ges);
+    for (const SegmentContext::DeferredNote &note : pending) {
+        if (!fizzled || note.keepOnFizzle) {
+            note.run(ges);
+        }
     }
 }
 

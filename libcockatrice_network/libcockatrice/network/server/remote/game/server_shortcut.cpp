@@ -102,10 +102,7 @@ Response::ResponseCode refuse(Server_Game *game,
                               Response::ResponseCode code = Response::RespContextError)
 {
     gaplog::noteResolveGap(game, QStringLiteral("refused:shortcut"), name, {}, {}, reason, QStringLiteral("shortcut"));
-    Event_GameLogNotice event;
-    event.set_notice_type(Event_GameLogNotice::SHORTCUT_REFUSED);
-    event.set_card_name(name.toStdString());
-    event.set_reason(reason.toStdString());
+    Event_GameLogNotice event = effecthandlers::makeNotice(Event_GameLogNotice::SHORTCUT_REFUSED, name, reason);
     game->enqueueRefusal(event, who->getPlayerId(), nullptr, ges);
     return code;
 }
@@ -249,11 +246,9 @@ Response::ResponseCode propose(Server_AbstractParticipant *who,
     // The records the run made become one, so one undo takes it back.
     game->foldResolveRecords(game->getResolvesRecorded() - recordsBefore);
 
-    Event_GameLogNotice event;
-    event.set_notice_type(Event_GameLogNotice::SHORTCUT_DONE);
-    event.set_card_name(entry.cardName.toStdString());
-    event.set_value(done);
-    event.set_reason(QStringLiteral("%1; %2").arg(why, summarize(before, snapshot(game))).toStdString());
+    Event_GameLogNotice event =
+        effecthandlers::makeNotice(Event_GameLogNotice::SHORTCUT_DONE, entry.cardName,
+                                   QStringLiteral("%1; %2").arg(why, summarize(before, snapshot(game))), done);
     ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
 }

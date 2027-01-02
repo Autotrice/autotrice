@@ -5,8 +5,8 @@
  */
 
 #include "game/effect_handler.h"
-#include "game/server_arrow.h"
 #include "game/game_config.h"
+#include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -166,9 +166,9 @@ TEST_F(AttachEffectTest, ManualCasesStayManualWithAReason)
     // Aura attachment (aura_enchant_only_test), so it does not add attach:player.
     EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Attach | ValidTgts$ Player | IsCurse$ True")),
               QStringList{QStringLiteral("attach:curse")});
-    // An activated attach is automated (equip_effect_test); a sub-ability.
-    EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | ValidTgts$ Creature"))
-                    .isEmpty());
+    // An activated attach is automated (equip_effect_test); so is a sub-ability.
+    EXPECT_TRUE(
+        rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | ValidTgts$ Creature")).isEmpty());
     EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Attach | ValidTgts$ Creature")).isEmpty());
     EXPECT_FALSE(
         rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Attach | ValidTgts$ Creature.inZoneGraveyard"))
@@ -211,7 +211,12 @@ TEST_F(AttachEffectTest, ResolvingAnAuraAttachesIt)
     ASSERT_NE(aura, nullptr);
     const int auraId = aura->getId();
     ASSERT_EQ(arrow(players[0], aura, bear), Response::RespOk);
-    ASSERT_EQ(resolve(players[0], aura), Response::RespOk);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(auraId);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_TRUE(announced(ges, Event_GameLogNotice::AURA_ATTACHED));
 
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);

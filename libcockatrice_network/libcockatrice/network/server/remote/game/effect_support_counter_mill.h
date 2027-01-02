@@ -9,6 +9,7 @@
 #include <QString>
 #include <QStringList>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <optional>
 
 class GameEventStorage;
 class Server_Card;
@@ -64,6 +65,8 @@ struct CounterPlacement
     bool unnamedCounter = false; ///< a counter without a name, as a plain coloured one: not a kind a line can name
     const Server_Player *source = nullptr;
     const Server_Card *ability = nullptr;
+    /// The keyword of a triggered ability that puts them without going on the stack (renown, backup).
+    std::optional<QString> trigger;
     /// Permanents entering together: their lines do not apply yet (CR 614.12), except the card's own.
     QSet<const Server_Card *> entering;
     /// The caller puts a number fixed now, so a line the server could apply later blocks as well.

@@ -1,3 +1,4 @@
+#include "../effect_handler.h"
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_move_verdict.h"
 #include "damage_planner.h"
@@ -252,11 +253,8 @@ void regenerateCard(Server_Game *game,
         followUp.svar = shield.regenFollowUpSvar;
         record.regenFollowUps.append(followUp);
     }
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::REGENERATED);
-    notice.set_card_id(card->getId());
-    notice.set_card_name(nameOf(card).toStdString());
-    notice.set_value(undoStep.delta);
+    Event_GameLogNotice notice =
+        effecthandlers::makeNotice(Event_GameLogNotice::REGENERATED, nameOf(card), {}, undoStep.delta, card->getId());
     ges.enqueueGameEvent(notice, noticePlayerId);
 }
 
@@ -510,10 +508,8 @@ QString zoneFor(const QString &destination)
 Event_GameLogNotice
 redirectNotice(const Server_Card *redirector, const QString &zone, const QList<ResolveSnapshotCard> &cards)
 {
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::GRAVEYARD_REDIRECTED);
-    notice.set_card_id(redirector->getId());
-    notice.set_card_name(nameOf(redirector).toStdString());
+    Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::GRAVEYARD_REDIRECTED,
+                                                            nameOf(redirector), {}, std::nullopt, redirector->getId());
     notice.set_zone_name(zone.toStdString());
     notice.set_value(cards.size());
     QStringList names;
@@ -970,12 +966,9 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
     runRegenFollowUps(game, library, record, ges);
 
     for (const Flag &flag : flags) {
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::LETHAL_DAMAGE);
-        notice.set_card_id(flag.card->getId());
-        notice.set_card_name(nameOf(flag.card).toStdString());
-        notice.set_value(flag.card->getDamage());
-        notice.set_reason(flag.reason.toStdString());
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::LETHAL_DAMAGE, nameOf(flag.card), flag.reason,
+                                       flag.card->getDamage(), flag.card->getId());
         ges.enqueueGameEvent(notice, noticePlayerId);
     }
     return died;

@@ -2,8 +2,10 @@ syntax = "proto2";
 import "game_event.proto";
 import "serverinfo_card.proto";
 
-// Notifies clients of an event that happened, and which could safely be dropped without affect the game state.
-// This mostly just means events that should cause a message to be logged to chat.
+// Notifies clients of something that happened, for the game log. Notice types that leave an open state (resolve
+// refusals, partial resolves, commander returns, saga sacrifices, lethal alerts, game-end effects) are also carried in
+// Event_GameStateChanged fields 44-49, so a client that drops notices or reconnects still sees that state. All other
+// notice types are event-only and may be dropped.
 message Event_GameLogNotice {
 
     // The type of the notice.
@@ -224,4 +226,7 @@ message Event_GameLogNotice {
     // names as the one who did it. The event's player stays the controller, whose resolve and undo entry it is. Absent
     // when the controller resolved it themselves.
     optional sint32 resolved_by_player_id = 11 [default = -1];
+    // web#856, RESOLVE_REFUSED: true when the reason only says the move is made another way (plot, foretell, companion,
+    // manual move), so there is no refusal to keep open.
+    optional bool move_notice = 12;
 }
