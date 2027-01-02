@@ -3,7 +3,8 @@
 // The effect never touches the board. Plan names the cards that stay (the non-Aura permanent cards exiled with the
 // source that still sit in exile) by identity; execute logs the restart and asks the game for it with
 // Server_Game::requestRestart. The game runs the restart once the command is over, whatever is left on the stack
-// (runPendingRestart), so the resolver never walks cards the restart deletes. Undo drops a request that has not run.
+// (runPendingRestart), so the resolver never walks cards the restart deletes. Undo restores pendingRestart via
+// GameStateDelta, dropping a request that has not run.
 // The SubAbility (the return from exile) is not run: the kept cards enter the new game, and running it in the old
 // one would trip that game's replacement effects (CR 727.1 clears it first). The plan ends the chain instead.
 
@@ -33,15 +34,13 @@ public:
     {
     }
 
-    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
     {
         // A game-log line only: no client banner and no state field.
         Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::GAME_END_EFFECT, source,
                                                                 QStringLiteral("restarts the game"));
         ges.enqueueGameEvent(notice, request.activatorId);
         game->requestRestart(request);
-        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, request.activatorId, -1);
-        undoSteps.append(step);
     }
 
 private:
@@ -101,17 +100,6 @@ public:
         out.effects.append(std::make_shared<RestartGameEffect>(ctx.game, request, source->getName()));
         out.endsChain = true; // the return from exile is the restart's keep list: it never runs in the old game
         return {};
-    }
-
-    QString checkUndo(Server_Game *game, const ResolveUndoStep &) const override
-    {
-        // Once the restart has run the history is gone, so a record that still names it is always before the restart.
-        return game->hasPendingRestart() ? QString() : QStringLiteral("the game has already restarted");
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &, GameEventStorage &) const override
-    {
-        game->cancelRestart();
     }
 };
 

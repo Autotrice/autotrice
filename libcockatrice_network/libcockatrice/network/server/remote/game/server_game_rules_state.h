@@ -111,7 +111,8 @@ struct Server_Game::RulesState
     int resolvesRecorded = 0;
     std::optional<PendingResolve> pendingResolve;
     /// A restart asked for by an effect; beginNewGame runs it from the epilogue of the same command (never inside the
-    /// resolving effect: the restart deletes the stack). Not snapshotted: a restart is not undoable.
+    /// resolving effect: the restart deletes the stack). Snapshotted so undo before the epilogue drops it; once it
+    /// runs, beginNewGame clears the history.
     std::optional<RestartRequest> pendingRestart;
     int nextPromptId = 1;
     /// SPLICE: the open splice offers. They are kept apart from pendingResolve, which the whole table can notice (it
