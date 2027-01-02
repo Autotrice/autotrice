@@ -10,6 +10,7 @@
 #include "server_life_statics.h"
 #include "server_player.h"
 #include "server_rules_support.h"
+#include "server_trigger_event.h"
 
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -212,9 +213,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
     }
     if (rules::classifyCostPart(part).kind == rules::CostPartKind::Sacrifice &&
         (part.selector == QLatin1String("CARDNAME") || part.selector == QLatin1String("NICKNAME"))) {
-        // The source itself, still on the payer's battlefield.
-        const Server_CardZone *table = payer->getZones().value(ZoneNames::TABLE, nullptr);
-        return sourcePermanent && table && table->getCards().contains(const_cast<Server_Card *>(sourcePermanent));
+        // CR 702.26b: the source itself, still existing on the payer's battlefield.
+        return sourcePermanent && serverrules::permanentsOf(payer).contains(const_cast<Server_Card *>(sourcePermanent));
     }
     if (rules::classifyCostPart(part).kind == rules::CostPartKind::SubCounter) {
         // The source's own counters. Without the source the link refuses with its own reason.
@@ -470,23 +470,21 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         return ours - (grave ? graveCommitted : 0) >= part.amount;
     }
     const bool discard = rules::classifyCostPart(part).kind == rules::CostPartKind::Discard;
-    const Server_CardZone *zone = payer->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE, nullptr);
-    if (!zone) {
+    const Server_CardZone *hand = discard ? payer->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
+    if (discard ? !hand : !payer->getZones().value(ZoneNames::TABLE, nullptr)) {
         return false;
     }
     const bool anyCard =
         discard && (part.selector == QLatin1String("Hand") || part.selector == QLatin1String("Random"));
     if (anyCard) {
-        return !zone->getCards().isEmpty();
+        return !hand->getCards().isEmpty();
     }
     QString type = part.selector;
     type.replace(QLatin1Char(';'), QLatin1Char(',')); // `Sac<1/Artifact;Creature>`: either kind
     const rules::ValidSelector selector = rules::ValidSelector::parse(type);
+    const QList<Server_Card *> pool = discard ? hand->getCards() : serverrules::permanentsOf(payer);
     int matching = 0;
-    for (const Server_Card *card : zone->getCards()) {
-        if (!serverrules::exists(card)) {
-            continue;
-        }
+    for (const Server_Card *card : pool) {
         const rules::Match m =
             selector.matches(serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent));
         matching += m != rules::Match::No ? 1 : 0;

@@ -14,10 +14,48 @@
 #include "../rules_primitives.h"
 #include "../script_support.h"
 #include "../zone_move_spec.h"
+#include "effect_spec_cache.h"
+#include "make_card_spec.h"
 #include "seek_make_card.h"
 
 namespace rules
 {
+
+MakeCardSpec MakeCardSpec::parse(const ScriptAbility &ability)
+{
+    MakeCardSpec spec;
+    spec.defined = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    spec.hasValidTgts = ability.has(QStringLiteral("ValidTgts"));
+    spec.hasName = ability.has(QStringLiteral("Name"));
+    spec.name = ability.param(QStringLiteral("Name")).trimmed();
+    spec.hasDefinedName = ability.has(QStringLiteral("DefinedName"));
+    spec.definedName = ability.param(QStringLiteral("DefinedName")).trimmed();
+    spec.zoneRaw = ability.param(QStringLiteral("Zone")).trimmed();
+    spec.zone = makeCardZone(spec.zoneRaw);
+    spec.conjure = ability.param(QStringLiteral("Conjure")).trimmed();
+    spec.rememberMade = ability.param(QStringLiteral("RememberMade")).trimmed();
+    spec.hasLibraryPosition = ability.has(QStringLiteral("LibraryPosition"));
+    spec.libraryPosition = ability.param(QStringLiteral("LibraryPosition")).trimmed();
+    spec.tapped = ability.param(QStringLiteral("Tapped")).trimmed();
+    spec.hasAmount = ability.has(QStringLiteral("Amount"));
+    spec.amountRaw = ability.param(QStringLiteral("Amount")).trimmed();
+    if (spec.hasAmount) {
+        bool ok = false;
+        const int n = spec.amountRaw.toInt(&ok);
+        if (ok) {
+            spec.fixedAmount = n;
+        }
+    }
+    spec.spellbook = ability.param(QStringLiteral("Spellbook"));
+    spec.hasRememberDrafted = ability.has(QStringLiteral("RememberDrafted"));
+    spec.rememberDrafted = ability.param(QStringLiteral("RememberDrafted")).trimmed();
+    return spec;
+}
+
+std::shared_ptr<const MakeCardSpec> MakeCardSpec::cached(const ScriptAbility &ability)
+{
+    return detail::cachedLinkSpec<MakeCardSpec>(ability, MakeCardSpec::parse);
+}
 
 QString makeCardZone(const QString &forgeZone)
 {
@@ -54,20 +92,21 @@ QStringList checkMakeCard(const ScriptAbility &ability,
     static const QSet<QString> allowed = {"Name",    "Amount",          "Zone",   "Conjure",    "RememberMade",
                                           "Defined", "LibraryPosition", "Tapped", "DefinedName"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    if (ability.has(QStringLiteral("ValidTgts"))) {
+    const std::shared_ptr<const MakeCardSpec> spec = MakeCardSpec::cached(ability);
+    if (spec->hasValidTgts) {
         reasons.append(QStringLiteral("targets:MakeCard"));
     }
-    if (ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+    if (spec->defined != QLatin1String("You")) {
         reasons.append(QStringLiteral("makecard:player"));
     }
-    const QString name = ability.param(QStringLiteral("Name")).trimmed();
+    const QString &name = spec->name;
     // `Name$ ChosenName` conjures the name a NameCard link of the same face chose (ChooseSpec stops the name
     // being read in any other way); the server refuses at resolve when no such link ran first.
     bool namedByLink = false;
     if (name == QLatin1String("ChosenName") && svars) {
         for (const QString &text : *svars) {
-            const ScriptAbility link = ScriptAbility::parse(text);
-            namedByLink = namedByLink || (link.isValid() && link.api == QLatin1String("NameCard"));
+            const ScriptAbility next = ScriptAbility::parse(text);
+            namedByLink = namedByLink || (next.isValid() && next.api == QLatin1String("NameCard"));
         }
     }
     // `DefinedName$ TriggeredCard`: a duplicate of the card whose event set the trigger off (the server reads its name
@@ -75,62 +114,52 @@ QStringList checkMakeCard(const ScriptAbility &ability,
     // records a card (the one that entered, the one in the zone it moved to, or the spell that was cast) can name it.
     // Every other reference (ChosenCard, Imprinted, Remembered, TriggeredCards...) stays manual.
     const bool namedByTrigger =
-        !ability.has(QStringLiteral("Name")) &&
+        !spec->hasName &&
         (triggerScope.hasTriggeredCard || triggerScope.hasTriggeredNewCard || triggerScope.hasTriggeredSpell) &&
-        ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("TriggeredCard") &&
-        ability.param(QStringLiteral("RememberMade")).trimmed() != QLatin1String("True");
+        spec->definedName == QLatin1String("TriggeredCard") && spec->rememberMade != QLatin1String("True");
     // `DefinedName$ ChosenCard`: a duplicate of each card a ChooseCard link of the same face chose (the server reads
     // the names from the picks of this resolve and refuses when none was made). RememberMade$ stays manual.
     // The chain check (checkChain) wants the ChooseCard producer, or stored memory.
-    const bool namedByChoice = !ability.has(QStringLiteral("Name")) &&
-                               ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("ChosenCard") &&
-                               ability.param(QStringLiteral("RememberMade")).trimmed() != QLatin1String("True");
+    const bool namedByChoice = !spec->hasName && spec->definedName == QLatin1String("ChosenCard") &&
+                               spec->rememberMade != QLatin1String("True");
     // `DefinedName$ Remembered`: a duplicate of each card an earlier link of the same resolve remembered (Replicating
     // Terror's sacrificed creatures). The chain check (checkChain) wants a remembering producer; the server names the
     // cards from the resolve's remembered set and refuses when it holds none. RememberMade$ stays manual.
-    const bool namedByMemory = !ability.has(QStringLiteral("Name")) &&
-                               ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("Remembered") &&
-                               ability.param(QStringLiteral("RememberMade")).trimmed() != QLatin1String("True");
+    const bool namedByMemory = !spec->hasName && spec->definedName == QLatin1String("Remembered") &&
+                               spec->rememberMade != QLatin1String("True");
     // `DefinedName$ Self`: a duplicate of the source permanent (Double team); the server names it from the permanent
     // that runs the effect and refuses at resolve when there is none.
-    const bool namedBySelf = !ability.has(QStringLiteral("Name")) && svars && makeCardDuplicatesSelf(ability, *svars) &&
-                             ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("Self");
-    if (ability.has(QStringLiteral("DefinedName")) && !namedByTrigger && !namedByChoice && !namedByMemory &&
-        !namedBySelf) {
+    const bool namedBySelf = !spec->hasName && svars && makeCardDuplicatesSelf(ability, *svars) &&
+                             spec->definedName == QLatin1String("Self");
+    if (spec->hasDefinedName && !namedByTrigger && !namedByChoice && !namedByMemory && !namedBySelf) {
         reasons.append(QStringLiteral("param:MakeCard.DefinedName"));
     }
     if (!namedByTrigger && !namedByChoice && !namedByMemory && !namedBySelf &&
         (name.isEmpty() || (name == QLatin1String("ChosenName") && !namedByLink))) {
         reasons.append(QStringLiteral("makecard:name"));
     }
-    if (ability.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True")) {
+    if (spec->conjure != QLatin1String("True")) {
         reasons.append(QStringLiteral("makecard:not-conjure"));
     }
-    if (makeCardZone(ability.param(QStringLiteral("Zone")).trimmed()).isEmpty()) {
+    if (spec->zone.isEmpty()) {
         reasons.append(
             QStringLiteral("zone:MakeCard.%1").arg(ability.param(QStringLiteral("Zone"), QStringLiteral("none"))));
     }
-    if (ability.has(QStringLiteral("LibraryPosition")) &&
-        (ability.param(QStringLiteral("Zone")).trimmed() != QLatin1String("Library") ||
-         ability.param(QStringLiteral("LibraryPosition")).trimmed() != QLatin1String("0"))) {
+    if (spec->hasLibraryPosition &&
+        (spec->zoneRaw != QLatin1String("Library") || spec->libraryPosition != QLatin1String("0"))) {
         reasons.append(QStringLiteral("param:MakeCard.LibraryPosition"));
     }
     // TAPPED: a conjured permanent enters the battlefield tapped. Off the battlefield a tap flag changes nothing,
     // so only the battlefield form is read; the handler taps the cards it makes there.
-    const QString tapped = ability.param(QStringLiteral("Tapped")).trimmed();
-    if (tapped == QLatin1String("True")) {
-        if (makeCardZone(ability.param(QStringLiteral("Zone")).trimmed()) != QLatin1String(ZoneNames::TABLE)) {
+    if (spec->tapped == QLatin1String("True")) {
+        if (spec->zone != QLatin1String(ZoneNames::TABLE)) {
             reasons.append(QStringLiteral("param:MakeCard.Tapped"));
         }
-    } else if (!tapped.isEmpty() && tapped != QLatin1String("False")) {
+    } else if (!spec->tapped.isEmpty() && spec->tapped != QLatin1String("False")) {
         reasons.append(QStringLiteral("param:MakeCard.Tapped"));
     }
-    if (ability.has(QStringLiteral("Amount"))) {
-        bool ok = false;
-        const int n = ability.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
-        if (!ok || n < 1 || n > 20) {
-            reasons.append(QStringLiteral("expr:MakeCard.Amount"));
-        }
+    if (spec->hasAmount && (!spec->fixedAmount || *spec->fixedAmount < 1 || *spec->fixedAmount > 20)) {
+        reasons.append(QStringLiteral("expr:MakeCard.Amount"));
     }
     return reasons;
 }

@@ -2,6 +2,7 @@
 #define SERVER_CARD_STATE_H
 
 #include "server_card.h"
+#include "server_trigger_event.h"
 
 #include <optional>
 

@@ -457,12 +457,14 @@ public:
         if (!animate) {
             return QStringLiteral("Animate is not available; crew by hand");
         }
-        const QString reason = animate->plan(rules::LinkBuilder::db("Animate")
-                                                 .param("Defined", "Self")
-                                                 .param("Types", "Creature,Artifact")
-                                                 .param("Duration", "UntilEndOfTurn")
-                                                 .build(),
-                                             ctx, out);
+        const QString reason = animate->plan(
+            rules::AnimateLink{
+                .defined = QStringLiteral("Self"),
+                .types = QStringLiteral("Creature,Artifact"),
+                .duration = QStringLiteral("UntilEndOfTurn"),
+            }
+                .toAbility(),
+            ctx, out);
         if (!reason.isEmpty()) {
             return reason;
         }
@@ -569,12 +571,14 @@ public:
         if (!counter) {
             return QStringLiteral("PutCounter is not available; station by hand");
         }
-        return counter->plan(rules::LinkBuilder::db("PutCounter")
-                                 .param("Defined", "Self")
-                                 .param("CounterType", "CHARGE")
-                                 .param("CounterNum", power)
-                                 .build(),
-                             ctx, out);
+        return counter->plan(
+            rules::PutCounterLink{
+                .defined = QStringLiteral("Self"),
+                .counterType = QStringLiteral("CHARGE"),
+                .counterNum = power,
+            }
+                .toAbility(),
+            ctx, out);
     }
 
     /// CR 702.171: "Tap any number of other untapped creatures you control with total power N or greater:

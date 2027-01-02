@@ -27,7 +27,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/check_context.h>
 #include <libcockatrice/rules/effect_registry.h>
-#include <libcockatrice/rules/link_specs/balance_link_spec.h>
+#include <libcockatrice/rules/effects/balance_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -141,10 +141,9 @@ public:
         if (!check || !rules::runCheck(*check, link, false, ctx.svars).isEmpty()) {
             return refuse(QStringLiteral("this Balance is not resolved by the server yet"));
         }
-        const bool fromHand = rules::BalanceLinkSpec(link).zone().trimmed() == QLatin1String("Hand");
-        const QString valid = rules::BalanceLinkSpec(link).valid().trimmed();
-        const rules::ValidSelector selector =
-            fromHand ? rules::ValidSelector() : rules::ValidSelector::parseWithSVars(valid, ctx.svars);
+        const std::shared_ptr<const rules::BalanceSpec> balanceSpec = rules::BalanceSpec::cached(link, ctx.svars);
+        const bool fromHand = balanceSpec->zone == rules::BalanceSpec::Zone::Hand;
+        const rules::ValidSelector selector = balanceSpec->validSelector;
         // APNAP: the choices go in turn order from the active player.
         Server_Player *start = ctx.caster;
         for (Server_Player *p : ctx.players) {
@@ -181,8 +180,8 @@ public:
                     effectsupport::applySpellChosenType(facts, ctx.remembered);
                     const rules::Match match = selector.matches(facts);
                     if (match == rules::Match::Unknown) {
-                        return refuse(
-                            QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid));
+                        return refuse(QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                                          .arg(nameOf(card), balanceSpec->validRaw));
                     }
                     if (match == rules::Match::Yes) {
                         cards.append(card);

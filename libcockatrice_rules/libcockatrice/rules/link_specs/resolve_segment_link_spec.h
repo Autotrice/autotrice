@@ -159,6 +159,12 @@ public:
         return link.param(QStringLiteral("ValidPlayer"), fallback);
     }
 
+    [[nodiscard]] bool choosesFromGraveyard() const
+    {
+        return link.api == QLatin1String("ChooseCard") &&
+               link.param(QStringLiteral("ChoiceZone")).trimmed() == QLatin1String("Graveyard");
+    }
+
     [[nodiscard]] bool hasValidTgts() const
     {
         return link.has(QStringLiteral("ValidTgts"));

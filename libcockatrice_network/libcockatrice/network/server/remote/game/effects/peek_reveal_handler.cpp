@@ -17,7 +17,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/effect_limits.h>
-#include <libcockatrice/rules/link_specs/peek_reveal_link_spec.h>
+#include <libcockatrice/rules/effects/peek_reveal_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -79,11 +79,12 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const std::shared_ptr<const rules::PeekRevealSpec> peekSpec = rules::PeekRevealSpec::cached(link, ctx.svars);
         // PeekAmount$ is a number, or an amount worked out now (`X`, `Count$...`). One that can't be read is refused:
         // unknown is never 0. A count that comes to 0 or less looks at nothing.
         int amount = 1;
         bool computedAmount = false;
-        if (rules::PeekRevealLinkSpec(link).hasPeekAmount()) {
+        if (peekSpec->hasPeekAmount) {
             const auto read = effectsupport::readAmount(link, QStringLiteral("PeekAmount"), ctx);
             if (!read) {
                 return QStringLiteral("PeekAndReveal needs a number of cards the server can read; resolve it by "
@@ -106,8 +107,8 @@ public:
         // (several arrows name several players). Defined$ wins over the arrow when it names players
         // (Phyrexian Portal looks at the caster's library, the target only looks; Keen Duelist names the target
         // and the caster).
-        const bool hasTarget = rules::PeekRevealLinkSpec(link).hasValidTgts();
-        const QString defined = rules::PeekRevealLinkSpec(link).defined().trimmed();
+        const bool hasTarget = peekSpec->hasValidTgts;
+        const QString &defined = peekSpec->defined;
         if (hasTarget && !ctx.targeted && defined.isEmpty()) {
             return QStringLiteral("PeekAndReveal needs a player target; resolve it by hand");
         }
@@ -138,21 +139,21 @@ public:
                                    QStringLiteral("resolve"));
             return reason;
         }
-        const bool peek = !link.flag(QStringLiteral("NoPeek"));
-        const bool reveal = !link.flag(QStringLiteral("NoReveal"));
-        const bool optional = reveal && link.flag(QStringLiteral("RevealOptional"));
+        const bool peek = !peekSpec->noPeekFlag;
+        const bool reveal = !peekSpec->noRevealFlag;
+        const bool optional = reveal && peekSpec->revealOptionalFlag;
         if (optional && (players.size() != 1 || players.first() != ctx.caster)) {
             return QStringLiteral("an optional reveal from another player's library; resolve it by hand");
         }
         // Forge remembers the looked-at cards even when they are not shown (NoPeek$): later links read them.
-        const bool rememberPeeked = link.flag(QStringLiteral("RememberPeeked"));
-        const bool rememberRevealed = reveal && link.flag(QStringLiteral("RememberRevealed"));
+        const bool rememberPeeked = peekSpec->rememberPeekedFlag;
+        const bool rememberRevealed = reveal && peekSpec->rememberRevealedFlag;
         if ((rememberPeeked || rememberRevealed) && !ctx.remembered) {
             return QStringLiteral("this effect remembers cards and has nowhere to keep them; resolve it by hand");
         }
         // ImprintRevealed$ keeps the revealed cards on the source permanent, or in this resolve's memory when the
         // source is a spell (no permanent to keep them on).
-        const bool imprintRevealed = reveal && link.flag(QStringLiteral("ImprintRevealed"));
+        const bool imprintRevealed = reveal && peekSpec->imprintRevealedFlag;
         const bool sourceOnTable = ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
                                    ctx.sourcePermanent->getZone()->getName() == ZoneNames::TABLE;
         if (imprintRevealed && !ctx.remembered) {
@@ -171,7 +172,7 @@ public:
             const int n = qMin(amount, int(deck->getCards().size()));
             const QList<Server_Card *> looked = deck->getCards().mid(0, n);
             QList<Server_Card *> revealed = reveal ? looked : QList<Server_Card *>();
-            if (const QString why = filterRevealed(link, ctx, own, revealed); !why.isEmpty()) {
+            if (const QString why = filterRevealed(*peekSpec, ctx, own, revealed); !why.isEmpty()) {
                 return why;
             }
             // "Each player reveals" needs no private look first: the notice shows everyone the same cards.
@@ -262,17 +263,16 @@ public:
     }
 
     /// Cuts @p revealed down to the cards that match RevealValid$; a refusal when a card can't be judged.
-    static QString filterRevealed(const rules::ScriptAbility &link,
+    static QString filterRevealed(const rules::PeekRevealSpec &peekSpec,
                                   const EffectPlanContext &ctx,
                                   bool own,
                                   QList<Server_Card *> &revealed)
     {
-        const rules::PeekRevealLinkSpec linkSpec{link};
-        const QString valid = linkSpec.revealValid().trimmed();
+        const QString &valid = peekSpec.revealValidRaw;
         if (revealed.isEmpty() || valid.isEmpty()) {
             return {};
         }
-        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        const rules::ValidSelector &selector = peekSpec.revealValidSelector;
         if (!ctx.library || !selector.unsupported.isEmpty()) {
             return QStringLiteral("the server can't check which cards are %1; resolve it by hand").arg(valid);
         }
