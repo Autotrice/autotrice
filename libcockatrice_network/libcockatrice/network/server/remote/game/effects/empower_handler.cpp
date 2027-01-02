@@ -55,8 +55,8 @@ public:
         bool created = false;
         if (cardId >= 0) {
             walker = table ? table->getCard(cardId) : nullptr;
-            if (!walker) {
-                return; // it left since the plan was made: skip, never refuse
+            if (!serverrules::exists(walker)) {
+                return; // it left or phased out since the plan was made: skip, never refuse
             }
         } else {
             walker = effecthandlers::createTokens(ges, caster, table, look, script, 1, &undoSteps).value(0);

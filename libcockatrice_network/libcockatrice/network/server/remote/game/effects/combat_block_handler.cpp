@@ -440,9 +440,12 @@ private:
 
     static Server_Card *cardOf(const EffectPlanContext &ctx, int playerId, int cardId)
     {
-        Server_Player *player = findLivePlayer(ctx.game, playerId);
-        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-        return table ? table->getCard(cardId) : nullptr;
+        for (Server_Card *card : serverrules::permanentsOf(findLivePlayer(ctx.game, playerId))) {
+            if (card->getId() == cardId) {
+                return card;
+            }
+        }
+        return nullptr;
     }
 };
 
