@@ -35,8 +35,8 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_limits.h>
+#include <libcockatrice/rules/effects/reveal_look_spec.h>
 #include <libcockatrice/rules/gap_report.h>
-#include <libcockatrice/rules/link_specs/reveal_look_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_words.h>
@@ -81,17 +81,16 @@ void applyOrder(Server_Player *owner, GameEventStorage &ges, Server_CardZone *zo
 /// The players a link names: its target when it has `ValidTgts$`, else its `Defined$` players (default You).
 QString namedPlayers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, QList<Server_Player *> &players)
 {
-    const rules::RevealLookLinkSpec linkSpec{link};
+    const auto linkSpec = rules::RevealLookSpec::cached(link);
     QString reason;
-    if (linkSpec.hasValidTgts()) {
+    if (linkSpec->hasValidTgts) {
         if (ctx.targetPlayer) {
             players.append(ctx.targetPlayer);
             return {};
         }
         reason = QStringLiteral("%1 needs a player target, and there is none; resolve it by hand").arg(link.api);
     } else {
-        players = ctx.definedPlayers ? ctx.definedPlayers(linkSpec.defined(QStringLiteral("You")).trimmed())
-                                     : QList<Server_Player *>();
+        players = ctx.definedPlayers ? ctx.definedPlayers(linkSpec->definedOrYou.trimmed()) : QList<Server_Player *>();
         if (!players.isEmpty()) {
             return {};
         }
@@ -436,13 +435,12 @@ private:
 
     static QString planRearrange(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
-        const rules::RevealLookLinkSpec linkSpec{link};
+        const auto linkSpec = rules::RevealLookSpec::cached(link);
         // RearrangePlayer$: the player who orders the cards. Only the targeted player is read (Tahngarth's Glare:
         // the opponent looks at your library); their prompt is the one answered instead of the caster's.
         Server_Player *responder = ctx.caster;
-        if (linkSpec.hasRearrangePlayer()) {
-            const rules::PlayerSpec who = rules::PlayerSpec::parse(linkSpec.rearrangePlayer());
-            if (who.kind != rules::PlayerSpec::Kind::TargetedPlayer || !ctx.targetPlayer) {
+        if (linkSpec->hasRearrangePlayer) {
+            if (linkSpec->rearrangePlayer.kind != rules::PlayerSpec::Kind::TargetedPlayer || !ctx.targetPlayer) {
                 return QStringLiteral("someone else rearranging the cards; resolve it by hand");
             }
             responder = ctx.targetPlayer;
@@ -548,7 +546,7 @@ private:
 
     static QString planReveal(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
-        const rules::RevealLookLinkSpec linkSpec{link};
+        const auto linkSpec = rules::RevealLookSpec::cached(link);
         QList<Server_Player *> players;
         if (const QString why = namedPlayers(link, ctx, players); !why.isEmpty()) {
             return why;
@@ -557,10 +555,10 @@ private:
         if (remember && !ctx.remembered) {
             return QStringLiteral("this effect remembers cards and has nowhere to keep them; resolve it by hand");
         }
-        if (linkSpec.hasRevealDefined()) {
+        if (linkSpec->hasRevealDefined) {
             return planRevealDefined(link, ctx, out, players, remember);
         }
-        if (linkSpec.hasRevealAllValid()) {
+        if (linkSpec->hasRevealAllValid) {
             return planRevealAllValid(link, ctx, out, players, remember);
         }
         const bool revealAll = link.flag(QStringLiteral("RevealAll"));
@@ -573,13 +571,13 @@ private:
              amount < 0)) {
             return QStringLiteral("Reveal needs a number of cards the server can read; resolve it by hand");
         }
-        const bool anyCard = !linkSpec.hasRevealValid();
-        const rules::ValidSelector selector = rules::ValidSelector::parse(linkSpec.revealValid());
+        const bool anyCard = !linkSpec->hasRevealValid;
+        const rules::ValidSelector selector = rules::ValidSelector::parse(linkSpec->revealValidRaw);
         if (remember) {
             ctx.remembered->produced = true; // even a reveal of nothing: Remembered$Amount is then 0
         }
         // CR 118.3: an unless-cost payment link (PayerIsYou$) judges "you" in RevealValid$ against the payer.
-        const bool payerIsYou = linkSpec.payerIsYou().trimmed() == QLatin1String("True");
+        const bool payerIsYou = linkSpec->payerIsYou;
         for (Server_Player *p : players) {
             Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
             if (!hand) {
@@ -593,7 +591,7 @@ private:
                             : selector.matches(serverrules::factsOf(*ctx.library, c, yours, c == ctx.sourcePermanent));
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether a card in %1's hand is %2; resolve it by hand")
-                        .arg(p->getPlayerName(), linkSpec.revealValid());
+                        .arg(p->getPlayerName(), linkSpec->revealValidRaw);
                 }
                 if (m == rules::Match::Yes) {
                     candidates.append(c);
@@ -655,9 +653,9 @@ private:
                                      const QList<Server_Player *> &players,
                                      bool remember)
     {
-        const rules::RevealLookLinkSpec linkSpec{link};
+        const auto linkSpec = rules::RevealLookSpec::cached(link);
         QList<EffectTarget> named;
-        const rules::DefinedSpec defined = rules::DefinedSpec::parse(linkSpec.revealDefined());
+        const rules::DefinedSpec defined = rules::DefinedSpec::parse(linkSpec->revealDefinedRaw);
         if (const QString why = definedresolver::resolveCardsAnywhere(defined, ctx, named); !why.isEmpty()) {
             return why;
         }
@@ -691,8 +689,8 @@ private:
                                       const QList<Server_Player *> &players,
                                       bool remember)
     {
-        const rules::RevealLookLinkSpec linkSpec{link};
-        const QString valid = linkSpec.revealAllValid().trimmed();
+        const auto linkSpec = rules::RevealLookSpec::cached(link);
+        const QString &valid = linkSpec->revealAllValid;
         const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
         if (!selector.isSupported() || !ctx.library) {
             return QStringLiteral("can't tell which cards are %1; resolve it by hand").arg(valid);
@@ -828,12 +826,12 @@ private:
     /// LookAt: the target card or the Defined$ set is shown to the caster alone. Nothing moves.
     static QString planLookAt(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
-        const rules::RevealLookLinkSpec linkSpec{link};
+        const auto linkSpec = rules::RevealLookSpec::cached(link);
         if (!ctx.caster) {
             return QStringLiteral("nobody is looking at the cards; resolve it by hand");
         }
         QList<EffectTarget> named;
-        if (linkSpec.hasValidTgts()) {
+        if (linkSpec->hasValidTgts) {
             if (!ctx.targetCard) {
                 return QStringLiteral("LookAt needs a card target, and there is none; resolve it by hand");
             }
@@ -842,7 +840,7 @@ private:
             each.controller = ctx.targetController;
             named.append(each);
         } else {
-            const rules::DefinedSpec defined = rules::DefinedSpec::parse(linkSpec.defined(QStringLiteral("You")));
+            const rules::DefinedSpec defined = rules::DefinedSpec::parse(linkSpec->definedOrYou);
             if (defined.kind == rules::DefinedSpec::Remembered && (!ctx.remembered || !ctx.remembered->produced)) {
                 return {}; // nothing was remembered: there is nothing to look at
             }
@@ -874,11 +872,11 @@ private:
     /// ReorderZone: the caster's graveyard is put in the order they choose, or shuffled when Random$ True.
     static QString planReorderZone(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
-        const rules::RevealLookLinkSpec linkSpec{link};
+        const auto linkSpec = rules::RevealLookSpec::cached(link);
         if (!ctx.caster) {
             return QStringLiteral("nobody is reordering the zone; resolve it by hand");
         }
-        const QString zoneWord = linkSpec.zone().trimmed();
+        const QString &zoneWord = linkSpec->zone;
         // The support check reads only the graveyard; the Forge word names the server's zone "grave".
         const QString zoneName = rules::forgeZoneToServerZoneIn(zoneWord, {"Graveyard"});
         Server_CardZone *zone = zoneName.isEmpty() ? nullptr : ctx.caster->getZones().value(zoneName);
