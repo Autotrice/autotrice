@@ -4,6 +4,7 @@
 #include "../effect_support_replacement_gates.h"
 #include "../effect_support_token_planner.h"
 #include "../effect_support_utils.h"
+#include "../server_rules_support.h"
 #include "../server_trigger_event.h"
 #include "resolve_internal.h"
 
@@ -2093,9 +2094,8 @@ bool collectRollModifiers(ExpansionState &state,
     // Grant an Advantage: each such line on the roller's battlefield adds one die and ignores the lowest.
 
     if (!dice.isCoin && diceCount > 0) {
-        const Server_CardZone *table = state.caster->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            if (permanent->getFaceDown() || permanent->getPhasedOut()) {
+        for (const Server_Card *permanent : serverrules::permanentsOf(state.caster)) {
+            if (permanent->getFaceDown()) {
                 continue;
             }
             const rules::CardFace *heldFace = serverrules::faceOf(state.library, permanent);

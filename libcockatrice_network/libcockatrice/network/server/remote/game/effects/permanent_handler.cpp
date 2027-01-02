@@ -31,6 +31,17 @@ namespace
 
 const QString kFamily = QStringLiteral("PermanentEnters");
 
+// Undo restores the physical card even if it phased out.
+Server_Card *findPhysicalCard(Server_Player *player, int cardId)
+{
+    for (Server_Card *card : serverrules::tableCardsOf(player)) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
 class PermanentEntersHandler : public EffectHandler
 {
 public:
@@ -52,8 +63,7 @@ public:
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-        if (!table || !table->getCard(step.cardId)) {
+        if (!findPhysicalCard(p, step.cardId)) {
             return QStringLiteral("the permanent is no longer on the battlefield");
         }
         Server_Player *mover = findLivePlayer(game, step.data.value(QStringLiteral("moverId"), step.playerId).toInt());
@@ -71,9 +81,12 @@ public:
         if (!mover) {
             mover = p;
         }
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+        Server_Card *card = findPhysicalCard(p, step.cardId);
+        if (!card) {
+            return;
+        }
+        Server_CardZone *table = card->getZone();
         Server_CardZone *stack = mover->getZones().value(ZoneNames::STACK);
-        Server_Card *card = table->getCard(step.cardId);
         CardToMove back;
         back.set_card_id(step.cardId);
         const int stackPos = qMin(step.data.value(QStringLiteral("stackIndex")).toInt(), int(stack->getCards().size()));
@@ -111,8 +124,7 @@ public:
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-        const Server_Card *host = table ? table->getCard(step.cardId) : nullptr;
+        const Server_Card *host = findPhysicalCard(p, step.cardId);
         if (!host || host->getMergedCards().isEmpty() ||
             host->getMergedCards().last()->getId() != step.data.value(QStringLiteral("spellId")).toInt()) {
             return QStringLiteral("the merged permanent is no longer as the spell left it");
@@ -128,9 +140,11 @@ public:
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_Player *mover = findLivePlayer(game, step.data.value(QStringLiteral("moverId")).toInt());
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+        Server_Card *host = findPhysicalCard(p, step.cardId);
+        if (!mover || !host) {
+            return;
+        }
         Server_CardZone *stack = mover->getZones().value(ZoneNames::STACK);
-        Server_Card *host = table->getCard(step.cardId);
         Server_Card *card = host->takeLastMergedCard();
         host->setMergedTop(step.data.value(QStringLiteral("oldTop")).toInt());
         host->setAnnotation(step.data.value(QStringLiteral("oldAnnotation")).toString());

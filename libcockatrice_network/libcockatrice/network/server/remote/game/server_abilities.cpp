@@ -131,11 +131,7 @@ bool attackedByHandOnly(const Server_Game *game, int phase)
         return false;
     }
     for (const Server_Player *each : serverrules::livePlayers(game)) {
-        const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *card : table->getCards()) {
+        for (const Server_Card *card : serverrules::permanentsOf(each)) {
             if (card->getAttacking()) {
                 return true;
             }

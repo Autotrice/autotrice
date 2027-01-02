@@ -20,6 +20,7 @@
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_prepared.h"
+#include "../server_rules_support.h"
 
 #include <algorithm>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -68,9 +69,8 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-        if (!table || table->getCard(card->getId()) != card || card->isPrepared() == prepare ||
-            (prepare && !hasPrepareSpell(library, card))) {
+        if (!serverrules::onBattlefield(card) || card->getZone()->getPlayer() != controller ||
+            card->isPrepared() == prepare || (prepare && !hasPrepareSpell(library, card))) {
             return;
         }
         card->setPrepared(prepare);
@@ -99,8 +99,8 @@ public:
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
-        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-        if (!table || table->getCard(card->getId()) != card || card->isSuspected() == suspect) {
+        if (!serverrules::onBattlefield(card) || card->getZone()->getPlayer() != controller ||
+            card->isSuspected() == suspect) {
             return;
         }
         const bool before = card->isSuspected();
@@ -179,6 +179,17 @@ void setFlag(Server_Card *card, const QString &attribute, bool value)
     }
 }
 
+// Undo restores the physical card even if it phased out.
+Server_Card *findPhysicalCard(Server_Player *player, int cardId)
+{
+    for (Server_Card *card : serverrules::tableCardsOf(player)) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
 /// The card @p cardId in @p player's zones: the battlefield, or (for a card waiting in exile) anywhere they are.
 Server_Card *cardOf(Server_Player *player, int cardId, bool anywhere)
 {
@@ -186,8 +197,7 @@ Server_Card *cardOf(Server_Player *player, int cardId, bool anywhere)
         return nullptr;
     }
     if (!anywhere) {
-        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        return table ? table->getCard(cardId) : nullptr;
+        return findPhysicalCard(player, cardId);
     }
     for (Server_CardZone *zone : player->getZones()) {
         if (Server_Card *card = zone->getCard(cardId)) {
@@ -401,8 +411,7 @@ public:
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-        const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
+        const Server_Card *permanent = findPhysicalCard(p, step.cardId);
         if (step.data.value(kCastKey).toBool()) {
             // The copy must still be on its caster's stack, its permanent still there and unprepared.
             Server_CardZone *stack = p ? p->getZones().value(ZoneNames::STACK) : nullptr;
@@ -467,7 +476,6 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
         if (step.data.value(kCastKey).toBool()) {
             // One unit. The payment goes first (it needs the spell on the stack), then the copy, then the
             // designation comes back.
@@ -480,7 +488,7 @@ public:
             if (Server_Card *copy = stack ? stack->getCard(copyId) : nullptr) {
                 effectsupport::moveCards(ges, p, stack, {copy}, grave, 0);
             }
-            if (Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr) {
+            if (Server_Card *permanent = findPhysicalCard(p, step.cardId)) {
                 permanent->setPrepared(true);
             }
             return;
@@ -503,12 +511,12 @@ public:
             return;
         }
         if (step.data.contains(kSaddledNowKey)) {
-            if (Server_Card *mount = table ? table->getCard(step.cardId) : nullptr) {
+            if (Server_Card *mount = findPhysicalCard(p, step.cardId)) {
                 mount->setSaddledEpoch(step.data.value(kSaddledBeforeKey).toInt());
             }
             return;
         }
-        if (Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr) {
+        if (Server_Card *permanent = findPhysicalCard(p, step.cardId)) {
             if (attribute == kPrepared) {
                 permanent->setPrepared(step.data.value(kBeforeKey).toBool());
                 return;

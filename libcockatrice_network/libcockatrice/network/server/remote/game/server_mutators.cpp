@@ -26,6 +26,22 @@
 namespace mutators
 {
 
+namespace
+{
+
+// Mutators serve both forward effects and undo/cleanup, so locate the physical card even if phased out.
+Server_Card *physicalTableCard(Server_AbstractPlayer *player, int cardId)
+{
+    for (Server_Card *card : serverrules::tableCardsOf(qobject_cast<const Server_Player *>(player))) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
 bool setCardTapped(Server_AbstractPlayer *player,
                    GameEventStorage &ges,
                    Server_Card *card,
@@ -63,8 +79,7 @@ bool setCardTapped(Server_AbstractPlayer *player,
                    bool raiseTrigger,
                    ResolveUndoStep *undo)
 {
-    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-    return setCardTapped(player, ges, table ? table->getCard(cardId) : nullptr, tapped, raiseTrigger, undo);
+    return setCardTapped(player, ges, physicalTableCard(player, cardId), tapped, raiseTrigger, undo);
 }
 
 Response::ResponseCode moveCard(Server_AbstractPlayer *player,
@@ -175,8 +190,7 @@ bool setCardCounterByType(GameEventStorage &ges,
 Response::ResponseCode
 setCardDamage(Server_AbstractPlayer *player, GameEventStorage &ges, int cardId, int value, ResolveUndoStep *undo)
 {
-    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-    const Server_Card *card = table ? table->getCard(cardId) : nullptr;
+    const Server_Card *card = physicalTableCard(player, cardId);
     const int before = card ? card->getDamage() : 0;
     const Response::ResponseCode response = player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE,
                                                                       cardId, AttrDamage, QString::number(value));

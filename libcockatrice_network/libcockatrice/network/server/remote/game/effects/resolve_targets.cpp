@@ -1,6 +1,7 @@
 #include "../effect_support_board_eval.h"
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_offer_lifecycle.h"
+#include "../server_rules_support.h"
 #include "../server_trigger_event.h"
 #include "resolve_internal.h"
 
@@ -1986,11 +1987,10 @@ QString spreadRadiance(const rules::CardScriptLibrary &library,
     }
     QList<Target> added;
     for (Server_Player *player : players) {
-        Server_CardZone *zone = player->getZones().value(QString::fromLatin1(ZoneNames::TABLE));
-        for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+        for (Server_Card *card : serverrules::permanentsOf(player)) {
             const bool taken =
                 std::any_of(targets.cbegin(), targets.cend(), [card](const Target &each) { return each.card == card; });
-            if (taken || !serverrules::exists(card)) {
+            if (taken) {
                 continue;
             }
             const rules::CardFacts facts = factsOf(library, card, player == caster, source && card == source, false,
@@ -2457,8 +2457,7 @@ static void populateValidTargetsMetadata(Server_Game *game,
         if (!owner || owner == caster) {
             continue; // Ward triggers only for opponents (CR 702.21a)
         }
-        Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
-        const Server_Card *card = table ? table->getCard(ref.card_id()) : nullptr;
+        const Server_Card *card = serverrules::tableCard(game, ref.player_id(), ref.card_id());
         if (!card) {
             continue;
         }
@@ -2748,11 +2747,9 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                     Legality::Legal) {
                 slotOut.add_legal_player_ids(player->getPlayerId());
             }
-            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            if (!otherZones.isEmpty() && !otherZones.contains(QLatin1String(ZoneNames::TABLE))) {
-                table = nullptr; // the link picks its target in another zone only
-            }
-            for (const Server_Card *card : spec.hasCards &&table ? table->getCards() : QList<Server_Card *>()) {
+            const bool searchTable =
+                spec.hasCards && (otherZones.isEmpty() || otherZones.contains(QLatin1String(ZoneNames::TABLE)));
+            for (const Server_Card *card : searchTable ? serverrules::permanentsOf(player) : QList<Server_Card *>()) {
                 Server_Player *controller = nullptr;
                 const Legality legality = cardTargetLegality(library, caster, spec, valid, card, controller, ignored,
                                                              nullptr, otherZones, spell, targetX);

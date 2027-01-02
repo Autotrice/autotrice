@@ -643,15 +643,14 @@ void offerSpentManaTriggers(Server_Game *game,
         }
         auto *caster = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
         Server_CardZone *stack = caster ? caster->getZones().value(ZoneNames::STACK) : nullptr;
-        Server_CardZone *table = caster ? caster->getZones().value(ZoneNames::TABLE) : nullptr;
-        if (!stack || !table || caster->getConceded()) {
+        if (!stack || caster->getConceded()) {
             continue;
         }
         for (const rules::SpentProvenance::Source &source : event.spell.spentFrom.sources) {
             if (source.spentSvar.isEmpty() || (source.low <= 0 && source.high <= 0)) {
                 continue;
             }
-            Server_Card *host = table->getCard(source.id);
+            Server_Card *host = serverrules::tableCard(game, event.controllerId, source.id);
             if (!host || host->getZoneChanges() != source.zoneChanges || host->getFaceDown()) {
                 continue;
             }

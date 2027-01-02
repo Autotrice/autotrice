@@ -270,8 +270,7 @@ void applyEtbCounters(Server_Game *game,
     if (card->getEtbCountersApplied()) {
         return;
     }
-    Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-    if (!table || table->getCard(card->getId()) != card) {
+    if (!serverrules::onBattlefield(card) || card->getZone()->getPlayer() != controller) {
         return;
     }
     // CR 603.7: it was cast with flash only the keyword gave, so its controller sacrifices it at the

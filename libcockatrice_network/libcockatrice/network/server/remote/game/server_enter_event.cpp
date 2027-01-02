@@ -1295,16 +1295,15 @@ void turnNightFaceUpOnEntry(Server_Game *game,
                             Server_Card *card,
                             GameEventStorage &ges)
 {
-    Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
-    if (!table || !table->getCards().contains(card)) {
+    if (!controller || !serverrules::onBattlefield(card) || card->getZone()->getPlayer() != controller) {
         return;
     }
     const QString wanted = nightEntryFaceOf(game, library, card);
     if (wanted.isEmpty() || card->getActiveFace() == wanted) {
         return;
     }
-    controller->setCardAttrHelper(ges, controller->getPlayerId(), table->getName(), card->getId(), AttrActiveFace,
-                                  wanted);
+    controller->setCardAttrHelper(ges, controller->getPlayerId(), card->getZone()->getName(), card->getId(),
+                                  AttrActiveFace, wanted);
     serverrules::invalidateActiveEvalCache(game);
 }
 
@@ -4048,11 +4047,11 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                                      QList<ResolveUndoStep> *undoSteps,
                                      QList<ResolveUndoStep> *buffUndoSteps)
 {
-    Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
-    if (!controller || !table || controller->getConceded() || !table->getCards().contains(card) ||
-        card->getFaceDown() || card->isOfferedTrigger()) {
+    if (!controller || controller->getConceded() || !serverrules::onBattlefield(card) ||
+        card->getZone()->getPlayer() != controller || card->getFaceDown() || card->isOfferedTrigger()) {
         return;
     }
+    Server_CardZone *table = card->getZone();
     turnNightFaceUpOnEntry(game, library, controller, card, ges);
     const rules::CardFace *face = serverrules::printedFaceOf(library, card);
     if (!face) {
@@ -5695,8 +5694,8 @@ void EnterBatch::commitPreMove(Server_Game *game,
     for (int i = 0; i < count; ++i) {
         Server_Card *card = committedCards.at(i);
         Server_Player *controller = controllers.at(i);
-        Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
-        if (card && controller && table && !controller->getConceded() && table->getCards().contains(card)) {
+        if (controller && !controller->getConceded() && serverrules::onBattlefield(card) &&
+            card->getZone()->getPlayer() == controller) {
             enteringSet.insert(card);
             batchMembers.append({QPointer<Server_ArrowTarget>(card), card->getZoneChanges()});
         }

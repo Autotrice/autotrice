@@ -120,10 +120,11 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         for (const Subject &subject : subjects) {
-            Server_CardZone *table = subject.controller->getZones().value(ZoneNames::TABLE);
-            if (!table || table->getCard(subject.card->getId()) != subject.card) {
+            if (!serverrules::onBattlefield(subject.card) ||
+                subject.card->getZone()->getPlayer() != subject.controller) {
                 continue;
             }
+            Server_CardZone *table = subject.card->getZone();
             // Adapt and Monstrosity look at the permanent as it is now, so two links on one permanent agree.
             if (adapt && hasPlusCounters(subject.card)) {
                 continue;
@@ -192,8 +193,8 @@ public:
     void execute(GameEventStorage &, QList<ResolveUndoStep> &) override
     {
         for (const Subject &subject : subjects) {
-            Server_CardZone *table = subject.controller->getZones().value(ZoneNames::TABLE);
-            if (table && table->getCard(subject.card->getId()) == subject.card) {
+            if (serverrules::onBattlefield(subject.card) &&
+                subject.card->getZone()->getPlayer() == subject.controller) {
                 subject.card->setNotedMana(spent);
             }
         }
@@ -1449,11 +1450,20 @@ public:
         return {};
     }
 
+    static Server_Card *findPhysicalCard(Server_Game *game, int playerId, int cardId)
+    {
+        // Undo restores the physical card even if it phased out.
+        for (Server_Card *card : serverrules::tableCardsOf(findLivePlayer(game, playerId))) {
+            if (card->getId() == cardId) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-        const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
+        const Server_Card *permanent = findPhysicalCard(game, step.playerId, step.cardId);
         if (!permanent) {
             return QStringLiteral("a monstrous permanent is no longer on the battlefield");
         }
@@ -1462,9 +1472,7 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-        if (Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr) {
+        if (Server_Card *permanent = findPhysicalCard(game, step.playerId, step.cardId)) {
             permanent->setMonstrous(false);
         }
     }

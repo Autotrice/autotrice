@@ -280,8 +280,7 @@ public:
                 if (c.cardId < 0) {
                     o.label = QString::fromStdString(player->getUserInfo()->name());
                 } else {
-                    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                    Server_Card *permanent = table ? table->getCard(c.cardId) : nullptr;
+                    Server_Card *permanent = serverrules::tableCard(ctx.game, c.playerId, c.cardId);
                     o.label = permanent ? nameOf(permanent) : QString();
                     o.zoneName = ZoneNames::TABLE;
                     o.cardId = c.cardId;
@@ -373,8 +372,7 @@ public:
                 if (d.cardId < 0) {
                     return QString::fromStdString(player->getUserInfo()->name());
                 }
-                Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                Server_Card *permanent = table ? table->getCard(d.cardId) : nullptr;
+                Server_Card *permanent = serverrules::tableCard(ctx.game, d.playerId, d.cardId);
                 return permanent ? nameOf(permanent) : QString();
             };
             bool anyCard = false;
@@ -478,11 +476,21 @@ public:
         return {};
     }
 
+    static Server_Card *findPhysicalCard(Server_Player *player, int cardId)
+    {
+        // Undo restores the physical card even if it phased out.
+        for (Server_Card *card : serverrules::tableCardsOf(player)) {
+            if (card->getId() == cardId) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-        if (!table || !table->getCard(step.cardId)) {
+        if (!findPhysicalCard(p, step.cardId)) {
             return QStringLiteral("a creature removed from combat is no longer on the battlefield");
         }
         return {};
@@ -491,7 +499,10 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
-        const Server_Card *card = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
+        const Server_Card *card = findPhysicalCard(p, step.cardId);
+        if (!card) {
+            return;
+        }
         if (step.combatBefore) {
             game->getCombat() = *step.combatBefore;
         }

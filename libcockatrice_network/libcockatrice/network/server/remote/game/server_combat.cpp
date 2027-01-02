@@ -966,8 +966,7 @@ static void clearDroppedAttackers(Server_Game *game,
             continue;
         }
         Server_Player *player = findLivePlayer(game, attack.attackerPlayerId);
-        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-        const Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
+        const Server_Card *card = physicalTableCard(game, attack.attackerPlayerId, attack.attackerCardId);
         if (card && card->getAttacking()) {
             setAttr(ges, player, attack.attackerCardId, AttrAttacking, "0");
         }
@@ -1010,8 +1009,7 @@ QString enterAttacking(Server_Game *game,
     }
     QString name = QString::fromStdString(defender->getUserInfo()->name());
     if (defenderCardId != -1) {
-        Server_CardZone *defenderTable = defender->getZones().value(ZoneNames::TABLE);
-        const Server_Card *target = defenderTable ? defenderTable->getCard(defenderCardId) : nullptr;
+        const Server_Card *target = serverrules::tableCard(game, defenderPlayerId, defenderCardId);
         if (!target) {
             // The chosen permanent is gone: the creature still enters, but it isn't attacking anything (CR 508.4a).
             return {};
@@ -1390,8 +1388,8 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
     QList<CombatIssue> issues;
     for (const CombatAttack &attack : state.getAttacks()) {
         Server_Player *owner = findLivePlayer(game, attack.attackerPlayerId);
-        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-        const Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
+        const Server_Card *card =
+            owner ? serverrules::tableCard(game, attack.attackerPlayerId, attack.attackerCardId) : nullptr;
         if (!card) {
             continue;
         }
@@ -1573,8 +1571,8 @@ static QString confirmBlockers(Server_Game *game,
                 continue;
             }
             Server_Player *owner = findLivePlayer(game, attack.attackerPlayerId);
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            const Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
+            const Server_Card *card =
+                owner ? serverrules::tableCard(game, attack.attackerPlayerId, attack.attackerCardId) : nullptr;
             if (!card || attack.blockers.size() != 1 || !hasKeyword(library, card, QStringLiteral("Menace"))) {
                 continue;
             }
@@ -1588,8 +1586,8 @@ static QString confirmBlockers(Server_Game *game,
                         continue;
                     }
                     Server_Player *mateOwner = findLivePlayer(game, mate.attackerPlayerId);
-                    Server_CardZone *mateTable = mateOwner ? mateOwner->getZones().value(ZoneNames::TABLE) : nullptr;
-                    const Server_Card *mateCard = mateTable ? mateTable->getCard(mate.attackerCardId) : nullptr;
+                    const Server_Card *mateCard =
+                        mateOwner ? serverrules::tableCard(game, mate.attackerPlayerId, mate.attackerCardId) : nullptr;
                     if (mateCard && !hasKeyword(library, mateCard, QStringLiteral("Menace"))) {
                         blockedLegalMember = true;
                         break;
@@ -1700,8 +1698,8 @@ QString declareBlocker(Server_Game *game,
             return QStringLiteral("%1 is suspected and can't block").arg(name);
         }
         Server_Player *attackerOwner = findLivePlayer(game, attack->attackerPlayerId);
-        Server_CardZone *attackerTable = attackerOwner ? attackerOwner->getZones().value(ZoneNames::TABLE) : nullptr;
-        const Server_Card *attacker = attackerTable ? attackerTable->getCard(attack->attackerCardId) : nullptr;
+        const Server_Card *attacker =
+            attackerOwner ? serverrules::tableCard(game, attack->attackerPlayerId, attack->attackerCardId) : nullptr;
         if (attacker && protectedFrom(library, attacker, card) == rules::Match::Yes) {
             return QStringLiteral("%1 has protection from %2 and can't be blocked by it").arg(nameOf(attacker), name);
         }
@@ -1785,9 +1783,7 @@ std::shared_ptr<const CombatPlace> placeOf(Server_Game *game, int playerId, cons
     place->combat = state;
     place->serial = game->getCombatSerial();
     const auto remember = [&](const QPair<int, int> &member) {
-        Server_Player *holder = findLivePlayer(game, member.first);
-        Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
-        if (Server_Card *found = table && member.second >= 0 ? table->getCard(member.second) : nullptr) {
+        if (Server_Card *found = member.second >= 0 ? physicalTableCard(game, member.first, member.second) : nullptr) {
             place->members.insert(member, {found, found->getZoneChanges()});
         }
     };
@@ -1831,16 +1827,17 @@ void putBack(Server_Game *game,
         }
         const auto member = place.members.constFind(old);
         Server_Player *player = findLivePlayer(game, old.first);
-        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-        if (member == place.members.constEnd() || !table) {
+        if (member == place.members.constEnd() || !player) {
             return {old.first, -1};
         }
         const auto *same = qobject_cast<const Server_Card *>(member->card.data());
         if (!same || !same->getZone()) {
-            same = table->getCard(old.second); // a token an undo made again keeps its id; the old one may still exist
+            // A token an undo made again keeps its id; the old one may still exist.
+            same = physicalTableCard(game, old.first, old.second);
         }
-        return {old.first,
-                same && same->getZone() == table && same->getZoneChanges() == member->zoneChanges ? same->getId() : -1};
+        const bool onPlayersTable = same && same->getZone() && same->getZone()->getPlayer() == player &&
+                                    same->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        return {old.first, onPlayersTable && same->getZoneChanges() == member->zoneChanges ? same->getId() : -1};
     };
 
     QList<CombatAttack> attacks = state.getAttacks();
@@ -1989,8 +1986,8 @@ static void noteDefender(Server_Game *game,
         return;
     }
     Server_Player *defender = findLivePlayer(game, attack.defenderPlayerId);
-    Server_CardZone *defenderTable = defender ? defender->getZones().value(ZoneNames::TABLE) : nullptr;
-    const Server_Card *target = defenderTable ? defenderTable->getCard(attack.defenderCardId) : nullptr;
+    const Server_Card *target =
+        defender ? serverrules::tableCard(game, attack.defenderPlayerId, attack.defenderCardId) : nullptr;
     const rules::CardFacts facts = target ? serverrules::factsOf(library, target, false) : rules::CardFacts();
     if (facts.typesKnown && facts.types.contains(QStringLiteral("Planeswalker"))) {
         event.defenderIsPlaneswalker = true;
@@ -2018,8 +2015,8 @@ static void offerAttackTriggers(Server_Game *game,
     QList<TriggerEvent::DeclaredAttacker> declared;
     for (const CombatAttack &attack : state.getAttacks()) {
         Server_Player *attacker = attack.enteredAttacking ? nullptr : findLivePlayer(game, attack.attackerPlayerId);
-        Server_CardZone *table = attacker ? attacker->getZones().value(ZoneNames::TABLE) : nullptr;
-        Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
+        Server_Card *card =
+            attacker ? serverrules::tableCard(game, attack.attackerPlayerId, attack.attackerCardId) : nullptr;
         if (!card || attack.enteredAttacking) {
             continue;
         }
@@ -2036,8 +2033,8 @@ static void offerAttackTriggers(Server_Game *game,
             continue; // never declared as an attacker: no "whenever attacks" trigger
         }
         Server_Player *attacker = findLivePlayer(game, attack.attackerPlayerId);
-        Server_CardZone *table = attacker ? attacker->getZones().value(ZoneNames::TABLE) : nullptr;
-        Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
+        Server_Card *card =
+            attacker ? serverrules::tableCard(game, attack.attackerPlayerId, attack.attackerCardId) : nullptr;
         if (!card) {
             continue;
         }
@@ -2125,8 +2122,8 @@ void offerBlockTriggers(Server_Game *game,
             continue;
         }
         Server_Player *attacker = findLivePlayer(game, attack.attackerPlayerId);
-        Server_CardZone *table = attacker ? attacker->getZones().value(ZoneNames::TABLE) : nullptr;
-        Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
+        Server_Card *card =
+            attacker ? serverrules::tableCard(game, attack.attackerPlayerId, attack.attackerCardId) : nullptr;
         if (!card) {
             continue;
         }
@@ -2144,8 +2141,7 @@ void offerBlockTriggers(Server_Game *game,
         QList<TriggerEvent::BlockerRecord> blockers;
         for (const auto &entry : attack.blockers) {
             Server_Player *owner = findLivePlayer(game, entry.first);
-            Server_CardZone *ownerTable = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *blocker = ownerTable ? ownerTable->getCard(entry.second) : nullptr;
+            Server_Card *blocker = owner ? serverrules::tableCard(game, entry.first, entry.second) : nullptr;
             if (!blocker) {
                 continue;
             }
@@ -2293,8 +2289,7 @@ QString confirmCombat(Server_Game *game,
         }
         for (const auto &entry : state.getTappedByDeclare()) {
             Server_Player *owner = findLivePlayer(game, entry.first);
-            Server_CardZone *ownerTable = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            const Server_Card *card = ownerTable ? ownerTable->getCard(entry.second) : nullptr;
+            const Server_Card *card = physicalTableCard(game, entry.first, entry.second);
             if (card && card->getTapped()) {
                 mutators::setCardTapped(owner, ges, entry.second, false, false);
             }
@@ -4071,8 +4066,7 @@ QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptC
         bool known = true;
         for (const auto &entry : attack.blockers) {
             Server_Player *owner = findLivePlayer(game, entry.first);
-            Server_CardZone *ownerTable = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *blocker = ownerTable ? ownerTable->getCard(entry.second) : nullptr;
+            Server_Card *blocker = owner ? serverrules::tableCard(game, entry.first, entry.second) : nullptr;
             if (!blocker) {
                 known = false;
                 break;
@@ -4633,8 +4627,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                 continue;
             }
             auto *holder = qobject_cast<Server_Player *>(game->getPlayers().value(marked.playerId));
-            Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *card = table ? table->getCard(marked.cardId) : nullptr;
+            Server_Card *card = holder ? serverrules::tableCard(game, marked.playerId, marked.cardId) : nullptr;
             if (!card) {
                 continue;
             }
@@ -5646,10 +5639,8 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
             }
         }
         if (step.kind == ResolveUndoStep::CreateTokens) {
-            Server_Player *p = findLivePlayer(game, step.playerId);
-            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
             for (int cardId : step.createdTokenIds) {
-                if (!table || !table->getCard(cardId)) {
+                if (!physicalTableCard(game, step.playerId, cardId)) {
                     return QStringLiteral("a token made by the combat damage has moved or is gone");
                 }
             }
@@ -5677,14 +5668,14 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
             }
             case ResolveUndoStep::CreateTokens: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
-                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                 QList<int> removedTokenIds;
                 removedTokenIds.reserve(step.createdTokenIds.size());
                 for (int k = step.createdTokenIds.size() - 1; k >= 0; --k) {
-                    if (Server_Card *token = table->getCard(step.createdTokenIds.at(k))) {
+                    if (Server_Card *token = physicalTableCard(game, step.playerId, step.createdTokenIds.at(k))) {
                         removedTokenIds.prepend(token->getId());
                         // The token is destroyed on leaving the battlefield.
-                        effectsupport::moveCards(ges, p, table, {token}, p->getZones().value(ZoneNames::GRAVE), 0);
+                        effectsupport::moveCards(ges, p, token->getZone(), {token},
+                                                 p->getZones().value(ZoneNames::GRAVE), 0);
                     }
                 }
                 if (!removedTokenIds.isEmpty()) {
@@ -5703,30 +5694,25 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
             case ResolveUndoStep::CardCounter: {
                 // Damage turned into counters: take them back off (a creature that left meanwhile is skipped).
                 Server_Player *p = findLivePlayer(game, step.playerId);
-                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
                 // One that died in this deal was put back above, under a new id.
                 const int cardId = restored.value({step.playerId, step.cardId}, step.cardId);
-                if (Server_Card *held = table ? table->getCard(cardId) : nullptr) {
-                    (void)mutators::setCardCounter(ges, p->getPlayerId(), table, held, step.counterId, step.counterType,
-                                                   qMax(0, held->getCounter(step.counterId) - step.delta), nullptr,
-                                                   false);
+                if (Server_Card *held = physicalTableCard(game, step.playerId, cardId)) {
+                    (void)mutators::setCardCounter(
+                        ges, p->getPlayerId(), held->getZone(), held, step.counterId, step.counterType,
+                        qMax(0, held->getCounter(step.counterId) - step.delta), nullptr, false);
                 }
                 break;
             }
             case ResolveUndoStep::EnterHaste: {
-                Server_Player *p = findLivePlayer(game, step.playerId);
-                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-                if (Server_Card *hasty =
-                        table ? table->getCard(restored.value({step.playerId, step.cardId}, step.cardId)) : nullptr) {
+                if (Server_Card *hasty = physicalTableCard(game, step.playerId,
+                                                           restored.value({step.playerId, step.cardId}, step.cardId))) {
                     hasty->setEnterHaste(false);
                 }
                 break;
             }
             case ResolveUndoStep::TributePaid: {
-                Server_Player *p = findLivePlayer(game, step.playerId);
-                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-                if (Server_Card *paid =
-                        table ? table->getCard(restored.value({step.playerId, step.cardId}, step.cardId)) : nullptr) {
+                if (Server_Card *paid = physicalTableCard(game, step.playerId,
+                                                          restored.value({step.playerId, step.cardId}, step.cardId))) {
                     paid->setTributePaid(false);
                     paid->setTributeDeclined(false);
                 }
@@ -5734,10 +5720,8 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
             }
             case ResolveUndoStep::Renowned: {
                 // The creature that became renowned is no longer, if it is still there.
-                Server_Player *p = findLivePlayer(game, step.playerId);
-                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
                 const int cardId = restored.value({step.playerId, step.cardId}, step.cardId);
-                if (Server_Card *renowned = table ? table->getCard(cardId) : nullptr) {
+                if (Server_Card *renowned = physicalTableCard(game, step.playerId, cardId)) {
                     renowned->setRenowned(false);
                 }
                 break;

@@ -912,11 +912,21 @@ public:
         return true;
     }
 
+    static Server_Card *findPhysicalCard(Server_Player *player, int cardId)
+    {
+        // Undo restores the physical card even if it phased out.
+        for (Server_Card *card : serverrules::tableCardsOf(player)) {
+            if (card->getId() == cardId) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-        const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
+        const Server_Card *permanent = findPhysicalCard(p, step.cardId);
         if (step.data.contains(QStringLiteral("saddledNow"))) {
             if (!permanent || permanent->getSaddledEpoch() != step.data.value(QStringLiteral("saddledNow")).toInt()) {
                 return QStringLiteral("a saddled Mount is no longer saddled");
@@ -942,15 +952,13 @@ public:
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
         if (step.data.contains(QStringLiteral("saddledNow"))) {
-            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (Server_Card *mount = table ? table->getCard(step.cardId) : nullptr) {
+            if (Server_Card *mount = findPhysicalCard(p, step.cardId)) {
                 mount->setSaddledEpoch(step.data.value(QStringLiteral("saddledBefore")).toInt());
             }
             return;
         }
         if (step.data.contains(QStringLiteral("crewedNow"))) {
-            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (Server_Card *vehicle = table ? table->getCard(step.cardId) : nullptr) {
+            if (Server_Card *vehicle = findPhysicalCard(p, step.cardId)) {
                 vehicle->setCrewedEpoch(step.data.value(QStringLiteral("crewedBefore")).toInt());
             }
             return;

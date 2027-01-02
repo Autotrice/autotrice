@@ -2974,11 +2974,20 @@ public:
         return makeCloneEffect(source, *origin, spec, ctx.caster, out);
     }
 
+    static Server_Card *findPhysicalCard(Server_Game *game, int playerId, int cardId)
+    {
+        // Undo restores the physical card even if it phased out.
+        for (Server_Card *card : serverrules::tableCardsOf(findLivePlayer(game, playerId))) {
+            if (card->getId() == cardId) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-        const Server_Card *card = table ? table->getCard(step.cardId) : nullptr;
+        const Server_Card *card = findPhysicalCard(game, step.playerId, step.cardId);
         if (!card) {
             return QStringLiteral("a permanent that became a copy is no longer on the battlefield");
         }

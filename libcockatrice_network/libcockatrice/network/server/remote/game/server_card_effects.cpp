@@ -4059,8 +4059,9 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
             }
         } else if (duty.condition == int(rules::TokenEffect::EndStepCondition::SourceNotRingBearer)) {
             Server_Player *sourceOwner = findLivePlayer(game, duty.conditionSourcePlayerId);
-            Server_CardZone *sourceTable = sourceOwner ? sourceOwner->getZones().value(ZoneNames::TABLE) : nullptr;
-            const Server_Card *source = sourceTable ? sourceTable->getCard(duty.conditionSourceCardId) : nullptr;
+            const Server_Card *source =
+                sourceOwner ? serverrules::tableCard(game, duty.conditionSourcePlayerId, duty.conditionSourceCardId)
+                            : nullptr;
             // A source that left the battlefield, came back as a new object or changed control is no longer this
             // player's Ring-bearer (CR 400.7, CR 701.54c), so the action is done.
             if (source && source->getZoneChanges() == duty.conditionSourceZoneChanges &&
