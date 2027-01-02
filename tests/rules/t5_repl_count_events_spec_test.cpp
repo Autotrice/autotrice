@@ -29,8 +29,8 @@ TEST(T5ReplCountEvents, TokenAmountReadsOpponentOnlyLines)
                   "ReplaceWith$ TokenReplace | Description$ x",
                   {{"TokenReplace", "DB$ ReplaceToken | Type$ ReplaceToken | TokenScript$ c_a_blood_draw"}});
     EXPECT_EQ(s.kind, ReplacementSpec::TokenAmountLine);
-    EXPECT_TRUE(s.tokenAmount.playerOpponent);
-    EXPECT_FALSE(s.tokenAmount.playerYou);
+    EXPECT_TRUE(s.tokenAmount().playerOpponent);
+    EXPECT_FALSE(s.tokenAmount().playerYou);
 
     // The same body with ValidPlayer$ You stays the holder's own creation.
     const ReplacementSpec you =
@@ -38,8 +38,8 @@ TEST(T5ReplCountEvents, TokenAmountReadsOpponentOnlyLines)
                   "TokenReplace",
                   {{"TokenReplace", "DB$ ReplaceToken | Type$ ReplaceToken | TokenScript$ c_a_blood_draw"}});
     EXPECT_EQ(you.kind, ReplacementSpec::TokenAmountLine);
-    EXPECT_TRUE(you.tokenAmount.playerYou);
-    EXPECT_FALSE(you.tokenAmount.playerOpponent);
+    EXPECT_TRUE(you.tokenAmount().playerYou);
+    EXPECT_FALSE(you.tokenAmount().playerOpponent);
 
     // Another player filter is not read.
     EXPECT_EQ(parseLine("Event$ CreateToken | ActiveZones$ Battlefield | ValidPlayer$ Player | ValidToken$ Clue | "
@@ -55,10 +55,10 @@ TEST(T5ReplCountEvents, GainLifePreventLine)
     const ReplacementSpec s =
         parseLine("Event$ GainLife | ActiveZones$ Battlefield | Prevent$ True | AILogic$ NoLife | Description$ x");
     EXPECT_EQ(s.kind, ReplacementSpec::LifeGainAmountLine);
-    EXPECT_TRUE(s.lifeGain.prevent);
-    EXPECT_FALSE(s.lifeGain.you);
-    EXPECT_FALSE(s.lifeGain.opponent);
-    EXPECT_FALSE(s.lifeGain.condition.conditional);
+    EXPECT_TRUE(s.lifeGain().prevent);
+    EXPECT_FALSE(s.lifeGain().you);
+    EXPECT_FALSE(s.lifeGain().opponent);
+    EXPECT_FALSE(s.lifeGain().condition.conditional);
 
     // A prevent line with a body is not this shape.
     EXPECT_EQ(
@@ -79,12 +79,12 @@ TEST(T5ReplCountEvents, GainLifeReadsALifeTotalGate)
                    {"X", "ReplaceCount$LifeGained/Twice"},
                    {"Y", "Count$YourLifeTotal"}});
     EXPECT_EQ(s.kind, ReplacementSpec::LifeGainAmountLine);
-    EXPECT_EQ(s.lifeGain.multiplier, 2);
-    EXPECT_TRUE(s.lifeGain.you);
-    EXPECT_TRUE(s.lifeGain.condition.conditional);
-    EXPECT_TRUE(s.lifeGain.condition.hasSVarCheck);
-    EXPECT_EQ(s.lifeGain.condition.svarCompare.op, ConditionCompare::LE);
-    EXPECT_EQ(s.lifeGain.condition.svarCompare.value, 5);
+    EXPECT_EQ(s.lifeGain().multiplier, 2);
+    EXPECT_TRUE(s.lifeGain().you);
+    EXPECT_TRUE(s.lifeGain().condition.conditional);
+    EXPECT_TRUE(s.lifeGain().condition.hasSVarCheck);
+    EXPECT_EQ(s.lifeGain().condition.svarCompare.op, ConditionCompare::LE);
+    EXPECT_EQ(s.lifeGain().condition.svarCompare.value, 5);
 
     // An unreadable compare leaves the line manual.
     EXPECT_EQ(
@@ -108,11 +108,11 @@ TEST(T5ReplCountEvents, LifeReducedReadsAnIsPresentGate)
          {"X", "ReplaceCount$Amount/LimitMax.Difference"},
          {"Difference", "Count$YourLifeTotal/Minus.1"}});
     EXPECT_EQ(s.kind, ReplacementSpec::LifeReducedLine);
-    EXPECT_EQ(s.lifeReduced.floor, 1);
-    EXPECT_TRUE(s.lifeReduced.damageOnly);
-    EXPECT_TRUE(s.lifeReduced.condition.conditional);
-    EXPECT_TRUE(s.lifeReduced.condition.hasPresence);
-    EXPECT_TRUE(s.lifeReduced.condition.presentSelector.isSupported());
+    EXPECT_EQ(s.lifeReduced().floor, 1);
+    EXPECT_TRUE(s.lifeReduced().damageOnly);
+    EXPECT_TRUE(s.lifeReduced().condition.conditional);
+    EXPECT_TRUE(s.lifeReduced().condition.hasPresence);
+    EXPECT_TRUE(s.lifeReduced().condition.presentSelector.isSupported());
 
     // A selector the board can't read leaves the line manual.
     EXPECT_EQ(parseLine("Event$ LifeReduced | ActiveZones$ Battlefield | ValidPlayer$ You.lifeGE1 | Result$ LT1 | "
@@ -133,10 +133,10 @@ TEST(T5ReplCountEvents, LifeReducedDoublesAnOpponentsLoss)
                   "ActiveZones$ Battlefield | Description$ x",
                   {{"LoseTwice", "DB$ ReplaceEffect | VarName$ Amount | VarValue$ ReplaceCount$Amount/Twice"}});
     EXPECT_EQ(s.kind, ReplacementSpec::LifeReducedLine);
-    EXPECT_TRUE(s.lifeReduced.doubles);
-    EXPECT_TRUE(s.lifeReduced.opponent);
-    EXPECT_TRUE(s.lifeReduced.yourTurn);
-    EXPECT_FALSE(s.lifeReduced.damageOnly);
+    EXPECT_TRUE(s.lifeReduced().doubles);
+    EXPECT_TRUE(s.lifeReduced().opponent);
+    EXPECT_TRUE(s.lifeReduced().yourTurn);
+    EXPECT_FALSE(s.lifeReduced().damageOnly);
 
     // Without PlayerTurn$ True the doubling is not read.
     EXPECT_EQ(
@@ -152,9 +152,9 @@ TEST(T5ReplCountEvents, LifeReducedMonarchPrevention)
     const ReplacementSpec s = parseLine("Event$ LifeReduced | ValidPlayer$ You | IsDamage$ True | Monarch$ True | "
                                         "Layer$ CantHappen | ActiveZones$ Battlefield | Description$ x");
     EXPECT_EQ(s.kind, ReplacementSpec::LifeReducedLine);
-    EXPECT_TRUE(s.lifeReduced.monarchOnly);
-    EXPECT_TRUE(s.lifeReduced.preventAll);
-    EXPECT_TRUE(s.lifeReduced.damageOnly);
+    EXPECT_TRUE(s.lifeReduced().monarchOnly);
+    EXPECT_TRUE(s.lifeReduced().preventAll);
+    EXPECT_TRUE(s.lifeReduced().damageOnly);
 
     // The same line with a body is not this shape.
     EXPECT_EQ(parseLine("Event$ LifeReduced | ValidPlayer$ You | IsDamage$ True | Monarch$ True | Layer$ CantHappen | "

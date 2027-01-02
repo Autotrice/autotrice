@@ -54,9 +54,9 @@ TEST(T8720ReplDamage, SharedColorPreventionIsReadAsAPermanentLine)
     const ReplacementSpec spec =
         parseLine("Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Creature | "
                   "ValidSource$ Creature.inZoneBattlefield | RelativeToSource$ Creature.SharesColorWith");
-    EXPECT_TRUE(spec.prevention.present);
-    EXPECT_TRUE(spec.prevention.sharesColorWithSource);
-    EXPECT_TRUE(spec.prevention.permanentSupported());
+    EXPECT_TRUE(spec.prevention().present);
+    EXPECT_TRUE(spec.prevention().sharesColorWithSource);
+    EXPECT_TRUE(spec.prevention().permanentSupported());
 }
 
 TEST(T8720ReplDamage, OtherRelativeFormsStayUnsupported)
@@ -64,8 +64,8 @@ TEST(T8720ReplDamage, OtherRelativeFormsStayUnsupported)
     const ReplacementSpec spec =
         parseLine("Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Creature | "
                   "ValidSource$ Creature | RelativeToSource$ Creature.Other");
-    EXPECT_FALSE(spec.prevention.sharesColorWithSource);
-    EXPECT_FALSE(spec.prevention.permanentSupported());
+    EXPECT_FALSE(spec.prevention().sharesColorWithSource);
+    EXPECT_FALSE(spec.prevention().permanentSupported());
 }
 
 TEST(T8720ReplDamage, WholeCardIsNoLongerVetoed)

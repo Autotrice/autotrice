@@ -543,7 +543,7 @@ TEST(DamageRunChainSpec, BodiesTheServerRunsAreApplied)
         const rules::ReplacementSpec spec = parseLine(line, body);
         EXPECT_EQ(spec.kind, rules::ReplacementSpec::DamageBodyLine) << body.toStdString();
         EXPECT_TRUE(spec.isApplied()) << body.toStdString();
-        if (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Chain) {
+        if (spec.damageBody().api == rules::ReplacementSpec::DamageBody::Chain) {
             EXPECT_TRUE(bodySupported(line, body)) << body.toStdString();
         }
     }

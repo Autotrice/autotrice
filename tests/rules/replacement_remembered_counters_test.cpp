@@ -34,9 +34,9 @@ TEST(ReplacementRememberedCounters, RememberedTypeGetsCounters)
     EXPECT_EQ(s.kind, ReplacementSpec::RememberedEntersWithCounters);
     EXPECT_TRUE(s.isApplied());
     EXPECT_FALSE(s.isInert());
-    EXPECT_EQ(s.rememberedCounters.counterTypes, QStringList{"P1P1"});
-    EXPECT_EQ(s.rememberedCounters.counterNum, 2);
-    EXPECT_FALSE(s.rememberedCounters.validCard.unsupported.size() > 0);
+    EXPECT_EQ(s.rememberedCounters().counterTypes, QStringList{"P1P1"});
+    EXPECT_EQ(s.rememberedCounters().counterNum, 2);
+    EXPECT_FALSE(s.rememberedCounters().validCard.unsupported.size() > 0);
 }
 
 /// Multiple counter types (`CounterTypes$`) on the same remembered card.
@@ -46,7 +46,7 @@ TEST(ReplacementRememberedCounters, MultipleCounterTypes)
     const ReplacementSpec s = parse(face(kMoved, put));
     EXPECT_EQ(s.kind, ReplacementSpec::RememberedEntersWithCounters);
     EXPECT_TRUE(s.isApplied());
-    EXPECT_EQ(s.rememberedCounters.counterTypes, (QStringList{"P1P1", "LOYALTY"}));
+    EXPECT_EQ(s.rememberedCounters().counterTypes, (QStringList{"P1P1", "LOYALTY"}));
 }
 
 /// A trailing self-exile (`SubAbility$` clearing the Effect from the command zone) is still applied.
@@ -69,7 +69,7 @@ TEST(ReplacementRememberedCounters, ChosenNumberCounterNumIsRead)
     const ReplacementSpec s = parse(face(kMoved, put));
     EXPECT_EQ(s.kind, ReplacementSpec::RememberedEntersWithCounters);
     EXPECT_TRUE(s.isApplied());
-    EXPECT_EQ(s.rememberedCounters.counterExpr, "Count$ChosenNumber");
+    EXPECT_EQ(s.rememberedCounters().counterExpr, "Count$ChosenNumber");
 }
 
 /// A variable amount the count expressions cannot read stays manual.
@@ -96,7 +96,7 @@ TEST(ReplacementRememberedCounters, ReturnedManaValueIsReadOnTheCardsOwnLine)
     f.svars.insert("X", "CastSA>Returned$CardManaCost");
     const ReplacementSpec s = parse(f);
     EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersWithCounters);
-    EXPECT_TRUE(s.rememberedCounters.counterReturnedMv);
+    EXPECT_TRUE(s.rememberedCounters().counterReturnedMv);
 }
 
 /// A bare `ValidCard$ Remembered` (no type word, no `.IsRemembered` suffix) is Forge's shorthand for
@@ -108,9 +108,9 @@ TEST(ReplacementRememberedCounters, BareRememberedWordIsTheRememberedSet)
     const ReplacementSpec s = parse(face(line, kPutCounter));
     EXPECT_EQ(s.kind, ReplacementSpec::RememberedEntersWithCounters);
     EXPECT_TRUE(s.isApplied());
-    EXPECT_TRUE(s.rememberedCounters.needsRemembered);
-    EXPECT_FALSE(s.rememberedCounters.effectSource);
-    EXPECT_EQ(s.rememberedCounters.counterTypes, QStringList{"P1P1"});
+    EXPECT_TRUE(s.rememberedCounters().needsRemembered);
+    EXPECT_FALSE(s.rememberedCounters().effectSource);
+    EXPECT_EQ(s.rememberedCounters().counterTypes, QStringList{"P1P1"});
 }
 
 /// `Card.EffectSource` still names the Effect's own source card, not its remembered set.
@@ -121,8 +121,8 @@ TEST(ReplacementRememberedCounters, EffectSourceStaysTheSourceCard)
     const ReplacementSpec s = parse(face(line, kPutCounter));
     EXPECT_EQ(s.kind, ReplacementSpec::RememberedEntersWithCounters);
     EXPECT_TRUE(s.isApplied());
-    EXPECT_FALSE(s.rememberedCounters.needsRemembered);
-    EXPECT_TRUE(s.rememberedCounters.effectSource);
+    EXPECT_FALSE(s.rememberedCounters().needsRemembered);
+    EXPECT_TRUE(s.rememberedCounters().effectSource);
 }
 
 /// A plain selector is judged against the entering card directly and needs no remembered set.
@@ -133,8 +133,8 @@ TEST(ReplacementRememberedCounters, PlainSelectorNeedsNoRememberedSet)
     const ReplacementSpec s = parse(face(line, kPutCounter));
     EXPECT_EQ(s.kind, ReplacementSpec::RememberedEntersWithCounters);
     EXPECT_TRUE(s.isApplied());
-    EXPECT_FALSE(s.rememberedCounters.needsRemembered);
-    EXPECT_FALSE(s.rememberedCounters.effectSource);
+    EXPECT_FALSE(s.rememberedCounters().needsRemembered);
+    EXPECT_FALSE(s.rememberedCounters().effectSource);
 }
 
 /// A `DB$ Tap`-bodied remembered-ETB line is the global enter-tapped line: the Effect's remembered card is tapped as

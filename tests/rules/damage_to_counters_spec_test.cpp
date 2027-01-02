@@ -23,15 +23,14 @@ ReplacementSpec parse(const QString &put, const QString &extra = {}, const QStri
 
 TEST(DamageToCounters, PlusAndMinusCounters)
 {
-    const ReplacementSpec grow =
-        parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X");
+    const ReplacementSpec grow = parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X");
     ASSERT_EQ(grow.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(grow.damageAmount.mode, ReplacementSpec::DamageAmount::ToCounters);
-    EXPECT_EQ(grow.damageAmount.counterType, "+1/+1");
-    const ReplacementSpec shrink = parse(
-        "DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ M1M1 | CounterNum$ X", " | PreventionEffect$ True");
+    EXPECT_EQ(grow.damageAmount().mode, ReplacementSpec::DamageAmount::ToCounters);
+    EXPECT_EQ(grow.damageAmount().counterType, "+1/+1");
+    const ReplacementSpec shrink = parse("DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ M1M1 | CounterNum$ X",
+                                         " | PreventionEffect$ True");
     ASSERT_EQ(shrink.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(shrink.damageAmount.counterType, "-1/-1");
+    EXPECT_EQ(shrink.damageAmount().counterType, "-1/-1");
 }
 
 TEST(DamageToCounters, AFixedCountAndASourceFilterAreRead)
@@ -39,15 +38,15 @@ TEST(DamageToCounters, AFixedCountAndASourceFilterAreRead)
     // Ironscale Hydra puts one counter, only for damage from a creature.
     const ReplacementSpec one = parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1");
     ASSERT_EQ(one.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(one.damageAmount.mode, ReplacementSpec::DamageAmount::ToCounters);
-    EXPECT_EQ(one.damageAmount.counterAmount, 1);
-    EXPECT_TRUE(one.damageAmount.countersOnHolder);
+    EXPECT_EQ(one.damageAmount().mode, ReplacementSpec::DamageAmount::ToCounters);
+    EXPECT_EQ(one.damageAmount().counterAmount, 1);
+    EXPECT_TRUE(one.damageAmount().countersOnHolder);
     const ReplacementSpec source =
         parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X", " | ValidSource$ Card.YouCtrl");
     ASSERT_EQ(source.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(source.damageAmount.mode, ReplacementSpec::DamageAmount::ToCounters);
-    EXPECT_EQ(source.damageAmount.counterAmount, 0); // that many
-    EXPECT_FALSE(source.damageAmount.filter.anySource);
+    EXPECT_EQ(source.damageAmount().mode, ReplacementSpec::DamageAmount::ToCounters);
+    EXPECT_EQ(source.damageAmount().counterAmount, 0); // that many
+    EXPECT_FALSE(source.damageAmount().filter.anySource);
 }
 
 TEST(DamageToCounters, AnotherKindOfCounterIsReadAsAPlainBody)
@@ -55,7 +54,7 @@ TEST(DamageToCounters, AnotherKindOfCounterIsReadAsAPlainBody)
     // Not the counter line above, but damage to a card runs its body as a chain.
     const ReplacementSpec spec = parse("DB$ PutCounter | Defined$ Self | CounterType$ DEPLETION | CounterNum$ X");
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Chain);
+    EXPECT_EQ(spec.damageBody().api, ReplacementSpec::DamageBody::Chain);
 }
 
 TEST(DamageToCounters, CountersOnTheHolderForOtherDamageAreABody)
@@ -68,7 +67,7 @@ TEST(DamageToCounters, CountersOnTheHolderForOtherDamageAreABody)
     face.svars.insert("X", "ReplaceCount$DamageAmount");
     const ReplacementSpec spec = ReplacementSpec::parse(face, face.replacements[0]);
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::PutCounter);
+    EXPECT_EQ(spec.damageBody().api, ReplacementSpec::DamageBody::PutCounter);
 }
 
 TEST(DamageToCounters, ARemovalFromTheVictimIsABody)
@@ -109,16 +108,16 @@ TEST(DamageToCounters, RemovalInsteadOfDamage)
     const ReplacementSpec one =
         parseRemoval("Card.Self", "DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1");
     ASSERT_EQ(one.kind, ReplacementSpec::DamageCounterRemovalLine);
-    EXPECT_EQ(one.damageRemoval.counterType, "+1/+1");
-    EXPECT_EQ(one.damageRemoval.count, 1);
-    EXPECT_FALSE(one.damageRemoval.thatMany);
-    EXPECT_FALSE(one.damageRemoval.needsCounter);
+    EXPECT_EQ(one.damageRemoval().counterType, "+1/+1");
+    EXPECT_EQ(one.damageRemoval().count, 1);
+    EXPECT_FALSE(one.damageRemoval().thatMany);
+    EXPECT_FALSE(one.damageRemoval().needsCounter);
     const ReplacementSpec many =
         parseRemoval("Card.Self+counters_GE1_P1P1",
                      "DB$ RemoveCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X");
     ASSERT_EQ(many.kind, ReplacementSpec::DamageCounterRemovalLine);
-    EXPECT_TRUE(many.damageRemoval.thatMany);
-    EXPECT_TRUE(many.damageRemoval.needsCounter);
+    EXPECT_TRUE(many.damageRemoval().thatMany);
+    EXPECT_TRUE(many.damageRemoval().needsCounter);
 }
 
 TEST(DamageToCounters, OtherRemovalsAreReadAsAPlainBody)
@@ -130,7 +129,7 @@ TEST(DamageToCounters, OtherRemovalsAreReadAsAPlainBody)
           parseRemoval("Card.Self", "DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ Y"),
           parseRemoval("Card.Self", "DB$ RemoveCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ 1")}) {
         EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-        EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Chain);
+        EXPECT_EQ(spec.damageBody().api, ReplacementSpec::DamageBody::Chain);
     }
 }
 

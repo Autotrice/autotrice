@@ -28,9 +28,9 @@ TEST(T8704ReplDraw, FirstExtraDrawIsAnAppliedDrawAmountLine)
                   QStringLiteral("DB$ Draw | Defined$ You | NumCards$ 4"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DrawAmountLine);
     EXPECT_TRUE(spec.isApplied());
-    EXPECT_TRUE(spec.drawAmount.firstExtra);
-    EXPECT_FALSE(spec.drawAmount.notFirstInDrawStep);
-    EXPECT_EQ(spec.drawAmount.numCards, 4);
+    EXPECT_TRUE(spec.drawAmount().firstExtra);
+    EXPECT_FALSE(spec.drawAmount().notFirstInDrawStep);
+    EXPECT_EQ(spec.drawAmount().numCards, 4);
 }
 
 TEST(T8704ReplDraw, FirstExtraValueMustBeTrueAndExcludesTheDrawStepKey)

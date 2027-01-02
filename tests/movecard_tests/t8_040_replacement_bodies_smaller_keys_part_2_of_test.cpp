@@ -175,9 +175,9 @@ TEST(T8_040ReplacementBodiesPart2, GameWinShieldIsRead)
         const rules::ReplacementSpec spec = parseReplacement(line);
         EXPECT_EQ(spec.kind, rules::ReplacementSpec::GameWinShieldLine) << line;
         EXPECT_TRUE(spec.isApplied()) << line;
-        EXPECT_TRUE(spec.gameWin.present) << line;
-        EXPECT_FALSE(spec.gameLoss.present) << line;
-        EXPECT_EQ(spec.gameWin.who, who) << line;
+        EXPECT_TRUE(spec.gameWin().present) << line;
+        EXPECT_FALSE(spec.gameLoss().present) << line;
+        EXPECT_EQ(spec.gameWin().who, who) << line;
     }
 }
 
@@ -187,7 +187,7 @@ TEST(T8_040ReplacementBodiesPart2, GameWinShieldReadsItsReason)
     const rules::ReplacementSpec spec =
         parseReplacement("Event$ GameWin | ValidPlayer$ You | Layer$ CantHappen | ValidWinReason$ LifeReachedZero");
     EXPECT_EQ(spec.kind, rules::ReplacementSpec::GameWinShieldLine);
-    EXPECT_EQ(spec.gameWin.reason, QStringLiteral("LifeReachedZero"));
+    EXPECT_EQ(spec.gameWin().reason, QStringLiteral("LifeReachedZero"));
 }
 
 // An IsPresent$ gate is read with the shield (Gideon of the Trials) instead of refusing the line.
@@ -196,7 +196,7 @@ TEST(T8_040ReplacementBodiesPart2, GameWinShieldReadsItsGate)
     const rules::ReplacementSpec spec = parseReplacement(
         "Event$ GameWin | ValidPlayer$ Opponent | Layer$ CantHappen | IsPresent$ Planeswalker.Gideon+YouCtrl");
     EXPECT_EQ(spec.kind, rules::ReplacementSpec::GameWinShieldLine);
-    EXPECT_TRUE(spec.gameWin.condition.conditional);
+    EXPECT_TRUE(spec.gameWin().condition.conditional);
 }
 
 // A body, another zone or another player is not the shield: the line stays a notice, never an applied replacement.
@@ -207,7 +207,7 @@ TEST(T8_040ReplacementBodiesPart2, GameWinWithABodyOrAnotherZoneStaysManual)
                              "Event$ GameWin | ValidPlayer$ Creature | Layer$ CantHappen"}) {
         const rules::ReplacementSpec spec = parseReplacement(line);
         EXPECT_NE(spec.kind, rules::ReplacementSpec::GameWinShieldLine) << line;
-        EXPECT_FALSE(spec.gameWin.present) << line;
+        EXPECT_FALSE(spec.gameWin().present) << line;
     }
 }
 

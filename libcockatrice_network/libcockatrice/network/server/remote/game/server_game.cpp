@@ -5109,17 +5109,17 @@ int loseManaConvertFor(Server_Game *game,
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
             if (spec.kind != rules::ReplacementSpec::LoseManaConvertLine ||
                 !(spec.events & rules::ReplacementSpec::LoseManaEvent) ||
-                (!spec.loseManaConvert.anyPlayer && controller != target)) {
+                (!spec.loseManaConvert().anyPlayer && controller != target)) {
                 continue;
             }
-            if (type >= 0 && type != spec.loseManaConvert.type) {
+            if (type >= 0 && type != spec.loseManaConvert().type) {
                 ambiguous = true;
                 if (ambiguousCard) {
                     *ambiguousCard = card->getName();
                 }
                 return -1;
             }
-            type = spec.loseManaConvert.type;
+            type = spec.loseManaConvert().type;
         }
     }
     return type;
@@ -5562,15 +5562,15 @@ static bool stunRemovalBlocked(Server_Game *game,
                 if (spec.kind != rules::ReplacementSpec::StunRemovalPrevention) {
                     continue;
                 }
-                if (spec.stunRemovalBlock.condition.conditional &&
-                    serverrules::gateConditionHolds(game, library, spec.stunRemovalBlock.condition, *face, holderPlayer,
-                                                    holder) != rules::Match::Yes) {
+                if (spec.stunRemovalBlock().condition.conditional &&
+                    serverrules::gateConditionHolds(game, library, spec.stunRemovalBlock().condition, *face,
+                                                    holderPlayer, holder) != rules::Match::Yes) {
                     continue;
                 }
                 const rules::CardFacts facts =
                     serverrules::factsOf(library, card, holderPlayer == cardController, card == holder,
                                          holder->getParentCard() == card, holder);
-                if (spec.stunRemovalBlock.validCard.matches(facts) == rules::Match::Yes) {
+                if (spec.stunRemovalBlock().validCard.matches(facts) == rules::Match::Yes) {
                     return true;
                 }
             }
@@ -7182,7 +7182,7 @@ Server_Game::checkGameEndShield(const Server_Player *player, const QString &reas
             for (const rules::ScriptAbility &line : face->replacements) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
                 if (spec.kind == shieldKind) {
-                    if (shieldMatches(win ? spec.gameWin : spec.gameLoss, *face, holder, permanent)) {
+                    if (shieldMatches(win ? spec.gameWin() : spec.gameLoss(), *face, holder, permanent)) {
                         return result;
                     }
                 } else if (!win && spec.kind != rules::ReplacementSpec::GameLossShieldLine &&
@@ -7226,8 +7226,8 @@ Server_Game::checkGameEndShield(const Server_Player *player, const QString &reas
         for (const rules::ScriptAbility &line : source.lines) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, line);
             if (spec.kind == shieldKind) {
-                if (source.controller &&
-                    shieldMatches(win ? spec.gameWin : spec.gameLoss, *source.face, source.controller, source.card)) {
+                if (source.controller && shieldMatches(win ? spec.gameWin() : spec.gameLoss(), *source.face,
+                                                       source.controller, source.card)) {
                     return result;
                 }
             } else if (!win && spec.kind != rules::ReplacementSpec::GameLossShieldLine && source.controller &&
@@ -7318,7 +7318,7 @@ Server_Game::LossPlan Server_Game::planPlayerWouldLose(Server_Player *player,
             if (!heldShape || held.controller != player) {
                 continue;
             }
-            const bool runnable = spec.runChain.has_value() && (spec.events & rules::ReplacementSpec::GameLossEvent) &&
+            const bool runnable = spec.runChain() != nullptr && (spec.events & rules::ReplacementSpec::GameLossEvent) &&
                                   held.retiresEffect.value(i) && spec.bodySupported(*held.face);
             if (!runnable) {
                 if (!unknown) {
@@ -8299,12 +8299,13 @@ bool standingSkipsExtraTurn(const Server_Game &game, const rules::CardScriptLibr
                 continue;
             }
             const auto skips = [&](const rules::CardFace *face) {
-                return face && std::any_of(face->replacements.cbegin(), face->replacements.cend(),
-                                           [&](const rules::ScriptAbility &r) {
-                                               const auto spec = rules::cachedReplacementSpec(*face, r);
-                                               return spec.kind == rules::ReplacementSpec::ExtraTurnSkipLine &&
-                                                      spec.extraTurnSkip.appliesTo(turnPlayerId, player->getPlayerId());
-                                           });
+                return face &&
+                       std::any_of(face->replacements.cbegin(), face->replacements.cend(),
+                                   [&](const rules::ScriptAbility &r) {
+                                       const auto spec = rules::cachedReplacementSpec(*face, r);
+                                       return spec.kind == rules::ReplacementSpec::ExtraTurnSkipLine &&
+                                              spec.extraTurnSkip().appliesTo(turnPlayerId, player->getPlayerId());
+                                   });
             };
             // faceOf also looks for ability loss, which reads the whole board: only a card with such a line asks.
             if (skips(serverrules::textBoxFaceOf(*library, permanent)) &&

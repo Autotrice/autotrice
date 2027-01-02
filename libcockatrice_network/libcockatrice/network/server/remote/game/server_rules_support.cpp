@@ -3224,7 +3224,7 @@ bool manaTypeMayBeReplaced(Server_Game *game, const rules::CardScriptLibrary &li
         if (line.api != QLatin1String("ProduceMana")) {
             return false;
         }
-        const auto &produce = rules::cachedReplacementSpec(face, line).manaProduce;
+        const rules::ReplacementSpec::ManaProduce produce = rules::cachedReplacementSpec(face, line).manaProduce();
         return !produce.bodyRead || produce.needsChoice || produce.chooseAny || produce.type >= 0 || produce.color >= 0;
     };
     // Its own lines, or ones a static of it grants (AddReplacementEffect$).

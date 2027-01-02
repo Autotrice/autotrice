@@ -1,8 +1,8 @@
 // MakeCard: the resolve side. The support side is libcockatrice/rules/effects/make_card.cpp.
 // A conjured card is a real card (not a token) that the card database knows: the server takes the name from the card
 // script library, as the Token handler reads its token scripts, and refuses a name it has no script for. It is made in
-// the caster's hand (the others see a card they can't read, like one drawn), graveyard, exile or battlefield. The undo
-// step deletes the cards.
+// the caster's hand (the others see a card they can't read, like one drawn), graveyard, exile or battlefield. The
+// resolve's state delta deletes the conjured cards on undo.
 
 #include "../../server_response_containers.h"
 #include "../defined_resolver.h"
@@ -10,7 +10,6 @@
 #include "../effect_support_board_eval.h"
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_utils.h"
-#include "../game_state_snapshot.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_enter_event.h"
@@ -23,7 +22,6 @@
 #include <QVariant>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
-#include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
@@ -407,25 +405,6 @@ public:
             }
         }
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *zone = p->getZones().value(step.data.value(QStringLiteral("zone")).toString());
-        const QVariantList ids = step.data.value(QStringLiteral("ids")).toList();
-        for (int i = int(ids.size()) - 1; i >= 0; --i) {
-            Server_Card *card = effectsupport::cardInZone(zone, ids[i].toInt());
-            if (!card) {
-                continue;
-            }
-            zone->removeCard(card);
-            Event_DestroyCard event;
-            event.set_zone_name(zone->getName().toStdString());
-            event.set_card_id(static_cast<google::protobuf::uint32>(card->getId()));
-            ges.enqueueGameEvent(event, p->getPlayerId());
-            SnapshotRegistry::retire(game, card);
-        }
     }
 };
 

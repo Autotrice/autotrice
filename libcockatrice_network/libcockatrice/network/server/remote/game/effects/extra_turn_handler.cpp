@@ -321,22 +321,6 @@ public:
         }
         return {};
     }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
-    {
-        for (const QString &id : step.data.value(QStringLiteral("phaseSkips")).toStringList()) {
-            game->removePhaseSkip(id.toInt());
-        }
-        const int count = step.data.value(QStringLiteral("count")).toInt();
-        const bool skip = step.data.value(QStringLiteral("skip")).toBool();
-        for (const QString &id : step.data.value(QStringLiteral("players")).toStringList()) {
-            if (skip) {
-                game->removeTurnsToSkip(id.toInt(), count);
-            } else {
-                game->removeExtraTurns(id.toInt(), count);
-            }
-        }
-    }
 };
 
 } // namespace
