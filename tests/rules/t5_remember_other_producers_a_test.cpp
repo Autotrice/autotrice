@@ -1,4 +1,4 @@
-// t5a-remember-other-producers-a: RememberAmount on the counter APIs, RememberPumped on Pump/PumpAll and the
+// RememberAmount on the counter APIs, RememberPumped on Pump/PumpAll and the
 // RememberTokens tail of CopyPermanent. The remembered memory is read by later links (Count$RememberedNumber,
 // Count$RememberedSize, Defined$ Remembered).
 // Scripts are made-up cards.
@@ -112,7 +112,7 @@ TEST(T5RememberOtherProducersA, ControlChangesRememberTheirSubjects)
 TEST(T5RememberOtherProducersA, RememberAmountOutsideTheCounterAndPumpFamiliesStaysManual)
 {
     EXPECT_TRUE(supported("DealDamage | Defined$ Opponent | NumDmg$ 1 | RememberAmount$ True"));
-    // #4120: the mana spent on the cost is noted on the source permanent, so a targeted form stays manual.
+    // The mana spent on the cost is noted on the source permanent, so a targeted form stays manual.
     EXPECT_TRUE(supported("PutCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ 1 | RememberCostMana$ True"));
     const char *targeted =
         "PutCounter | ValidTgts$ Creature | CounterType$ CHARGE | CounterNum$ 1 | RememberCostMana$ True";

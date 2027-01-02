@@ -1,5 +1,5 @@
 /** @file t8_1057_changezone_facedown_settype_test.cpp
- *  @brief t8-1057: ChangeZone `FaceDownSetType$ Land & Forest` returns the dead card face down as a Forest land that
+ *  @brief ChangeZone `FaceDownSetType$ Land & Forest` returns the dead card face down as a Forest land that
  *         is no creature (Yedora, Grave Gardener's shape). Uses made-up scripts only.
  *  @ingroup Tests
  */

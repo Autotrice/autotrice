@@ -29,7 +29,7 @@ void parseFilter(DefinedSpec &spec, const QString &value)
     }
 }
 
-/// LKI-TRIGGERED: the kind a `Triggered<...>` form names, with or without the `LKICopy` spelling and a `.selector`
+/// The kind a `Triggered<...>` form names, with or without the `LKICopy` spelling and a `.selector`
 /// filter. @p lkiCopy says the LKICopy spelling was used (the live card while it is there, its LKI otherwise).
 /// @p plural says the form was written in the plural (`TriggeredAttackers`): it names every such object of the event.
 DefinedSpec::Kind triggeredKind(const QString &value, bool &lkiCopy, bool &plural)
@@ -122,7 +122,7 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         return spec;
     }
     if (v.startsWith(QLatin1String("Spawner>"))) {
-        // SPAWNER-REF: the offer carries the spawning trigger's record beside its own, so the inner subject is read
+        // The offer carries the spawning trigger's record beside its own, so the inner subject is read
         // exactly like the bare form; the flag tells the server which record to read it from.
         DefinedSpec inner = parse(v.mid(8));
         // Only the event record is kept: its Triggered* objects or its stack objects. Anything else (the cards the
@@ -194,7 +194,7 @@ DefinedSpec DefinedSpec::parse(const QString &value)
             }
         }
     } else if (v.startsWith(QLatin1String("AttachedBy "))) {
-        // ATTACHED-BY-LKI: `AttachedBy <card>` is the permanent that card was attached to (Forge's spelling; the
+        // `AttachedBy <card>` is the permanent that card was attached to (Forge's spelling; the
         // continuous `AffectedDefined$ AttachedBy Self` is read by the static path, not here). The trigger-subject
         // forms read the offer's record of the host of the card that set it off, as it left; `Sacrificed` reads the
         // host a cost's sacrificed Aura was on (kept when it left the battlefield).
@@ -219,7 +219,7 @@ DefinedSpec DefinedSpec::parse(const QString &value)
     } else if (v == QLatin1String("Remembered") || v == QLatin1String("RememberedCard") ||
                v == QLatin1String("RememberedLKI") || v == QLatin1String("DelayTriggerRemembered") ||
                v == QLatin1String("DelayTriggerRememberedLKI") ||
-               // REMEMBERED-PARTS: DirectRemembered is the remembered list itself, without the imprint
+               // DirectRemembered is the remembered list itself, without the imprint
                // indirection a RepeatEach's own reader distinguishes (repeat_each.cpp reads it first).
                v == QLatin1String("DirectRemembered")) {
         // The same remembered set; the LKI spellings keep a remembered object readable after its card left.
@@ -233,7 +233,7 @@ DefinedSpec DefinedSpec::parse(const QString &value)
             spec.selectorErrors = spec.selector.unsupported;
         }
     } else if (v == QLatin1String("TriggeredCards") || v.startsWith(QLatin1String("TriggeredCards."))) {
-        // COPY-BATCH: the batch of a ChangesZoneAll trigger, a trailing `.selector` keeping only matching cards
+        // The batch of a ChangesZoneAll trigger, a trailing `.selector` keeping only matching cards
         // (`TriggeredCards.Artifact,Creature`: an artifact or creature card of the batch).
         spec.kind = TriggeredCards;
         parseFilter(spec, v);
@@ -253,7 +253,7 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = StackObject;
         spec.stackRef = StackRef::Parent;
     } else if (v.startsWith(QLatin1String("ValidStack "))) {
-        // STACK-OBJECTS: every stack object the selector names. The Spell and ability bases are allowed: the objects
+        // Every stack object the selector names. The Spell and ability bases are allowed: the objects
         // are on a stack when judged.
         const QString rest = v.mid(11).trimmed();
         if (!rest.isEmpty()) {
@@ -269,7 +269,7 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         // ExiledWithSource is the same record: the cards the source exiled that are still in exile. `Exiled` is
         // Forge's spelling of the card a cost exiled (a card script writes it after `ExileFromGrave<...>`), which the
         // ability token records as an object like the sacrificed and discarded cost cards. `ExiledCards` is the same
-        // record spelled as a set (MEMORY-REFS): the resolver reads the cost's objects first and the source's exile
+        // record spelled as a set: the resolver reads the cost's objects first and the source's exile
         // record after, so it is normalized to `Exiled` to keep both reads.
         spec.kind = ExiledWith;
         if (v == QLatin1String("ExiledCards")) {
@@ -278,10 +278,10 @@ DefinedSpec DefinedSpec::parse(const QString &value)
     } else if (v == QLatin1String("TopOfLibrary")) {
         spec.kind = TopOfLibrary;
     } else if (v == QLatin1String("BottomOfLibrary")) {
-        // ZO1: the other end of the same named library card; ChangeZone reads it where it reads TopOfLibrary.
+        // The other end of the same named library card; ChangeZone reads it where it reads TopOfLibrary.
         spec.kind = BottomOfLibrary;
     } else if (v == QLatin1String("Imprinted") || v == QLatin1String("Imprinted.ExiledWithSource")) {
-        // MEMORY-REFS: Imprinted is the cards exiled with the source; ExiledWithSource names that same record
+        // Imprinted is the cards exiled with the source; ExiledWithSource names that same record
         // (the imprint forget trigger drops a card that leaves exile), so both read the one set.
         spec.kind = Imprinted;
     } else if (v == QLatin1String("DiscardedCards") || v == QLatin1String("Discarded")) {
@@ -336,7 +336,7 @@ bool DefinedSpec::isAttackedDefenderForm(const QString &value)
 QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
 {
     if (kind == StackObject) {
-        // STACK-OBJECTS: Counter and CopySpellAbility act on a stack object; every other API reads cards in a zone.
+        // Counter and CopySpellAbility act on a stack object; every other API reads cards in a zone.
         // Parent names the ability that spawned the link, which only a copy follows.
         if ((api != QLatin1String("Counter") && api != QLatin1String("CopySpellAbility")) ||
             (stackRef == StackRef::Parent && api != QLatin1String("CopySpellAbility"))) {
@@ -364,7 +364,7 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
                 continue; // a player among the parts names no card (hasPlayerPart judged the API)
             }
             if (part.kind == ExiledWith) {
-                // EXILED-WITH: only the exact `ExiledWith` form has a planned move out of exile; a part of a union
+                // Only the exact `ExiledWith` form has a planned move out of exile; a part of a union
                 // names no single origin the server can plan from, so the whole value stays manual.
                 return {QStringLiteral("defined:%1.%2").arg(api, form)};
             }
@@ -378,7 +378,7 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         return out;
     }
     if (kind == AttachedBy) {
-        // ATTACHED-BY-LKI: the card inside the form must be one the API reads; the host it was attached to is a
+        // The card inside the form must be one the API reads; the host it was attached to is a
         // battlefield permanent the resolver looks up (the offer's record for a card that left).
         QStringList out;
         for (const DefinedSpec &part : parts) {
@@ -458,7 +458,7 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
     if (kind == PaidTapped && api != QLatin1String("PutCounter")) {
-        // PAID-TAPPED: only PutCounter reads the cost-tapped permanents (the handler resolves them through the
+        // Only PutCounter reads the cost-tapped permanents (the handler resolves them through the
         // shared resolver); another API stays manual.
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
@@ -473,10 +473,10 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // the discarded card is read by ChangeZone only
     }
     if (kind == ExiledWith && api != QLatin1String("ChangeZone") && api != QLatin1String("ChooseCard")) {
-        // EXILED-WITH: ChangeZone moves the record's cards and ChooseCard offers them (DefinedCards$).
+        // ChangeZone moves the record's cards and ChooseCard offers them (DefinedCards$).
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
-    // LKI-TRIGGERED: every Triggered* form reads the offer's record, which keeps the object (or its last-known
+    // Every Triggered* form reads the offer's record, which keeps the object (or its last-known
     // information), so no API's own live-object reader is required and there is no per-API allow list: the trigger
     // scope in script_support gates each form on the event that fills its record field, and a handler that can't act on
     // the object refuses at resolve.

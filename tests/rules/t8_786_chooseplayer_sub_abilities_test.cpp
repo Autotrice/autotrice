@@ -1,4 +1,4 @@
-// t8-786: ChoosePlayer's ChooseSubAbility$ / CantChooseSubAbility$ branches. Scripts are made-up cards.
+// ChoosePlayer's ChooseSubAbility$ / CantChooseSubAbility$ branches. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

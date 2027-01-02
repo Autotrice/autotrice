@@ -1,5 +1,5 @@
 /** @file t8_818b_repeat_late_pass_nested_each_test.cpp
- *  @brief TRAIN-T8-818B-REPEAT-LATE-PASS-NESTED-EACH: Focused slice tests
+ *  @brief Tests for a nested RepeatEach in a late repeat pass.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

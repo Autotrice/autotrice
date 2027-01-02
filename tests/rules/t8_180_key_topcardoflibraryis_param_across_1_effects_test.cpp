@@ -1,4 +1,4 @@
-// T8-180 KEY-TOPCARDOFLIBRARYIS-PARAM-ACROSS-1-EFFECTS: `TopCardOfLibraryIs$` read by every Continuous reader (keyword,
+// `TopCardOfLibraryIs$` read by every Continuous reader (keyword,
 // P/T, ability grant, gains-abilities), one case per value form the coverage dump named. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

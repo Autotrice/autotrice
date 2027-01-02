@@ -1,4 +1,4 @@
-// T5b-REPL-DRAW-BODIES: the Draw run-chain allow-list and the `Defined$` player words a replacement body names.
+// The Draw run-chain allow-list and the `Defined$` player words a replacement body names.
 // Scripts are made-up cards unless a real card's line and body are quoted.
 
 #include <gtest/gtest.h>
@@ -57,7 +57,7 @@ TEST(T5ReplDrawBodies, PreventLineSkipsTheDraw)
 
 TEST(T5ReplDrawBodies, OptionalPreventIsKeptForTheMayPrompt)
 {
-    // Obstinate Familiar: "you may skip that draw" is asked by the draw gate, so the line is read (t8-339).
+    // Obstinate Familiar: "you may skip that draw" is asked by the draw gate, so the line is read.
     const Line may = line(QStringLiteral("R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | "
                                          "Optional$ True | Prevent$ True"));
     EXPECT_TRUE(may.spec.drawAmount.prevent);

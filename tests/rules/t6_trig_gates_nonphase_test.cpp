@@ -1,4 +1,4 @@
-// T6-TRIG-GATES-NONPHASE: the second pass over the shared intervening-if gate (CR 603.4) on every trigger mode:
+// The second pass over the shared intervening-if gate (CR 603.4) on every trigger mode:
 // the Phase player conditions (a player has the most life / the most cards in hand), the inverse Revolt$ None,
 // LifeLost's LifeAmount$ and the Present* forms left manual by the first pass. Scripts are made-up cards.
 

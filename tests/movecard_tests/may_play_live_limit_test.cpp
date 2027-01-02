@@ -1,5 +1,5 @@
 /** @file may_play_live_limit_test.cpp
- *  @brief LIVE-LIMIT: MayPlayLimit$ 1 on a permanent's own static (not an Effect's), naming every matching card in
+ *  @brief MayPlayLimit$ 1 on a permanent's own static (not an Effect's), naming every matching card in
  *         a zone rather than a remembered/exiled set (Muldrotha, Karador), and binding X from the board for a
  *         selector that uses it (Maralen, Fae Ascendant). Made-up cards in Forge syntax.
  *  @ingroup Tests
@@ -345,7 +345,7 @@ TEST_F(MayPlayLiveLimitTest, XIsBoundFromTheBoardAndTheGroupIsStillShared)
     EXPECT_NE(costlyInExile, nullptr);
 }
 
-// #4496: a read must not store the live-limit offers as grants. A second read with no command between must not
+// A read must not store the live-limit offers as grants. A second read with no command between must not
 // change the book (grants, limit members, budgets or live groups).
 TEST_F(MayPlayLiveLimitTest, ReadingPermissionsTwiceWithoutACommandLeavesTheBookUnchanged)
 {
@@ -370,7 +370,7 @@ TEST_F(MayPlayLiveLimitTest, ReadingPermissionsTwiceWithoutACommandLeavesTheBook
     EXPECT_TRUE(gamestate::GameStateDelta::diff(afterFirstRead, afterSecondRead).isEmpty());
 }
 
-// #4496: a card put back into the graveyard from the library (a mill redone after its undo) is a fresh offer, not a
+// A card put back into the graveyard from the library (a mill redone after its undo) is a fresh offer, not a
 // card played out of the graveyard and returned.
 TEST_F(MayPlayLiveLimitTest, ACardMilledIntoTheGraveyardAgainAfterLeavingIsOfferedAgain)
 {
@@ -394,7 +394,7 @@ TEST_F(MayPlayLiveLimitTest, ACardMilledIntoTheGraveyardAgainAfterLeavingIsOffer
     EXPECT_EQ(again.first().cardId, remilled->getId());
 }
 
-// #4496: the example cards' live `MayPlayLimit$ 1` statics: casting and resolving a second copy adds its source to
+// The example cards' live `MayPlayLimit$ 1` statics: casting and resolving a second copy adds its source to
 // the permission list, and undoing the resolve must give back the play state there was before it.
 TEST_F(MayPlayLiveLimitTest, ChainerNightmareAdeptCastResolveUndoRestoresPlayState)
 {

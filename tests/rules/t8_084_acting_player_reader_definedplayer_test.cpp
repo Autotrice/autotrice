@@ -1,4 +1,4 @@
-// t8-084: ChangeZone's acting-player word. `DefinedPlayer$ Targeted` beside a `Chooser$` only names the library's
+// ChangeZone's acting-player word. `DefinedPlayer$ Targeted` beside a `Chooser$` only names the library's
 // owner (the player the link targets); the caster's own search of a targeted library may remember what it found; and
 // `Chooser$ Targeted` on a hand pick names the same player as `DefinedPlayer$ Targeted`, so its imprint is kept.
 // Scripts are made-up cards.

@@ -1,4 +1,4 @@
-// T8-437: an Animate's `Replacements$` names one SVar holding the "instead of the move, exile it" replacement.
+// An Animate's `Replacements$` names one SVar holding the "instead of the move, exile it" replacement.
 // The leave form (no `Destination$` on the event) becomes the animation's exileIfLeaves, the dies form
 // (`Destination$ Graveyard`) its exileIfDies. Anything else stays manual.
 // Lines are made up in Forge syntax (the two real cards' shapes only); no card text is copied.

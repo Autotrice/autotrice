@@ -1,4 +1,4 @@
-// T8-272 (part 2 of 3): Trigger parameters: Static. A `Static$ True` trigger resolves inside its event, without the
+// Trigger parameters: Static. A `Static$ True` trigger resolves inside its event, without the
 // stack, when its chain asks nothing. Part 2 covers the Blocks, ChangesZone, Countered and Destroyed events (the
 // CounterRemovedOnce and DamageDone events already run) and the memory forms their lines use (Cathedral Membrane,
 // Summoning Trap, Cobra Trap, Herald of Vengeance). Made-up cards unless a real card's line is quoted.
@@ -140,7 +140,7 @@ TEST(T8_272TriggerParametersStaticP2, ChangesZoneImprintsTriggeredCard)
 
 TEST(T8_272TriggerParametersStaticP2, ChangesZoneCostChainIsOffered)
 {
-    // Ulamog's Despoiler: "you may put two cards ... If you do" is offered like an enters trigger (#3851).
+    // Ulamog's Despoiler: "you may put two cards ... If you do" is offered like an enters trigger.
     const QStringList reasons = reasonsFor(kChangesZoneCost, kCostChain);
     EXPECT_FALSE(reasons.contains(staticReason(QStringLiteral("ChangesZone")))) << reasons.join(",").toStdString();
 }

@@ -1,4 +1,4 @@
-// T8-411-ATTACH-AND-TRANSFORM-REPLACEMENTS: `Event$ Attached` replacements whose body is a colour choice (Sanctuary
+// `Event$ Attached` replacements whose body is a colour choice (Sanctuary
 // Blade shape). The choice rides on the Equip ability as its follow-up link. Made-up cards only.
 
 #include <gtest/gtest.h>

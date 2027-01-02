@@ -1,4 +1,4 @@
-// ZONE-KEYWORDS: `AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` (and `Miracle:<cost>`) is supported; the cost
+// `AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` (and `Miracle:<cost>`) is supported; the cost
 // keywords are carried as informational (t5_kw_zone_grants_test); other keywords stay manual.
 // The lines are shaped like real Forge `S:` lines; the cards are not copied.
 
@@ -40,7 +40,7 @@ TEST(ZoneKeywordGrant, PlainCyclingInHandIsSupported)
 
 TEST(ZoneKeywordGrant, OtherKeywordsStayManualWithAReason)
 {
-    // Miracle:<cost> is read since KW-MIRACLE (miracle_spec_test) and TypeCycling by the hand reader
+    // Miracle:<cost> is read (miracle_spec_test) and TypeCycling by the hand reader
     // (continuous_effect_zone_test).
     for (const char *keyword : {"Madness:ManaCost", "Embalm:3 W"}) {
         const QString line =
@@ -72,7 +72,7 @@ TEST(ZoneKeywordGrant, GatesAndOtherZonesStayManual)
             .present);
     EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Graveyard | AddKeyword$ Cycling:2")
                      .supported());
-    // Granting Flashback to graveyard cards is read since PLAY-PERMISSIONS (#1111); other graveyard grants stay manual.
+    // Granting Flashback to graveyard cards is read; other graveyard grants stay manual.
     EXPECT_FALSE(supportOf("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Graveyard | AddKeyword$ Flashback")
                      .vetoReasons.contains("zone:Continuous.AffectedZone.Graveyard"));
     EXPECT_FALSE(supportOf("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ Cycling:2 | "
@@ -80,9 +80,8 @@ TEST(ZoneKeywordGrant, GatesAndOtherZonesStayManual)
                      .vetoReasons.isEmpty());
 }
 
-// GRANTED-INFO is gone: a zone grant of a keyword the server does not read in that zone used to pass as
-// informational and silently did nothing. It is now refused by family so the support badge tells the player to apply
-// it by hand.
+// A zone grant of a keyword the server does not read in that zone is refused by family, so the support badge tells
+// the player to apply it by hand.
 TEST(ZoneKeywordGrant, UnreadInfoKeywordsRefuseInEveryZone)
 {
     for (const char *zone : {"Stack", "Graveyard", "Hand"}) {
@@ -122,7 +121,7 @@ TEST(ZoneKeywordGrant, UnreadInfoKeywordsRefuseInEveryZone)
 
 TEST(ZoneKeywordGrant, ForetellIsReadInHandOnly)
 {
-    // Dream Devourer (#2791): a card is foretold from the hand, for its mana cost reduced by {2}.
+    // Dream Devourer: a card is foretold from the hand, for its mana cost reduced by {2}.
     const QString line = QStringLiteral("Mode$ Continuous | Affected$ Card.nonLand+YouOwn+withoutForetell | "
                                         "AffectedZone$ %1 | AddKeyword$ Foretell");
     const ZoneKeywordGrant hand = ZoneKeywordGrant::parse(ScriptAbility::parse(line.arg(QStringLiteral("Hand"))));
@@ -152,7 +151,7 @@ TEST(ZoneKeywordGrant, KeywordsOutsideTheInfoSetStillRefuse)
 
 TEST(ZoneKeywordGrant, AStackGateIsReadWhileOtherKeysStillRefuse)
 {
-    // STACK-GATE: the stack reader measures the gate on every call; the other zones do not.
+    // The stack reader measures the gate on every call; the other zones do not.
     EXPECT_TRUE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Stack | AddKeyword$ Undaunted | "
                       "Condition$ PlayerTurn")
                     .supported());

@@ -1,6 +1,6 @@
-// T5-REBLAME-DOTLESS-PARAMS: a parser that refuses a parameter names its API in the tag
-// (`param:<Api>.<key>`, `token-param:Token.<key>`), so the coverage dump can blame the parser and later
-// slices can size their work. Scripts are made-up cards.
+// A parser that refuses a parameter names its API in the tag
+// (`param:<Api>.<key>`, `token-param:Token.<key>`), so the coverage dump can blame the parser and
+// work can be sized. Scripts are made-up cards.
 
 #include <QString>
 #include <gtest/gtest.h>
@@ -59,12 +59,12 @@ TEST(ReblameDotlessParams, TokenParamsNameToken)
 {
     EXPECT_EQ(tokenReasons("SP$ Token | TokenScript$ a | AtEOT$ Library"),
               QStringList{QStringLiteral("token-param:Token.AtEOT")});
-    // One side alone is read since #3032: the token script prints the other (Urabrask's Forge, `*/1`).
+    // One side alone is read: the token script prints the other (Urabrask's Forge, `*/1`).
     EXPECT_EQ(tokenReasons("SP$ Token | TokenScript$ a | TokenPower$ 3"), QStringList{});
     EXPECT_EQ(tokenReasons("SP$ Token | TokenScript$ a | TokenBlocking$ Targeted"),
               QStringList{QStringLiteral("token-param:Token.TokenBlocking")});
-    // XMin$/XMax$ became generic link keys in #1865 (checkParams judges them for every API), so the Token reader no
-    // longer names them; two keys it still refuses show that each reason names the API.
+    // XMin$/XMax$ are generic link keys (checkParams judges them for every API), so the Token reader does not
+    // name them; two keys it still refuses show that each reason names the API.
     EXPECT_EQ(tokenReasons("SP$ Token | TokenScript$ a | XMin$ 1 | XMax$ 3"), QStringList{});
     EXPECT_EQ(tokenReasons("SP$ Token | TokenScript$ a | LockTokenScript$ Maybe | TokenAttacking$ Bogus"),
               (QStringList{QStringLiteral("token-param:Token.LockTokenScript"),

@@ -1,4 +1,4 @@
-// t5a-remember-targets: `RememberTargets$ True` on a targeted effect. The target list is already known
+// `RememberTargets$ True` on a targeted effect. The target list is already known
 // generically (every targeted link's arrows are read before it is planned), so the flag is judged once for
 // every API instead of per effect, and the links after it may read `Defined$ Remembered`. Only a True flag
 // on a link with its own `ValidTgts$` is read; another value, or a link with no target of its own, stays

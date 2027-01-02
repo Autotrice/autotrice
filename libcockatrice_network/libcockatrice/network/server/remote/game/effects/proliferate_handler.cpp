@@ -119,7 +119,7 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        // P5d: Mode$ Proliferate triggers fire once per proliferate action, whatever it changes (CR 701.34).
+        // Mode$ Proliferate triggers fire once per proliferate action, whatever it changes (CR 701.34).
         if (caster) {
             for (int i = 0; i < times; ++i) {
                 caster->getGame()->notePlayerEvent(rules::TriggerSpec::Event::Proliferate, caster->getPlayerId());

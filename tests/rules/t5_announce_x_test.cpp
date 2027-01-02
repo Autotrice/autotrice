@@ -1,4 +1,4 @@
-// t5a-announce-x: the cost-announce parameters (Announce$, AnnounceType$, XMin$/XMax$, XColor$) and the
+// The cost-announce parameters (Announce$, AnnounceType$, XMin$/XMax$, XColor$) and the
 // LockInText text marker. The server charges the cost and records the paid X (Count$xPaid); it never asks
 // the player to announce anything, so one of these only blocks an effect when the effect reads a value
 // the server can't work out. Scripts are made-up cards.
@@ -74,7 +74,7 @@ TEST(AnnounceX, AnnounceXIsTheAmountTheCostCharged)
     // X paid as life is recorded too.
     EXPECT_TRUE(supported("DealDamage | ValidTgts$ Creature | NumDmg$ X | Cost$ PayLife<X> | Announce$ X",
                           "SVar:X:Count$xPaid\n"));
-    // X taken by a sacrifice of a card with mana value X is the card's mana value: the server records it (t8-377).
+    // X taken by a sacrifice of a card with mana value X is the card's mana value: the server records it.
     EXPECT_TRUE(
         supported("DealDamage | ValidTgts$ Creature | NumDmg$ X | Cost$ 1 R Sac<1/Creature.cmcEQX> | Announce$ X",
                   "SVar:X:Count$xPaid\n"));

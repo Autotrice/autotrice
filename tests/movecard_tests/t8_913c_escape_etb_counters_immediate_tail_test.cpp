@@ -1,6 +1,6 @@
 /** @file t8_913c_escape_etb_counters_immediate_tail_test.cpp
- *  @brief t8-913c: Pharika's Spawn escapes with counters and its ImmediateTrigger sacrifice tail runs: t8-913c:
- * Pharika's Spawn escapes with counters and its ImmediateTrigger sacrifice tail runs Uses made-up scripts only.
+ *  @brief Pharika's Spawn escapes with counters and its ImmediateTrigger sacrifice tail runs. Uses made-up scripts
+ *         only.
  *  @ingroup Tests
  */
 

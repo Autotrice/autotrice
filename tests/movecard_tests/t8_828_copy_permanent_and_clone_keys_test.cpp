@@ -1,5 +1,5 @@
 /** @file t8_828_copy_permanent_and_clone_keys_test.cpp
- *  @brief T8-828: a CopyPermanent whose source is a random pick from the card pool (`ValidSupportedCopy$` with
+ *  @brief A CopyPermanent whose source is a random pick from the card pool (`ValidSupportedCopy$` with
  *         `RandomCopied$ True`) names its source and so raises no `defined:CopyPermanent.` reason. Made-up scripts.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file t8_418_zone_moves_that_enter_attacking_or_under_test.cpp
- *  @brief t8-418: zone moves that enter attacking or under another player's control.
+ *  @brief Zone moves that enter attacking or under another player's control.
  *  - `DifferentNames$ True` on an untargeted graveyard pick (Eerie Ultimatum): the pick refuses two cards with the
  *    same name, and the support check reads the parameter.
  *  - `GainControl$ True` on a triggered card return from a listed origin (Athreos, Shroud-Veiled): the support check

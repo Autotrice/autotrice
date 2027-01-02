@@ -1,6 +1,6 @@
 /** @file effect_remember_objects_defined_test.cpp
  *  @brief `Effect | RememberObjects$ <Defined$ form>`: a filtered remembering keeps only the cards the
- *         selector matches (T5A-EFFECT-REMEMBER-OBJECTS-A). Uses made-up scripts only.
+ *         selector matches. Uses made-up scripts only.
  *  @ingroup Tests
  */
 

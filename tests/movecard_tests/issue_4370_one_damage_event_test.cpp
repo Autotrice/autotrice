@@ -1,5 +1,5 @@
 /** @file issue_4370_one_damage_event_test.cpp
- *  @brief #4370: simultaneous combat and redirected damage is one event through the shared DamagePlanner:
+ *  @brief Simultaneous combat and redirected damage is one event through the shared DamagePlanner:
  *         lifelink is one gain per source, a trampler's blockers and the player are one event, a redirected hit
  *         uses the real source's keywords and destination, contested prevention refuses, and NoPrevention is dealt.
  *         Uses made-up scripts only.
@@ -74,7 +74,7 @@ const char *kScripts[][2] = {
               "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DmgSelf | "
               "DamageTarget$ Self\n"
               "SVar:DmgSelf:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card\n"},
-    // S2b body redirect (not the C3a DamageRedirectLine): the damage goes to this permanent through the planner.
+    // Body redirect (not the DamageRedirectLine): the damage goes to this permanent through the planner.
     {"redirectguard", "Name:Test Redirect Guard\nManaCost:2 W\nTypes:Creature Human\nPT:2/6\n"
                       "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DmgSelf | "
                       "DamageTarget$ EffectSource\n"

@@ -1,4 +1,4 @@
-// #4657 slice 3: server_game.h must not pull the headers it used to re-export, or every test and
+// server_game.h must not pull the headers behind these types, or every test and
 // handler depends on all of them again.
 #include <QDir>
 #include <QFile>

@@ -665,7 +665,7 @@ TEST_F(ExchangeTextBoxTest, departed_holder_survives_a_deleted_token_partner)
     EXPECT_EQ(offerOn(players[1]), nullptr) << "the deleted token is never read; the swap is long over";
 }
 
-// #4643: a swap that lasts for its source outlives a token partner. When the token is deleted, the survivor leaving
+// A swap that lasts for its source outlives a token partner. When the token is deleted, the survivor leaving
 // must still find its swap by stored serial: nothing the swap recorded is dereferenced (the token's memory is gone).
 TEST_F(ExchangeTextBoxTest, source_tied_swap_outlives_a_deleted_token_partner_by_serial)
 {

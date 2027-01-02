@@ -1,5 +1,5 @@
 /** @file connive_n_test.cpp
- *  @brief Connive N and draw-before-discard: Connive N and draw-before-discard
+ *  @brief Connive N and draw-before-discard
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -311,7 +311,7 @@ protected:
     }
 };
 
-/// P1b: connive 2 draws first, then asks the discard against the real hand (the two drawn cards included). One
+/// Connive 2 draws first, then asks the discard against the real hand (the two drawn cards included). One
 /// counter per nonland card; undo puts it all back.
 TEST_F(ConniveNFlowTest, ConniveTwoDiscardingHandCardsCountsNonlands)
 {
@@ -434,7 +434,7 @@ TEST_F(ConniveNFlowTest, ConniveTwoWithAOneCardLibraryStaysManual)
     EXPECT_EQ(plusCounters(bear), 0);
 }
 
-/// P1b: a plain connive draws first, so the card drawn is an ordinary hand option and can be the one discarded.
+/// A plain connive draws first, so the card drawn is an ordinary hand option and can be the one discarded.
 TEST_F(ConniveNFlowTest, PlainConniveCanDiscardTheDrawnCard)
 {
     Server_Card *bear = startWithBear();
@@ -465,7 +465,7 @@ TEST_F(ConniveNFlowTest, PlainConniveCanDiscardTheDrawnCard)
     EXPECT_EQ(plusCounters(bear), 0);
 }
 
-/// CY3: a Dig body replaces the connive's draw. The discard is asked afterwards, against the hand the body left, and
+/// A Dig body replaces the connive's draw. The discard is asked afterwards, against the hand the body left, and
 /// undo of the whole resolve restores hand, library and counter.
 TEST_F(ConniveNFlowTest, ReplacedDrawAsksTheDiscardAgainstTheLiveHand)
 {
@@ -507,7 +507,7 @@ TEST_F(ConniveNFlowTest, ReplacedDrawAsksTheDiscardAgainstTheLiveHand)
     EXPECT_EQ(libraryAfter, libraryBefore);
 }
 
-/// CY3: connive 2 with a replaced draw discards two cards from the live hand, one counter per nonland card.
+/// Connive 2 with a replaced draw discards two cards from the live hand, one counter per nonland card.
 TEST_F(ConniveNFlowTest, ConniveTwoWithAReplacedDrawDiscardsTwoFromTheLiveHand)
 {
     Server_Card *bear = startWithBear();
@@ -530,7 +530,7 @@ TEST_F(ConniveNFlowTest, ConniveTwoWithAReplacedDrawDiscardsTwoFromTheLiveHand)
     EXPECT_EQ(plusCounters(bear), 0);
 }
 
-/// CY3: connive 2 with a Dig body replacing both draws: the body runs twice, and the discard is asked afterwards
+/// Connive 2 with a Dig body replacing both draws: the body runs twice, and the discard is asked afterwards
 /// against the hand both runs left. Undo of the whole resolve restores hand, library and counter.
 TEST_F(ConniveNFlowTest, ConniveTwoWithADigBodyTwiceDiscardsTwoFromTheLiveHand)
 {
@@ -568,7 +568,7 @@ TEST_F(ConniveNFlowTest, ConniveTwoWithADigBodyTwiceDiscardsTwoFromTheLiveHand)
     EXPECT_EQ(libraryAfter, libraryBefore);
 }
 
-/// CY3: a chain that cannot pause after the connive (another link follows) refuses and changes nothing.
+/// A chain that cannot pause after the connive (another link follows) refuses and changes nothing.
 TEST_F(ConniveNFlowTest, ReplacedDrawInAChainThatCannotPauseStaysManual)
 {
     Server_Card *bear = startWithBear();

@@ -1,4 +1,4 @@
-// T5B-UNLESS-PAYERS: UnlessPayer$ reads the payer from a target or from the trigger record.
+// UnlessPayer$ reads the payer from a target or from the trigger record.
 // TargetedController / Targeted / TargetedOrController name the chain's latest target, also on a link that takes no
 // target of its own (the parent's target is kept for the whole resolve); ParentTarget is that target's player or
 // controller; and TriggeredTargetController is the controller of the thing a damage trigger was aimed at.

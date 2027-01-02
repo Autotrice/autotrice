@@ -1,5 +1,5 @@
 /** @file x_paid_test.cpp
- *  @brief Tests for X-PAID: the payer chooses X in Command_PayCost / Command_ActivateAbility, the cost is
+ *  @brief Tests for paid X: the payer chooses X in Command_PayCost / Command_ActivateAbility, the cost is
  *         charged with it, the stack item records it and `Count$xPaid` reads it when the item resolves. A cast
  *         the server did not pay for leaves X manual. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
@@ -340,7 +340,7 @@ TEST_F(CostPaidLkiTest, SelfSacrificeKeepsTheLastKnownCountersForCardCounters)
     EXPECT_EQ(handSize(p), before + 3) << "Count$CardCounters.CHARGE read the 3 counters it had when sacrificed";
 }
 
-// #4660: the last-known facts of a card its own cost sacrificed are found by its serial: a stale address hint on the
+// The last-known facts of a card its own cost sacrificed are found by its serial: a stale address hint on the
 // recorded object (another card now sits at that address) neither hides them nor reads a stranger's.
 TEST_F(CostPaidLkiTest, SelfSacrificeFindsTheLastKnownCountersWhenTheRecordsAddressHintIsStale)
 {

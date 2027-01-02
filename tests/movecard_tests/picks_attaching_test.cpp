@@ -1,5 +1,5 @@
 /** @file picks_attaching_test.cpp
- *  @brief B5: Hand and library picks, and attaching: B5: Hand and library picks, and attaching
+ *  @brief Hand and library picks, and attaching
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

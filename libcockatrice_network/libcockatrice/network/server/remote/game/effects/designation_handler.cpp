@@ -319,7 +319,7 @@ bool findUndercityDungeon(const rules::CardScriptLibrary &library, DungeonSpec &
 }
 
 /// BecomeMonarch: @p holder becomes the monarch unless a CantBecomeMonarch static names them (the designation then
-/// stays where it is). Mode$ BecomeMonarch triggers see the new monarch (P5d).
+/// stays where it is). Mode$ BecomeMonarch triggers see the new monarch.
 class BecomeMonarchEffect : public PlannedEffect
 {
 public:
@@ -504,7 +504,7 @@ public:
             return QStringLiteral("the caster is unavailable");
         }
         if (link.api == QLatin1String("BecomeMonarch")) {
-            // S1b: `ValidTgts$ Player|Opponent`: the targeted player, not the caster, becomes the monarch.
+            // `ValidTgts$ Player|Opponent`: the targeted player, not the caster, becomes the monarch.
             QList<Server_Player *> holders;
             if (const QString why = definedresolver::affectedPlayers(link, ctx, holders); !why.isEmpty()) {
                 return why;

@@ -85,7 +85,7 @@ TEST(ValidSelectorState, AttackingBlockingTokenTapped)
     EXPECT_EQ(test("Creature.blocking", c), Match::No);
     c.blocking = true;
     EXPECT_EQ(test("Creature.blocking", c), Match::Yes);
-    EXPECT_EQ(test("Creature.blocked", c), Match::Unknown); // COMBAT-SELECTOR-PROPS: needs the combat state
+    EXPECT_EQ(test("Creature.blocked", c), Match::Unknown); // Needs the combat state
     c.blockedKnown = true;
     EXPECT_EQ(test("Creature.blocked", c), Match::No);
     c.blocked = true;
@@ -241,7 +241,7 @@ TEST(ValidSelectorNumeric, EqualsX)
     EXPECT_EQ(test("Creature.cmcEQ3", c), Match::Yes);
 }
 
-// VALID-SELECTOR-EXT: card-state properties. Real-card shapes: Creature.wasDealtDamageThisTurn (Fatal Blow style
+// Card-state properties. Real-card shapes: Creature.wasDealtDamageThisTurn (Fatal Blow style
 // removal), Creature.YouCtrl+equipped (Armed Assailant style attack triggers), Equipment.Attached (Kor Spiritdancer).
 TEST(ValidSelectorState, WasDealtDamageThisTurn)
 {
@@ -258,7 +258,7 @@ TEST(ValidSelectorState, WasDealtDamageThisTurn)
     EXPECT_EQ(s.matches(c), Match::No);
 }
 
-// Pillar 04 tail: the remaining selector properties the server answers from its facts.
+// Selector properties the server answers from its facts.
 TEST(ValidSelectorState, FaceUpIsTheOtherSideOfFaceDown)
 {
     CardFacts c = creature(2, 2, 2);
@@ -391,7 +391,7 @@ TEST(ValidSelectorState, EquippedAndAttached)
 
 TEST(ValidSelector, VariableYOnlyWhenAllowed)
 {
-    // Most X readers compute SVar X, so `powerLTY` stays unsupported unless the caller reads Y too (CANT-BLOCK-BY).
+    // Most X readers compute SVar X, so `powerLTY` stays unsupported unless the caller reads Y too.
     EXPECT_FALSE(ValidSelector::parse(QStringLiteral("Creature.powerLTY"), {.allowX = true}).unsupported.isEmpty());
     const ValidSelector y = ValidSelector::parse(QStringLiteral("Creature.powerLTY"), {.allowX = true, .allowY = true});
     EXPECT_TRUE(y.unsupported.isEmpty());
@@ -473,7 +473,7 @@ TEST(ValidSelectorExiledWithSource, UnknownUntilAnEffectGrantSetsIt)
     EXPECT_EQ(test("Card.!ExiledWithSource", c), Match::No);
 }
 
-// W23-9: `Creature.IsNotChosenType` (Raise the Palisade, Kindred Dominance): the card lacks the type its source chose.
+// `Creature.IsNotChosenType` (Raise the Palisade, Kindred Dominance): the card lacks the type its source chose.
 TEST(ValidSelectorIsNotChosenType, ReadsTheSourcesChoiceAndStaysUnknownWithoutOne)
 {
     EXPECT_TRUE(ValidSelector::parse("Creature.IsNotChosenType").isSupported());
@@ -570,7 +570,7 @@ TEST(ValidSelectorTargeted, TargetedPlayerOwnReadsTheOwner)
     EXPECT_EQ(test("Creature.TargetedPlayerOwn", bear), Match::Yes);
 }
 
-// J5b: X / Y comparisons read through one value lookup; an unknown value is never read as 0.
+// X / Y comparisons read through one value lookup; an unknown value is never read as 0.
 TEST(ValidSelectorXY, YAndPowerXMatchOnceBound)
 {
     const QMap<QString, QString> svars{{"Y", "Count$xPaid"}};
@@ -597,7 +597,7 @@ TEST(ValidSelectorXY, YAndPowerXMatchOnceBound)
     EXPECT_FALSE(ValidSelector::parse("Creature.cmcEQY", {.allowX = true}).isSupported());
 }
 
-// J5c: the combat references are opt-in through every selector entry point, so a caller that cannot fill them refuses.
+// The combat references are opt-in through every selector entry point, so a caller that cannot fill them refuses.
 TEST(ValidSelectorCombatRefs, TargetSpecAndSVarParsersForwardTheOptIn)
 {
     for (const char *ref : {"Creature.blockingSource", "Creature.blockedBySource", "Creature.Green+blockingSource"}) {
@@ -620,7 +620,7 @@ TEST(ValidSelectorCombatRefs, TargetSpecAndSVarParsersForwardTheOptIn)
     EXPECT_EQ(TargetSpec::parse("Creature.Green+blockingSource", false, true).cards.matches(c), Match::No);
 }
 
-// J5d: chosen-card, zone, colour and keyword selectors.
+// Chosen-card, zone, colour and keyword selectors.
 TEST(ValidSelectorJ5d, NonChosenCardIsTheNegatedChosenCard)
 {
     for (const char *sel : {"Creature.nonChosenCard", "Permanent.nonLand+OppCtrl+nonChosenCard",
@@ -706,7 +706,7 @@ TEST(ValidSelectorJ5d, DrawnThisTurnReadsTheTurnHistoryFact)
     EXPECT_EQ(test("Card.YouOwn+DrawnThisTurn", c), Match::No);
 }
 
-// J5e: `Spell` and `Any` as bases. Cards are made up.
+// `Spell` and `Any` as bases. Cards are made up.
 namespace
 {
 /// Matches @p selector the way a link's ConditionPresent$ gate reads it.
@@ -720,7 +720,7 @@ Match gate(const QString &selector, const CardFacts &card)
 
 TEST(ValidSelectorJ5e, SpellBaseIsReadByEveryCaller)
 {
-    // T6-SEL-SPELL-BASE: a cost modifier or static may judge a card that is still in hand, but `Spell` is still
+    // A cost modifier or static may judge a card that is still in hand, but `Spell` is still
     // meaningful there (Forge writes it for an instant or sorcery card away from the stack), so it parses everywhere.
     EXPECT_TRUE(ValidSelector::parse("Spell.Blue").isSupported());
     EXPECT_TRUE(ValidSelector::parse("Spell.Blue", {.allowX = true}).isSupported());
@@ -940,7 +940,7 @@ TEST(ValidSelectorH9a, AttackedAndBlockedThisCombat)
     EXPECT_EQ(ValidSelector::parse("Creature.blockedThisCombat").matches(f), Match::Yes);
 }
 
-// #4595: what a selector rules out before any facts of the card are known.
+// What a selector rules out before any facts of the card are known.
 TEST(ValidSelectorSourceOnly, OnlySelectorsThatAlwaysAskForTheSourceNameItAlone)
 {
     for (const char *text : {"Card.Self", "Card.ChosenModeTemur+Self", "Creature.StrictlySelf", "Card.EffectSource",

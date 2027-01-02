@@ -1,5 +1,5 @@
 /** @file train_t8_613_damage_replacement_effects_test.cpp
- *  @brief t8-613: damage replacement bodies held by an Effect: exile cards from the library instead, redirect to a
+ *  @brief Damage replacement bodies held by an Effect: exile cards from the library instead, redirect to a
  *         player, and the real card shapes that stay manual (a chosen source needs a shield that carries a body).
  *  @ingroup Tests
  */
@@ -351,7 +351,7 @@ STILL_MANUAL(BoneMask)
 STILL_MANUAL(Samite)
 STILL_MANUAL(Judgment)
 
-// Deflecting Palm's shield is read since #3661 (choosesource_prevention_test deals the reflected damage).
+// Deflecting Palm's shield is read (choosesource_prevention_test deals the reflected damage).
 TEST(T8613, PalmIsSupported)
 {
     EXPECT_EQ(unsupportedReasons(kPalm), std::string());

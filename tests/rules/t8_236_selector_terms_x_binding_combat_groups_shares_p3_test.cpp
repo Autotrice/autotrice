@@ -1,4 +1,4 @@
-// t8-236 part 3: shares-with colour references (a nested `Valid <selector>`, `TopOfLibrary`, `TriggeredProduced`),
+// Shares-with colour references (a nested `Valid <selector>`, `TopOfLibrary`, `TriggeredProduced`),
 // the plain `ExiledWithSource` contexts, and the exile record read by `GainsTriggerAbsOf$`. Scripts are made-up
 // cards; the CardFacts are built by hand to judge the selector itself.
 

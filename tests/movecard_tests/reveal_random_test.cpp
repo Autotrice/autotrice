@@ -1,5 +1,5 @@
 /** @file reveal_random_test.cpp
- *  @brief Tests for Reveal's `Random$` pick and a Reveal without `RevealValid$` (W13-REVEAL-RANDOM). Scripts are
+ *  @brief Tests for Reveal's `Random$` pick and a Reveal without `RevealValid$`. Scripts are
  *         made-up cards.
  *  @ingroup Tests
  */

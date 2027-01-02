@@ -1,4 +1,4 @@
-// T5A-SEL-SPELL-BASE: the `Spell` base and the stack ability bases in `ValidTgts$`, and the stack-object
+// The `Spell` base and the stack ability bases in `ValidTgts$`, and the stack-object
 // answers they read. A `ValidTgts$` names what a link may target, and a link's target may be a spell or an
 // ability on the stack (a counterspell, a copy effect, a ChangeZone from the stack), so TargetSpec reads
 // those bases. Scripts are made-up cards.
@@ -90,8 +90,8 @@ TEST(T5SelSpellBase, TypeBasesAreUnchanged)
 
 TEST(T5SelSpellBase, SpellBaseStaysRefusedOutsideAStackAwareCall)
 {
-    // #2170 reads the `Spell` base for every caller: away from the stack it is an instant or sorcery card, so a caller
-    // that judges a card which may still be in hand no longer refuses it.
+    // The `Spell` base is read for every caller: away from the stack it is an instant or sorcery card, so a caller
+    // that judges a card which may still be in hand does not refuse it.
     EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Spell.Blue")).isSupported());
     EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Spell.Blue"), {.allowX = true}).isSupported());
 }

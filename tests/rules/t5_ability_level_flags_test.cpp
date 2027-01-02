@@ -1,4 +1,4 @@
-// t5a-ability-level-flags: Forge's ability-header flags (NonBasicSpell, Forecast, AlternateCost) say how a spell is
+// Forge's ability-header flags (NonBasicSpell, Forecast, AlternateCost) say how a spell is
 // cast or an ability is activated, not what its effect does, so they must not keep the effect manual. Forecast's
 // timing (from hand, during your upkeep, once each turn) is carried by the activation keys the server already
 // enforces instead of by the flag. Scripts are made-up cards.

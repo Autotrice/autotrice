@@ -50,7 +50,7 @@ const char *kScripts[][2] = {
     {"rack", "Name:Test Rack\nManaCost:4\nTypes:Artifact\nK:ETBReplacement:Other:ChooseP\n"
              "SVar:ChooseP:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent\n"
              "S:Mode$ Continuous | Affected$ Player.Chosen | SetMaxHandSize$ 4\n"},
-    // #3153: a trigger whose only link is ChoosePlayer (Beckoning Will-o'-Wisp's shape).
+    // A trigger whose only link is ChoosePlayer (Beckoning Will-o'-Wisp's shape).
     {"wisp", "Name:Test Wisp\nManaCost:2\nTypes:Creature Spirit\nPT:1/1\n"
              "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ ChooseP | "
              "TriggerDescription$ When CARDNAME enters, choose an opponent.\n"

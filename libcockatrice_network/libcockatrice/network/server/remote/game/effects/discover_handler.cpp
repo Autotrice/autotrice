@@ -81,7 +81,7 @@ public:
             effecthandlers::makeNotice(Event_GameLogNotice::DIG_UNTIL, spellName, {}, std::nullopt,
                                        effecthandlers::kNoticeCardIdUnset, ZoneNames::DECK);
         if (!deck || !exile || !foundTo || libraryIds(deck).mid(0, result.revealed.size()) != result.revealed) {
-            rules::reportGap(QStringLiteral("manual:library-changed"), spellName); // GAP-LOG-2
+            rules::reportGap(QStringLiteral("manual:library-changed"), spellName);
             notice.set_value(0);
             notice.set_card_id(-1);
             notice.set_reason(

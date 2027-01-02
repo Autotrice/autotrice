@@ -1,5 +1,5 @@
 /** @file targets_none_target_only_test.cpp
- *  @brief A1: targets:none in target_only.cpp: A1: targets:none in target_only.cpp
+ *  @brief Targets:none in target_only.cpp
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

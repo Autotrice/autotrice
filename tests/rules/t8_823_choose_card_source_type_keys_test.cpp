@@ -1,4 +1,4 @@
-// t8-823: a random ChooseType from the targeted player's deck (`Type$ CreatureInTargetedDeck`, `ValidTgts$`). Made-up
+// A random ChooseType from the targeted player's deck (`Type$ CreatureInTargetedDeck`, `ValidTgts$`). Made-up
 // scripts in Forge's syntax; the support check reads the form, the server narrows the options to the target's deck.
 
 #include <gtest/gtest.h>

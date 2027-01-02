@@ -1,4 +1,4 @@
-// Source guard for the shared colour tables (#4656, #4722): the WUBRG words and letters are spelled out once, in
+// Source guard for the shared colour tables: the WUBRG words and letters are spelled out once, in
 // rules_primitives.h. Every other copy calls wubrgNames(), wubrgLowerNames(), wubrgLetters(),
 // wubrgLowerLetters(), wubrgColorlessLetters() or their lookups.
 #include "source_guard.h"

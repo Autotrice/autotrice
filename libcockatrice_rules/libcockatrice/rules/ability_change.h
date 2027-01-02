@@ -14,7 +14,7 @@
 namespace rules
 {
 
-/// MANA-ABILITY-PROPS: a Continuous static that can give or take an activated or mana ability, as far as its text
+/// A Continuous static that can give or take an activated or mana ability, as far as its text
 /// says. Served parsed once per face by cachedAbilityChange (parsed_specs.h).
 struct AbilityChangeSpec
 {

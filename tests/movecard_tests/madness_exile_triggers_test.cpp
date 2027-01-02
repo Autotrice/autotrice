@@ -1,5 +1,5 @@
 /** @file madness_exile_triggers_test.cpp
- *  @brief T2: a spell cast from exile by its madness question raises SpellCast triggers like any other cast.
+ *  @brief A spell cast from exile by its madness question raises SpellCast triggers like any other cast.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

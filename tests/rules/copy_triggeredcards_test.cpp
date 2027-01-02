@@ -34,7 +34,7 @@ TEST(CopyTriggeredCards, ControllerIsRefused)
     EXPECT_TRUE(s.unsupported.contains("param:CopyPermanent.Controller")) << s.unsupported.join(",").toStdString();
 }
 
-// TRIG-CTX: script_support's checkSupport chain gates CopyPermanent.TriggeredCards on the trigger actually
+// script_support's checkSupport chain gates CopyPermanent.TriggeredCards on the trigger actually
 // supplying a ChangesZoneAll batch (TriggerScope::hasTriggeredCards); any other event leaves it manual.
 TEST(CopyTriggeredCards, RequiresChangesZoneAllTrigger)
 {

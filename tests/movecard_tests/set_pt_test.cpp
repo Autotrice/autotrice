@@ -1,5 +1,5 @@
 /** @file set_pt_test.cpp
- *  @brief SET-PT-STATION: a Continuous static that sets base power and toughness (layer 7b) on the cards it affects,
+ *  @brief A Continuous static that sets base power and toughness (layer 7b) on the cards it affects,
  *         gated by level counters or by `Station$ N` (CR 702.184c: N or more charge counters), with real Forge
  *         scripts. Station also gates the static's AddType$ and AddKeyword$.
  *  @ingroup Tests
@@ -293,7 +293,7 @@ TEST_F(SetPtTest, AutomationOffSetsNothing)
     EXPECT_NE(bear->getPT(), "10/10");
 }
 
-// R5c: layer-7b setters and ability removal, with made-up scripts only (no FORGE_CARDSFOLDER needed).
+// Layer-7b setters and ability removal, with made-up scripts only (no FORGE_CARDSFOLDER needed).
 const char *kSyntheticScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"big", "Name:Test Big\nManaCost:3 G G\nTypes:Creature Beast\nPT:1/1\nK:Vigilance\n"},
@@ -531,7 +531,7 @@ TEST(SetPtAmount, CdaReadsAffectedCountForPowerAndToughness)
     EXPECT_TRUE(cda.toughness.perAffected);
 }
 
-/// A Command-zone line that also changes types (Karn's vanguard) is read: #2435 made the type-grant walk read
+/// A Command-zone line that also changes types (Karn's vanguard) is read: the type-grant walk reads
 /// command-zone hosts beside the P/T reader. A host zone neither reader walks (the hand) still stays manual.
 TEST(SetPtAmount, CommandZoneTypeLineStaysManual)
 {

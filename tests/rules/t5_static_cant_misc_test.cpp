@@ -1,4 +1,4 @@
-// T5b small prohibition statics: the life locks (CantPayLife), the beamed-up prohibition (nothing in the engine beams
+// Small prohibition statics: the life locks (CantPayLife), the beamed-up prohibition (nothing in the engine beams
 // a permanent up), and CantTarget's stack forms (a spell that can't target something as it is cast). Scripts are
 // made-up cards.
 
@@ -114,8 +114,8 @@ TEST(T5StaticCantMisc, CantTargetKeepsWhatItCannotReadManual)
 
 TEST(T5StaticCantMisc, FormsAtOtherSeamsKeepTheirExactReasons)
 {
-    // Deferred on purpose (see the PR): each needs a reader at another seam - the attach spec, the cast-restriction
-    // slice, and command-zone statics - so the reason stays exact and the coverage report keeps naming what is
+    // Deferred on purpose: each needs a reader at another seam - the attach spec, the cast-restriction
+    // reader, and command-zone statics - so the reason stays exact and the coverage report keeps naming what is
     // missing rather than the form being silently counted as automated.
     const QStringList attach = reasonsOf("S:Mode$ CantAttach | ValidCardToTarget$ Aura.!Attached | "
                                          "Target$ Artifact.nonCreature+YouCtrl | IsPresent$ Card.Self+untapped | "
@@ -127,7 +127,7 @@ TEST(T5StaticCantMisc, FormsAtOtherSeamsKeepTheirExactReasons)
                                            "ValidSA$ Activated.!ManaAbility+!Loyalty | Description$ x");
     EXPECT_TRUE(activate.contains(QStringLiteral("static:CantBeActivated:param:CantBeActivated.Activator")))
         << activate.join(',').toStdString();
-    // Overwhelming Splendor's own form is read since #3031.
+    // Overwhelming Splendor's own form is read.
     const QStringList enchanted = reasonsOf("S:Mode$ CantBeActivated | Activator$ Player.EnchantedBy | "
                                             "ValidSA$ Activated.!ManaAbility+!Loyalty | Description$ x");
     EXPECT_TRUE(enchanted.isEmpty()) << enchanted.join(',').toStdString();

@@ -1,5 +1,5 @@
 /** @file fix_4374_move_intent_test.cpp
- *  @brief #4374: special actions and commander casts come from an explicit move intent, not from the shape of a zone
+ *  @brief Special actions and commander casts come from an explicit move intent, not from the shape of a zone
  *         move. Tevesh Szat's ChangeZoneAll from the command zone charges no tax, an opponent putting a commander onto
  *         their battlefield charges no tax, a Play effect's cast does tax, and onCardBeingMoved spends no mana or tax.
  *  @ingroup Tests
@@ -183,7 +183,7 @@ protected:
 
 } // namespace
 
-// #3606 / Tevesh Szat: ChangeZoneAll moves every commander from the command zone onto the battlefield without casting
+// Tevesh Szat: ChangeZoneAll moves every commander from the command zone onto the battlefield without casting
 // them, so neither commander's tax moves. Undoing it still leaves the tax at 0.
 TEST_F(MoveIntentTest, ChangeZoneAllFromCommandZoneChargesNoTax)
 {

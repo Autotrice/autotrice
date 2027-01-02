@@ -1,5 +1,5 @@
 /** @file t8_1036_monk_class_exile_mayplay_test.cpp
- *  @brief t8-1036: an Animate that grants a CheckSVar-gated `MayPlay$` static to a card kept in exile (Monk Class).
+ *  @brief An Animate that grants a CheckSVar-gated `MayPlay$` static to a card kept in exile (Monk Class).
  *         The permission is listed only while the gate holds, ends when the card leaves exile, and a gated grant on a
  *         battlefield permanent (or with an unreadable gate) stays refused. Runtime uses made-up scripts; the support
  *         verdict reads the real Forge script.

@@ -1,4 +1,4 @@
-// T5A-PUMP-KW-SIMPLE: a Pump's `KW$` may be a plain keyword nothing reads, a parameterised family the server reads
+// A Pump's `KW$` may be a plain keyword nothing reads, a parameterised family the server reads
 // (Protection, landwalk, Ward, can't attack/block) or a numbered family shown on the card whose trigger stays with the
 // players. Scripts are made-up cards.
 
@@ -78,7 +78,7 @@ TEST(T5PumpKwSimple, ProtectionFamilyKeepsItsQuality)
     const ProtectionSpec known = ProtectionSpec::parse(QStringLiteral("Protection:Creature"));
     EXPECT_TRUE(known.present);
     EXPECT_TRUE(known.selector.isSupported());
-    // The Spell base is read by every selector since #2170, so protection from instants is a known quality.
+    // The Spell base is read by every selector, so protection from instants is a known quality.
     const ProtectionSpec spell = ProtectionSpec::parse(QStringLiteral("Protection:Spell.Instant"));
     EXPECT_TRUE(spell.present);
     EXPECT_TRUE(spell.selector.isSupported());

@@ -1,4 +1,4 @@
-// T5A-EXPR-REGISTERED: a registered effect family checks its link without the face's SVars, the trigger's scope or
+// A registered effect family checks its link without the face's SVars, the trigger's scope or
 // the chain's target, so a non-integer amount it reads stayed manual unless that API was patched by name. One shared
 // post-pass re-judges every `expr:<api>.<key>` reason with the full context. Scripts are made-up cards.
 

@@ -1,5 +1,5 @@
 /** @file t8_353_for_each_loop_bodies_smaller_keys_part_p3_test.cpp
- *  @brief T8-353 (part 3): RepeatEach bodies read the smaller keys. A ChangeType selector over the iteration
+ *  @brief RepeatEach bodies read the smaller keys. A ChangeType selector over the iteration
  *         player's cards is read in a player pass, a ChangeZone's DefinedPlayer/Chooser naming the imprinted card's
  *         controller is read in an imprinted pass, and a ChooseCard's pool and amount may be the iteration player's
  *         cards. Scripts are made-up cards shaped like the real ones.

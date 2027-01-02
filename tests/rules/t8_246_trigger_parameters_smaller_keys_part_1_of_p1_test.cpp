@@ -1,4 +1,4 @@
-// t8-246: trigger parameters, smaller keys (part 1): the ChangesZone keys Adamant$, CheckSVar$ (over the controller's
+// Trigger parameters, smaller keys (part 1): the ChangesZone keys Adamant$, CheckSVar$ (over the controller's
 // library) and ConditionYouCastThisTurn$ are read as the shared intervening-if gate; the keys this part cannot judge
 // (CheckOnTriggeredCard$, BecomeMonarch's BeginTurn$, BecomesTargetOnce's Random$) keep their reasons. Scripts are
 // made-up cards in Forge syntax; no card names are branched on.

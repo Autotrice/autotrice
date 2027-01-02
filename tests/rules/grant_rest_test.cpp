@@ -1,5 +1,5 @@
 /** @file grant_rest_test.cpp
- *  @brief GRANTED-ABILITIES-REST: `GainsAbilitiesOf$`, `SetColor$` beside a grant, `Secondary$` and activation gates on
+ *  @brief `GainsAbilitiesOf$`, `SetColor$` beside a grant, `Secondary$` and activation gates on
  *         granted lines; every shape the server doesn't run keeps a reason.
  *  @ingroup Tests
  */
@@ -67,15 +67,15 @@ TEST(GainedAbilitiesParse, EveryOtherFormStaysManual)
     }
     // Only the top card of a library is read.
     EXPECT_EQ(reasonsOf(kGains + "GainsAbilitiesOf$ Creature.TopLibrary+YouCtrl | GainsAbilitiesOfZones$ Library"), "");
-    // Dark Impostor: the server records what the source exiled (#2904).
+    // Dark Impostor: the server records what the source exiled.
     EXPECT_EQ(reasonsOf(kGains + "GainsAbilitiesOf$ Creature.ExiledWithSource | GainsAbilitiesOfZones$ Exile"), "");
-    // #2722: Myr Welder's exiled cards are the ones the source keeps as imprinted.
+    // Myr Welder's exiled cards are the ones the source keeps as imprinted.
     EXPECT_EQ(reasonsOf(kGains + "GainsAbilitiesOf$ Card.IsImprinted+ExiledWithSource | GainsAbilitiesOfZones$ Exile"),
               "");
     // The ChosenCard selector reads the source's chosen cards, and P/T beside a gain is its own reader: both run.
     EXPECT_EQ(reasonsOf(kGains + "GainsAbilitiesOf$ Card.ChosenCard | GainsAbilitiesOfZones$ Exile"), "");
     EXPECT_EQ(reasonsOf(kGains + "GainsAbilitiesOf$ Creature | AddPower$ 1"), "");
-    // #2494: GainsTriggerAbsOf$ is the gain's trigger half, judged like GainsAbilitiesOf$.
+    // GainsTriggerAbsOf$ is the gain's trigger half, judged like GainsAbilitiesOf$.
     EXPECT_EQ(reasonsOf(kGains + "GainsAbilitiesOf$ Creature | GainsTriggerAbsOf$ Creature"), "");
     EXPECT_NE(reasonsOf(kGains + "GainsAbilitiesOf$ Creature | GainsTriggerAbsOf$ Creature.ExiledWithSource")
                   .find("valid:Creature.ExiledWithSource"),

@@ -1,5 +1,5 @@
 /** @file attackers_this_turn_test.cpp
- *  @brief Confirming attackers records them for "attacked this turn" (raid, #3631), played with the commands a client
+ *  @brief Confirming attackers records them for "attacked this turn" (raid), played with the commands a client
  *         sends (processGameCommand). Uses made-up scripts only.
  *  @ingroup Tests
  */

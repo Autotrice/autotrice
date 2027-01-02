@@ -1,4 +1,4 @@
-// A link the server builds reads back exactly as its script line does (#4656).
+// A link the server builds reads back exactly as its script line does.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/link_builder.h>
 

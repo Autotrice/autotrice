@@ -1,5 +1,5 @@
 /** @file changezone_changenum_test.cpp
- *  @brief J4a: ChangeZone ChangeNum amounts (37 cards): J4a: ChangeZone ChangeNum amounts (37 cards)
+ *  @brief ChangeZone ChangeNum amounts (37 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

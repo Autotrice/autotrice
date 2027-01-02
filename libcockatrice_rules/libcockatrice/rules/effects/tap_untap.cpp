@@ -16,7 +16,7 @@ namespace rules
 namespace
 {
 
-/// RAMP-SEARCH: untap the cards an earlier link remembered ("then if you control four or more lands, untap that
+/// Untap the cards an earlier link remembered ("then if you control four or more lands, untap that
 /// land"), optionally gated by `ConditionPresent$` / `ConditionCompare$` counted when the link runs.
 QStringList checkUntapRemembered(const ScriptAbility &ability, bool playerChosen)
 {
@@ -28,7 +28,7 @@ QStringList checkUntapRemembered(const ScriptAbility &ability, bool playerChosen
     return reasons;
 }
 
-/// W11-UNTAP-PARAMS: "untap up to N lands": `UntapType$` / `Amount$` with `UntapUpTo$` (or `UntapExactly$`) names no
+/// "untap up to N lands": `UntapType$` / `Amount$` with `UntapUpTo$` (or `UntapExactly$`) names no
 /// permanent; the `Defined$` player (default You) picks them when the link resolves. A computed Amount$ and
 /// `Defined$ TriggeredPlayer` are reported here and cleared by script_support where the trigger and SVars are known.
 QStringList checkUntapChosen(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
@@ -61,7 +61,7 @@ QStringList checkUntapChosen(const ScriptAbility &ability, bool playerChosen, co
     return reasons;
 }
 
-/// W23-TAP-ANYNUMBER: "tap any number of untapped creatures you control" (`CardChoices$` selector, `AnyNumber$ True`,
+/// "tap any number of untapped creatures you control" (`CardChoices$` selector, `AnyNumber$ True`,
 /// `ChoiceAmount$` the whole pool or a number). The controller picks none up to all when the link resolves; a `Tapper$`
 /// other than the controller, or any other parameter, stays manual. `RememberTapped$ True` is read like a plain Tap.
 /// `Defined$` is an unless cost's payment link (UnlessSpec::paymentLinks) naming the one player who picks and taps:
@@ -117,9 +117,9 @@ QStringList checkTapAnyNumber(const ScriptAbility &ability, bool playerChosen, c
 }
 
 /// Taps or untaps the one targeted permanent (or, for Untap, the remembered cards); players can't be targeted.
-/// TAP-DEFINED: with no ValidTgts the subject is `Defined$` (Self, Targeted, Enchanted, Equipped, Remembered...), and
+/// With no ValidTgts the subject is `Defined$` (Self, Targeted, Enchanted, Equipped, Remembered...), and
 /// Forge reads a missing `Defined$` as Self ("untap this artifact").
-/// W12-EXPR-PUMP-AND-TAP: `TargetMin$ X | TargetMax$ X` ("tap X target lands") is read through the SVars, as the other
+/// `TargetMin$ X | TargetMax$ X` ("tap X target lands") is read through the SVars, as the other
 /// several-target effects read theirs, so a bound the server can count (`Count$xPaid`) no longer refuses the link.
 QStringList
 checkTapUntap(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
@@ -136,7 +136,7 @@ checkTapUntap(const ScriptAbility &ability, bool playerChosen, const QMap<QStrin
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {
         return checkUntapRemembered(ability, playerChosen);
     }
-    // TAP-REMEMBER-TAPPED: `RememberTapped$ True` on a Tap remembers the permanents this link tapped (not those that
+    // `RememberTapped$ True` on a Tap remembers the permanents this link tapped (not those that
     // were already tapped). The pick-any-number form (`CardChoices$` / `AnyNumber$`) and TapAll stay manual.
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Defined", "RememberTapped"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
@@ -153,7 +153,7 @@ checkTapUntap(const ScriptAbility &ability, bool playerChosen, const QMap<QStrin
     return reasons;
 }
 
-/// KW-CREW: the synthetic `AB$ Crew | CrewPower$ N` a `K:Crew:N` keyword expands to. Nothing else is read.
+/// The synthetic `AB$ Crew | CrewPower$ N` a `K:Crew:N` keyword expands to. Nothing else is read.
 QStringList checkCrew(const ScriptAbility &ability, bool)
 {
     static const QSet<QString> allowed = {"CrewPower", "Cost", "SpellDescription", "ActivationLimit"};
@@ -171,7 +171,7 @@ QStringList checkCrew(const ScriptAbility &ability, bool)
     return reasons;
 }
 
-/// KW-STATION: the synthetic `AB$ Station` a `K:Station` keyword expands to. Nothing else is read.
+/// The synthetic `AB$ Station` a `K:Station` keyword expands to. Nothing else is read.
 QStringList checkStation(const ScriptAbility &ability, bool)
 {
     static const QSet<QString> allowed = {"Cost", "SorcerySpeed", "SpellDescription"};
@@ -184,7 +184,7 @@ QStringList checkStation(const ScriptAbility &ability, bool)
     return reasons;
 }
 
-/// KW-SADDLE: the synthetic `AB$ Saddle | CrewPower$ N | SorcerySpeed$ True` a `K:Saddle:N` keyword expands to.
+/// The synthetic `AB$ Saddle | CrewPower$ N | SorcerySpeed$ True` a `K:Saddle:N` keyword expands to.
 QStringList checkSaddle(const ScriptAbility &ability, bool)
 {
     static const QSet<QString> allowed = {"CrewPower", "Cost", "SorcerySpeed", "SpellDescription"};
@@ -222,7 +222,7 @@ void registerTapUntapChecks(EffectRegistry &registry)
         return checkTapUntap(ability, playerChosen, svars);
     });
     registry.add(QStringLiteral("Untap"), untap);
-    registry.add(QStringLiteral("TapOrUntap"), check); // TAP-OR-UNTAP: the caster picks the direction when it resolves
+    registry.add(QStringLiteral("TapOrUntap"), check); // The caster picks the direction when it resolves
     EffectCheck crew;
     crew.check = listCheck(checkCrew);
     crew.changesBoard = true;

@@ -1,4 +1,4 @@
-// t6u-count-expr-b: ValidHand counts whose hand the server names by a player form
+// ValidHand counts whose hand the server names by a player form
 // (ChosenCtrl, RememberedPlayerCtrl, EnchantedController, TriggeredAttackingPlayer).
 // Card scripts are made-up.
 

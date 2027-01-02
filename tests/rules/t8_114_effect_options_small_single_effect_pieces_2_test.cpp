@@ -1,4 +1,4 @@
-// t8-114: effect options, small single-effect pieces (2 of 5): ChooseCard's StartingWith$ and ChangeText's
+// Effect options, small single-effect pieces (2 of 5): ChooseCard's StartingWith$ and ChangeText's
 // creature-type words. The scripts are made-up cards with the same shape as the Forge ones (Druid of Purification /
 // Sadistic Shell Game for StartingWith$, New Blood / Artificial Evolution for ChangeTypeWord$).
 

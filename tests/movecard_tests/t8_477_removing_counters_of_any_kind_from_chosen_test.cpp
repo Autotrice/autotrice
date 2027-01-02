@@ -268,7 +268,7 @@ TEST(T8_477Support, TheChoicesFormsThatStayManualKeepTheirReason)
     // A kind list is not one kind.
     EXPECT_TRUE(reasonsFor("DB$ RemoveCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1,CHARGE | CounterNum$ 1")
                     .contains(QStringLiteral("param:RemoveCounter.Choices")));
-    // Amy Pond's pool is in exile: another zone stays with its own slice.
+    // Amy Pond's pool is in exile: another zone is handled elsewhere.
     EXPECT_TRUE(reasonsFor("DB$ RemoveCounter | Choices$ Card.suspended+YouOwn | ChoiceZone$ Exile | "
                            "CounterType$ TIME | CounterNum$ X")
                     .contains(QStringLiteral("param:RemoveCounter.ChoiceZone")));

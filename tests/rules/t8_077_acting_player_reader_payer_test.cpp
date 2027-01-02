@@ -1,4 +1,4 @@
-// t8-077: player-valued UnlessPayer forms read through PlayerSpec (the triggered card's controller, the triggering
+// Player-valued UnlessPayer forms read through PlayerSpec (the triggered card's controller, the triggering
 // spell ability's controller, a remembered card's controller, the link's targeted player), and a per-counter unless
 // cost repeats every part whose payment reads its amount.
 // Scripts are made-up cards.
@@ -134,7 +134,7 @@ TEST(T8077ActingPlayerReaderPayer, PerCounterRepeatsEveryPartWhosePaymentReadsIt
 TEST(T8077ActingPlayerReaderPayer, PerCounterRefusesShapesThatCannotRepeat)
 {
     // Half a life total is not linear, the source is one card, and one counter of any type is a fixed one. A counter
-    // on another permanent is read since t8-644 (one pick per payment), so it is not in this list.
+    // on another permanent is read (one pick per payment), so it is not in this list.
     for (const char *cost : {"LifeTotalHalfUp", "Sac<1/CARDNAME>", "RemoveAnyCounter<1/Any/Permanent>",
                              "ExileAnyGrave<1/Card.TriggeredCard>"}) {
         const UnlessSpec spec = UnlessSpec::parse(
@@ -152,7 +152,7 @@ TEST(T8077ActingPlayerReaderPayer, PerCounterRefusesShapesThatCannotRepeat)
             .isSupported());
 }
 
-// ---- #2783: every payment link must pass its own support check, or a player who chose to pay pays nothing. ----
+// ---- Every payment link must pass its own support check, or a player who chose to pay pays nothing. ----
 
 namespace
 {
@@ -292,7 +292,7 @@ TEST(T8077ActingPlayerReaderPayer, RealScriptPaymentLinksPassTheirSupportCheck)
                     if (spec.present && spec.hasPart && spec.isSupported() &&
                         checkAbilityLink(link, true, &face.svars, scope, target).isEmpty()) {
                         // Worked out by the server when it asks. A part priced from a card's mana cost keeps no
-                        // amount: it is paid as mana and has no payment link (#3759).
+                        // amount: it is paid as mana and has no payment link.
                         const auto fillAmount = [](CostPart &part) {
                             if (!definedCostSource(part.kind)) {
                                 part.amount = qMax(1, part.amount);
@@ -336,7 +336,7 @@ TEST(T8077ActingPlayerReaderPayer, ShelteringAncientAndAborothAreAutomated)
     EXPECT_TRUE(upkeep("AddCounter<1/M1M1>:Put a -1/-1 counter on CARDNAME."));
 }
 
-// The cards of #2783 and #2772, from their real scripts. Skipped unless FORGE_CARDSFOLDER is set.
+// The cards, from their real scripts. Skipped unless FORGE_CARDSFOLDER is set.
 TEST(T8077ActingPlayerReaderPayer, RealTapCostCardsAndShelteringAncientAreAutomated)
 {
     const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");

@@ -57,7 +57,7 @@ const char *kScripts[][2] = {
     {"scry", "Name:Test Scry X\nManaCost:U\nTypes:Sorcery\nA:SP$ Scry | ScryNum$ X\nSVar:X:Count$ValidBattlefield "
              "Creature.YouCtrl\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // Meltdown-shaped: destroy every creature with mana value X or less, X read from SVar X (VALID-TAIL).
+    // Meltdown-shaped: destroy every creature with mana value X or less, X read from SVar X.
     {"melt", "Name:Test Melt\nManaCost:X R\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature.cmcLEX\n"
              "SVar:X:Count$ValidBattlefield Creature.YouCtrl\n"},
     {"ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:4/4\n"},

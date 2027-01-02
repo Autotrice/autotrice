@@ -1,5 +1,5 @@
 /** @file choose_card_zone_pool_test.cpp
- *  @brief Q3b1: ChooseCard from the chooser's library or graveyard (37 cards).
+ *  @brief ChooseCard from the chooser's library or graveyard (37 cards).
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -341,7 +341,7 @@ TEST_F(ChooseCardZonePoolTest, LibraryPickIsShownToTheChooserOnly)
         EXPECT_EQ(QString::fromStdString(ask.prompt().options(i).label()), top[i]);
     }
     EXPECT_EQ(ask.prompt().responder_player_id(), p->getPlayerId());
-    // the others get neither the names nor how many cards match (#3162)
+    // the others get neither the names nor how many cards match
     const Event_PromptRequest seen = requestOf(looked, true);
     ASSERT_TRUE(seen.has_prompt());
     EXPECT_EQ(seen.prompt().options_size(), 0);

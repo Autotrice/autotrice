@@ -1,5 +1,5 @@
 /** @file t5_tgt_validtgts_on_untargeted_apis_a_test.cpp
- *  @brief TGT-VALIDTGTS-ON-UNTARGETED: ValidTgts$ on effects that act on a player (Investigate, Blight) or on the
+ *  @brief ValidTgts$ on effects that act on a player (Investigate, Blight) or on the
  *         permanent it names (SacrificeAll `Defined$ Targeted`), and the shapes that stay manual.
  *         Scripts are made-up cards.
  *  @ingroup Tests

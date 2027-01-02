@@ -1,4 +1,4 @@
-// A1: targets:none in gain_control.cpp: A1: targets:none in gain_control.cpp
+// Targets:none in gain_control.cpp
 // Scripts are made-up cards.
 
 #include "test_helpers.h"
@@ -18,13 +18,13 @@ TEST(TargetsNoneGainControlSpecTest, NoSubjectReadsSelf)
 {
     EXPECT_TRUE(supported("GainControl | NewController$ You | LoseControl$ LeavesPlay"));
     EXPECT_TRUE(supported("GainControl | NewController$ ParentTarget"));
-    EXPECT_TRUE(supported("GainControl | NewController$ Opponent")); // automated by #3398
+    EXPECT_TRUE(supported("GainControl | NewController$ Opponent")); // automated
 }
 
 TEST(TargetsNoneGainControlSpecTest, NamedFormsStillRead)
 {
     EXPECT_TRUE(supported("GainControl | Defined$ Self | NewController$ You"));
-    // The card a ChooseCard link kept, read by the shared Defined reader (automated by #2137).
+    // The card a ChooseCard link kept, read by the shared Defined reader.
     EXPECT_TRUE(supported("GainControl | Defined$ ChosenCard | NewController$ You"));
 }
 

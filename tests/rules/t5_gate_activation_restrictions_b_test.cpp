@@ -1,4 +1,4 @@
-// T5a gate activation restrictions: an activation key (PlayerTurn, OpponentTurn, ActivationZone, Activator,
+// Gate activation restrictions: an activation key (PlayerTurn, OpponentTurn, ActivationZone, Activator,
 // ActivationLimit, SorcerySpeed, GameActivationLimit, Activation, ActivationPhases) describes how an ability
 // is activated, never what an effect does. An activated ability's family check defers to the activation gate
 // that the server runs; a link that is never activated or cast ignores the key. Scripts are made-up cards.
@@ -86,13 +86,13 @@ TEST(T5GateActivationRestrictionsB, UnreadableActivationValuesStayManual)
 
 TEST(T5GateActivationRestrictionsB, ManaAbilitiesKeepLimitsTheManaPathCannotEnforce)
 {
-    // Tapping for mana does not read who may activate or the activation zone (MANA-ACTIVATION-GATES).
+    // Tapping for mana does not read who may activate or the activation zone.
     expectManual("A:AB$ Mana | Cost$ T | Produced$ R | Activator$ Player");
     expectManual("A:AB$ Mana | Cost$ T | Produced$ R | ActivationZone$ Hand");
     // A timing value it can't read stays manual too.
     expectManual("A:AB$ Mana | Cost$ T | Produced$ R | SorcerySpeed$ Maybe");
     expectManual("A:AB$ Mana | Cost$ T | Produced$ R | ActivationPhases$ Sometime");
-    // Sorcery speed, phases and a limit beside a turn gate are enforced at the tap since #3005.
+    // Sorcery speed, phases and a limit beside a turn gate are enforced at the tap.
     expectSupported("A:AB$ Mana | Cost$ T | Produced$ R | SorcerySpeed$ True");
     expectSupported("A:AB$ Mana | Cost$ T | Produced$ R | ActivationPhases$ Upkeep");
     expectSupported("A:AB$ Mana | Cost$ T | Produced$ R | PlayerTurn$ True | ActivationLimit$ 1");
@@ -103,7 +103,7 @@ TEST(T5GateActivationRestrictionsB, ManaAbilitiesKeepLimitsTheManaPathCannotEnfo
 TEST(T5GateActivationRestrictionsB, SpellTurnGateIsNotAnEffectRestriction)
 {
     // A spell is cast, not activated. The turn word is a cast-timing rule, not something the effect does;
-    // t6-gate-activation-restrictions-b stops treating it as a blocker (the cast phase check still runs).
+    // the gate stops treating it as a blocker (the cast phase check still runs).
     expectSupported("A:SP$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ True");
     expectSupported("A:SP$ Draw | Cost$ 1 | NumCards$ 1 | OpponentTurn$ True");
 }
@@ -115,7 +115,7 @@ TEST(T5GateActivationRestrictionsB, SpellPhasesAreReadWhereTheyAreEnforced)
                     "ActivationPhases$ Declare Blockers->EndCombat\n"
                     "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\nSVar:DBLose:DB$ Draw | NumCards$ 1");
     // ActivationAfterBlockers$ True is judged at cast time too (a combat with attackers, declare blockers to end of
-    // combat), with or without a phase list (#1910).
+    // combat), with or without a phase list.
     expectSupported("A:SP$ FlipCoin | WinSubAbility$ DBGain | LoseSubAbility$ DBLose | "
                     "ActivationPhases$ Declare Blockers->EndCombat | ActivationAfterBlockers$ True\n"
                     "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\nSVar:DBLose:DB$ Draw | NumCards$ 1");
@@ -139,7 +139,7 @@ TEST(T5GateActivationRestrictionsB, GateWithACountedConditionIsJudgedAsAWhole)
     expectManual("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ True | CheckSVar$ X | SVarCompare$ GE3\n"
                  "SVar:X:Count$NoSuchThing");
     // ConditionCheckSVar$ is the resolver's gate, not the activation's: the turn gate is read on its own
-    // (t6-gate-activation-restrictions-b) and the resolver measures the condition when the link resolves.
+    // and the resolver measures the condition when the link resolves.
     expectSupported("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ True | ConditionCheckSVar$ X | "
                     "ConditionSVarCompare$ GE3\nSVar:X:Count$Valid Creature.YouCtrl");
 }

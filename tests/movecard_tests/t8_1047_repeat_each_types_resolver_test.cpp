@@ -1,5 +1,5 @@
 /** @file t8_1047_repeat_each_types_resolver_test.cpp
- *  @brief t8-1047: RepeatEach over card types: the resolver runs one pass per distinct type (Atraxa, Grand Unifier + 3)
+ *  @brief RepeatEach over card types: the resolver runs one pass per distinct type (Atraxa, Grand Unifier + 3)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -18,7 +18,7 @@ private:
     int phaseCreated, phaseDeleted;
 
 public:
-    /// FIZZLE-SINGLE-TARGET: whether the target was a legal one for the spell when the arrow was drawn. Server-side
+    /// Whether the target was a legal one for the spell when the arrow was drawn. Server-side
     /// only (never sent to clients). Unknown when the server could not tell; resolution then refuses an illegal target
     /// instead of fizzling.
     enum class DrawnLegality

@@ -1,5 +1,5 @@
 /** @file count_imprinted_exiled_test.cpp
- *  @brief P2b-rest: Count$Imprinted (and Imprinted$CardManaCost) read the source's imprinted cards, and Exiled$Card*
+ *  @brief Count$Imprinted (and Imprinted$CardManaCost) read the source's imprinted cards, and Exiled$Card*
  * reads the card an ExileFromGrave cost exiled (paidExiled), including its undo. Uses made-up scripts only.
  *  @ingroup Tests
  */

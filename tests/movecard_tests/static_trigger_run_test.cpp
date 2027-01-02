@@ -1,5 +1,5 @@
 /** @file static_trigger_run_test.cpp
- *  @brief M1-2: Static$ True runner for chains that ask nothing: the offer is resolved at the end of the command.
+ *  @brief Static$ True runner for chains that ask nothing: the offer is resolved at the end of the command.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -83,7 +83,7 @@ const char *kScripts[][2] = {
               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Static$ True | "
               "Execute$ DBGrow\nSVar:DBGrow:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | "
               "Optional$ True\n"},
-    // P3b: an Effect in the command zone whose own Static$ True trigger draws when its controller casts a spell.
+    // An Effect in the command zone whose own Static$ True trigger draws when its controller casts a spell.
     {"watcher",
      "Name:Test Watcher\nManaCost:2\nTypes:Creature Construct\nPT:1/1\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ MakeFx\n"
@@ -99,7 +99,7 @@ const char *kScripts[][2] = {
                "Execute$ DBDrawThenExile\n"
                "SVar:DBDrawThenExile:DB$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ ExileSelf\n"
                "SVar:ExileSelf:DB$ ChangeZone | Origin$ Command | Destination$ Exile\n"},
-    // P3b rest: leaves for anything but a graveyard; draws when it does.
+    // Leaves for anything but a graveyard; draws when it does.
     {"excluder", "Name:Test Excluder\nManaCost:2\nTypes:Creature Construct\nPT:1/1\n"
                  "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ExcludedDestinations$ Graveyard | "
                  "ValidCard$ Card.Self | Static$ True | Execute$ DBDraw\n"

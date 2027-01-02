@@ -1,4 +1,4 @@
-// OPP-NON-TRIGGERED-TARGET: `ValidPlayers$ OppNonTriggeredTarget` ("each other opponent") on a damage trigger.
+// `ValidPlayers$ OppNonTriggeredTarget` ("each other opponent") on a damage trigger.
 // Made-up Forge-syntax cards; no card names are special-cased.
 
 #include <gtest/gtest.h>

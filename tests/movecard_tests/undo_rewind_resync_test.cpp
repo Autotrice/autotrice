@@ -1,5 +1,5 @@
 /** @file undo_rewind_resync_test.cpp
- *  @brief UNDO-S5: after a rewind that applied a Snapshot entry every participant gets one full Event_GameStateChanged,
+ *  @brief After a rewind that applied a Snapshot entry every participant gets one full Event_GameStateChanged,
  *  last, built per recipient (own hand visible, opponents see counts). Made-up cards.
  */
 

@@ -1,5 +1,5 @@
 /** @file play_valid_exiled_test.cpp
- *  @brief PLAY-EXILED-WITH: Play Valid$ Card.ExiledWithSource | ValidZone$ Exile casts only the cards the source
+ *  @brief Play Valid$ Card.ExiledWithSource | ValidZone$ Exile casts only the cards the source
  *         exiled, with undo. Made-up scripts only.
  *  @ingroup Tests
  */
@@ -267,7 +267,7 @@ TEST(PlayValidExiledSupport, ExiledWithSourcePoolIsAutomatedOnlyFromExile)
     EXPECT_FALSE(supported("Valid$ Card.ExiledWithSource | ValidZone$ Hand"));
     EXPECT_FALSE(supported("Valid$ Card.ExiledWithSource | ValidZone$ Exile,Hand"));
     EXPECT_FALSE(supported("Valid$ Card.Bogus+ExiledWithSource | ValidZone$ Exile"));
-    // Exile is public, so an exile-only pool needs no ownership term (automated by #1687); a graveyard pool still
+    // Exile is public, so an exile-only pool needs no ownership term; a graveyard pool still
     // has to say whose card it is.
     EXPECT_TRUE(supported("Valid$ Card.Colorless | ValidZone$ Exile"));
     EXPECT_FALSE(supported("Valid$ Card.Colorless | ValidZone$ Graveyard"));

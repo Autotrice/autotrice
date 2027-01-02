@@ -1,5 +1,5 @@
 /** @file illegal_blocks_test.cpp
- *  @brief Tests for ILLEGAL-BLOCKS: declareBlocker refuses a block the server is certain is illegal (static can't
+ *  @brief Tests for illegal blocks: declareBlocker refuses a block the server is certain is illegal (static can't
  *         block / can't be blocked by, shadow, landwalk); force still declares it and it is listed; uncertain cases
  * only advise. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

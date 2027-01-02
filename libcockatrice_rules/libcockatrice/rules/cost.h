@@ -89,10 +89,10 @@ struct CostPart
     QString description; ///< third argument, human readable
     QString raw;         ///< the whole token
 
-    /// PW-LOYALTY: `AddCounter<N/LOYALTY>` is +N, `SubCounter<N/LOYALTY>` is -N (N a plain integer); anything else
+    /// `AddCounter<N/LOYALTY>` is +N, `SubCounter<N/LOYALTY>` is -N (N a plain integer); anything else
     /// (an X amount, another counter) is not a loyalty cost.
     [[nodiscard]] std::optional<int> loyaltyDelta() const;
-    /// LOYALTY-X: `SubCounter<X/LOYALTY>`, the player announces X and pays that many loyalty counters.
+    /// `SubCounter<X/LOYALTY>`, the player announces X and pays that many loyalty counters.
     [[nodiscard]] bool isLoyaltyX() const;
     /// `SubCounter<All/TYPE>` on the source (a counter type other than loyalty): the activation removes every counter
     /// of the type, and `SVar$CostCountersRemoved` reads how many.
@@ -188,13 +188,13 @@ struct Cost
     static Cost forSpell(const CardFace &face, const ScriptAbility &ability);
 
     [[nodiscard]] const CostPart *part(const QString &kind) const;
-    /// PW-LOYALTY: the net loyalty change this cost makes (one loyalty part), or nothing when it has none.
+    /// The net loyalty change this cost makes (one loyalty part), or nothing when it has none.
     [[nodiscard]] std::optional<int> loyaltyDelta() const;
     /// Whether a part adds or removes the source's own loyalty counters (a loyalty symbol in the cost, CR 606.1).
     [[nodiscard]] bool hasLoyaltyCost() const;
-    /// LOYALTY-X: the one loyalty part is `SubCounter<X/LOYALTY>` and there is no other loyalty part.
+    /// The one loyalty part is `SubCounter<X/LOYALTY>` and there is no other loyalty part.
     [[nodiscard]] bool hasLoyaltyX() const;
-    /// GRANTED-COST: this cost without what the activation of a granted ability pays on its source itself: `Q`, and
+    /// This cost without what the activation of a granted ability pays on its source itself: `Q`, and
     /// the one `SubCounter<N/TYPE>` part (two such parts are left in, and stay unsupported).
     [[nodiscard]] Cost withoutGrantPaid() const;
     /// True when the cost has a `Q` or own-counter part: only a granted ability activated on the battlefield pays it.

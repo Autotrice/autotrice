@@ -1,5 +1,5 @@
 /** @file prepared_cast_copy_test.cpp
- *  @brief PREPARED-3 (CR 723.3c, 601.2i): Command_ActivateAbility with `cast_prepared` casts a copy of the prepare
+ *  @brief CR 723.3c, 601.2i: Command_ActivateAbility with `cast_prepared` casts a copy of the prepare
  * spell of a prepared permanent. The permanent stops being prepared as the spell is cast, the copy has only the prepare
  *         spell's characteristics (never a copy exception of the permanent), it counts as a cast (history, SpellCast
  *         triggers, "can't cast"), `pay_cost` pays it as a spell cast from exile, and one undo takes it all back.

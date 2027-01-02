@@ -13,7 +13,7 @@ namespace rules
 {
 
 /**
- * CANT-ACTION: the non-combat `Mode$ Cant*` statics that stop an action instead of a target, a cast or an activation:
+ * The non-combat `Mode$ Cant*` statics that stop an action instead of a target, a cast or an activation:
  *   `Mode$ CantDraw | ValidPlayer$ You|Player|Opponent | DrawLimit$ N | EffectZone$ <zone>`
  *   `Mode$ CantSacrifice | ValidCard$ <sel> | ValidCause$ Spell,Activated|... | ForCost$ True|False`
  *   `Mode$ CantPutCounter | ValidCard$ <sel> | CounterType$ <forge names> | ValidPlayer$ <who>`

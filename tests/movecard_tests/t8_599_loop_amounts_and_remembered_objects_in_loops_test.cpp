@@ -1,5 +1,5 @@
 /** @file t8_599_loop_amounts_and_remembered_objects_in_loops_test.cpp
- *  @brief T8-599: a RepeatEach pass whose ChangeZone ChangeNum$ counts exactly the cards that same link picks from
+ *  @brief A RepeatEach pass whose ChangeZone ChangeNum$ counts exactly the cards that same link picks from
  *         is planned with no cap (ChangeNum$ All), so each player takes any number of matching cards from their own
  *         hand or graveyard. One undo takes the whole loop back. Uses made-up scripts only.
  *  @ingroup Tests

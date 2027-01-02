@@ -1,5 +1,5 @@
-// T8-012 EFFECT-MEMORY: the producer and value forms of Remembered / Imprinted memory (part 2 of 3).
-// One mechanism, cut by key: the shared chain flow credits a link whose spliced branch runs on the objects it
+// The producer and value forms of Remembered / Imprinted memory.
+// The shared chain flow credits a link whose spliced branch runs on the objects it
 // produced (TwoPiles hands each pile to its branch as Remembered), and the Bookkeeping memory link reads
 // ForgetObjects$ through the same Defined reader as RememberObjects$.
 // Scripts are made-up cards.

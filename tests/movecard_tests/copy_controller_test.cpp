@@ -1,5 +1,5 @@
 /** @file copy_controller_test.cpp
- *  @brief CopyPermanent `Controller$` (COPY-CONTROLLER): the token copies are created by, and under the control of,
+ *  @brief CopyPermanent `Controller$`: the token copies are created by, and under the control of,
  *         another player. Made-up cards.
  *  @ingroup Tests
  */
@@ -240,7 +240,7 @@ TEST_F(CopyTest, SupportCheck)
     }
 }
 
-/// #3270: no arrow on an "up to one target" trigger must not pass for "nobody is targeted".
+/// No arrow on an "up to one target" trigger must not pass for "nobody is targeted".
 TEST_F(CopyTest, ACopyForAnUpToOneTargetedPlayerIsNotSkippedWithoutAnArrow)
 {
     startGame();

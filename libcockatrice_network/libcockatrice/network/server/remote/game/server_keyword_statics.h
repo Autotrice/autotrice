@@ -26,12 +26,12 @@ struct GrantedKeywords
     bool unknown = false;          ///< a grant or selector could not be evaluated; the list may be incomplete
     QStringList uncertainKeywords; ///< keywords that may still apply when `unknown` is true
     bool repeated = false;         ///< a stack grant gave the same Affinity keyword twice (it stacks; not summed)
-    /// STACK-CASCADE: the permanents whose `AffectedZone$ Stack` static gives the spell Cascade, one per grant line.
+    /// The permanents whose `AffectedZone$ Stack` static gives the spell Cascade, one per grant line.
     QList<const Server_Card *> cascadeGrantors;
     /// Parallel to `cascadeGrantors`: the face of the card whose script holds the grant (its SVars hold the trigger).
     /// For an Effect-hosted grant (Bigger on the Inside) the grantor is the receiver but the face is the Effect's.
     QList<const rules::CardFace *> cascadeFaces;
-    /// STACK-STORM: the same for a stack grant of Storm (Ral, Crackling Wit; Storm, Force of Nature; Crackling
+    /// The same for a stack grant of Storm (Ral, Crackling Wit; Storm, Force of Nature; Crackling
     /// Spellslinger), one per grant line. The server offers the spell's Storm trigger for each.
     QList<const Server_Card *> stormGrantors;
     QList<const rules::CardFace *> stormFaces;
@@ -40,7 +40,7 @@ struct GrantedKeywords
 };
 
 /**
- * SHARED-KEYWORDS: whether some card in @p sharedZones (any live player's) that matches @p restrictions has @p keyword
+ * Whether some card in @p sharedZones (any live player's) that matches @p restrictions has @p keyword
  * (by name: `Flying`, `Protection` matches any `Protection:...`). `you` is the controller the selector's YouCtrl reads
  * and @p source the card whose line asks. Unknown when a card that might match can't be judged (face down, an
  * ability-loss effect that may remove its keywords). Used by the Continuous grants and the Pump / PumpAll arm.
@@ -58,7 +58,7 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                                 QStringList *landwalks = nullptr);
 
 /**
- * KEYWORD-FACTS: true while grantedKeywordsOf is walking the board's statics on this thread. Whatever builds card facts
+ * True while grantedKeywordsOf is walking the board's statics on this thread. Whatever builds card facts
  * meanwhile (serverrules::factsOf) answers the printed keywords, so a keyword read inside a keyword walk can't loop.
  */
 bool keywordWalkActive();
@@ -87,7 +87,7 @@ void addDependentKeywords(Server_Game *game,
                           QStringList &uncertain);
 
 /**
- * ZONE-KEYWORDS: the `Cycling:<cost>` keywords the battlefield's `AffectedZone$ Hand` statics give @p card while it is
+ * The `Cycling:<cost>` keywords the battlefield's `AffectedZone$ Hand` statics give @p card while it is
  * in its owner's hand (empty for a card anywhere else or face down). Computed from the live board on every call and
  * never stored, so the grant ends the moment its source leaves. A grant or selector the server can't decide sets
  * `unknown`. @p asHand reads the card as if it were still in that hand (the foretell action reads the grant on the
@@ -99,7 +99,7 @@ GrantedKeywords grantedHandKeywordsOf(Server_Game *game,
                                       const Server_CardZone *asHand = nullptr);
 
 /**
- * GRAVEYARD-KEYWORDS: the keywords the battlefield's `AffectedZone$ Graveyard` statics (`Unearth:<cost>`,
+ * The keywords the battlefield's `AffectedZone$ Graveyard` statics (`Unearth:<cost>`,
  * `Escape:<cost> ExileFromGrave<..>`) give @p card while it is in a graveyard, or while it is a spell cast from one
  * (the cast is priced then). `CardManaCost` is replaced by the card's own mana cost; a card with no payable cost gets
  * nothing from such a grant. Computed on every call, never stored, so the grant ends the moment its source leaves.
@@ -107,7 +107,7 @@ GrantedKeywords grantedHandKeywordsOf(Server_Game *game,
 GrantedKeywords
 grantedGraveyardKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
-/// GRAVEYARD-KEYWORDS: the first supported granted keyword of kind @p wanted that @p card has in a graveyard (kind None
+/// The first supported granted keyword of kind @p wanted that @p card has in a graveyard (kind None
 /// when there is none).
 rules::AltCastSpec grantedGraveyardAltOf(Server_Game *game,
                                          const rules::CardScriptLibrary &library,
@@ -115,19 +115,19 @@ rules::AltCastSpec grantedGraveyardAltOf(Server_Game *game,
                                          rules::AltCastSpec::Kind wanted);
 
 /**
- * STACK-CONVOKE: the keywords (`Convoke`) the battlefield's `AffectedZone$ Stack` statics give @p card while it is a
+ * The keywords (`Convoke`) the battlefield's `AffectedZone$ Stack` statics give @p card while it is a
  * spell on the stack (empty for a card anywhere else or face down). Computed from the live board on every call and
  * never stored. A grant or selector the server can't decide sets `unknown`.
  */
 GrantedKeywords
 grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
-/// KW-BLITZ: whether an effect gives (or may give: an undecided grant counts) the spell @p card on the stack blitz
+/// Whether an effect gives (or may give: an undecided grant counts) the spell @p card on the stack blitz
 /// (`AddKeyword$ Blitz:<cost>:<spells>`). The server doesn't run a granted blitz, so the player is told.
 bool hasGrantedBlitz(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /**
- * HASTE-SICKNESS: for every face-up battlefield permanent, works out whether it has Haste now (script,
+ * For every face-up battlefield permanent, works out whether it has Haste now (script,
  * until-end-of-turn grants, continuous statics: combatKeywordsOf) and sends AttrHasHaste to the game for each one that
  * differs from what clients were last told. Run from Server_Game::recomputeStatics, so it follows statics coming and
  * going, Pump grants expiring, control changes and undo. Nothing is sent when nothing changed.
@@ -168,7 +168,7 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
                                           QString &reason);
 
 /**
- * KW-PROTECTION: whether @p protectedCard (a battlefield permanent) has protection, printed or granted, from @p source
+ * Whether @p protectedCard (a battlefield permanent) has protection, printed or granted, from @p source
  * (the card dealing damage, targeting, blocking or being attached: a creature, a spell on the stack, an Aura or an
  * Equipment). Yes when some Protection quality matches, Unknown when none matches but one can't be decided (a quality
  * the ValidSelector doesn't read, or a source whose colours are unknown), No otherwise. A null @p source is Unknown if

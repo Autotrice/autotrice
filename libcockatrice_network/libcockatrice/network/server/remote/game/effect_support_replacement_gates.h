@@ -22,7 +22,7 @@ struct ScriptAbility;
 /**
  * The replacement gates every automated event goes through: blockingReplacer, eventGate, replacementRefusal and the
  * counter shield check.
- * Part of effect_support.h (#4657); include this header for these helpers alone.
+ * Part of effect_support.h; include this header for these helpers alone.
  */
 namespace effectsupport
 {
@@ -62,7 +62,7 @@ struct DamageParties
     bool combat = false;
 };
 
-/// #4372: what an event is about when it isn't a card, for the lines that name a player, a step or damage.
+/// What an event is about when it isn't a card, for the lines that name a player, a step or damage.
 struct EventSubject
 {
     static EventSubject ofDamage(const QList<DamageParties> &hits)
@@ -118,7 +118,7 @@ rules::Match counterShieldMatch(Server_Game *game,
                                 const Server_Card *spell,
                                 const Server_Card *cause);
 
-/// S1-I: outcome of checking whether an automated event can proceed against face-up permanents
+/// Outcome of checking whether an automated event can proceed against face-up permanents
 /// and active Effects carrying replacement lines. Counters have their own: counterGate().
 struct EventGateResult
 {
@@ -130,7 +130,7 @@ struct EventGateResult
     }
 };
 
-/// REPL-STUN: the refusal for an automated RemoveCounter / RemoveCounterAll / MoveCounter / AddOrRemoveCounter link
+/// The refusal for an automated RemoveCounter / RemoveCounterAll / MoveCounter / AddOrRemoveCounter link
 /// that could take a stun counter off a permanent while a face-up `StunRemovalPrevention` line is live (the server
 /// enforces those lines only at the untap step). Empty when the link's counter kind is certainly not stun or nothing
 /// blocks.
@@ -140,7 +140,7 @@ QString stunRemovalRefusal(Server_Game *game,
                            const rules::ScriptAbility &link,
                            const QString &gapSource = {});
 
-/// S1-I: shared replacement gate for automated events. Consults blockingReplacer() for @p events and,
+/// Shared replacement gate for automated events. Consults blockingReplacer() for @p events and,
 /// when blocked, produces a clear refusal reason and records the gap via gaplog::noteResolveGap() when @p game
 /// is non-null (unless gaplog::QuietProbe::active()).
 EventGateResult eventGate(Server_Game *game,
@@ -158,7 +158,7 @@ EventGateResult eventGate(Server_Game *game,
                           const Server_Card *cause = nullptr,
                           const EventSubject &subject = {});
 
-/// B3: the refusal for the link being planned when a face-up replacement the server can't apply changes @p event
+/// The refusal for the link being planned when a face-up replacement the server can't apply changes @p event
 /// (a rules::ReplacementSpec::EventKind). Records the gap as eventGate does, under @p api. Empty when nothing blocks.
 inline QString replacementRefusal(const EffectPlanContext &ctx,
                                   int event,
@@ -174,7 +174,7 @@ inline QString replacementRefusal(const EffectPlanContext &ctx,
     return gate.allowed() ? QString() : gate.reason;
 }
 
-/// B3, for a caller with no EffectPlanContext (combat, mana): the refusal when a replacement the server can't apply
+/// For a caller with no EffectPlanContext (combat, mana): the refusal when a replacement the server can't apply
 /// changes @p event for @p player (null = not known). The sentence reads "<card> changes @p what; @p closing", e.g.
 /// what "how counters are put", closing "send the damage by hand". Records no gap: the caller does. Empty when nothing
 /// blocks.

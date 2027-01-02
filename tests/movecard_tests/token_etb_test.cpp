@@ -1,5 +1,5 @@
 /** @file token_etb_test.cpp
- *  @brief TOKEN-ETB: tokens a resolving effect creates offer the enters triggers of every watcher, as a card put onto
+ *  @brief Tokens a resolving effect creates offer the enters triggers of every watcher, as a card put onto
  *         the battlefield by hand does. Uses real Forge scripts read from FORGE_CARDSFOLDER (skipped when unset).
  *  @ingroup Tests
  */
@@ -77,25 +77,25 @@ using movecard_test::ScriptedServer;
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    // TOKEN-GATE: an activation condition on a Token ability is measured by the activation check.
+    // An activation condition on a Token ability is measured by the activation check.
     {"gatekeeper", "Name:Test Gatekeeper\nManaCost:1\nTypes:Artifact\n"
                    "A:AB$ Token | Cost$ T | TokenScript$ tok_goblin | IsPresent$ Creature.YouCtrl | "
                    "SpellDescription$ Create a Goblin if you control a creature.\n"},
     {"strict gate", "Name:Test Strict Gate\nManaCost:1\nTypes:Artifact\n"
                     "A:AB$ Token | Cost$ T | TokenScript$ tok_goblin | IsPresent$ Creature.YouCtrl | "
                     "PresentCompare$ GE2 | SpellDescription$ Create a Goblin if you control two creatures.\n"},
-    // IMPRINT-TOKENS: the made token is kept on the source where the next link reads it.
+    // The made token is kept on the source where the next link reads it.
     {"imprinter", "Name:Test Imprinter\nManaCost:1\nTypes:Artifact\n"
                   "A:AB$ Token | Cost$ T | TokenScript$ tok_goblin | ImprintTokens$ True | SubAbility$ DBCounter\n"
                   "SVar:DBCounter:DB$ PutCounter | Defined$ Imprinted | CounterType$ P1P1 | CounterNum$ 2\n"},
-    // IMPRINT-TOKENS: a reflexive trigger (an ImmediateTrigger offer) resolves without a pause, so a link reading the
+    // A reflexive trigger (an ImmediateTrigger offer) resolves without a pause, so a link reading the
     // tokens the Token link imprints can't be planned: the resolve is refused instead of reading none of them.
     {"quick imprinter",
      "Name:Test Quick Imprinter\nManaCost:1\nTypes:Artifact\n"
      "A:AB$ ImmediateTrigger | Cost$ T | Execute$ DBToken\n"
      "SVar:DBToken:DB$ Token | TokenScript$ tok_goblin | ImprintTokens$ True | SubAbility$ DBCounter\n"
      "SVar:DBCounter:DB$ PutCounter | Defined$ Imprinted | CounterType$ P1P1 | CounterNum$ 2\n"},
-    // IMPRINT-TOKENS: the same inside a RepeatEach pass, which is planned without a pause too.
+    // The same inside a RepeatEach pass, which is planned without a pause too.
     {"each imprinter",
      "Name:Test Each Imprinter\nManaCost:1\nTypes:Artifact\n"
      "A:AB$ RepeatEach | Cost$ T | RepeatPlayers$ Player | RepeatSubAbility$ DBToken\n"

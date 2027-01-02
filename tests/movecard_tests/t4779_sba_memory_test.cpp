@@ -1,5 +1,5 @@
 /** @file t4779_sba_memory_test.cpp
- *  @brief #4779, CR 400.7: a permanent that leaves and comes back between two state-based passes is a new object, so
+ *  @brief CR 400.7: a permanent that leaves and comes back between two state-based passes is a new object, so
  *         what the last pass remembered of its loyalty and damage doesn't count for it. Real scripts only.
  *  @ingroup Tests
  */

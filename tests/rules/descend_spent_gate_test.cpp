@@ -93,7 +93,7 @@ TEST(DescendSpentGate, AdamantGateOnEnterAndCastTriggersIsSupported)
     EXPECT_TRUE(cast.gate.isSupported());
 }
 
-// #2307: Plumb the Forbidden's copy trigger (the real script's T: line). Its X is the creatures sacrificed
+// Plumb the Forbidden's copy trigger (the real script's T: line). Its X is the creatures sacrificed
 // (`Sac<X/Creature>`), known once the cost is paid. The spell's own trigger waits for that; another card's trigger
 // can't read the spell's X and stays manual.
 TEST(DescendSpentGate, CastSaXPaidGateWaitsForThePaidCost)

@@ -1,4 +1,4 @@
-// T8-374 (part 2 of 4): Effect memory, Remembered and Imprinted, RememberObjects.
+// Effect memory, Remembered and Imprinted, RememberObjects.
 // Four forms: an attack trigger's defending player, `Valid <selector>` with combat references, a Play link that
 // re-remembers what it was given, and a Regenerate that remembers its targeted player. Scripts are made-up cards
 // built from the real shapes; the reasons are what the coverage dump reports.

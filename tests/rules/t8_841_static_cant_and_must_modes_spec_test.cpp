@@ -1,4 +1,4 @@
-// TRAIN-T8-841-STATIC-CANT-AND-MUST-MODES: `unless you have max speed` gate on a combined CantAttack,CantBlock
+// `unless you have max speed` gate on a combined CantAttack,CantBlock
 // static. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

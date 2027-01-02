@@ -61,8 +61,8 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
     QList<Step> &steps = arm.steps;
     int &supportedEffects = arm.supportedEffects;
     const QSet<const Server_Card *> &leaving = deps.leaving;
-    // L6a: "all <cards> target player controls": the one targeted player's permanents only.
-    // t8-471: a card target is what `AttachedTo Targeted` and `Targeted$CardPower` read.
+    // "all <cards> target player controls": the one targeted player's permanents only.
+    // A card target is what `AttachedTo Targeted` and `Targeted$CardPower` read.
     Server_Player *onlyPlayer = nullptr;
     Server_Card *targetCard = nullptr;
     if (targeted) {
@@ -93,7 +93,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
     const QString noRegenValid = linkSpec.noRegenValid().trimmed();
     const rules::ValidSelector noRegenSelector = rules::ValidSelector::parse(noRegenValid);
     Step step{stepkind::LeaveBattlefield, {}, 0};
-    step.destroyed = true; // #2269: DestroyAll destroys
+    step.destroyed = true; // DestroyAll destroys
     step.causerId = caster ? caster->getPlayerId() : -1;
     // RememberDestroyed$ / RememberAllObjects$: the permanents this sweep destroys stay remembered.
     const bool rememberDestroyed = linkSpec.rememberDestroyed().trimmed() == QLatin1String("True") ||
@@ -103,7 +103,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
     const QSet<const Server_Card *> alreadyGone = surelyLeaving(leaving, steps);
     QSet<const Server_Card *> umbrasUsed; // Auras already in the step because they saved their permanent
     QList<Step> umbraSteps;
-    // F2-5: players who must choose a replacement are asked in turn order from the active player (CR 616.1).
+    // Players who must choose a replacement are asked in turn order from the active player (CR 616.1).
     Server_Player *activeSeat = nullptr;
     for (Server_Player *p : players) {
         activeSeat = p->getPlayerId() == game->turn().getActivePlayer() ? p : activeSeat;
@@ -130,7 +130,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
                 facts.controlledByTarget = true;
             }
             if (targetCard) {
-                // t8-471: the target card, and the host of every attachment judged with its facts, so
+                // The target card, and the host of every attachment judged with its facts, so
                 // `AttachedTo Targeted` answers Yes for the target's attachments and No for the rest.
                 facts.targetedCardKnown = true;
                 facts.isTargetedCard = permanent == targetCard;
@@ -142,7 +142,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
                     facts.attachedToFacts = std::move(host);
                 }
             }
-            effectsupport::applySpellChosenType(facts, &remembered); // E7: a name chosen earlier in this chain
+            effectsupport::applySpellChosenType(facts, &remembered); // A name chosen earlier in this chain
             effectsupport::applyRememberedPlayers(facts, &remembered, p);
             // `Creature.ChosenCard` / `nonChosenCard`: the picks an earlier ChooseCard of this resolve planned.
             if (remembered.chosenProduced) {
@@ -151,7 +151,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
             }
             serverrules::fillCombatRelations(facts, permanent, sourcePermanent, nullptr, game->getCombat(), caster,
                                              &remembered.cards);
-            // W16-REMEMBER-TOKENS: a token the plan will make is not on the battlefield yet, so it can't be
+            // A token the plan will make is not on the battlefield yet, so it can't be
             // @p permanent; the local set answers for every card that is here now. IsRemembered is the
             // resolve's own memory when it planned one; a fresh resolve (a trigger reading what an earlier one
             // stored) falls back to the source permanent's memory. Neither: left unknown, so the sweep
@@ -180,7 +180,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
                 }
                 facts.attachedToFacts = std::move(host);
             }
-            // T8-820 / IMPRINT-TOKENS: `Card.IsImprinted` is this resolve's imprinted set while it has one (the cards
+            // `Card.IsImprinted` is this resolve's imprinted set while it has one (the cards
             // earlier links imprinted or the tokens their ImprintTokens$ links made), else the cards the source
             // permanent kept.
             const QList<Server_Card *> imprinted =
@@ -248,13 +248,13 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
                 }
                 const QString reason = deps.leaveAsking(permanent, p, step);
                 if (deps.halted()) {
-                    return prompts.refusal; // F2-5: a replacement choice is asked; empty while it waits
+                    return prompts.refusal; // A replacement choice is asked; empty while it waits
                 }
                 if (!reason.isEmpty()) {
                     return reason;
                 }
                 if (rememberDestroyed) {
-                    remembered.cards.append(permanent); // REMEMBER-DESTROYED
+                    remembered.cards.append(permanent);
                 }
             }
         }
@@ -285,7 +285,7 @@ QString planDestroyArm(PlanArmContext &arm,
     const QSet<const Server_Card *> &leaving = deps.leaving;
     QList<Target> subjects = allTargets;
     if (!targeted) {
-        // DEFINED-S1: the permanent(s) come from Defined$ instead of an arrow.
+        // The permanent(s) come from Defined$ instead of an arrow.
         QList<EffectTarget> named;
         if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), handlerContext,
                                                                  ZoneNames::TABLE, named);
@@ -326,7 +326,7 @@ QString planDestroyArm(PlanArmContext &arm,
         }
     }
     Step step{stepkind::LeaveBattlefield, {}, 0};
-    step.destroyed = api == QLatin1String("Destroy"); // #2269
+    step.destroyed = api == QLatin1String("Destroy");
     step.causerId = caster ? caster->getPlayerId() : -1;
     bool anyLeaves = false;
     const bool rememberDestroyedTargets =
@@ -404,7 +404,7 @@ QString planDestroyArm(PlanArmContext &arm,
         }
         const QString reason = deps.leaveAsking(each.card, each.controller, step);
         if (deps.halted()) {
-            return prompts.refusal; // F2-5: a replacement choice is asked; empty while it waits
+            return prompts.refusal; // A replacement choice is asked; empty while it waits
         }
         if (!reason.isEmpty()) {
             return reason;
@@ -415,7 +415,7 @@ QString planDestroyArm(PlanArmContext &arm,
                                        serverrules::factsOf(library, each.card, each.controller == caster, false));
         }
         if ((rememberDestroyedTargets || rememberLki) && !remembered.cards.contains(each.card)) {
-            remembered.cards.append(each.card); // W23-6: only cards that really leave (not regenerated/indestructible)
+            remembered.cards.append(each.card); // Only cards that really leave (not regenerated/indestructible)
         }
     }
     if (rememberTargets) {

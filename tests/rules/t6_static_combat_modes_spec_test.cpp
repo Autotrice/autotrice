@@ -1,4 +1,4 @@
-// t6-static-combat-modes: the printed combat statics the second pass of Plan 6 wave 1 still refused. Scripts are
+// More printed combat statics. Scripts are
 // made-up cards in Forge syntax, copied from the real card lines named in each test.
 
 #include <gtest/gtest.h>
@@ -23,7 +23,7 @@ void expectSupported(const QString &staticLine, const QString &extra = {})
     EXPECT_EQ(reasons.join(QLatin1Char(' ')).toStdString(), std::string()) << staticLine.toStdString();
 }
 
-/// A form the slice leaves manual: it must keep a veto reason (never be silently accepted).
+/// A form left manual: it must keep a veto reason (never be silently accepted).
 void expectManual(const QString &staticLine, const QString &extra = {})
 {
     EXPECT_FALSE(vetoReasons(staticLine, extra).isEmpty()) << staticLine.toStdString();
@@ -87,7 +87,7 @@ TEST(T6StaticCombatModes, CanAttackIfHasteUnreadFiltersStayManual)
     expectManual(QStringLiteral("Mode$ CanAttackIfHaste | ValidCard$ Card.Self | Bogus$ 1"));
 }
 
-// Angelic Arbiter: "each opponent who cast a spell this turn can't attack with creatures", read since #3220.
+// Angelic Arbiter: "each opponent who cast a spell this turn can't attack with creatures", read.
 TEST(T6StaticCombatModes, CantAttackOpponentWhoCastSpellIsRead)
 {
     expectSupported(QStringLiteral("Mode$ CantAttack | ValidCard$ Creature.ControlledBy Opponent.castSpellThisTurn"));
@@ -106,7 +106,7 @@ TEST(T6StaticCombatModes, CantAttackExtraTurnConditionStaysManual)
     expectManual(QStringLiteral("Mode$ CantAttack | ValidCard$ Card.Self | Condition$ SolidTurn"));
 }
 
-// Hooded Horror: the most creatures any one player controls is a board property, read since t8-004.
+// Hooded Horror: the most creatures any one player controls is a board property, read.
 TEST(T6StaticCombatModes, CantBlockByMostCreatures)
 {
     expectSupported(

@@ -1,4 +1,4 @@
-// ZONE-MOVE-OPTIONS: `WithCountersType$` / `WithCountersAmount$` are read by the shared ZoneMoveSpec for every
+// `WithCountersType$` / `WithCountersAmount$` are read by the shared ZoneMoveSpec for every
 // ChangeZone variant (ChangeZoneAll included) and judged once by the shared counter-shape reader. The shapes a
 // variant accepts per card: an exile pick returning to the battlefield, a library search onto the battlefield and
 // a mass ChangeZoneAll onto the battlefield.

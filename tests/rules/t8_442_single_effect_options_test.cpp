@@ -1,4 +1,4 @@
-// T8-442: single effect options. Scripts are verbatim from the cardsfolder.
+// Single effect options. Scripts are verbatim from the cardsfolder.
 
 #include <QMap>
 #include <gtest/gtest.h>

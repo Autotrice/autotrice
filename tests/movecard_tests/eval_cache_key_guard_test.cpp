@@ -1,5 +1,5 @@
 /** @file eval_cache_key_guard_test.cpp
- *  @brief #4651: the board eval cache keeps a card's facts only under factsKey() (the card and the walk state it was
+ *  @brief The board eval cache keeps a card's facts only under factsKey() (the card and the walk state it was
  *         read in), and the walk flags that state is made of are set only by guards that put them back.
  *  @ingroup Tests
  */

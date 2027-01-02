@@ -1,5 +1,5 @@
 /** @file cost_payer_stages_test.cpp
- *  @brief #4657: CostPayer::pay() runs in stages, and only commit() changes the game: a payment that stops after
+ *  @brief CostPayer::pay() runs in stages, and only commit() changes the game: a payment that stops after
  *         choosePayment (a preview) leaves every captured fact as it was, marks set while pricing included.
  *  @ingroup Tests
  */
@@ -121,7 +121,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

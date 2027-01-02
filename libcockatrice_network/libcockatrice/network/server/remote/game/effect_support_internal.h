@@ -1,7 +1,7 @@
 #ifndef SERVER_EFFECT_SUPPORT_INTERNAL_H
 #define SERVER_EFFECT_SUPPORT_INTERNAL_H
 
-// Helpers shared by the effect_support*.cpp files, which were file-local to effect_support.cpp before #4657
+// Helpers shared by the effect_support*.cpp files.
 // split it. Only those files include this header; everyone else includes effect_support.h.
 
 #include "effect_support_replacement_gates.h"

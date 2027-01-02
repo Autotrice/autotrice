@@ -1,5 +1,5 @@
 /** @file undauntedkw_test.cpp
- *  @brief Undaunted keyword: Undaunted keyword
+ *  @brief Undaunted keyword
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

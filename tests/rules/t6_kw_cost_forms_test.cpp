@@ -1,4 +1,4 @@
-// KW-COST-FORMS / GRANTED-KW-MANUAL: a cost-bearing keyword a static grants - Equip, Crew, Saddle, Outlast, Morph,
+// A cost-bearing keyword a static grants - Equip, Crew, Saddle, Outlast, Morph,
 // Disguise, Mobilize - is read by the shape parser its printed `K:` line uses, but the server does not run the
 // mechanic from a battlefield static's granted copy. The line now reports `granted-kw-manual:<family>` so the support
 // badge tells the player to apply it by hand. Ward and a Cumulative upkeep that CardScript::parse turns into an

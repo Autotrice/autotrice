@@ -44,8 +44,8 @@ TEST(EffectStaticStackableTest, OtherValuesAreRefused)
               QStringList{"param:Effect.Stackable.Maybe"});
 }
 
-// Read since #3000, because two effects count as the same only when they remember the same cards. This is only about
-// the parameter: Hidden Retreat uses it, but its prevention doesn't reach a spell on the stack yet (#3058).
+// Read, because two effects count as the same only when they remember the same cards. This is only about
+// the parameter: Hidden Retreat uses it, but its prevention doesn't reach a spell on the stack yet.
 TEST(EffectStaticStackableTest, FalseWithARememberedSetIsSupported)
 {
     const EffectStaticSpec spec =

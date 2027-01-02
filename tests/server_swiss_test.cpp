@@ -1,5 +1,5 @@
 /** @file server_swiss_test.cpp
- *  @brief Swiss pairing and standings for prerelease events (cockatrice-commander#720).
+ *  @brief Swiss pairing and standings for prerelease events.
  *  @ingroup Tests
  */
 

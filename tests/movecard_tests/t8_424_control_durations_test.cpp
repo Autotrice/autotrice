@@ -1,5 +1,5 @@
 /** @file t8_424_control_durations_test.cpp
- *  @brief TRAIN-T8-424-CONTROL-DURATIONS: a mass take that lasts while its source stays on the battlefield
+ *  @brief A mass take that lasts while its source stays on the battlefield
  *         (`LoseControl$ LoseControl,LeavesPlay`, The Wretched's shape), the forms that still stay manual, and the
  *         end of the take when the source leaves, changes controller or untaps. Made-up scripts only.
  *  @ingroup Tests

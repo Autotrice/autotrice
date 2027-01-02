@@ -493,7 +493,7 @@ TEST_F(SameNameTargetsTest, TheRefusalIsInPlainWords)
     }
 }
 
-// #4240: the shared facts builder reads the named qualifiers for each effect family, not only the one a card first hit.
+// The shared facts builder reads the named qualifiers for each effect family, not only the one a card first hit.
 TEST_F(SameNameTargetsTest, TheSharedResolverReadsNegatedRememberedInDestroyAll)
 {
     startGame();

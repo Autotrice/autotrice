@@ -1,7 +1,7 @@
 // TargetOnly: the resolve side. The support side is libcockatrice/rules/effects/target_only.cpp.
 //
 // The link changes nothing. Its targets are read, and rechecked for legality, by the resolver like any targeted link's
-// (TGT-LINKS), and stay in the plan context for the links after it (`Defined$ Targeted` / `ParentTarget`), so the
+//, and stay in the plan context for the links after it (`Defined$ Targeted` / `ParentTarget`), so the
 // whole chain is one resolve and one undo.
 
 #include "../defined_resolver.h"
@@ -31,7 +31,7 @@ namespace
 
 const QString kFamily = QStringLiteral("TargetOnly");
 
-/// GRANT-TARGETONLY: the combat statics a `staticAbilities$` names, held by the targets until end of turn (the buff is
+/// The combat statics a `staticAbilities$` names, held by the targets until end of turn (the buff is
 /// the grant: StaticGrants::of reads it, and undoing the resolve removes it).
 class GrantStaticsEffect : public PlannedEffect
 {
@@ -66,7 +66,7 @@ public:
         return {QStringLiteral("TargetOnly")};
     }
 
-    /// TGTZONE / S1a1: `TgtZone$` (Battlefield, Graveyard, Exile, Stack, comma separated) picks the target in those
+    /// `TgtZone$` (Battlefield, Graveyard, Exile, Stack, comma separated) picks the target in those
     /// zones instead of only on a battlefield.
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
@@ -82,7 +82,7 @@ public:
     {
         QList<EffectTarget> named = ctx.targets;
         if (!ctx.targeted) {
-            // A1: no ValidTgts$: `Defined$` Self / Targeted / Remembered / TriggeredCard (the forms the parser accepts)
+            // No ValidTgts$: `Defined$` Self / Targeted / Remembered / TriggeredCard (the forms the parser accepts)
             // name the cards; a bare `You` names a player and has nothing to remember.
             const QString text = rules::TargetOnlyLinkSpec(link).defined().trimmed();
             const rules::DefinedSpec defined = rules::DefinedSpec::parse(text);

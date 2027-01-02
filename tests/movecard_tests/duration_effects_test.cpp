@@ -1,5 +1,5 @@
 /** @file duration_effects_test.cpp
- *  @brief D2 DURATION-EFFECTS: effect statics and gained control record how long they last as one
+ *  @brief Duration effects: effect statics and gained control record how long they last as one
  * serverrules::Duration. Pins when each kind ends (turn end, a player's turn beginning, end of combat, the end of a
  * player's next turn), in a 3-player game, with an extra combat, for delayed triggers and emblems, through undo, and
  * when the player the effect is waiting for has left the game (CR 800.4m). Made-up cards.
@@ -54,7 +54,7 @@ using movecard_test::QuietUserInterface;
 using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
-    // an Animate on the source itself that lasts while the source holds (I7c)
+    // an Animate on the source itself that lasts while the source holds
     {"totem", "Name:Test Totem\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | Defined$ Self | Power$ 3 | "
               "Toughness$ 3 | Types$ Creature | Duration$ UntilUntaps\n"},
     {"idol", "Name:Test Idol\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | Defined$ Self | Power$ 2 | "
@@ -76,7 +76,7 @@ const char *kScripts[][2] = {
              "A:SP$ TargetOnly | ValidTgts$ Opponent | SubAbility$ DBGive\n"
              "SVar:DBGive:DB$ GainControl | ValidTgts$ Creature | NewController$ ParentTarget | "
              "LoseControl$ UntilTheEndOfYourNextTurn\n"},
-    // R1: shared durations
+    // Shared durations
     {"relay", "Name:Test Relay\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | Defined$ Self | Power$ 2 | "
               "Toughness$ 2 | Types$ Creature | Duration$ UntilTheEndOfYourNextTurn\n"},
     {"dawn", "Name:Test Dawn\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | Defined$ Self | Power$ 2 | "
@@ -659,7 +659,7 @@ TEST_F(DurationEffectsTest, ASecondTurnBoundControlEffectIsRefusedAndTheFirstSti
     EXPECT_EQ(tableSize(players[0]), 0);
 }
 
-// cockatrice-commander#1225: clients are told when the lasting effects change, with the whole list, once per change.
+// Clients are told when the lasting effects change, with the whole list, once per change.
 TEST_F(DurationEffectsTest, ClientsAreToldWhenAnEmblemArrivesAndLeaves)
 {
     startGame();
@@ -704,7 +704,7 @@ TEST_F(DurationEffectsTest, ClientsAreToldWhenAnEmblemArrivesAndLeaves)
     QList<QStringList> undone;
     GameCommand undoCmd;
     undoCmd.MutableExtension(Command_UndoResolve::ext);
-    // #2131: the tap is an undo entry of its own; undoing it changes no effect, so it sends none.
+    // The tap is an undo entry of its own; undoing it changes no effect, so it sends none.
     QList<QStringList> untapped;
     ASSERT_EQ(run(undoCmd, untapped), Response::RespOk);
     EXPECT_FALSE(bear->getTapped());
@@ -714,7 +714,7 @@ TEST_F(DurationEffectsTest, ClientsAreToldWhenAnEmblemArrivesAndLeaves)
     EXPECT_TRUE(undone[0].isEmpty());
 }
 
-// I7c: Animate with a source-tied duration is kept as a WhileSource-style buff past the turn's end.
+// Animate with a source-tied duration is kept as a WhileSource-style buff past the turn's end.
 TEST_F(DurationEffectsTest, AnimateSourceTiedDurationsAreSupported)
 {
     for (const char *duration : {"UntilUntaps", "AsLongAsControl", "AsLongAsInPlay"}) {
@@ -778,7 +778,7 @@ TEST_F(DurationEffectsTest, AnimateAsLongAsInPlayStaysWhileTheSourceDoes)
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
-// R1: Duration$ UntilTheEndOfYourNextTurn on Animate: survives the turn it was made in and the opponents' turns.
+// Duration$ UntilTheEndOfYourNextTurn on Animate: survives the turn it was made in and the opponents' turns.
 TEST_F(DurationEffectsTest, AnimateUntilTheEndOfYourNextTurnEndsWithThatTurn)
 {
     startGame();
@@ -807,7 +807,7 @@ TEST_F(DurationEffectsTest, AnimateUntilTheEndOfYourNextTurnMadeOnAnOpponentsTur
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
-// R1: "your" is the card's owner, not whoever controls the ability: a card owned by A, held by B, ends at A's turn end.
+// "your" is the card's owner, not whoever controls the ability: a card owned by A, held by B, ends at A's turn end.
 TEST_F(DurationEffectsTest, AnimateUntilTheEndOfYourNextTurnReadsTheOwnerNotTheController)
 {
     startGame();
@@ -853,7 +853,7 @@ TEST_F(DurationEffectsTest, UpkeepDurationRoundTripsThroughUndoData)
         << "someone else's upkeep";
 }
 
-// R1: Duration$ UntilYourNextUpkeep ends as the owner's next upkeep begins, not before.
+// Duration$ UntilYourNextUpkeep ends as the owner's next upkeep begins, not before.
 TEST_F(DurationEffectsTest, AnimateUntilYourNextUpkeepEndsWhenThatUpkeepBegins)
 {
     startGame();
@@ -894,7 +894,7 @@ TEST_F(DurationEffectsTest, EffectUntilYourNextUpkeepAndEndOfNextTurnSweepStatic
     EXPECT_EQ(staticCount(), 0);
 }
 
-// R1: Animate Duration$ UntilEndOfCombat ends with the combat, or with the turn when no combat happens.
+// Animate Duration$ UntilEndOfCombat ends with the combat, or with the turn when no combat happens.
 TEST_F(DurationEffectsTest, AnimateUntilEndOfCombatEndsWithTheTurnWhenNoCombatHappens)
 {
     startGame();
@@ -918,7 +918,7 @@ TEST_F(DurationEffectsTest, AnimateUntilEndOfCombatEndsWhenTheCombatPhaseIsLeft)
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
-// R1: Duration$ UntilHostLeavesPlay on Animate and Effect lasts while the source stays on the battlefield.
+// Duration$ UntilHostLeavesPlay on Animate and Effect lasts while the source stays on the battlefield.
 TEST_F(DurationEffectsTest, AnimateUntilHostLeavesPlayStaysWhileTheSourceDoes)
 {
     startGame();

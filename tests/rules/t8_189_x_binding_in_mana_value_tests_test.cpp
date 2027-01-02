@@ -1,4 +1,4 @@
-// t8-189: X (and Y) binding in mana-value tests. A selector that tests a card's mana value against an SVar
+// X (and Y) binding in mana-value tests. A selector that tests a card's mana value against an SVar
 // (`Creature.cmcLEX`, `Permanent.nonLand+cmcLEY`) is readable when the ability carries a countable variable of
 // that name, and is refused otherwise. Scripts are made-up cards; the CardFacts are built by hand.
 

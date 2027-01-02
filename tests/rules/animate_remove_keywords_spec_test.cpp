@@ -1,4 +1,4 @@
-// Animate RemoveKeywords for non-combat keywords: Animate RemoveKeywords for non-combat keywords
+// Animate RemoveKeywords for non-combat keywords
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

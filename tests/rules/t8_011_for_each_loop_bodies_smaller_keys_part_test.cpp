@@ -1,5 +1,5 @@
 /** @file t8_011_for_each_loop_bodies_smaller_keys_part_test.cpp
- *  @brief T8-011: RepeatEach over cards reads every per-iteration amount key through the shared amount table
+ *  @brief RepeatEach over cards reads every per-iteration amount key through the shared amount table
  *         (takesCountAmount), not a local two-entry list, so Draw/Mill/Discard NumCards, GainLife LifeAmount and
  *         ChangeZone ChangeNum that read the iteration's card become literals per iteration.
  *  @ingroup Tests

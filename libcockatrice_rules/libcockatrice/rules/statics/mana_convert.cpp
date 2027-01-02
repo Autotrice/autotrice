@@ -8,7 +8,7 @@ namespace rules
 namespace statics
 {
 
-/// MANA-CONVERT: the server applies a supported line whenever it checks or pays a mana cost (CostPayer, ManaTapper).
+/// The server applies a supported line whenever it checks or pays a mana cost (CostPayer, ManaTapper).
 bool checkManaConvert(const CardFace &, const ScriptAbility &ability, QStringList &reasons)
 {
     const ManaConvertStatic spec = ManaConvertStatic::parse(ability);

@@ -1,5 +1,5 @@
 /** @file cant_target_test.cpp
- *  @brief PLAYER-PROTECTION: `Pump | Defined$ You | KW$ Protection from everything` on the caster.
+ *  @brief `Pump | Defined$ You | KW$ Protection from everything` on the caster.
  *         Real Shock from FORGE_CARDSFOLDER plus made-up protection spells.
  *  @ingroup Tests
  */

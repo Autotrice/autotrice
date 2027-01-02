@@ -1,5 +1,5 @@
 /** @file remembered_play_test.cpp
- *  @brief REMEMBERED-PLAY: a Play with a Valid$ that reads no remembering picks from the caster's own ValidZone$
+ *  @brief A Play with a Valid$ that reads no remembering picks from the caster's own ValidZone$
  *         (Baral's Expertise: cast a spell with mana value 4 or less from your hand), with undo and automation off.
  *         Real Forge scripts when FORGE_CARDSFOLDER is set, plus made-up hand cards.
  *  @ingroup Tests
@@ -73,21 +73,21 @@ const char *kScripts[][2] = {
     {"hand_replay", "Name:Test Hand Replay\nManaCost:U\nTypes:Sorcery\n"
                     "A:SP$ Play | TgtZone$ Hand | ValidTgts$ Card | ValidSA$ Spell\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    // PLAY-REMEMBER: casts a cheap spell from hand; "if you didn't" (nothing remembered) draws instead.
+    // Casts a cheap spell from hand; "if you didn't" (nothing remembered) draws instead.
     {"remember_play", "Name:Test Remember Play\nManaCost:U\nTypes:Sorcery\n"
                       "A:SP$ Play | Valid$ Card.YouOwn | ValidZone$ Hand | ValidSA$ Spell.cmcLE3 | "
                       "WithoutManaCost$ True | Optional$ True | RememberPlayed$ True | SubAbility$ DBDraw\n"
                       "SVar:DBDraw:DB$ Draw | NumCards$ 1 | ConditionDefined$ Remembered | ConditionPresent$ Card | "
                       "ConditionCompare$ EQ0 | SubAbility$ DBCleanup\n"
                       "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    // COPY-FROM-NAME: NameCard hands the name to a Play that copies that card and casts the copy for free.
+    // NameCard hands the name to a Play that copies that card and casts the copy for free.
     {"chosen_copy", "Name:Test Chosen Copy\nManaCost:U\nTypes:Sorcery\n"
                     "A:SP$ NameCard | Defined$ You | ChooseFromList$ Test Bear | SubAbility$ DBCast\n"
                     "SVar:DBCast:DB$ Play | CopyFromChosenName$ True | WithoutManaCost$ True\n"},
-    // PLAY-COST: the pool cast is automated; the alternative cost ({1}) is the caster's to pay by hand.
+    // The pool cast is automated; the alternative cost ({1}) is the caster's to pay by hand.
     {"play_cost", "Name:Test Play Cost\nManaCost:U\nTypes:Sorcery\n"
                   "A:SP$ Play | Valid$ Card.YouOwn | ValidZone$ Hand | ValidSA$ Spell | PlayCost$ 1\n"},
-    // SHOW-CARDS: Sunbird's Invocation's window: reveal N, cast one remembered card with mana value <= X.
+    // Sunbird's Invocation's window: reveal N, cast one remembered card with mana value <= X.
     {"reveal_window",
      "Name:Test Reveal Window\nManaCost:U\nTypes:Sorcery\n"
      "A:SP$ PeekAndReveal | PeekAmount$ 2 | RememberRevealed$ True | SubAbility$ DBPlay\n"
@@ -96,7 +96,7 @@ const char *kScripts[][2] = {
      "SVar:DBRest:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Library | Destination$ Library | "
      "LibraryPosition$ -1 | RandomOrder$ True\n"
      "SVar:X:Number$2\n"},
-    // TOP-LIBRARY: Defined$ TopOfLibrary casts the top card of the caster's library.
+    // Defined$ TopOfLibrary casts the top card of the caster's library.
     {"top_cast", "Name:Test Top Cast\nManaCost:U\nTypes:Sorcery\n"
                  "A:SP$ Play | Defined$ TopOfLibrary | WithoutManaCost$ True | ValidSA$ Spell\n"},
     // GALVANOTH: peek at the top card, then "you may cast it if it is an instant or sorcery": the "may" is asked once
@@ -105,14 +105,14 @@ const char *kScripts[][2] = {
                  "A:SP$ PeekAndReveal | NoReveal$ True | SubAbility$ DBPlay\n"
                  "SVar:DBPlay:DB$ Play | Defined$ TopOfLibrary | WithoutManaCost$ True | ValidSA$ Spell | "
                  "Optional$ True | ConditionDefined$ TopOfLibrary | ConditionPresent$ Instant,Sorcery\n"},
-    // EMPTY-REMEMBERED: a reveal that remembers nothing leaves the Play with nothing to cast; the chain goes on.
+    // A reveal that remembers nothing leaves the Play with nothing to cast; the chain goes on.
     {"empty_window", "Name:Test Empty Window\nManaCost:U\nTypes:Sorcery\n"
                      "A:SP$ PeekAndReveal | PeekAmount$ 1 | RevealValid$ Card.nonLand | RememberRevealed$ True | "
                      "SubAbility$ DBPlay\n"
                      "SVar:DBPlay:DB$ Play | Defined$ Remembered | ValidSA$ Spell | WithoutManaCost$ True | "
                      "SubAbility$ DBDraw\n"
                      "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
-    // NOT-CHOSEN (#2620): each player exiles their top card, an opponent chooses one of them, and only the
+    // Each player exiles their top card, an opponent chooses one of them, and only the
     // others may be cast. Once from a spell, once from a permanent's ability (whose own stored choice is stale).
     {"pick_spell", "Name:Test Pick Spell\nManaCost:U\nTypes:Sorcery\n"
                    "A:SP$ Dig | Defined$ Player | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | "
@@ -677,7 +677,7 @@ TEST_F(RememberedPlayTest, RememberPlayedGatesTheFollowUpAndUndoes)
     EXPECT_EQ(hand->getCards().size(), 2);
 }
 
-// --- R7b: Play links, ValidSA SVars, PlayCost, ShowCards and CopyFromChosenName ---
+// --- Play links, ValidSA SVars, PlayCost, ShowCards and CopyFromChosenName ---
 
 TEST(RememberedPlaySupport, PlayCostCopiesAndShowCards)
 {
@@ -914,7 +914,7 @@ TEST_F(RememberedPlayTest, EmptyRememberedListIsANoOpAndTheChainGoesOn)
 namespace
 {
 
-/// NOT-CHOSEN (#2620): these cards are made up, so they run without a Forge cardsfolder.
+/// These cards are made up, so they run without a Forge cardsfolder.
 class NotChosenPlayTest : public RememberedPlayTest
 {
 protected:

@@ -1,4 +1,4 @@
-// t8-305 (part 1): zone words on ChangeZone effects. A link names the zones its card may come from or go to;
+// Zone words on ChangeZone effects. A link names the zones its card may come from or go to;
 // these pin which origin/destination lists the shared reader accepts, and which shapes stay manual.
 
 #include "test_helpers.h"
@@ -101,7 +101,7 @@ TEST(T8_305ZoneWordsP1, HandToSideboardExchangeStaysManual)
 
 TEST(T8_305ZoneWordsP1, WishFromSideboardOrExileIsRead)
 {
-    // Coax from the Blind Eternities: an Eldrazi from outside the game or exile into the hand. T8-952: the pick across
+    // Coax from the Blind Eternities: an Eldrazi from outside the game or exile into the hand. The pick across
     // the sideboard and exile is read; a move option the server does not read for it stays manual.
     const QStringList reasons =
         reasonsOf("SP$ ChangeZone | Origin$ Sideboard,Exile | Destination$ Hand | ChangeType$ Card.Eldrazi+YouOwn | "
@@ -126,7 +126,7 @@ TEST(T8_305ZoneWordsP1, NotedNameSearchInHandStaysManual)
 TEST(T8_305ZoneWordsP1, ARememberedBottomOfLibraryCardStaysManual)
 {
     // Grenzo, Dungeon Warden: the bottom card of the library is put into the graveyard. The move is read
-    // since #3789; remembering the card for a later link is not.
+    //; remembering the card for a later link is not.
     const QStringList reasons = reasonsOf("AB$ ChangeZone | Cost$ 2 | Defined$ BottomOfLibrary | Origin$ Library | "
                                           "Destination$ Graveyard | RememberChanged$ True");
     EXPECT_TRUE(has(reasons, "param:ChangeZone.RememberChanged")) << joined(reasons);

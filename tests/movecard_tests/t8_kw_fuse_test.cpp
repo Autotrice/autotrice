@@ -1,5 +1,5 @@
 /** @file t8_kw_fuse_test.cpp
- *  @brief KW-FUSE (CR 702.102): a split card with Fuse is cast from hand as the whole card, paying both halves' costs
+ *  @brief CR 702.102: a split card with Fuse is cast from hand as the whole card, paying both halves' costs
  * and resolving the left half then the right half. Scripts are made-up cards.
  */
 

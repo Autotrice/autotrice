@@ -1,5 +1,5 @@
 /** @file valid_targets_meta_test.cpp
- *  @brief TARGET-META: prompt_text (explicit TgtPrompt$ and synthesized fallback), opponent Ward costs
+ *  @brief prompt_text (explicit TgtPrompt$ and synthesized fallback), opponent Ward costs
  *         (mana, PayLife, multiple, granted, face-down Disguise without name leak), target_zones,
  *         allow_duplicate_targets, and eval-cache parity on Response_ValidTargets.
  *  @ingroup Tests

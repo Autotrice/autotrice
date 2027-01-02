@@ -15,7 +15,7 @@ namespace rules
 {
 
 /**
- * `DB$ Branch` (BRANCH-SUB): `TrueSubAbility$` runs when the `BranchConditionSVar$` count passes its compare
+ * `DB$ Branch`: `TrueSubAbility$` runs when the `BranchConditionSVar$` count passes its compare
  * (`BranchConditionSVarCompare$`, Forge's default GE1), `FalseSubAbility$` when it does not.
  *
  * The resolver plans every link before anything moves, so a Branch is rewritten into plain links that carry the

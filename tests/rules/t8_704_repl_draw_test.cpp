@@ -1,4 +1,4 @@
-// t8-704-repl-draw: Reed Richards, Smartest Man's draw replacement ("the first time you would draw a card each turn
+// Reed Richards, Smartest Man's draw replacement ("the first time you would draw a card each turn
 // except the first card you draw during each of your draw steps, you draw four cards instead") is read as an applied
 // draw-amount line. Real card line quoted; the other scripts are made up.
 

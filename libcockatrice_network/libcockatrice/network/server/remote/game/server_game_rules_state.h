@@ -85,7 +85,7 @@ struct Server_Game::RulesState
     {
         int playerId = -1;
         /// The source's stable serial (Server_Card::getSerial), not its address: a token source is deleted once it
-        /// leaves, and another card can be made at that address (#4660).
+        /// leaves, and another card can be made at that address.
         quintptr sourceSerial = 0;
         quint64 timestamp = 0;
         int turnEpoch = 0;
@@ -106,7 +106,7 @@ struct Server_Game::RulesState
     mutable std::unique_ptr<gaplog::GapRecorder> gapRecorderPtr;
     int gapFlushDeadline = -1;
     QList<ResolveRecord> resolveHistory;
-    int nextResolveRecordId = 1;    ///< QOL-UNDO-TO-POINT: next ResolveRecord::id
+    int nextResolveRecordId = 1;    ///< Next ResolveRecord::id
     QList<int> publishedResolveIds; ///< ids last sent in Event_ResolveHistoryChanged (empty: none sent / cleared)
     int resolvesRecorded = 0;
     std::optional<PendingResolve> pendingResolve;
@@ -142,7 +142,7 @@ struct Server_Game::RulesState
     QHash<int, QList<rules::SpellFacts>> spellsCastThisTurn;
     /// `Count$YouCastThisGame`: spells each player has cast this game (never reset by a turn).
     QHash<int, int> spellsCastThisGame;
-    /// CAST-OTHERS: the trigger offers a spell's cast made, by (caster id, spell card id), so taking the cast back can
+    /// The trigger offers a spell's cast made, by (caster id, spell card id), so taking the cast back can
     /// withdraw them. Dropped at the start of each turn.
     QHash<QPair<int, int>, QList<QPair<int, int>>> castOffers;
     std::shared_ptr<rules::TurnHistory> turnHistory = std::make_shared<rules::TurnHistory>();
@@ -160,13 +160,13 @@ struct Server_Game::RulesState
     quint64 nextTimestamp = 0;
     quint64 nextChoiceSequence = 0; ///< Server_Game::nextChoiceSequence(): the order direction choices were made in
     QList<EffectStatic> effectStatics;
-    /// T8-834: (player id, card id) of the command-zone card a lasting (not permanent) Effect carries abilities on;
+    /// (player id, card id) of the command-zone card a lasting (not permanent) Effect carries abilities on;
     /// pruneEffectStatics moves it away once the effect is gone.
     QList<QPair<int, int>> abilityEmblems;
-    QList<TextBoxSwap> textBoxSwaps; ///< EXCHANGE-TEXT-BOX
-    /// #3083: the EffectStatic::spellCopy snapshots (Server_Game::keepSpellCopy).
+    QList<TextBoxSwap> textBoxSwaps;
+    /// The EffectStatic::spellCopy snapshots (Server_Game::keepSpellCopy).
     QList<std::shared_ptr<Server_Card>> keptSpellCopies;
-    /// The effect lines clients last got (Event_EffectsChanged), so a change is sent once (#1225).
+    /// The effect lines clients last got (Event_EffectsChanged), so a change is sent once.
     QStringList sentEffectLines;
     QList<ControlEffect> controlEffects;
     int nextControlEffectId = 1;
@@ -221,13 +221,11 @@ struct Server_Game::RulesState
     bool turnStartPending = false; ///< a turn began since the last command ended; NEXT_TURN runs the begin chain
     std::shared_ptr<CombatAdvance> combatAdvance;
     QList<std::pair<int, int>> untapHolds;
-    bool openingHandOffered = false; ///< KW-OPENING-HAND: the pre-pregame-over offers were made
-    QSet<int> keptPlayers;           ///< KW-OPENING-HAND: players who kept their opening hand
-    QHash<int, QSet<int>>
-        keptHandCardIds; ///< KW-OPENING-HAND: card ids each player held in hand when they kept; card id -> hand
-    QList<std::pair<int, int>>
-        openingHandAsk; ///< KW-OPENING-HAND: (owner, card) still to be asked about; card -1 is a hand exile owed
-    QList<int> optionalUntapAsk; ///< OPTIONAL-UNTAP: held permanents of the active player still to be asked about
+    bool openingHandOffered = false;           ///< The pre-pregame-over offers were made
+    QSet<int> keptPlayers;                     ///< Players who kept their opening hand
+    QHash<int, QSet<int>> keptHandCardIds;     ///< Card ids each player held in hand when they kept; card id -> hand
+    QList<std::pair<int, int>> openingHandAsk; ///< (owner, card) still to be asked about; card -1 is a hand exile owed
+    QList<int> optionalUntapAsk;               ///< Held permanents of the active player still to be asked about
     QList<PendingExtraTurn> extraTurnQueue;
     /// CR 722: who will control a player's next turn, by the controlled player. The latest effect wins.
     struct TurnControl

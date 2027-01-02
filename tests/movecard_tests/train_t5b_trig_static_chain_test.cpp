@@ -1,5 +1,5 @@
 /** @file train_t5b_trig_static_chain_test.cpp
- *  @brief T5B-TRIG-STATIC-CHAIN: Static$ True lines with a non-Cleanup chain run at the end of the command for the
+ *  @brief Static$ True lines with a non-Cleanup chain run at the end of the command for the
  *         events the automation notes, and a Bookkeeping remember is kept on its source. Uses made-up scripts only.
  *  @ingroup Tests
  */

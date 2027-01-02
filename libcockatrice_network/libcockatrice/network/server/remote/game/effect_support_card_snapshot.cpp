@@ -1,4 +1,4 @@
-// Card owners and lookups, card moves, and card snapshot / restore for undo, split out of effect_support.cpp (#4657).
+// Card owners and lookups, card moves, and card snapshot / restore for undo, split out of effect_support.cpp.
 
 #include "effect_support_card_snapshot.h"
 
@@ -256,7 +256,7 @@ void restoreCardState(Server_Player *owner,
     }
     const int ownerId = owner->getPlayerId();
     const int cardId = card->getId();
-    // KW-MUTATE: the leave this undo takes back split a merged permanent; the components still in that zone merge back.
+    // The leave this undo takes back split a merged permanent; the components still in that zone merge back.
     if (zoneName == ZoneNames::TABLE && card->departedMerge.hostChanges >= 0) {
         const Server_Card::DepartedMerge record = card->departedMerge;
         card->departedMerge = {};

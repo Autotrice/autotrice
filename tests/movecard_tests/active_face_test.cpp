@@ -72,14 +72,14 @@ const char *kScripts[][2] = {
      "AlternateMode:Modal\n\nALTERNATE\n\nName:Test Bear Lord\nManaCost:3 G\nTypes:Creature Bear\nPT:4/4\n"},
     {"werewolf", "Name:Test Villager\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
                  "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Wolf\nTypes:Creature Werewolf\nPT:3/3\n"},
-    // A modal card whose back face is a land that enters tapped (I-006): the land face has no mana cost, no
+    // A modal card whose back face is a land that enters tapped: the land face has no mana cost, no
     // keywords of the front face and its own replacement.
     {"monk", "Name:Test Monk\nManaCost:1 R\nTypes:Creature Human Monk\nPT:2/2\nK:Flying\n"
              "AlternateMode:Modal\n\nALTERNATE\n\nName:Test Peak\nManaCost:no cost\nTypes:Land\n"
              "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBTap | "
              "ReplacementResult$ Updated\nSVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self\n"
              "A:AB$ Mana | Cost$ T | Produced$ R\n"},
-    // The back face's trigger text names the back face, not the front (cockatrice-commander#1250).
+    // The back face's trigger text names the back face, not the front.
     {"ember", "Name:Test Ember\nManaCost:1 R\nTypes:Creature Elemental\nPT:2/2\n"
               "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Rime\nTypes:Creature Elemental\nPT:3/3\n"
               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
@@ -92,7 +92,7 @@ const char *kScripts[][2] = {
              "AlternateMode:Omen\n\nALTERNATE\n\nName:Test Portent\nManaCost:U\nTypes:Sorcery Omen\n"
              "A:SP$ GainLife | LifeAmount$ 5\n"},
     // Both faces have a first trigger, with different effects: resolving the back face's offer must run the back
-    // face's line, not the front face's line at the same index (#1762).
+    // face's line, not the front face's line at the same index.
     {"twotriggers", "Name:Test Twin Front\nManaCost:1 R\nTypes:Creature Elemental\nPT:2/2\n"
                     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
                     "Execute$ TrigFront | TriggerDescription$ When CARDNAME enters, gain 2 life.\n"
@@ -610,7 +610,7 @@ TEST_F(ActiveFaceTest, ValidTargetsReadsTheCastHalf)
 
 TEST_F(ActiveFaceTest, ModalLandFacePlayedFromHandIsTheLandWithItsOwnReplacement)
 {
-    // I-006: played as its land face, the card is that land: no front-face keywords, and the land's own
+    // Played as its land face, the card is that land: no front-face keywords, and the land's own
     // "enters tapped" replacement applies.
     Server_Card *land = playFromHand("Test Monk", "Test Peak");
     ASSERT_NE(land, nullptr);
@@ -648,7 +648,7 @@ TEST_F(ActiveFaceTest, OfferTextNamesTheBackFaceThatIsUp)
 
 TEST_F(ActiveFaceTest, OfferedTriggerResolvesTheLineOfTheFaceThatIsUp)
 {
-    // #1762: the offer is matched on the back face's trigger list, so resolving it must read that same face. The
+    // The offer is matched on the back face's trigger list, so resolving it must read that same face. The
     // offer token keeps the front name, so the resolver needs the active face to find the back face's script.
     Server_Card *twin = playFromHand("Test Twin Front", "Test Twin Back");
     ASSERT_NE(twin, nullptr);

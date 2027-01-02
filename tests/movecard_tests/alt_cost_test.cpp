@@ -1,5 +1,5 @@
 /** @file alt_cost_test.cpp
- *  @brief Tests for ALT-COST: the payer says in Command_PayCost (alt_cost) that a spell is cast for its
+ *  @brief Tests for alternative costs: the payer says in Command_PayCost (alt_cost) that a spell is cast for its
  *         `Mode$ AlternativeCost` static; CostPayer checks the condition, then charges that cost instead of the mana
  * cost. The commander-gated free spells are read from real Forge scripts (FORGE_CARDSFOLDER; skipped when unset).
  *  @ingroup Tests
@@ -102,11 +102,11 @@ const char *kScripts[][2] = {
                   "EffectZone$ All | Cost$ Reveal<2/SameColor> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     {"kick", "Name:Test Kick\nManaCost:2 G\nTypes:Instant\nK:Kicker:1\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
              "EffectZone$ All | Cost$ G\nA:SP$ Draw | NumCards$ 1\n"},
-    // ALT-COST-DESC: StackDescription$ is Forge's text for the stack, not a part of the cost.
+    // StackDescription$ is Forge's text for the stack, not a part of the cost.
     {"stackalt", "Name:Test Stack Alt\nManaCost:2 U\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
                  "EffectZone$ All | Cost$ U | StackDescription$ If the {U} cost was paid, draw a card.\n"
                  "A:SP$ Draw | NumCards$ 1\n"},
-    // SHOAL-X: the exiled card's mana value is the announced X, read back by the effect as Count$xPaid.
+    // The exiled card's mana value is the announced X, read back by the effect as Count$xPaid.
     {"blue2", "Name:Test Blue Two\nManaCost:1 U\nTypes:Enchantment\n"},
     {"shoal", "Name:Test Shoal\nManaCost:3 U\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
               "EffectZone$ All | Cost$ ExileFromHand<1/Card.Enchantment+cmcEQX/enchantment card> | Announce$ X | "
@@ -125,9 +125,9 @@ const char *kScripts[][2] = {
                     "SVar:GiftAbility:DB$ Draw | Defined$ Promised | NumCards$ 1 | GiftDescription$ a card\n"
                     "A:SP$ Draw | NumCards$ 1\n"},
     {"golem", "Name:Test Harmony Golem\nManaCost:1\nTypes:Artifact Creature Golem\nPT:1/1\n"},
-    // KW-HARMONIZE: cast from the graveyard for the Harmonize cost, exiling the spell when it leaves the stack.
+    // Cast from the graveyard for the Harmonize cost, exiling the spell when it leaves the stack.
     {"harmonize", "Name:Test Harmonize\nManaCost:5 G\nTypes:Sorcery\nK:Harmonize:3 G\nA:SP$ Draw | NumCards$ 1\n"},
-    // KW-SNEAK: an alternative cost usable during declare blockers by returning an unblocked attacker.
+    // An alternative cost usable during declare blockers by returning an unblocked attacker.
     {"sneak", "Name:Test Sneak\nManaCost:3 U\nTypes:Creature Human Ninja\nPT:2/2\nK:Sneak:1 U\n"},
     {"sneaksorc", "Name:Test Sneak Spell\nManaCost:2 U\nTypes:Sorcery\nK:Sneak:U\nA:SP$ Draw | NumCards$ 1\n"},
     // A permanent that grants a cost to other spells (Rooftop Storm).
@@ -135,7 +135,7 @@ const char *kScripts[][2] = {
               "Creature.Bear | ValidPlayer$ You | Cost$ 0 | Description$ x\n"},
     {"reprieve", "Name:Test Reprieve\nManaCost:1 W\nTypes:Instant\nA:SP$ ChangeZone | ValidTgts$ Card.inZoneStack | "
                  "TgtZone$ Stack | Origin$ Stack | Destination$ Hand\n"},
-    // CAST-OPTION tests: a breach-style Escape grant, a Yawgmoth's Will-style MayPlay permission, an Omniscience-style
+    // Cast option tests: a breach-style Escape grant, a Yawgmoth's Will-style MayPlay permission, an Omniscience-style
     // hand waiver, a Flashback card, a Jump-start card and an own-alternative-cost Bear beside Test Storm's granted
     // cost.
     {"breach", "Name:Test Breach\nManaCost:1 R\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ "
@@ -180,7 +180,7 @@ const char *kScripts[][2] = {
                "You | LifeAmount$ 2\n"},
     {"ownaltbear", "Name:Test Own Alt Bear\nManaCost:2 G\nTypes:Creature Bear\nPT:2/2\nS:Mode$ AlternativeCost | "
                    "ValidSA$ Spell.Self | EffectZone$ All | Cost$ G\n"},
-    // CAST-OPTION permissions from the graveyard/exile: a plain MayPlay, a free cast and a {2} cast (Dauthi
+    // Cast option permissions from the graveyard/exile: a plain MayPlay, a free cast and a {2} cast (Dauthi
     // Voidwalker, Omniscience, airbend-style grants).
     {"voidwalker",
      "Name:Test Voidwalker\nManaCost:1 B\nTypes:Creature Spirit\nPT:2/2\n"
@@ -316,7 +316,7 @@ struct Pay
     int kicks = -1; ///< times kicked; negative sends none
     bool alt = false;
     bool altFalse = false; ///< send alt_cost = false explicitly
-    QString castOption;    ///< CAST-OPTION key; empty sends none
+    QString castOption;    ///< cast option key; empty sends none
     bool buyback = false;
     int x = -1; ///< announced X; negative sends none
     bool hasPayment = false;
@@ -348,7 +348,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -939,7 +939,7 @@ TEST_F(AltCostTest, InvigorateNeedsAForest)
     EXPECT_TRUE(paid.hasIssueContaining("condition isn't met"));
 }
 
-// ALTCOST-SVAR: CheckSVar$ and CheckSecondSVar$ must both hold (Refreshing Rain: an opponent controls a Swamp and you
+// CheckSVar$ and CheckSecondSVar$ must both hold (Refreshing Rain: an opponent controls a Swamp and you
 // control a Forest; Massacre: an opponent controls a Plains and you control a Swamp).
 TEST_F(AltCostTest, TwoSVarConditionsBothTrueFreeAndUndone)
 {
@@ -1025,7 +1025,7 @@ TEST_F(AltCostTest, SacrificeAsksWhichPermanentAndUndoBringsItBack)
     EXPECT_NE(zone(p, ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
 }
 
-// #3563: the snapshot of the sacrificed creature holds its pump, so the undo gives it back once and not twice.
+// The snapshot of the sacrificed creature holds its pump, so the undo gives it back once and not twice.
 TEST_F(AltCostTest, UndoingASacrificeForACostGivesThePumpBackOnce)
 {
     startGame();
@@ -1383,7 +1383,7 @@ QList<Event_GameLogNotice> exileNotices(const GameEventStorage &ges)
     return result;
 }
 
-// #2718 / T8-641: a cost a permanent grants to other spells is not the card's own: it offers no alternative cost, and
+// A cost a permanent grants to other spells is not the card's own: it offers no alternative cost, and
 // the payment reads the grant for the spells the line names.
 TEST_F(AltCostTest, ACostGrantedToOtherSpellsIsReadOnlyForTheSpellsItNames)
 {
@@ -1393,7 +1393,7 @@ TEST_F(AltCostTest, ACostGrantedToOtherSpellsIsReadOnlyForTheSpellsItNames)
     EXPECT_EQ(storm.alt_costs_size(), 0) << "the cost is not for casting this card";
     const rules::CardScriptLibrary::Lookup found = server.library.find(QStringLiteral("Test Storm"));
     ASSERT_NE(found.script, nullptr);
-    // T8-641: the cost it grants to Bears is read at payment, so the script is no longer vetoed.
+    // The cost it grants to Bears is read at payment, so the script is no longer vetoed.
     EXPECT_FALSE(rules::checkSupport(found.script->faces.first()).vetoed);
 
     put(players[0], "Test Storm");
@@ -1417,7 +1417,7 @@ TEST_F(AltCostTest, ASpellTheGrantingLineDoesNotNameKeepsItsManaCost)
     EXPECT_EQ(pool(players[0], "g"), 0);
 }
 
-// ALT-COST-ADVERTISE: the card preview lists the spell's alternative costs, readable or not.
+// The card preview lists the spell's alternative costs, readable or not.
 TEST_F(AltCostTest, CardSupportAdvertisesTheAlternativeCosts)
 {
     startGame();
@@ -1467,7 +1467,7 @@ TEST_F(AltCostTest, RealScriptsAdvertiseTheirAlternativeCost)
     }
 }
 
-// ALT-COST-ADVERTISE: paying the alternative cost puts a notice in the game log; the full mana cost and a preview
+// Paying the alternative cost puts a notice in the game log; the full mana cost and a preview
 // don't.
 TEST_F(AltCostTest, PayingTheAlternativeCostSendsALogNotice)
 {
@@ -1500,7 +1500,7 @@ TEST_F(AltCostTest, PayingTheManaCostSendsNoAltNotice)
     EXPECT_TRUE(altNotices(ges).isEmpty());
 }
 
-// KW-HARMONIZE: cast from the graveyard for the Harmonize cost, tapping a creature to reduce it by its power, then
+// Cast from the graveyard for the Harmonize cost, tapping a creature to reduce it by its power, then
 // exiling the spell instead of putting it in the graveyard.
 
 TEST_F(AltCostTest, HarmonizeIsPricedFromTheGraveyard)
@@ -1783,7 +1783,7 @@ TEST_F(AltCostTest, HarmonizeWithNoCreatureToTapPaysTheCostAsIs)
     EXPECT_EQ(pool(p, "g"), 0) << "{3 G} is four mana";
 }
 
-// KW-SNEAK: an alternative cost usable only during the declare blockers step, returning an unblocked attacker.
+// An alternative cost usable only during the declare blockers step, returning an unblocked attacker.
 
 TEST_F(AltCostTest, SneakIsRefusedOutsideTheDeclareBlockersStep)
 {
@@ -1990,7 +1990,7 @@ TEST_F(AltCostTest, SneakEnterUsesTheCastersPermanentNotAnOpponentsCardWithTheSa
     EXPECT_TRUE(game->getCombat().getNinjutsuDefenders().isEmpty()) << "the pending defender was used";
 }
 
-// CAST-OPTION: the cast-option list is the one record used for pricing, client offers and stack-leave.
+// The cast-option list is the one record used for pricing, client offers and stack-leave.
 namespace
 {
 QStringList optionKeys(const QList<serverrules::CastOption> &options)
@@ -2182,7 +2182,7 @@ TEST_F(AltCostTest, BreachEscapeOfAFlashbackCardIsChosenAndGoesToTheGraveyard)
     EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCard(card->getId()), nullptr);
 }
 
-/// #4594, CR 607.2a: the cards Underworld Breach's granted Escape exiles are not exiled with the escaped Oblivion Ring.
+/// CR 607.2a: the cards Underworld Breach's granted Escape exiles are not exiled with the escaped Oblivion Ring.
 /// When the Ring leaves, only the permanent it exiled returns; the escape cards stay in exile.
 TEST_F(AltCostTest, GrantedEscapeExileIsNotExiledWithTheEscapedOblivionRing)
 {

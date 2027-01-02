@@ -1,5 +1,5 @@
 /** @file t8_1052_transform_replacement_bodies_test.cpp
- *  @brief t8-1052: Event$ Transform replacement bodies (Effect emblem, ChoosePlayer) run as a permanent transforms.
+ *  @brief Event$ Transform replacement bodies (Effect emblem, ChoosePlayer) run as a permanent transforms.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -66,7 +66,7 @@ const char *kScripts[][2] = {
                "Name:Test Dragon\nManaCost:no cost\nTypes:Creature Dragon\nPT:6/6\n"
                "R:Event$ Transform | ValidCard$ Card.Self | ReplaceWith$ DBChoose\n"
                "SVar:DBChoose:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent\n"},
-    // review-B3: `Choices$` names players other than the opponents (the controller included).
+    // `Choices$` names players other than the opponents (the controller included).
     {"wyrm", "Name:Test Hatchling\nManaCost:2 R\nTypes:Creature Human\nPT:3/3\n"
              "A:AB$ SetState | Cost$ 0 | Defined$ Self | Mode$ Transform\n"
              "AlternateMode:DoubleFaced\n"
@@ -81,7 +81,7 @@ const char *kScripts[][2] = {
               "Name:Test Drake\nManaCost:no cost\nTypes:Creature Dragon\nPT:6/6\n"
               "R:Event$ Transform | ValidCard$ Card.Self | ReplaceWith$ DBChoose\n"
               "SVar:DBChoose:DB$ ChoosePlayer | Defined$ You | Choices$ You\n"},
-    // review-B3 follow-up: ChoosePlayer keys a replacement body must honour or refuse, never ignore.
+    // ChoosePlayer keys a replacement body must honour or refuse, never ignore.
     {"test_ember", "Name:Test Ember\nManaCost:2 R\nTypes:Creature Human\nPT:3/3\n"
                    "A:AB$ SetState | Cost$ 0 | Defined$ Self | Mode$ Transform\n"
                    "AlternateMode:DoubleFaced\n"
@@ -205,8 +205,8 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-    /// review-B3 follow-up: the transform's ChoosePlayer body carries a key the body can't honour, so the body is
-    /// refused: nobody is asked and nothing is chosen. #4809: the card still turns to @p back, with a notice.
+    /// The transform's ChoosePlayer body carries a key the body can't honour, so the body is
+    /// refused: nobody is asked and nothing is chosen. The card still turns to @p back, with a notice.
     void expectBodyRefused(const char *front, const char *back)
     {
         startGame();
@@ -301,7 +301,7 @@ TEST_F(T81052TransformReplacementBodiesTest, TheTransformChoosesAnOpponent)
     EXPECT_NE(card->getActiveFace(), "Test Dragon");
 }
 
-// review-B3: a body's ChoosePlayer offers the players `Choices$` names, read by the shared player reader. `Player`
+// A body's ChoosePlayer offers the players `Choices$` names, read by the shared player reader. `Player`
 // includes the controller, who can pick themself.
 TEST_F(T81052TransformReplacementBodiesTest, TheTransformChoosesFromEveryPlayerTheChoicesName)
 {
@@ -339,7 +339,7 @@ TEST_F(T81052TransformReplacementBodiesTest, TheTransformChoosesFromEveryPlayerT
     EXPECT_NE(card->getActiveFace(), "Test Wyrm");
 }
 
-// review-B3: `Choices$ You` names only the controller: the one candidate is picked without a question.
+// `Choices$ You` names only the controller: the one candidate is picked without a question.
 TEST_F(T81052TransformReplacementBodiesTest, TheTransformChoosesTheControllerWhenChoicesIsYou)
 {
     startGame();
@@ -355,7 +355,7 @@ TEST_F(T81052TransformReplacementBodiesTest, TheTransformChoosesTheControllerWhe
     EXPECT_EQ(card->getChosenPlayerId(), players[0]->getPlayerId());
 }
 
-// review-B3 follow-up: a ChoosePlayer key the body can't honour (a random pick, a branch spliced after the pick, a
+// A ChoosePlayer key the body can't honour (a random pick, a branch spliced after the pick, a
 // condition on the pick) refuses the body: nobody is asked and nothing is chosen, and the card turns with a notice.
 TEST_F(T81052TransformReplacementBodiesTest, TheTransformRefusesARandomPlayerPick)
 {
@@ -377,7 +377,7 @@ TEST_F(T81052TransformReplacementBodiesTest, TheTransformRefusesAConditionOnTheP
     expectBodyRefused("Test Ash", "Test Cinder");
 }
 
-// review-B3 follow-up: `RememberChosen$ True` is honoured: the pick joins the body's remembered players, so a later
+// `RememberChosen$ True` is honoured: the pick joins the body's remembered players, so a later
 // `Choices$ Player.IsRemembered` link offers exactly that player (and picks them without asking again).
 TEST_F(T81052TransformReplacementBodiesTest, TheTransformHonoursRememberChosen)
 {

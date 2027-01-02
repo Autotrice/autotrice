@@ -1,5 +1,5 @@
 /** @file cantplayland_test.cpp
- *  @brief CantPlayLand statics: CantPlayLand statics
+ *  @brief CantPlayLand statics
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

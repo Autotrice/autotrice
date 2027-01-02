@@ -1,5 +1,5 @@
 /** @file mana_targeted_opponent_test.cpp
- *  @brief Mana Defined$ You with ValidTgts$ Opponent: Mana Defined$ You with ValidTgts$ Opponent
+ *  @brief Mana Defined$ You with ValidTgts$ Opponent
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

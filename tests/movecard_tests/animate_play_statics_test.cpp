@@ -1,5 +1,5 @@
 /** @file animate_play_statics_test.cpp
- *  @brief AG3: an Animate `staticAbilities$` AdjustLandPlays line gives its controller extra land plays until the
+ *  @brief An Animate `staticAbilities$` AdjustLandPlays line gives its controller extra land plays until the
  *         buff ends (duration, undo, abilities lost).
  *         Uses made-up scripts only.
  *  @ingroup Tests

@@ -1,5 +1,5 @@
 /** @file prowlkw_test.cpp
- *  @brief Prowl keyword: Prowl keyword
+ *  @brief Prowl keyword
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

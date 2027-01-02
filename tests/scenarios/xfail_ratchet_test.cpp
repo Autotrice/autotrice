@@ -23,7 +23,7 @@ using Counts = QMap<QString, int>;
 const QString SCENARIO_DIR = QStringLiteral(COCKATRICE_SOURCE_DIR "/tests/scenarios");
 
 /// An xfail's category: the class the sim writes after its 8-hex id ("da8a4493 support_mismatch (...)"), and "other"
-/// for a hand-written one ("#2105 ...").
+/// for a hand-written one ("#<issue> ...").
 QString categoryOf(const QString &xfail)
 {
     static const QRegularExpression generated("^[0-9a-f]{8} (support_mismatch|undo_mismatch|invariant)\\b");

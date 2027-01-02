@@ -90,12 +90,12 @@ protected:
     int pingTime;
     int playerId;
     GameRoleInfo roleInfo;
-    /// #2325: the player id of the admin seat that controls this test player, or -1 for a normal seat.
+    /// The player id of the admin seat that controls this test player, or -1 for a normal seat.
     int testPlayerControllerId = -1;
-    /// #2325: the controlling admin's user id, whose saved decks this test player loads.
+    /// The controlling admin's user id, whose saved decks this test player loads.
     int testPlayerDeckOwnerId = -1;
     virtual void getPlayerProperties(ServerInfo_PlayerProperties &result);
-    /// OPPONENT-RESOLVES: Command_ResolveCard for a trigger offer on another player's stack. Runs as that player's own
+    /// Command_ResolveCard for a trigger offer on another player's stack. Runs as that player's own
     /// command when serverrules::opponentWhoMayResolve names this one; refused otherwise.
     Response::ResponseCode
     resolveForOpponent(const Command_ResolveCard &cmd, ResponseContainer &rc, GameEventStorage &ges);
@@ -105,10 +105,10 @@ protected:
     mutable QMutex playerMutex;
 
 public:
-    /// #4662: the most game commands one container (or one judge command) may carry. A client sends one command per
+    /// The most game commands one container (or one judge command) may carry. A client sends one command per
     /// selected card at most; more is refused before any of them runs.
     static constexpr int MaxGameCommandsPerContainer = 1000;
-    /// #4681: whether @p command changes who sits in the game. Such a command comes from the sender's own seat only:
+    /// Whether @p command changes who sits in the game. Such a command comes from the sender's own seat only:
     /// never through a test player's seat, nor inside a judge command.
     static bool changesSeating(const GameCommand &command);
 
@@ -123,7 +123,7 @@ public:
         removeFromGame();
     }
     void removeFromGame();
-    /// #4662: whether this participant still sits in its game. After it leaves (or is kicked) the rest of the
+    /// Whether this participant still sits in its game. After it leaves (or is kicked) the rest of the
     /// commands it sent with the leave are dropped: its zones are gone.
     bool isSeatedInGame() const;
     Server_AbstractUserInterface *getUserInterface() const
@@ -154,7 +154,7 @@ public:
     {
         return roleInfo.isJudge;
     }
-    /// #2325: an admin-only test player, a seat with no session of its own.
+    /// An admin-only test player, a seat with no session of its own.
     bool isTestPlayer() const
     {
         return testPlayerControllerId != -1;
@@ -231,12 +231,12 @@ public:
     cmdSetCardPrinting(const Command_SetCardPrinting &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
-    /// #2325: seat / remove an admin-only test player (Server_Game::testPlayerCommandAllowed gates both).
+    /// Seat / remove an admin-only test player (Server_Game::testPlayerCommandAllowed gates both).
     Response::ResponseCode
     cmdAddTestPlayer(const Command_AddTestPlayer &cmd, ResponseContainer &rc, GameEventStorage &ges);
     Response::ResponseCode
     cmdRemoveTestPlayer(const Command_RemoveTestPlayer &cmd, ResponseContainer &rc, GameEventStorage &ges);
-    /// UNDO-S4: an answer to (or the withdrawal of) the pending rewind request.
+    /// An answer to (or the withdrawal of) the pending rewind request.
     Response::ResponseCode cmdRewindVote(const Command_RewindVote &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdKeepHand(const Command_KeepHand &cmd, ResponseContainer &rc, GameEventStorage &ges);

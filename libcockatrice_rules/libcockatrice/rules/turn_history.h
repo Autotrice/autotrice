@@ -206,7 +206,7 @@ struct TurnHistory
     /// Each player's `drawn` count as the current draw step began: the first card drawn in the step is the next one
     /// (`FirstCardInDrawStep$`). Empty outside a draw step.
     QHash<int, int> drawnAtDrawStepStart;
-    QHash<int, int> landPlays; ///< lands each player has played this turn (PLAY-PERMISSION); advisory, see Server_Game
+    QHash<int, int> landPlays;         ///< lands each player has played this turn; advisory, see Server_Game
     QHash<int, int> attackersDeclared; ///< creatures declared as attackers by each player
     QHash<int, int> discarded;         ///< cards each player discarded this turn
     /// MAYHEM: the identities (only compared, like `entered`) of the cards discarded this turn, whoever discarded
@@ -232,23 +232,23 @@ struct TurnHistory
     /// For each player, the players they attacked during their own last turn (`attackedYouTheirLastTurn`); refreshed
     /// when that player's turn ends.
     QHash<int, QSet<int>> attackedPlayersLastTurn;
-    /// ATTACKED-LAST-TURN: for each player, the creatures (identity and zone-change count) they attacked with during
+    /// For each player, the creatures (identity and zone-change count) they attacked with during
     /// their own last turn (`attackedLastTurn`); refreshed when that player's turn ends.
     QHash<int, QSet<QPair<quintptr, int>>> attackersLastTurnByController;
     /// The attackers of some player's last turn were dropped, so `attackedLastTurn` answers nothing.
     bool attackersLastTurnTruncated = false;
     QList<TurnCast> casts;
-    /// CASTS-SINCE-LAST-TURN: for each player, the spells cast since their own last turn began, kept across turns
+    /// For each player, the spells cast since their own last turn began, kept across turns
     /// (as a player's turn ends, their window is cut down to that turn). Plain data, restored with the rest on undo.
     QHash<int, TurnCastWindow> castsSinceLastTurn;
-    /// THIS-TURN-ACTIVATED: activated abilities this turn, with the source facts, controller, origin zone and kinds.
+    /// Activated abilities this turn, with the source facts, controller, origin zone and kinds.
     QList<TurnActivation> activations;
     bool activationsTruncated = false;
-    /// LANDS-PLAYED-LIST: lands played this turn with the facts and origin zone they had before the move (the count in
+    /// Lands played this turn with the facts and origin zone they had before the move (the count in
     /// `landPlays` is kept for the play permissions).
     QList<TurnLandPlay> landPlayList;
     bool landPlaysTruncated = false;
-    /// TAPPED-LAND-FOR-MANA: the players who tapped a land for mana this turn (`Player.TappedLandForManaThisTurn`).
+    /// The players who tapped a land for mana this turn (`Player.TappedLandForManaThisTurn`).
     QSet<int> tappedLandForMana;
     QList<TurnSacrifice> sacrifices;
     QList<TurnDamage> nonCombatDamage;
@@ -272,7 +272,7 @@ struct TurnHistory
     /// Damage each object dealt and was dealt this turn, keyed by card identity and zone-change count.
     QHash<QPair<quintptr, int>, int> damageDoneBy;
     QHash<QPair<quintptr, int>, int> damageReceived;
-    /// COMPAT-DAMAGE: the combat part of damageDoneBy, and the objects that dealt combat damage to a creature
+    /// The combat part of damageDoneBy, and the objects that dealt combat damage to a creature
     /// (`dealtCombatDamageThisTurn` / `dealtCombatDamageThisTurn Creature`).
     QHash<QPair<quintptr, int>, int> combatDamageDoneBy;
     /// The objects that dealt damage, or combat damage, in an earlier turn: `dealtDamagetoAny` and
@@ -285,18 +285,18 @@ struct TurnHistory
     QSet<QPair<quintptr, int>> combatDamageToCreatureBy;
     /// A combat damage recipient's type could not be read, so the to-a-creature record answers nothing.
     bool combatDamageRecipientUnknown = false;
-    /// THIS-TURN-ENTERED: the zone each object that changed zone this turn came from (ZoneNames; empty: no zone, as a
+    /// The zone each object that changed zone this turn came from (ZoneNames; empty: no zone, as a
     /// token), keyed by the card's identity (its address, which is only compared, never followed). A card absent here
     /// did not enter its zone this turn. Being part of the history it is cleared when a turn begins and put back with
     /// it when a resolve is undone.
     QHash<quintptr, QString> entered;
-    /// J5d (`DrawnThisTurn`): cards drawn this turn that have not changed zone since, keyed by card identity (only
+    /// `DrawnThisTurn`: cards drawn this turn that have not changed zone since, keyed by card identity (only
     /// compared). A card leaving the hand is dropped (noteCardEntered), so one that comes back is a new object.
     QSet<quintptr> drawnCards;
-    /// DAMAGED-BY: for each creature damaged this turn, the sources that damaged it (`Creature.DamagedBy`). Both are
+    /// For each creature damaged this turn, the sources that damaged it (`Creature.DamagedBy`). Both are
     /// keyed by card identity and zone-change count, so a card that left and came back is a new object.
     QHash<QPair<quintptr, int>, QList<QPair<quintptr, int>>> damagedBy;
-    /// ATTACKED-BY-SOURCE: the players each attacking source (keyed by identity and zone-change count, as above) has
+    /// The players each attacking source (keyed by identity and zone-change count, as above) has
     /// declared an attack against this turn (`Player.attackedBySourceThisTurn`), whether the attack targeted the
     /// player directly or a planeswalker/battle of theirs.
     QHash<QPair<quintptr, int>, QSet<int>> attackedPlayersBySource;
@@ -323,23 +323,23 @@ struct TurnHistory
     /// which nothing was picked; an undo that restores this turn's history takes it back too (Charm ChoiceRestriction$
     /// YourLastCombat).
     QHash<int, QList<QPair<int, int>>> combatLog;
-    /// ATTACKED-THIS-COMBAT: creatures declared as attackers in each combat this turn, keyed by `combatsBegun`
+    /// Creatures declared as attackers in each combat this turn, keyed by `combatsBegun`
     /// (`attackedThisCombat <op><n>`). Only confirmed declarations are counted (the Attacks event is offered once the
     /// attackers are confirmed), so a take-back before that never raises it.
     QHash<int, int> attackersByCombat;
-    /// BLOCKED-SINCE-UPKEEP: for each player, the cards that blocked or were blocked since the end of that player's
+    /// For each player, the cards that blocked or were blocked since the end of that player's
     /// last upkeep (both parties of a block, keyed by identity and zone-change count). Carried across turns; one
     /// player's set is dropped when their upkeep ends (`blockedOrBeenBlockedSinceYourLastUpkeep`).
     QHash<int, QSet<QPair<quintptr, int>>> blockedSinceUpkeep;
-    /// COMBAT-DAMAGE-SINCE-LAST-TURN: the players dealt combat damage since the end of their own last turn
+    /// The players dealt combat damage since the end of their own last turn
     /// (`PlayerCountPropertyYou$BeenDealtCombatDamageSinceLastTurn`). Carried across turns; a player's mark is
     /// dropped as their own turn ends.
     QSet<int> playersDealtCombatDamageSinceLastTurn;
-    /// BLOCKED-THIS-TURN: the blockers of each combat this turn, keyed by `combatsBegun` and holding the blocker's
+    /// The blockers of each combat this turn, keyed by `combatsBegun` and holding the blocker's
     /// identity and zone-change count. A set only grows while its combat is locked (a blocker that leaves combat
     /// still blocked this turn); it is dropped when the blocks are unconfirmed.
     QHash<int, QSet<QPair<quintptr, int>>> blockersByCombat;
-    /// TURNED-FACE-UP-THIS-TURN: the permanents turned face up this turn, by identity and zone-change count
+    /// The permanents turned face up this turn, by identity and zone-change count
     /// (`turnedFaceUpThisTurn`, Kaust, Eyes of the Glade).
     QSet<QPair<quintptr, int>> turnedFaceUp;
     /// Whether @p key blocked in any combat this turn.

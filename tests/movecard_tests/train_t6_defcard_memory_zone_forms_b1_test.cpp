@@ -1,5 +1,5 @@
 /** @file train_t6_defcard_memory_zone_forms_b1_test.cpp
- *  @brief t6-defcard-memory-zone-forms-b1: memory forms outside their allow lists. `Animate` names its subject with
+ *  @brief Memory forms outside their allow lists. `Animate` names its subject with
  *         the shared Defined reader (`Enchanted`, `Equipped`, `ChosenCard`, `Imprinted`) and `GainControl` with
  *         `ChosenCard` / `CorrectedSelf`, not with a per-effect allow list. Made-up scripts.
  *  @ingroup Tests

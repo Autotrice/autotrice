@@ -1,5 +1,5 @@
 /** @file t5_repeateach_amounts_test.cpp
- *  @brief t5a-repeateach-amounts: a count of the iteration player's cards is read per iteration by more inner links
+ *  @brief A count of the iteration player's cards is read per iteration by more inner links
  *         (Draw, Mill, Discard, DamageAll, PutCounter, Dig, Mana, PeekAndReveal, ChangeZone), and may sit on any link
  *         of the iteration when nothing earlier in it changes what it counts. Uses made-up scripts only.
  *  @ingroup Tests

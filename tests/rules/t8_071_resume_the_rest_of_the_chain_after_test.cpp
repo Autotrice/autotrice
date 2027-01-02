@@ -1,4 +1,4 @@
-// T8-071: a Discard or Sacrifice pick that follows another effect resumes the rest of the chain.
+// A Discard or Sacrifice pick that follows another effect resumes the rest of the chain.
 // The pick's options are worked out when the step is reached (the server replans the rest of the chain after the
 // answer), so the support check must not refuse it just because an earlier link changed the hand or board.
 
@@ -45,7 +45,7 @@ TEST(T8071ResumeAfterPrompt, ChooseCardThenSacrificeResumes)
 }
 
 // A pick inside a mode of a Charm that opens the chain is asked too: the server's pausableChain follows the chain
-// through the chosen modes (#3421).
+// through the chosen modes.
 TEST(T8071ResumeAfterPrompt, PickInsideAModeOfAnOpeningCharmResumes)
 {
     const QStringList reasons = reasonsOf("SP$ Charm | CharmNum$ 1 | Choices$ T",

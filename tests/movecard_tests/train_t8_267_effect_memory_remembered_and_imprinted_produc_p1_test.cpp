@@ -1,5 +1,5 @@
 /** @file train_t8_267_effect_memory_remembered_and_imprinted_produc_p1_test.cpp
- *  @brief T8-267 (part 1): the Remembered value forms the support check reads. Scripts are made-up cards in Forge
+ *  @brief The Remembered value forms the support check reads. Scripts are made-up cards in Forge
  *         syntax.
  *  @ingroup Tests
  */

@@ -1,4 +1,4 @@
-// T8-330 (part 1 of 3): Effect memory, Remembered and Imprinted, RememberObjects.
+// Effect memory, Remembered and Imprinted, RememberObjects.
 // `ExiledCards` is the cost's exile record (Conspiracy Theorist, Primordial Mist), a delayed trigger reads the
 // fighter of a Fight event (`TriggeredFighterLKICopy`, Foe-Razer Regent), and a `Spawner>`-prefixed card form reads
 // the record of the trigger that spawned the delayed one (Infinite Authority). Scripts are made-up cards; the
