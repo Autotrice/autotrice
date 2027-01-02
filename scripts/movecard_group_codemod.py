@@ -120,6 +120,25 @@ def statements(code):
         i += 1
 
 
+STATIC_REG_RE = re.compile(r"(^|[=(,{])\s*\[|AddGlobalTestEnvironment|\b\w*[Rr]egister\w*\s*(<[^>]*>)?\(")
+ELABORATED_VAR_RE = re.compile(
+    r"^(?:class|struct|union|enum\s+(?:class|struct)|enum(?!\s+(?:class|struct)\b))"
+    r"\s+[\w:]+(?:\s+[*&]*|\s*[*&]+\s*)(?!final\b)[\w:]+\s*(?:=.*)?$"
+)
+
+
+def matching_brace(text, open_idx):
+    depth = 0
+    for idx in range(open_idx, len(text)):
+        if text[idx] == "{":
+            depth += 1
+        elif text[idx] == "}":
+            depth -= 1
+            if depth == 0:
+                return idx
+    return -1
+
+
 def problem(head, unnamed, has_body):
     """Why this namespace-scope declaration can clash or runs code at start-up, or None."""
     head = " ".join(head.split())
@@ -132,12 +151,19 @@ def problem(head, unnamed, has_body):
     brace = head.find("{")
     declarator = head if brace < 0 else head[:brace]
     if re.match(r"(class|struct|union|enum)\b", head) and "(" not in declarator.split("final")[0]:
-        return None if unnamed else "type"
+        if brace >= 0 and not ELABORATED_VAR_RE.match(declarator):
+            end = matching_brace(head, brace)
+            tail = head[end + 1 :].strip() if end >= 0 else ""
+            if tail and STATIC_REG_RE.search(tail):
+                return "static registration"
+            return None if unnamed else "type"
+        if brace < 0 and not ELABORATED_VAR_RE.match(declarator):
+            return None if unnamed else "type"
     name_part, _, initializer = declarator.partition("=")
-    if brace >= 0 and not initializer and "(" not in name_part:
+    if brace >= 0 and not initializer.strip() and "(" not in name_part:
         initializer = head[brace:]
     words = name_part.split("(")[0]
-    if initializer and re.search(r"(^|[=(,])\s*\[|AddGlobalTestEnvironment|\b\w*[Rr]egister\w*\s*(<[^>]*>)?\(", initializer):
+    if initializer and STATIC_REG_RE.search(initializer):
         return "static registration"
     if unnamed or re.search(r"\b(static|inline|constexpr|extern)\b", words):
         return None
