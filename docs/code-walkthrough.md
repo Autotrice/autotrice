@@ -80,8 +80,8 @@ Value-type parsers that turn Forge strings into typed specs without touching gam
 
 Location: `libcockatrice_protocol/libcockatrice/protocol/pb/`
 
-Autotrice messages live in their own `.proto` files. Numbers are listed in [docs/proto-registry.md](proto-registry.md)
-and checked by `proto_numbers_test`.
+Autotrice messages live in their own `.proto` files. Numbers are listed in [docs/proto-registry.md](proto-registry.md),
+which `scripts/gen_proto_registry.py` generates, and checked by `proto_numbers_test`.
 
 - **Commands (`game_commands.proto` & `command_*.proto`):** `Command_ResolveCard`, `Command_UndoResolve`,
   `Command_ActivateAbility`, `Command_TapForMana`, `Command_UndoMana`, `Command_PayCost`, `Command_PromptResponse`,
@@ -200,5 +200,5 @@ Read [rules-design-approach.md](rules-design-approach.md) first; slicing and PR 
 3. The server handler (`plan()` + `checkUndo()` + `undo()`) in
    `libcockatrice_network/libcockatrice/network/server/remote/game/effects/`, with tests in `tests/movecard_tests/`
    (and `tests/scenarios/` where relevant).
-4. New protobuf numbers: reserve and register them as [docs/proto-registry.md](proto-registry.md) describes; run
-   `proto_numbers_test`.
+4. New protobuf numbers: pick free ones from [docs/proto-registry.md](proto-registry.md), then regenerate it with
+   `python3 scripts/gen_proto_registry.py` and run `proto_numbers_test`.

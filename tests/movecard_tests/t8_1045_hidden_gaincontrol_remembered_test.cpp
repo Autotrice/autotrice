@@ -1,7 +1,6 @@
 /** @file t8_1045_hidden_gaincontrol_remembered_test.cpp
- *  @brief t8-1045: ChangeZone Hidden Exile to Battlefield with GainControl$ for a remembered card (Rona, Tolarian
- * Obliterator): t8-1045: ChangeZone Hidden Exile to Battlefield with GainControl$ for a remembered card (Rona, Tolarian
- * Obliterator) Uses made-up scripts only.
+ *  @brief ChangeZone Hidden Exile to Battlefield with GainControl$ for a remembered card (Rona, Tolarian Obliterator).
+ *         Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -169,7 +168,7 @@ TEST(T81045Support, RememberedHiddenExileReturnUnderTheCastersControlIsSupported
                     .contains(QStringLiteral("param:ChangeZone.GainControl")));
 }
 
-// review-G4: the support check and the server's planChosen read the shape through this one helper.
+// The support check and the server's planChosen read the shape through this one helper.
 TEST(T81045Support, RememberedGainControlPickShape)
 {
     const auto pick = [](const char *line) {

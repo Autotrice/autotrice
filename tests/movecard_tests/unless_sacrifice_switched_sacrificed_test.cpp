@@ -1,5 +1,5 @@
 /** @file unless_sacrifice_switched_sacrificed_test.cpp
- *  @brief t8-935: a Draw gated on `ConditionDefined$ Sacrificed` after a switched Sac unless (Vraska, Golgari Queen
+ *  @brief A Draw gated on `ConditionDefined$ Sacrificed` after a switched Sac unless (Vraska, Golgari Queen
  * shape).
  *  @ingroup Tests
  */

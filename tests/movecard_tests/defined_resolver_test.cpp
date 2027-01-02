@@ -1,5 +1,5 @@
 /** @file defined_resolver_test.cpp
- *  @brief Tests for the shared Defined$ reader (DEFINED-S1): Pump, Destroy and ChangeZone on Self, Targeted, Enchanted,
+ *  @brief Tests for the shared Defined$ reader: Pump, Destroy and ChangeZone on Self, Targeted, Enchanted,
  *         Valid selectors and Remembered, the forms that stay manual, and undo. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -108,7 +108,7 @@ const char *kScripts[][2] = {
                   "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Hand | "
                   "Defined$ ValidGraveyard Creature.YouOwn & ValidGraveyard Creature.OppCtrl\n"},
     {"validbear", "Name:Test Valid Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // OWNED-BY: a ValidGraveyard picker reads the card's owner against the players the resolve names.
+    // A ValidGraveyard picker reads the card's owner against the players the resolve names.
     {"ownreturn", "Name:Test Own Returner\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
                   "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Hand | "
                   "Defined$ ValidGraveyard Creature.OwnedBy You\n"},
@@ -127,7 +127,7 @@ const char *kScripts[][2] = {
                  "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ DBRet\n"
                  "SVar:DBRet:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | "
                  "Defined$ ValidGraveyard Creature.OwnedBy TriggeredPlayer\n"},
-    // Q7a: a negated selector across zones.
+    // A negated selector across zones.
     {"colorreturn", "Name:Test Color Returner\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
                     "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Hand | "
                     "Defined$ ValidGraveyard Creature.!White\n"},
@@ -162,7 +162,7 @@ const char *kScripts[][2] = {
     {"villager", "Name:Test Villager\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
                  "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Wolf\nTypes:Creature Werewolf\nPT:3/3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // Q7b: `Player.OpponentOf <player>` names every opponent of that player; `Player.LostLifeThisTurn` the players
+    // `Player.OpponentOf <player>` names every opponent of that player; `Player.LostLifeThisTurn` the players
     // who lost life this turn (the turn history).
     {"oppdraw", "Name:Test Opp Drawer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                 "A:AB$ Draw | Cost$ 0 | Defined$ Player.OpponentOf You | NumCards$ 1\n"},
@@ -171,7 +171,7 @@ const char *kScripts[][2] = {
                  "SVar:DBDraw:DB$ Draw | Defined$ Player.LostLifeThisTurn | NumCards$ 1\n"},
     {"lifeloser", "Name:Test Life Loser\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                   "A:AB$ LoseLife | Cost$ 0 | Defined$ You | LifeAmount$ 2\n"},
-    // H10a: `Defined$ Targeted` / `ParentTarget` naming the player an earlier link targeted.
+    // `Defined$ Targeted` / `ParentTarget` naming the player an earlier link targeted.
     {"playerdraw", "Name:Test Player Drawer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                    "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBDraw\n"
                    "SVar:DBDraw:DB$ Draw | Defined$ Targeted | NumCards$ 2\n"},
@@ -184,7 +184,7 @@ const char *kScripts[][2] = {
     {"parentbolt", "Name:Test Parent Bolt\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                    "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBHit\n"
                    "SVar:DBHit:DB$ DealDamage | Defined$ ParentTarget | NumDmg$ 3\n"},
-    // H10b DRAW-UPTO: each drawer picks how many of the cards to draw.
+    // Draw up to: each drawer picks how many of the cards to draw.
     {"uptome", "Name:Test Upto Drawer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                "A:AB$ Draw | Cost$ 0 | Defined$ You | NumCards$ 3 | Upto$ True | AILogic$ OptionalDraw\n"},
     {"uptoopp", "Name:Test Upto Opp Drawer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
@@ -222,7 +222,7 @@ const char *kScripts[][2] = {
     {"tcardmill", "Name:Test Card Miller\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                   "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DB\n"
                   "SVar:DB:DB$ Mill | Defined$ ParentTarget | NumCards$ 2\n"},
-    // Q7d: the cross-API Defined$ forms.
+    // The cross-API Defined$ forms.
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
     {"thispump", "Name:Test This Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                  "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DB\n"
@@ -230,7 +230,7 @@ const char *kScripts[][2] = {
     {"parentpump", "Name:Test Parent Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                    "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DB\n"
                    "SVar:DB:DB$ Pump | Defined$ ParentTarget | NumAtt$ 2\n"},
-    // T5a target interplay: a filtered target list keeps only the matching target cards. The pump has no target of
+    // Target interplay: a filtered target list keeps only the matching target cards. The pump has no target of
     // its own, so it reads the earlier link's target through Defined$.
     {"filterpump", "Name:Test Filter Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                    "A:AB$ TargetOnly | Cost$ 0 | ValidTgts$ Creature | SubAbility$ DB\n"
@@ -253,7 +253,7 @@ const char *kScripts[][2] = {
                   "SVar:DBPick:DB$ ChooseCard | DefinedCards$ ParentTarget | Mandatory$ True | Amount$ 1 | "
                   "SubAbility$ DBSac\n"
                   "SVar:DBSac:DB$ SacrificeAll | Defined$ ChosenCard\n"},
-    // PLAYER-PROPERTY-GAME (#2526): the player property filters #2511 added, exercised in a game.
+    // The player property filters, exercised in a game.
     {"crown", "Name:Test Crown\nManaCost:3\nTypes:Artifact\n"
               "A:AB$ GainControl | Cost$ 0 | Defined$ Self | ValidTgts$ Player.!CardOwner\n"},
     {"surveillance", "Name:Test Surveillance\nManaCost:B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n"
@@ -683,7 +683,7 @@ TEST(DefinedSpecSupport, TheFormsTheResolverReadsAreSupportedAndTheRestNameTheir
     EXPECT_TRUE(reasons("DB$ GainControl | Defined$ Valid Creature & Self")
                     .contains("defined:GainControl.Valid Creature & Self"));
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ Self & Valid Creature.YouCtrl | NumAtt$ 1").isEmpty());
-    // ChosenCard and Imprinted read chosen/imprinted state (CHOSEN-STATE), so they are supported now.
+    // ChosenCard and Imprinted read chosen/imprinted state, so they are supported now.
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ Self & ChosenCard | NumAtt$ 1").isEmpty());
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ TriggeredAttackerLKICopy | NumAtt$ 1")
                     .contains("defined:Pump.TriggeredAttackerLKICopy"));
@@ -691,7 +691,7 @@ TEST(DefinedSpecSupport, TheFormsTheResolverReadsAreSupportedAndTheRestNameTheir
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ Valid Creature.Bogus$ | NumAtt$ 1").size() > 0);
     EXPECT_TRUE(reasons("DB$ Destroy | Defined$ ChosenCard").isEmpty());
     EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Imprinted | Origin$ Battlefield | Destination$ Hand").isEmpty());
-    // SUSPEND-PREREQ (#434): the source card moves from the hand too.
+    // The source card moves from the hand too.
     EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Hand | Destination$ Battlefield").isEmpty());
     // ChangeZone now reads `Valid <selector>`: the resolver scans the zone the move works on.
     EXPECT_TRUE(
@@ -723,7 +723,7 @@ TEST(DefinedSpecSupport, AChangeZoneWithoutADefinedReadsAsSelf)
     EXPECT_FALSE(
         ScriptAbility::parse("AB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True")
             .has("Defined"));
-    // A Destroy with neither ValidTgts$ nor Defined$ acts on its own permanent (A1), so it no longer lacks a target.
+    // A Destroy with neither ValidTgts$ nor Defined$ acts on its own permanent, so it no longer lacks a target.
     EXPECT_FALSE(reasons("AB$ Destroy | Cost$ 0").contains("targets:none"));
 }
 
@@ -801,7 +801,7 @@ TEST_F(DefinedResolverTest, EnchantedPumpsTheHostAndRefusesWhenUnattached)
         const int entryBefore = game->nextUndoEntryId();
         GameEventStorage againGes;
         EXPECT_EQ(resolve(players[0], token, againGes), Response::RespContextError);
-        // #2131 keeps every command in the undo history (the manual plays above included), so an undo here is no
+        // The undo history keeps every command (the manual plays above included), so an undo here is no
         // longer refused. Pin instead that the refused resolve recorded nothing to undo and left the ability.
         EXPECT_EQ(game->nextUndoEntryId(), entryBefore);
         EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(token));
@@ -925,7 +925,7 @@ TEST_F(DefinedResolverTest, ValidPutCounterCountersEveryMatchingPermanentAndUndo
     EXPECT_EQ(countOf(mine, "P1P1"), 0);
 }
 
-// COMBAT-SELECTOR-PROPS through a plain `Valid`: blockedBySource names the creature the source blocked.
+// Combat selector properties through a plain `Valid`: blockedBySource names the creature the source blocked.
 TEST_F(DefinedResolverTest, ValidBlockedBySourceCountersTheBlockedAttackerOnly)
 {
     startGame();
@@ -1047,7 +1047,7 @@ TEST_F(DefinedResolverTest, CombinedValidGraveyardMovesBothPlayersCardsAndUndoPu
     EXPECT_TRUE(inZone(players[1], ZoneNames::GRAVE, "Test Valid Bear"));
 }
 
-// Q7a: a negated selector across zones: only the non-white card in the graveyard is returned, and undo puts it back.
+// A negated selector across zones: only the non-white card in the graveyard is returned, and undo puts it back.
 TEST_F(DefinedResolverTest, ValidGraveyardNegatedColorReturnsOnlyTheNonWhiteCardAndUndoPutsItBack)
 {
     startGame();
@@ -1066,7 +1066,7 @@ TEST_F(DefinedResolverTest, ValidGraveyardNegatedColorReturnsOnlyTheNonWhiteCard
     EXPECT_FALSE(inZone(players[0], ZoneNames::HAND, "Test Bear"));
 }
 
-// OWNED-BY: the graveyard picker reads the card's owner. `OwnedBy You` takes only the caster's card, and undo puts it
+// The graveyard picker reads the card's owner. `OwnedBy You` takes only the caster's card, and undo puts it
 // back.
 TEST_F(DefinedResolverTest, ValidGraveyardOwnedByYouTakesOnlyYourCardAndUndoPutsItBack)
 {
@@ -1086,7 +1086,7 @@ TEST_F(DefinedResolverTest, ValidGraveyardOwnedByYouTakesOnlyYourCardAndUndoPuts
     EXPECT_FALSE(inZone(players[0], ZoneNames::HAND, "Test Bear"));
 }
 
-// OWNED-BY: `OwnedBy Player.Opponent` takes only the other players' cards.
+// `OwnedBy Player.Opponent` takes only the other players' cards.
 TEST_F(DefinedResolverTest, ValidGraveyardOwnedByOpponentTakesTheOtherPlayersCard)
 {
     startGame();
@@ -1104,7 +1104,7 @@ TEST_F(DefinedResolverTest, ValidGraveyardOwnedByOpponentTakesTheOtherPlayersCar
     EXPECT_TRUE(inZone(players[1], ZoneNames::GRAVE, "Test Bear"));
 }
 
-// OWNED-BY: the negated form takes every card whose owner is not the caster, and an unknown owner would stay
+// The negated form takes every card whose owner is not the caster, and an unknown owner would stay
 // Unknown (a refusal), never a silent no-match.
 TEST_F(DefinedResolverTest, ValidGraveyardNegatedOwnedByTakesTheOtherPlayersCard)
 {
@@ -1123,7 +1123,7 @@ TEST_F(DefinedResolverTest, ValidGraveyardNegatedOwnedByTakesTheOtherPlayersCard
     EXPECT_TRUE(inZone(players[1], ZoneNames::GRAVE, "Test Bear"));
 }
 
-// OWNED-BY: `OwnedBy Player.Chosen` reads the player an earlier ChoosePlayer picked.
+// `OwnedBy Player.Chosen` reads the player an earlier ChoosePlayer picked.
 TEST_F(DefinedResolverTest, ValidGraveyardOwnedByChosenPlayerReadsTheChoiceAndUndoPutsItBack)
 {
     startGame();
@@ -1189,7 +1189,7 @@ TEST_F(DefinedResolverTest, ACardThatLeavesInAnEarlierLinkIsNotPumpedAfterwards)
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
-// H10a: `Defined$ Targeted` on Draw reads the player an earlier link targeted; undo gives the cards back.
+// `Defined$ Targeted` on Draw reads the player an earlier link targeted; undo gives the cards back.
 TEST_F(DefinedResolverTest, DrawTargetedDrawsForTheEarlierPlayerTargetAndUndoRestores)
 {
     startGame();
@@ -1209,7 +1209,7 @@ TEST_F(DefinedResolverTest, DrawTargetedDrawsForTheEarlierPlayerTargetAndUndoRes
     EXPECT_EQ(lifeOf(players[1]), lifeBefore);
 }
 
-// Q7b: `Defined$ Player.OpponentOf You` names every opponent, never the caster.
+// `Defined$ Player.OpponentOf You` names every opponent, never the caster.
 TEST_F(DefinedResolverTest, OpponentOfYouDrawsForEveryOpponentAndUndoRestores)
 {
     startGame();
@@ -1228,7 +1228,7 @@ TEST_F(DefinedResolverTest, OpponentOfYouDrawsForEveryOpponentAndUndoRestores)
     EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), handTwo);
 }
 
-// Q7b: `Defined$ Player.LostLifeThisTurn` reads the turn history an earlier resolve's life loss updated.
+// `Defined$ Player.LostLifeThisTurn` reads the turn history an earlier resolve's life loss updated.
 TEST_F(DefinedResolverTest, LostLifeThisTurnDrawsForTheCasterAndUndoRestores)
 {
     startGame();
@@ -1252,7 +1252,7 @@ TEST_F(DefinedResolverTest, LostLifeThisTurnDrawsForTheCasterAndUndoRestores)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
 }
 
-// H10a: `Defined$ ParentTarget` is the parent link's target player.
+// `Defined$ ParentTarget` is the parent link's target player.
 TEST_F(DefinedResolverTest, ParentTargetLosesLifeForThePlayerTheParentTargetedAndUndoRestores)
 {
     startGame();
@@ -1267,7 +1267,7 @@ TEST_F(DefinedResolverTest, ParentTargetLosesLifeForThePlayerTheParentTargetedAn
     EXPECT_EQ(lifeOf(players[1]), before);
 }
 
-// H10a: DealDamage `ParentTarget` hurts the parent's target player.
+// DealDamage `ParentTarget` hurts the parent's target player.
 TEST_F(DefinedResolverTest, ParentTargetDamagesThePlayerTheParentTargetedAndUndoRestores)
 {
     startGame();
@@ -1311,7 +1311,7 @@ TEST_F(DefinedResolverTest, ParentTargetNamingACardRefusesAndChangesNothing)
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
-// DR2c: player-valued Targeted / ParentTarget / TargetedController on the shared player APIs.
+// Player-valued Targeted / ParentTarget / TargetedController on the shared player APIs.
 TEST_F(DefinedResolverTest, ParentTargetMillsThePlayerTheParentTargetedAndUndoRestores)
 {
     startGame();
@@ -1360,7 +1360,7 @@ TEST_F(DefinedResolverTest, TargetedPoisonsThePlayerTheParentTargetedAndUndoRest
     EXPECT_EQ(players[1]->getCounters().value(id)->getCount(), 0);
 }
 
-// DR2e: LosesGame names the player an earlier link targeted; only that player is asked to concede.
+// LosesGame names the player an earlier link targeted; only that player is asked to concede.
 TEST_F(DefinedResolverTest, TargetedLosesGameAsksOnlyThePlayerTheParentTargeted)
 {
     startGame();
@@ -1431,7 +1431,7 @@ TEST_F(DefinedResolverTest, ParentTargetShufflesThePlayerTheParentTargeted)
     ASSERT_EQ(arrowAtPlayer(players[0], token, players[1]), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    // The shuffle keeps the order it replaced (#1830), so the resolve holding it can be undone.
+    // The shuffle keeps the order it replaced, so the resolve holding it can be undone.
     EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
 }
 
@@ -1477,7 +1477,7 @@ static QList<Server_Card *> offersOf(Server_Player *player)
     return result;
 }
 
-// OWNED-BY: `OwnedBy TriggeredPlayer` reads the offered trigger's event player.
+// `OwnedBy TriggeredPlayer` reads the offered trigger's event player.
 TEST_F(DefinedResolverTest, ValidGraveyardOwnedByTriggeredPlayerReadsTheTrigger)
 {
     startGame();
@@ -1572,7 +1572,7 @@ TEST_F(DefinedResolverTest, AFormTheServerCannotReadChangesNothing)
 
 } // namespace
 
-// PLAYER-SUBJECTS S1: definedresolver::resolvePlayers on a three-player game.
+// definedresolver::resolvePlayers on a three-player game.
 namespace
 {
 QList<int> idsOf(const QList<Server_Player *> &list)
@@ -1667,7 +1667,7 @@ TEST_F(DefinedResolverTest, ResolvePlayersReadsTargetedOwnerFromTheContext)
     EXPECT_EQ(out, (QList<Server_Player *>{players[2]}));
 }
 
-// R6a: OriginalHostController is the controller of the card a granted ability was printed on, else of the
+// OriginalHostController is the controller of the card a granted ability was printed on, else of the
 // ability's own source. Nobody to name is a refusal, never a silent no-op.
 TEST_F(DefinedResolverTest, ResolvePlayersReadsTheOriginalHostController)
 {
@@ -1722,7 +1722,7 @@ TEST_F(DefinedResolverTest, ResolvePlayersReadsTheActivePlayerAndRefusesAnUnknow
 
 TEST_F(DefinedResolverTest, ResolvePlayersNamesTheActivePlayer)
 {
-    // #2511: Player.Active is the player whose turn it is.
+    // Player.Active is the player whose turn it is.
     startGame();
     EffectPlanContext ctx;
     ctx.game = game;
@@ -1736,7 +1736,7 @@ TEST_F(DefinedResolverTest, ResolvePlayersNamesTheActivePlayer)
     }
 }
 
-// PLAYER-SUBJECTS S2: each Triggered* player name reads its own record field.
+// Each Triggered* player name reads its own record field.
 TEST_F(DefinedResolverTest, ResolvePlayersReadsEachTriggeredNameFromItsOwnRecordField)
 {
     startGame();
@@ -1773,7 +1773,7 @@ TEST_F(DefinedResolverTest, ResolvePlayersReadsEachTriggeredNameFromItsOwnRecord
     EXPECT_TRUE(run("TriggeredTarget").isEmpty());
 }
 
-// T5-DEFPLAYER-TRIGGERED: the grouped player words and the target controller, read from the same record.
+// The grouped player words and the target controller, read from the same record.
 TEST_F(DefinedResolverTest, ResolvePlayersReadsTheGroupedTriggeredNames)
 {
     startGame();
@@ -1837,7 +1837,7 @@ TEST(DefinedSpecSupport, TriggeredPlayerNamesAreGatedByTheFieldsTheModeFills)
     EXPECT_FALSE(ok("TriggeredActivator", TriggerSpec::Event::Phase));
 }
 
-// DISCARD-TRIGGERED: as a player, TriggeredTarget names only a damaged player, so a trigger whose ValidTarget$ also
+// As a player, TriggeredTarget names only a damaged player, so a trigger whose ValidTarget$ also
 // takes permanents (or names none) stays manual for a player-only API (LoseLife). DealDamage can also name the damaged
 // permanent. DamageDealtOnce (one offer for everything a source hit) stays manual for both.
 TEST(DefinedSpecSupport, TriggeredTargetNeedsAPlayerOnlyDamageTarget)
@@ -1867,7 +1867,7 @@ TEST(DefinedSpecSupport, TriggeredTargetNeedsAPlayerOnlyDamageTarget)
     EXPECT_FALSE(damageOk("Mode$ DamageDealtOnce | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ T"));
 }
 
-// H10b DRAW-UPTO: the drawer picks 0..NumCards; the pick is the draw, and one undo puts the cards back.
+// Draw up to: the drawer picks 0..NumCards; the pick is the draw, and one undo puts the cards back.
 TEST_F(DefinedResolverTest, DrawUptoDrawsTheNumberTheDrawerPicksAndUndoRestores)
 {
     startGame();
@@ -1927,7 +1927,7 @@ TEST_F(DefinedResolverTest, DrawUptoAsksEachOtherPlayerForTheirOwnDraw)
     EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), hand2);
 }
 
-// Q7d: the cross-API Defined$ sweep. The parser unifies the aliases and keeps ParentTarget's parent semantics.
+// The cross-API Defined$ sweep. The parser unifies the aliases and keeps ParentTarget's parent semantics.
 TEST(DefinedSpecSweep, ParseUnifiesTheAliasesAndKeepsParentTargetDistinct)
 {
     using rules::DefinedSpec;
@@ -2001,7 +2001,7 @@ TEST_F(DefinedResolverTest, EffectSourceNamesTheSourceAndRefusesWithoutOne)
     EXPECT_TRUE(out.isEmpty());
 }
 
-// t8-390: `OriginalHost.inZoneBattlefield` names the host while it is on the battlefield, and nothing once it left.
+// `OriginalHost.inZoneBattlefield` names the host while it is on the battlefield, and nothing once it left.
 TEST_F(DefinedResolverTest, OriginalHostInZoneBattlefieldIsEmptyOnceTheHostLeft)
 {
     startGame();
@@ -2152,7 +2152,7 @@ TEST_F(DefinedResolverTest, ParentTargetPumpsTheEarlierTarget)
     EXPECT_EQ(bear->getPT(), "5/2");
 }
 
-// T5a target interplay: `Targeted.<selector>` / `ParentTarget.<selector>` keep only the matching target cards.
+// Target interplay: `Targeted.<selector>` / `ParentTarget.<selector>` keep only the matching target cards.
 TEST_F(DefinedResolverTest, FilteredTargetsKeepOnlyTheMatchingCards)
 {
     startGame();
@@ -2219,7 +2219,7 @@ TEST_F(DefinedResolverTest, SacrificeAllReadsTheChosenCardAndUndoRestores)
     EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, "Test Bear"));
 }
 
-// PLAYER-PROPERTY-GAME (#2526): `Player.!CardOwner` on a stolen permanent's activated ability excludes the owner,
+// `Player.!CardOwner` on a stolen permanent's activated ability excludes the owner,
 // not the player who controls (and activated) it.
 TEST_F(DefinedResolverTest, PlayerTargetNotCardOwnerExcludesTheOwnerNotTheController)
 {
@@ -2239,7 +2239,7 @@ TEST_F(DefinedResolverTest, PlayerTargetNotCardOwnerExcludesTheOwnerNotTheContro
     EXPECT_EQ(r.legal_player_ids_size(), 2);
 }
 
-// PLAYER-PROPERTY-GAME (#2526): `Player.!EnchantedBy` excludes only the player the source Aura enchants, even when
+// `Player.!EnchantedBy` excludes only the player the source Aura enchants, even when
 // another player's Aura enchants someone else.
 TEST_F(DefinedResolverTest, PlayerTargetNotEnchantedByExcludesOnlyTheSourceCursesPlayer)
 {
@@ -2263,7 +2263,7 @@ TEST_F(DefinedResolverTest, PlayerTargetNotEnchantedByExcludesOnlyTheSourceCurse
     EXPECT_TRUE(hasPlayer(r, players[3]));
 }
 
-// PLAYER-PROPERTY-GAME (#2526): the negated `EnchantedPlayer` branch of resolvePlayers: a ChoosePlayer list of
+// The negated `EnchantedPlayer` branch of resolvePlayers: a ChoosePlayer list of
 // `Player.Opponent+!EnchantedBy` never offers the player the source Aura enchants.
 TEST_F(DefinedResolverTest, ChoosePlayerNeverOffersTheEnchantedPlayer)
 {
@@ -2293,7 +2293,7 @@ TEST_F(DefinedResolverTest, ChoosePlayerNeverOffersTheEnchantedPlayer)
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), enchantedBefore);
 }
 
-// PLAYER-PROPERTY-GAME (#2526): `Creature.ControllerControlsIsland` reads controllerPermanentCounts; a controller
+// `Creature.ControllerControlsIsland` reads controllerPermanentCounts; a controller
 // with no Island is a No, never an Unknown.
 TEST_F(DefinedResolverTest, CreatureTargetControllerControlsIslandIsNoWithoutAnIsland)
 {

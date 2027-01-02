@@ -1,5 +1,4 @@
-// W19-14 + W22-9: ChooseNumber, hand choices, and non-proto choice forms: W19-14 + W22-9: ChooseNumber, hand choices,
-// and non-proto choice forms Scripts are made-up cards.
+// ChooseNumber, hand choices, and non-proto choice forms. Scripts are made-up cards.
 
 #include "test_helpers.h"
 
@@ -72,7 +71,7 @@ TEST(ChoicesNamecardSpecTest, ChosenNumberCountIsUnknownUntilChosen)
 
 TEST(ChoicesNamecardSpecTest, NameCardStaysUnsupported)
 {
-    // NameCard with Defined$ You is supported since N1 (#1477).
+    // NameCard with Defined$ You is supported.
     EXPECT_TRUE(
         supported("NameCard | Defined$ You | ValidCards$ Card | SubAbility$ DBA\nSVar:DBA:DB$ Draw | NumCards$ 1"));
 }

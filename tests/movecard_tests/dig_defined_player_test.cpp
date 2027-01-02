@@ -1,5 +1,5 @@
 /** @file dig_defined_player_test.cpp
- *  @brief W22-13 Dig/DigUntil Defined$ players: Triggered/Remembered/Target/Enchanted player Defined$ forms on DigUntil
+ *  @brief Dig/DigUntil Defined$ players: Triggered/Remembered/Target/Enchanted player Defined$ forms on DigUntil
  * and Dig. Uses made-up scripts only.
  *  @ingroup Tests
  */

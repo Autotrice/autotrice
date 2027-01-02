@@ -1,5 +1,5 @@
 /** @file object_memory_test.cpp
- *  @brief F3-1: memory-object-ref: F3-1: memory-object-ref
+ *  @brief Memory-object-ref
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -54,17 +54,17 @@ using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // F3-4: ability 0 remembers the card it draws, ability 1 reads it.
+    // Ability 0 remembers the card it draws, ability 1 reads it.
     {"keeper", "Name:Test Keeper\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
                "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True\n"
                "A:AB$ GainLife | Cost$ 0 | LifeAmount$ X\n"
                "SVar:X:Remembered$Amount\n"},
-    // F3-4: remembers and clears it within one chain; a second ability reads it.
+    // Remembers and clears it within one chain; a second ability reads it.
     {"sweeper", "Name:Test Sweeper\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
                 "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBClean\n"
                 "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"
                 "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | Defined$ Remembered\n"},
-    // F3-4: ability 0 draws and remembers; ability 1 remembers too but a random discard (not served after a remembered
+    // Ability 0 draws and remembers; ability 1 remembers too but a random discard (not served after a remembered
     // draw) refuses it.
     {"refuser", "Name:Test Refuser\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
                 "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True\n"
@@ -72,17 +72,17 @@ const char *kScripts[][2] = {
                 "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ Random\n"
                 "A:AB$ GainLife | Cost$ 0 | LifeAmount$ X\n"
                 "SVar:X:Remembered$Amount\n"},
-    // F3-4: remembers, but nothing else reads it: the permanent keeps nothing.
+    // Remembers, but nothing else reads it: the permanent keeps nothing.
     {"loner", "Name:Test Loner\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
               "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBRead\n"
               "SVar:DBRead:DB$ GainLife | LifeAmount$ X\n"
               "SVar:X:Remembered$Amount\n"},
-    // F3-4: ability 0 makes a token and remembers it; ability 1 reads it.
+    // Ability 0 makes a token and remembers it; ability 1 reads it.
     {"tokener", "Name:Test Tokener\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
                 "A:AB$ Token | Cost$ 0 | TokenScript$ w_1_1_test | RememberTokens$ True\n"
                 "A:AB$ GainLife | Cost$ 0 | LifeAmount$ X\n"
                 "SVar:X:Remembered$Amount\n"},
-    // F3-4: ability 0 offers a reflexive trigger whose chain remembers; ability 1 reads it.
+    // Ability 0 offers a reflexive trigger whose chain remembers; ability 1 reads it.
     {"reflexer", "Name:Test Reflexer\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
                  "A:AB$ ImmediateTrigger | Cost$ 0 | Execute$ TrigRem\n"
                  "SVar:TrigRem:DB$ Draw | NumCards$ 1 | RememberDrawn$ True\n"
@@ -91,7 +91,7 @@ const char *kScripts[][2] = {
                  "SVar:X:Remembered$Amount\n"},
 };
 
-// F3-5: ability 0 remembers the card it draws; ability 1 or 2 reads it back.
+// Ability 0 remembers the card it draws; ability 1 or 2 reads it back.
 const char *kReadScripts[][2] = {
     {"warden", "Name:Test Warden\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
                "A:AB$ Token | Cost$ 0 | TokenScript$ w_1_1_test | RememberTokens$ True\n"
@@ -121,18 +121,18 @@ const char *kReadScripts[][2] = {
     // nothing on the face remembers
     {"reader", "Name:Test Reader\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
                "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 3 | ConditionDefined$ Remembered | ConditionPresent$ Card\n"},
-    // F3-6: ability 0 remembers the token it makes; the leaves-the-battlefield trigger taps it
+    // Ability 0 remembers the token it makes; the leaves-the-battlefield trigger taps it
     {"leaver", "Name:Test Leaver\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
                "A:AB$ Token | Cost$ 0 | TokenScript$ w_1_1_test | RememberTokens$ True\n"
                "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | "
                "Execute$ TrigBin | TriggerDescription$ When it leaves.\n"
                "SVar:TrigBin:DB$ Tap | Defined$ Remembered\n"},
-    // F3-6: the leaves-the-battlefield trigger moves the card imprinted on it
+    // The leaves-the-battlefield trigger moves the card imprinted on it
     {"imprinter", "Name:Test Imprinter\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
                   "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | "
                   "Execute$ TrigBin | TriggerDescription$ When it leaves.\n"
                   "SVar:TrigBin:DB$ ChangeZone | Defined$ Imprinted | Origin$ Exile | Destination$ Graveyard\n"},
-    // F3-11: ConditionDefined$ RememberedLKI reads the remembered cards like Remembered
+    // ConditionDefined$ RememberedLKI reads the remembered cards like Remembered
     {"lkigater", "Name:Test LkiGater\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
                  "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True\n"
                  "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 3 | ConditionDefined$ RememberedLKI | ConditionPresent$ Card\n"
@@ -419,7 +419,7 @@ TEST_F(ObjectMemoryTest, LaterLinkMoveOfAnImprintedCardIsKeptAtTheEndOfTheResolv
     EXPECT_TRUE(source->getImprintedCards().isEmpty());
 }
 
-// F3-3: remembered on the permanent.
+// Remembered on the permanent.
 static void undoAll(Server_Game *game, QList<ResolveUndoStep> &steps)
 {
     GameEventStorage ges;
@@ -740,7 +740,7 @@ TEST_F(ObjectMemoryTest, RefusedReflexiveOfferMarksTheMemoryUnknown)
     EXPECT_FALSE(source->isRememberedKnown());
 }
 
-// F3-5: reading it back.
+// Reading it back.
 rules::FaceSupport supportOfScript(const char *text)
 {
     return rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(text)).faces.first());
@@ -1125,7 +1125,7 @@ TEST_F(ObjectMemoryTest, DepartedMemoryIsOnlyReadAtTheCountOfItsOwnLeaving)
     EXPECT_FALSE(source->departedMemoryAt(-1).has_value());
 }
 
-// F3-11
+//
 TEST_F(ObjectMemoryTest, ConditionDefinedRememberedLKIReadsTheStoredCards)
 {
     const rules::FaceSupport support = supportOfScript(kReadScripts[9][1]);
@@ -1226,7 +1226,7 @@ TEST_F(ObjectMemoryTest, ImmediateTriggerRememberedLKIGateOffersTheTrigger)
 
 } // namespace
 
-// #3928: a player who takes an offer off the stack did its effect by hand (or skipped it): the memory is unknown.
+// A player who takes an offer off the stack did its effect by hand (or skipped it): the memory is unknown.
 TEST_F(ObjectMemoryTest, OfferTakenOffTheStackByHandMakesTheMemoryUnknown)
 {
     startGame();
@@ -1258,7 +1258,7 @@ TEST_F(ObjectMemoryTest, OfferTakenOffTheStackByHandMakesTheMemoryUnknown)
     EXPECT_EQ(life(players[0]), before);
 }
 
-// #3928: moving an optional trigger off the stack is how its player declines it: nothing was remembered, and what the
+// Moving an optional trigger off the stack is how its player declines it: nothing was remembered, and what the
 // permanent already remembers stays known.
 TEST_F(ObjectMemoryTest, DecliningAnOptionalTriggerKeepsTheMemory)
 {
@@ -1290,7 +1290,7 @@ TEST_F(ObjectMemoryTest, DecliningAnOptionalTriggerKeepsTheMemory)
     EXPECT_EQ(life(players[0]), before + 3);
 }
 
-// #3928: undoing an older write puts back what was remembered before it, but the step missed since stays missed.
+// Undoing an older write puts back what was remembered before it, but the step missed since stays missed.
 TEST_F(ObjectMemoryTest, UndoOfAnOlderWriteKeepsTheMemoryUnknown)
 {
     startGame();
@@ -1309,7 +1309,7 @@ TEST_F(ObjectMemoryTest, UndoOfAnOlderWriteKeepsTheMemoryUnknown)
     EXPECT_EQ(activateAndResolve(source, 1, readGes), Response::RespContextError);
 }
 
-// #3928: the server records the step done as a permanent enters even when it exiled nothing.
+// The server records the step done as a permanent enters even when it exiled nothing.
 TEST_F(ObjectMemoryTest, StepDoneByTheServerAsItEntersIsKnown)
 {
     startGame();
@@ -1323,7 +1323,7 @@ TEST_F(ObjectMemoryTest, StepDoneByTheServerAsItEntersIsKnown)
     EXPECT_EQ(life(players[0]), before);
 }
 
-// #3928: when the server did not do that step, a player did it by hand: unknown, while a permanent whose remembering
+// When the server did not do that step, a player did it by hand: unknown, while a permanent whose remembering
 // ability simply was not used yet remembers nothing.
 TEST_F(ObjectMemoryTest, StepNotDoneByTheServerAsItEntersIsUnknown)
 {

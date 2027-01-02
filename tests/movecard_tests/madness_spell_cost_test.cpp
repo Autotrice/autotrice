@@ -1,5 +1,5 @@
 /** @file madness_spell_cost_test.cpp
- *  @brief B6: a card with madness discarded to pay an ability cost, or dragged from hand to graveyard, is exiled and
+ *  @brief A card with madness discarded to pay an ability cost, or dragged from hand to graveyard, is exiled and
  * its owner is asked whether to cast it. Uses made-up scripts only.
  *  @ingroup Tests
  */

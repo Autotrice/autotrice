@@ -352,7 +352,7 @@ TEST(EffectStaticContinuousAbilityGrants, GrantedStaticAndSourceRelativeGrantsSt
 
 TEST(EffectStaticContinuousLookGrants, MayLookAtAndLiveHandPlayStayManual)
 {
-    // #2412 made an Effect-hosted look at exiled remembered cards supported (Gustha's Scepter).
+    // An Effect-hosted look at exiled remembered cards is supported (Gustha's Scepter).
     expectSupported("DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ Look | Duration$ Permanent",
                     kGrantSvars);
     // No reader yet for a look permission on hand cards, or a live hand play permission on another player's hand.
@@ -369,7 +369,7 @@ TEST(EffectStaticContinuousCombatDuties, GoadAndDeclaresAreSupported)
 {
     expectSupported("DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ Goaded | Duration$ UntilHostLeavesPlay",
                     kGrantSvars);
-    // DECLARES-COMBAT: the server lets one player declare another's attackers / blockers.
+    // The server lets one player declare another's attackers / blockers.
     for (const char *svar : {"Block", "Atk"}) {
         expectSupported(QString("DB$ Effect | StaticAbilities$ %1").arg(svar), kGrantSvars);
     }

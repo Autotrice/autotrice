@@ -1,5 +1,5 @@
 /** @file t8_720_repl_damage_test.cpp
- *  @brief t8-720: `Event$ DamageDone | Prevent$ True | RelativeToSource$ Creature.SharesColorWith` (Well-Laid Plans):
+ *  @brief `Event$ DamageDone | Prevent$ True | RelativeToSource$ Creature.SharesColorWith` (Well-Laid Plans):
  *         the line is read, and only for a creature victim; in play, damage to ANOTHER creature that shares a color
  *         with its source is prevented, while self-damage and other-colored damage still happen. Made-up cards.
  *  @ingroup Tests

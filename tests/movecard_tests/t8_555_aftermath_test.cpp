@@ -1,5 +1,5 @@
 /** @file t8_555_aftermath_test.cpp
- *  @brief t8-555 (block 12b): Aftermath. The second half of a split card is cast only from the graveyard (for its own
+ *  @brief Aftermath. The second half of a split card is cast only from the graveyard (for its own
  *         cost, X included) and exiled when it leaves the stack; the first half is cast from hand only. Scripts are
  *         Cut // Ribbons as Forge writes them.
  *  @ingroup Tests

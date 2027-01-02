@@ -1,4 +1,4 @@
-// t8-684: `GainControl$ DelayTriggerRemembered` on a delayed trigger's graveyard return (Plague Reaver) is read; the
+// `GainControl$ DelayTriggerRemembered` on a delayed trigger's graveyard return (Plague Reaver) is read; the
 // other gain-control and attacking-entry shapes that still need server work stay manual.
 
 #include <gtest/gtest.h>

@@ -1,6 +1,6 @@
 /**
  * @file t6_trig_modes_keyword_actions_test.cpp
- * @brief The second pass of the keyword-action trigger modes (T6): GiveGift watches the player who gives the gift a
+ * @brief The second pass of the keyword-action trigger modes: GiveGift watches the player who gives the gift a
  *        spell promised at cast time (Jolly Gerbils). Made-up cards in Forge syntax.
  * @ingroup Tests
  */

@@ -68,7 +68,7 @@ QString percent(int part, int whole)
 // keywordAutomationTable() row is Manual or Partly, a stillManualNotes() row for the face, or a knownProblems()
 // row matching the face or one of its keywords. These come from keywordGaps()/knownProblemGaps(); Ignored
 // (deck-building only) and Read rows stay automated. Unrecognised or unparsed K: forms are informational KCOV
-// and do not count here, matching the keyword-block.py figure from #4277.
+// and do not count here, matching the keyword-block.py figure.
 bool hasKeywordGap(const CardFace &face, const FaceSupport &support)
 {
     for (const KeywordGap &gap : keywordGaps(face, support)) {
@@ -260,7 +260,7 @@ TEST(ForgeCoverage, Report)
     QHash<QString, QSet<QString>> keywordFiles; // family -> script files with a K: line of it
     int kLines = 0, kRecognised = 0, kParsed = 0, kFaces = 0;
     int rLines = 0, rEntersTapped = 0, rDoesntUntap = 0, rRedirects = 0, rCounterAmounts = 0, rUnsupported = 0;
-    int facesUnvetoedByR = 0;    // vetoed before S1 only by R: lines, no longer vetoed
+    int facesUnvetoedByR = 0;    // not vetoed, though the R: lines alone would have vetoed them
     int facesStillVetoedByR = 0; // still vetoed by an unsupported R: line
     for (const QString &path : library.paths()) {
         const auto script = library.load(path);
@@ -296,7 +296,7 @@ TEST(ForgeCoverage, Report)
                     }
                     ++tgtLines;
                     const QString value = line.param(QStringLiteral("ValidTgts")).trimmed();
-                    // Audit fix (W10-SELECTOR-BLOCKING-AND-AUDIT): ValidTgts$ may name players (`Player`, `Opponent`,
+                    // Audit fix: ValidTgts$ may name players (`Player`, `Opponent`,
                     // `Player.Opponent`, `Any`). Audit with the same TargetSpec parser targeting uses at runtime, so
                     // player nouns it reads count as supported and every form it refuses still shows as a gap.
                     const TargetSpec spec = TargetSpec::parse(value, true);

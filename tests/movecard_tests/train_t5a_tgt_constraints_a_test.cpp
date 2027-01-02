@@ -1,5 +1,5 @@
 /** @file train_t5a_tgt_constraints_a_test.cpp
- *  @brief t5a-tgt-constraints-a: the dotless target constraints the target picker reads. A link with
+ *  @brief The dotless target constraints the target picker reads. A link with
  *         TargetsAtRandom$ has its targets picked by the server, and ExchangeControl compares its target
  *         with the parent target (shared card type first). Made-up cards only.
  *  @ingroup Tests

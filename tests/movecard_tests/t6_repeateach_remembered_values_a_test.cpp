@@ -1,5 +1,5 @@
 /** @file t6_repeateach_remembered_values_a_test.cpp
- *  @brief t6-repeateach-remembered-values-a: an inner link of a RepeatEach whose Defined/ValidCards/Choices/
+ *  @brief An inner link of a RepeatEach whose Defined/ValidCards/Choices/
  *         ChangeType names Remembered reads the iteration object: over players the pass frames its player as the
  *         remembered one (`RememberedPlayerCtrl`, `IsRemembered`), over cards its card.
  *         Uses made-up scripts only.
@@ -243,7 +243,7 @@ TEST(T6RepeateachRememberedValuesA, InnerSelectorLinksReadTheIterationPlayer)
 
 TEST(T6RepeateachRememberedValuesA, ValidCardsAndChangeTypeReadTheIterationPlayer)
 {
-    // #2527: each of these is resolved in a game below, not only read.
+    // Each of these is resolved in a game below, not only read.
     for (const char *script : {kPumpScript, kChangeScript, kDamageAllScript, kCounterAllScript, kTapAllScript,
                                kDestroyAllScript, kSacrificeAllScript, kChangeAllScript}) {
         EXPECT_TRUE(supported(script)) << script << ": " << reasonsOf(script).toStdString();

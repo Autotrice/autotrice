@@ -1,5 +1,5 @@
 /** @file multi_targets_test.cpp
- *  @brief Tests for spells with several targets (AMT-S2): TargetMin$/TargetMax$ above 1 read from several
+ *  @brief Tests for spells with several targets: TargetMin$/TargetMax$ above 1 read from several
  *         arrows, damage to a mix of players and cards, the arrow-count refusal, undo. Made-up cards.
  *  @ingroup Tests
  */
@@ -753,7 +753,7 @@ TEST_F(MultiTargetsTest, BecomeMonarchGivesTheCrownToTheTargetedPlayerAndUndoes)
     EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), -1);
 }
 
-// U6-S: the valid-target answer carries how many targets the first targeted link takes.
+// The valid-target answer carries how many targets the first targeted link takes.
 
 TEST_F(MultiTargetsTest, ValidTargetsAnswerOfASingleTargetLinkIsOneToOne)
 {

@@ -1,5 +1,5 @@
 /** @file gap_log_test.cpp
- *  @brief GAP-LOG: the per-game record of places automation fell back to manual, with real Forge scripts
+ *  @brief The per-game record of places automation fell back to manual, with real Forge scripts
  *         (FORGE_CARDSFOLDER), the automation-off rule, dedupe and the game-end / shutdown flush.
  *  @ingroup Tests
  */

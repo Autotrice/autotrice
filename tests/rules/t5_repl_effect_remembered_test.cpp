@@ -80,7 +80,7 @@ TEST(EffectReplacementRemembered, UnreadRememberedSetDoesNotBlock)
         << spec.reasons.join(",").toStdString();
 }
 
-// An Untap line holds the remembered cards (C4): the set is kept and read, so no held-set reason.
+// An Untap line holds the remembered cards: the set is kept and read, so no held-set reason.
 TEST(EffectReplacementRemembered, UntapLineReadsTheRememberedSet)
 {
     const QMap<QString, QString> svars{
@@ -91,7 +91,7 @@ TEST(EffectReplacementRemembered, UntapLineReadsTheRememberedSet)
         << spec.reasons.join(",").toStdString();
 }
 
-// An Untap line holds the remembered player's step (S5c): the player set is the one the link made.
+// An Untap line holds the remembered player's step: the player set is the one the link made.
 TEST(EffectReplacementRemembered, UntapLineReadsTheRememberedPlayer)
 {
     const QMap<QString, QString> svars{

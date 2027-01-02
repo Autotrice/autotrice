@@ -521,7 +521,7 @@ TEST_F(DraftEventTest, TheClockAndACustomCubeAreAnnounced)
     EXPECT_LE(players[0]->states.last().seconds_left(), 60);
 }
 
-// #4682: a cube card carries no oversized text.
+// A cube card carries no oversized text.
 TEST_F(DraftEventTest, AnOversizedCubeCardIsRefused)
 {
     const int gameId = seatedGame(2);

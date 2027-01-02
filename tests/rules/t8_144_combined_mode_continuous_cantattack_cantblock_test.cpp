@@ -1,4 +1,4 @@
-// t8-144: a combined mode line led by Continuous (`Mode$ Continuous,CantAttack,CantBlock,CantBeActivated`) is one
+// A combined mode line led by Continuous (`Mode$ Continuous,CantAttack,CantBlock,CantBeActivated`) is one
 // Continuous static plus one static per extra mode, all sharing the parameters. The server reads each part on its
 // own path (combat, cast/activation, land play), so the line stands only when every part is read. The optional
 // `IgnoreEffectCost$` payment ("may pay to ignore this effect until end of turn") is not offered by the server, so a

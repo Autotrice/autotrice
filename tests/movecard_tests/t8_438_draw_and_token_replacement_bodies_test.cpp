@@ -1,5 +1,5 @@
 /** @file t8_438_draw_and_token_replacement_bodies_test.cpp
- *  @brief t8-438: "you may instead" token replacement lines (Flitwing, Jinnie Fay) ask the creating player, and an
+ *  @brief "you may instead" token replacement lines (Flitwing, Jinnie Fay) ask the creating player, and an
  *         `IsPresent$ Card.Self+IsSolved` added-token line (Case of the Pilfered Proof) applies once solved. Real
  *         Forge scripts; skipped without FORGE_CARDSFOLDER.
  *  @ingroup Tests

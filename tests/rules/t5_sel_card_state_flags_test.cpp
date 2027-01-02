@@ -1,4 +1,4 @@
-// t5a-sel-card-state-flags: plain card state/history flags in Valid$ selectors.
+// Plain card state/history flags in Valid$ selectors.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

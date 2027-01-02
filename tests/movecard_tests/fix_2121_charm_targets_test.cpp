@@ -1,5 +1,5 @@
 /** @file fix_2121_charm_targets_test.cpp
- *  @brief Charm: match each arrow to its own mode when the modes target different kinds (#2121).
+ *  @brief Charm: match each arrow to its own mode when the modes target different kinds.
  *         The Will of the Mardu shape: one mode targets a player, the other a creature; both modes are
  *         chosen and the arrows may be drawn in either order. Made-up scripts only.
  *  @ingroup Tests
@@ -278,7 +278,7 @@ TEST_F(Fix2121CharmTargetsTest, CreatureArrowDrawnFirstIsReadByTheCreatureMode)
 }
 
 // An arrow that fits no mode is dropped, leaving the mandatory player mode short with no vanished target:
-// the spell is refused instead of resolving only the creature mode (#4418).
+// the spell is refused instead of resolving only the creature mode.
 TEST_F(Fix2121CharmTargetsTest, AnArrowThatFitsNoModeLeavesItsMandatoryModeShortAndRefuses)
 {
     startGame();

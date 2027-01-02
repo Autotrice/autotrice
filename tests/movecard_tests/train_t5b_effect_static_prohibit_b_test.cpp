@@ -1,5 +1,5 @@
 /** @file train_t5b_effect_static_prohibit_b_test.cpp
- *  @brief T5b Effect-hosted restriction statics at runtime: CantTarget refuses targeting, CantSacrifice stops a
+ *  @brief Effect-hosted restriction statics at runtime: CantTarget refuses targeting, CantSacrifice stops a
  *         sacrifice, CantPutCounter stops a counter and IgnoreLegendRule exempts a permanent. Made-up cards.
  *  @ingroup Tests
  */

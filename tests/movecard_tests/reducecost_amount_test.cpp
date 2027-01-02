@@ -83,7 +83,7 @@ const char *kScripts[][2] = {
     {"oiled", "Name:Test Oiled\nManaCost:1\nTypes:Creature Phyrexian\nPT:3/3\n"
               "S:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Activator$ You | Amount$ X\n"
               "SVar:X:Count$CardPower\n"},
-    // COST-EFFECT: an Effect hosting the cost statics (Boon: the next creature costs {1} less this turn; Tax:
+    // An Effect hosting the cost statics (Boon: the next creature costs {1} less this turn; Tax:
     // opponents' spells cost {1} more; Once: only the first spell, which the server can't count yet).
     {"boon", "Name:Test Boon\nManaCost:U\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Cheap | Duration$ EOT\n"
              "SVar:Cheap:Mode$ ReduceCost | ValidCard$ Creature | Type$ Spell | Activator$ You | Amount$ 1\n"},
@@ -102,18 +102,18 @@ const char *kScripts[][2] = {
     {"counterfont", "Name:Test Counter Font\nManaCost:3\nTypes:Artifact\n"
                     "A:AB$ Draw | Cost$ 5 T | NumCards$ 1 | ReduceCost$ X\n"
                     "SVar:X:Count$YourCountersPoison\n"},
-    // #3594: the same with rad counters (Mariposa Military Base's shape).
+    // The same with rad counters (Mariposa Military Base's shape).
     {"radfont", "Name:Test Rad Font\nManaCost:3\nTypes:Artifact\n"
                 "A:AB$ Draw | Cost$ 5 T | NumCards$ 1 | ReduceCost$ X\n"
                 "SVar:X:Count$YourCountersRAD\n"},
-    // #2296: "costs {2} less if you were the starting player" and "{1} less for each turn you've taken".
+    // "costs {2} less if you were the starting player" and "{1} less for each turn you've taken".
     {"opener", "Name:Test Opener\nManaCost:4 R\nTypes:Sorcery\n"
                "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All\n"
                "SVar:X:Count$StartingPlayer.2.0\n"},
     {"veteran", "Name:Test Veteran\nManaCost:4 R\nTypes:Sorcery\n"
                 "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All\n"
                 "SVar:X:Count$YourTurns\n"},
-    // #2296: "costs {1} less at night" and "{2} less during your main phase".
+    // "costs {1} less at night" and "{2} less during your main phase".
     {"nocturne", "Name:Test Nocturne\nManaCost:4 R\nTypes:Sorcery\n"
                  "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All\n"
                  "SVar:X:Count$Night.1.0\n"},
@@ -383,11 +383,11 @@ TEST(ReduceCostAmountParse, TalliesAndTheFormsThatStayManual)
     EXPECT_EQ(parse("Count$TotalCommanderCastFromCommandZone").tally, rules::CostModifier::Tally::TotalCommanderCasts);
     EXPECT_EQ(parse("Count$ValidGraveyard,Exile Creature.YouOwn").tally, rules::CostModifier::Tally::Zones);
     EXPECT_TRUE(parse("PlayerCountOpponents$CardsDrawn").isSupported());
-    // Your own library is counted (#3434), an opponent's is hidden.
+    // Your own library is counted, an opponent's is hidden.
     EXPECT_EQ(parse("Count$ValidLibrary Dragon.YouOwn").tally, rules::CostModifier::Tally::Zones);
     EXPECT_FALSE(parse("Count$ValidLibrary Dragon.OppOwn").isSupported());
     EXPECT_FALSE(parse("Count$ValidBattlefield,Hand Artifact").isSupported());
-    // #2296: the cost board fills who started the game, so the reduction is applied (StartingPlayerIsReadAtPricing).
+    // The cost board fills who started the game, so the reduction is applied (StartingPlayerIsReadAtPricing).
     EXPECT_TRUE(parse("Count$StartingPlayer.0.1").isSupported());
 }
 

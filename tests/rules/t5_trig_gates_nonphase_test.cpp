@@ -1,4 +1,4 @@
-// T5B-TRIG-GATES-NONPHASE: the shared intervening-if gate (CR 603.4) on every trigger mode, not only Phase:
+// The shared intervening-if gate (CR 603.4) on every trigger mode, not only Phase:
 // IsPresent$ with PresentCompare$ / PresentZone$ / PresentPlayer$ / PresentDefined$, IsPresent2$ with
 // PresentCompare2$, CheckSVar$ / SVarCompare$, the life gate and the turn words. Scripts are made-up cards.
 
@@ -198,7 +198,7 @@ TEST(TrigGatesNonPhase, CheckOnTriggeredCardIsReadForTheEnteringCard)
 
 TEST(TrigGatesNonPhase, CheckOnTriggeredCardIsReadForACardThatLeft)
 {
-    // The card that left is judged as it last was on the battlefield (#1957).
+    // The card that left is judged as it last was on the battlefield.
     const TriggerSpec spec = specOf(
         QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
                        "CheckOnTriggeredCard$ X GE4 | Execute$ Y"));

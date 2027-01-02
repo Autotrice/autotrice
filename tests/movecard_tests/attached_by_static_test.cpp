@@ -1,6 +1,7 @@
 /** @file attached_by_static_test.cpp
- *  @brief ATTACHED-BY-STATIC: `EquippedBy` / `EnchantedBy` in a static Affected$ and in an effect count, with real
- *         Bravado (static pump) and Blade of the Bloodchief (PutCounter) scripts; skipped when FORGE_CARDSFOLDER is unset.
+ *  @brief `EquippedBy` / `EnchantedBy` in a static Affected$ and in an effect count, with real
+ *         Bravado (static pump) and Blade of the Bloodchief (PutCounter) scripts; skipped when FORGE_CARDSFOLDER is
+ * unset.
  *  @ingroup Tests
  */
 
@@ -346,7 +347,7 @@ TEST_F(AttachedByStaticTest, BladeOnAVampireAddsTwo)
     EXPECT_EQ(counters(vampire), 0);
 }
 
-/// R5c: `AffectedDefined$ AttachedBy Self` is the card the source is attached to, in P/T, keyword and lose-ability
+/// `AffectedDefined$ AttachedBy Self` is the card the source is attached to, in P/T, keyword and lose-ability
 /// readers alike. Made-up scripts, so this does not need the Forge checkout.
 TEST_F(AttachedByStaticTest, AttachedBySelfPumpsItsHostOnly)
 {

@@ -1,5 +1,5 @@
 /** @file t8_959_irencrag_becomes_equipment_test.cpp
- *  @brief t8-959: The Irencrag becomes Everflame, Heroes' Legacy. Its Animate gives the Equipment `Equip:3` and
+ *  @brief The Irencrag becomes Everflame, Heroes' Legacy. Its Animate gives the Equipment `Equip:3` and
  *         "Equipped creature gets +3/+3" and takes every other ability away. The granted Equip is activated like a
  *         printed one (the buff is read for its Equip keywords), the granted static pumps the equipped creature, the
  *         Equipment loses its mana ability (CR 613.1f), and undoing each step restores the board.

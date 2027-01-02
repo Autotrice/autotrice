@@ -1,5 +1,5 @@
 /** @file dig_until_test.cpp
- *  @brief Tests for DigUntil and Dig with ChangeValid$ (DIG-S2): the support check, the order prompt, where the
+ *  @brief Tests for DigUntil and Dig with ChangeValid$: the support check, the order prompt, where the
  *         found and revealed cards go, remembered cards, the reveal cap and undo. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -105,7 +105,7 @@ std::string makeDeck(int unscripted = 0)
 {
     DeckList deck;
     for (int i = 0; i < unscripted; ++i) {
-        deck.addCard("Test Unscripted Oddity", "main"); // LIB-UNKNOWN: no script under this name
+        deck.addCard("Test Unscripted Oddity", "main"); // No script under this name
     }
     for (const char *name : {"Test Dig Hand",         "Test Dig Field",
                              "Test Dig Random",       "Test Dig None",
@@ -359,7 +359,6 @@ TEST_F(DigUntilTest, SupportCheck)
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Land | Tapped$ True"))
                     .contains(QStringLiteral("param:DigUntil.Tapped")));
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("DigUntil")), nullptr);
-    // DIG-VALIDTGTS / DIG-SHUFFLE
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ DigUntil | ValidTgts$ Player | Valid$ Card.Land")).isEmpty());
     EXPECT_TRUE(
@@ -573,7 +572,7 @@ TEST_F(DigUntilTest, FoundCardToHandAndTheRestOrderedOnTheBottom)
     EXPECT_EQ(notices[0].value(), 4);
     EXPECT_EQ(notices[0].card_id(), before[3]);
     EXPECT_NE(notices[0].reason().find("Test Forest"), std::string::npos); // the reveal is public
-    ASSERT_EQ(notices[0].revealed_cards_size(), 4);                        // cockatrice-commander#636
+    ASSERT_EQ(notices[0].revealed_cards_size(), 4);
     for (int i = 0; i < 4; ++i) {
         EXPECT_EQ(notices[0].revealed_cards(i).id(), before[i]);
         EXPECT_EQ(notices[0].revealed_cards(i).name(), names[i]);
@@ -785,7 +784,7 @@ TEST_F(DigUntilTest, DigWithChangeValidOffersOnlyMatchingCardsAndNamesThePickedO
     EXPECT_NE(notices[0].reason().find("Test Forest"), std::string::npos);
 }
 
-// LIB-UNKNOWN: a card the server can't read no longer refuses the dig; its player says whether it is the one.
+// A card the server can't read no longer refuses the dig; its player says whether it is the one.
 TEST_F(DigUntilTest, AnUncheckedCardIsAskedAboutAndCanBePassedOver)
 {
     unscriptedCards = 1;
@@ -856,7 +855,7 @@ TEST_F(DigUntilTest, DigOffersAnUncheckedLookedCardMarkedAndNeverTakesItAlone)
     EXPECT_EQ(library(players[0]), before);
 }
 
-// #1223 / #1224: a planeswalker found by a dig still enters; the server tells the players what is left by hand.
+// A planeswalker found by a dig still enters; the server tells the players what is left by hand.
 TEST_F(DigUntilTest, ADugPlaneswalkerEntersTheBattlefieldInsteadOfRefusingTheReveal)
 {
     startGame();

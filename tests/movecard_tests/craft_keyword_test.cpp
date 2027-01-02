@@ -1,5 +1,5 @@
 /** @file craft_keyword_test.cpp
- *  @brief KW-CRAFT: `K:Craft` is the synthetic ability `AB$ Craft`; resolving it asks for the materials, exiles
+ *  @brief `K:Craft` is the synthetic ability `AB$ Craft`; resolving it asks for the materials, exiles
  *         them with the source recorded as their exiled-with source, and turns the source to its back face, whose
  *         `ExiledWith` reads then see them. Undo restores the front face and returns every exiled card.
  *  @ingroup Tests

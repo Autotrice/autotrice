@@ -1,5 +1,5 @@
 /** @file repeat_each_test.cpp
- *  @brief Tests for REPEAT-EACH: a RepeatEach over players runs its sub-ability chain once per player with that
+ *  @brief Tests for RepeatEach: a RepeatEach over players runs its sub-ability chain once per player with that
  *         player standing in for Player.IsRemembered / Remembered, and PlayerCountRemembered amounts read that player.
  *         Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
@@ -176,14 +176,14 @@ const char *kScripts[][2] = {
      "DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True | "
      "SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ Player.IsRemembered | NumCards$ X | SubAbility$ DBClean\n"
      "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount/Minus.1\n"},
-    // t8-989 (Incendiary Command mode): the loop's own SubAbility$ is the same Draw, walked once more after the loop.
+    // Incendiary Command mode: the loop's own SubAbility$ is the same Draw, walked once more after the loop.
     {"cleanedloop",
      "Name:Test Cleaned Loop\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
      "DBDiscard | SubAbility$ DBDraw\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | "
      "RememberDiscarded$ True | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ X | Defined$ Player.IsRemembered "
      "| "
      "SubAbility$ DBClean\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount\n"},
-    // t8-990 (Incendiary Command): the discard-and-redraw loop heads a Charm mode, next to modes that remember nothing.
+    // Incendiary Command: the discard-and-redraw loop heads a Charm mode, next to modes that remember nothing.
     {"charmloop",
      "Name:Test Charm Loop\nManaCost:B\nTypes:Sorcery\nA:SP$ Charm | Choices$ DBLoop,DBAll,DBBurn | CharmNum$ 2\n"
      "SVar:DBAll:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 2\n"
@@ -524,7 +524,7 @@ TEST_F(RepeatEachTest, RememberDiscardedRunsForEachPlayer)
     EXPECT_EQ(handSize(players[1]), 0);
 }
 
-/// A life total read after an earlier link of the same pass is still right when that link leaves life alone (#2672).
+/// A life total read after an earlier link of the same pass is still right when that link leaves life alone.
 TEST_F(RepeatEachTest, ALifeTotalReadAfterADrawIsEachPlayersOwn)
 {
     startGame();

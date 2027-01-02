@@ -1,4 +1,4 @@
-// t8-632: AddOrRemoveCounter names who decides with DefinedPlayer$ (Lavabrink Floodgates: the triggered player).
+// AddOrRemoveCounter names who decides with DefinedPlayer$ (Lavabrink Floodgates: the triggered player).
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

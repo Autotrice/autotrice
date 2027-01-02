@@ -1,4 +1,4 @@
-// T8-271 (part 1 of 3): Trigger parameters: Static. A `Static$ True` trigger resolves inside its event, without the
+// Trigger parameters: Static. A `Static$ True` trigger resolves inside its event, without the
 // stack, when its chain asks nothing. Part 1 reads the Drawn reveal-then-reflex chains (Primitive Etchings, Rowen),
 // the TurnFaceUp and Shuffled events, and the Bookkeeping memory forms a Phase line runs (Storrev, Devkarin Lich).
 // Made-up cards unless a real card's line is quoted.

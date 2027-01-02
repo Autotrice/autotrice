@@ -1,5 +1,5 @@
 /** @file t8_775_drainmana_activateability_test.cpp
- *  @brief t8-775: ActivateAbility (`Type$ Land | ManaAbility$ True`) taps each of the target's lands for mana, and
+ *  @brief ActivateAbility (`Type$ Land | ManaAbility$ True`) taps each of the target's lands for mana, and
  *         `DrainMana$ True` hands what they lost to the caster (Drain Power). One undo reverses all of it. Made-up
  *         scripts only.
  *  @ingroup Tests

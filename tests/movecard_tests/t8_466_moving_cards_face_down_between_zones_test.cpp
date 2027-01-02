@@ -1,5 +1,5 @@
 /** @file t8_466_moving_cards_face_down_between_zones_test.cpp
- *  @brief T8-466: a hand pick onto the battlefield face down (Tezzeret, Cruel Machinist) with a custom P/T and set
+ *  @brief A hand pick onto the battlefield face down (Tezzeret, Cruel Machinist) with a custom P/T and set
  * types.
  *  @ingroup Tests
  */

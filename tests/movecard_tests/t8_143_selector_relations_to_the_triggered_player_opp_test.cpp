@@ -1,5 +1,5 @@
 /** @file t8_143_selector_relations_to_the_triggered_player_opp_test.cpp
- *  @brief t8-143 selectors compare with the triggered player: Player.OpponentOf
+ *  @brief Selectors that compare with the triggered player: Player.OpponentOf
  * TriggeredPlayer+withMore...ThanTriggeredPlayer is picked against the trigger's player. Uses made-up scripts only.
  *  @ingroup Tests
  */

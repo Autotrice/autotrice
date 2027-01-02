@@ -264,8 +264,8 @@ void TurnService::setActivePlayer(int _activePlayer)
     game.rules->pendingSkippedSeats.clear();
     game.activePlayer = _activePlayer;
     ++game.turnNumber;
-    ++game.turnsTaken[_activePlayer]; // S2a2: Count$YourTurns
-    game.noticeState.turnStarted(_activePlayer); // web#856
+    ++game.turnsTaken[_activePlayer]; // Count$YourTurns
+    game.noticeState.turnStarted(_activePlayer);
     // CR 722: control of a turn ends with it; what waits for the new active player starts. A skipped turn never gets
     // here, so the effect waits for the turn that is actually taken.
     const bool wasControlled = game.rules->turnControlledId >= 0;
@@ -321,8 +321,7 @@ void TurnService::setActivePlayer(int _activePlayer)
     game.rules->offeredPhasesThisTurn = 0;
     game.rules->stopsNotifiedThisTurn = 0;
     if (!game.rules->extraPhaseQueue.isEmpty()) {
-        game.rules->extraPhaseQueue
-            .clear(); // EXTRA-PHASES: an AddPhase insertion only applies within the turn that queued it
+        game.rules->extraPhaseQueue.clear(); // An AddPhase insertion only applies within the turn that queued it
         game.rules->extraPhasesDirty = true;
     }
     turnOverPhaseSkips();
@@ -429,7 +428,7 @@ void TurnService::setActivePlayer(int _activePlayer)
     }
     game.rules->historyAtCommandStart = game.rules->turnHistory;
     ++game.rules->turnHistoryEpoch;
-    game.dropCombatAdvances(); // COMBAT-UNDO: a snapshot of an earlier turn is of no use
+    game.dropCombatAdvances(); // A snapshot of an earlier turn is of no use
 
     // Damage wears off at the end of every turn; with card effects automated the server clears it here.
     if (game.automateCardEffects) {
@@ -447,7 +446,7 @@ void TurnService::setActivePlayer(int _activePlayer)
 
     game.rules->turnHooks.runTurnEnded(game);
 
-    // EXTRA-TURN-DELAYED: register the extra turn's delayed trigger after the previous turn's EndOfTurn effects
+    // Register the extra turn's delayed trigger after the previous turn's EndOfTurn effects
     // have been swept so it lives for this extra turn only.
     if (game.rules->startingExtraTurn && game.rules->startingExtraTurnDelayed) {
         game.addEffectStatic(*game.rules->startingExtraTurnDelayed);
@@ -500,7 +499,7 @@ void TurnService::setActivePlayer(int _activePlayer)
         }
     }
 
-    // SKIP-PHASE: a skipped untap step does none of its work (phasing in, untap holds, its triggers), and the turn
+    // A skipped untap step does none of its work (phasing in, untap holds, its triggers), and the turn
     // goes straight on to upkeep. `AddTurn | SkipUntap$ True` starts an extra turn that way too.
     const bool skipQueuedUntap = game.takeUntapStepSkip();
     const bool skipUntap = skipQueuedUntap || game.rules->startingExtraTurnSkipUntap;
@@ -509,7 +508,7 @@ void TurnService::setActivePlayer(int _activePlayer)
         game.holdUntapRestricted();
     }
     {
-        // #4783: a permanent day or night has just turned asks now, before the upkeep looks at what it became.
+        // A permanent day or night has just turned asks now, before the upkeep looks at what it became.
         GameEventStorage transformGes;
         game.rules->enterPrompts.advance(&game, transformGes);
         transformGes.sendToGame(&game);
@@ -546,7 +545,7 @@ void TurnService::phaseInActivePlayer()
 
 void TurnService::untapActivePlayer()
 {
-    // #2013: with automation on, the server untaps the active player's permanents in the untap step (CR 502.3), after
+    // With automation on, the server untaps the active player's permanents in the untap step (CR 502.3), after
     // phasing in and the untap holds and while the holds still stand (they are released when the step ends), so upkeep
     // triggers and their intervening-if checks see the untapped board. It is
     // the same untap-all a player sends: held and "doesn't untap" permanents stay tapped, and a one-shot mark is spent.
@@ -574,7 +573,7 @@ void TurnService::untapActivePlayer()
     game.serverUntapKeptTapped.clear();
     if (player->setCardAttrHelper(ges, game.activePlayer, ZoneNames::TABLE, -1, AttrTapped, QStringLiteral("0")) ==
         Response::RespOk) {
-        // #3911: everything has untapped by now and noting an event changes nothing on the board, so the facts of all
+        // Everything has untapped by now and noting an event changes nothing on the board, so the facts of all
         // of them are read from one view of it.
         std::optional<serverrules::BoardEvalScope> evalScope;
         if (const rules::CardScriptLibrary *library =
@@ -738,7 +737,7 @@ void TurnService::setActivePhase(int newPhase, bool turnChange)
         }
     }
     if (previousPhase == 0 && newPhase != 0) {
-        game.releaseUntapHolds(); // REPL-UNTAP: the untap step is over
+        game.releaseUntapHolds(); // The untap step is over
     }
 
     Event_SetActivePhase event;
@@ -764,11 +763,11 @@ void TurnService::setActivePhase(int newPhase, bool turnChange)
     if (game.gameStarted && previousPhase < Server_Game::UPKEEP_PHASE && newPhase >= Server_Game::UPKEEP_PHASE) {
         GameEventStorage upkeepGes;
         game.sweepDurations({serverrules::DurationMoment::UpkeepStart, game.activePlayer, game.turnNumber},
-                            upkeepGes); // R1
+                            upkeepGes); //
         upkeepGes.sendToGame(&game);
     }
     if (game.gameStarted && previousPhase == Server_Game::UPKEEP_PHASE && newPhase > Server_Game::UPKEEP_PHASE) {
-        GameEventStorage upkeepEndGes; // t8-836: "until the end of your next upkeep"
+        GameEventStorage upkeepEndGes; // "until the end of your next upkeep"
         game.sweepDurations({serverrules::DurationMoment::UpkeepEnd, game.activePlayer, game.turnNumber}, upkeepEndGes);
         upkeepEndGes.sendToGame(&game);
     }
@@ -827,7 +826,7 @@ void TurnService::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerI
         return;
     }
     // The phases a Forge Phase$ can name. Untap (0) and Cleanup (CLEANUP_PHASE) have no priority, so only a `Static$
-    // True` line or an Effect that ends itself reads them (M1-3). A judge can send any number, so the list is walked
+    // True` line or an Effect that ends itself reads them. A judge can send any number, so the list is walked
     // rather than shifting by it.
     static constexpr int phases[] = {0, 1, 2, 3, 4, 8, 9, Server_Game::END_PHASE, Server_Game::CLEANUP_PHASE};
     QList<TriggerEvent> events;
@@ -860,7 +859,7 @@ void TurnService::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerI
     }
     GameEventStorage ges;
     ::offerTriggers(&game, events, ges);
-    game.runStaticOffers(ges, false); // M1-2: phase offers are made outside any command's own resolve
+    game.runStaticOffers(ges, false); // Phase offers are made outside any command's own resolve
     for (const TriggerEvent &event : events) {
         if (event.phase == 1 && game.rules->initiativeId == turnPlayerId) {
             if (auto *holder = qobject_cast<Server_Player *>(game.getPlayers().value(turnPlayerId, nullptr));
@@ -916,7 +915,7 @@ void TurnService::nextTurn(bool force)
             game.rules->cleanupTriggerHold = -1;
         }
     }
-    // CLEANUP-WAIT: a trigger offered in the cleanup step and still on the stack keeps the turn there (CR 514.3a).
+    // A trigger offered in the cleanup step and still on the stack keeps the turn there (CR 514.3a).
     // A pass only re-sends the cleanup; releaseCleanupTriggerHoldIfMet() comes back once nothing is offered.
     if (game.rules->cleanupTriggerHold != -1 && !force && !game.waitingTriggers(/*abilities=*/true).isEmpty()) {
         return;
@@ -1020,7 +1019,7 @@ void TurnService::nextTurn(bool force)
         const Server_Game::RulesState::PendingExtraTurn extraTurn = game.rules->extraTurnQueue.takeLast();
         const int extraPlayer = extraTurn.playerId;
         Server_AbstractPlayer *extra = players.value(extraPlayer);
-        // BEGIN-TURN-SKIP: a standing "that player skips that turn instead" line drops the extra turn.
+        // A standing "that player skips that turn instead" line drops the extra turn.
         if (standingSkipsExtraTurn(game, standingLibrary, extraPlayer) || !extra || extra->getConceded() ||
             game.takeSkippedTurn(extraPlayer)) {
             continue;
@@ -1128,7 +1127,7 @@ int TurnService::takePhaseSkip(int origin, int newPhase, bool *redirect)
     if (!game.automateCardEffects || !game.gameStarted) {
         return -1;
     }
-    // BEGINPHASE-SKIP: a permanent's "skip your draw step" line skips that step of the matching player's turn every
+    // A permanent's "skip your draw step" line skips that step of the matching player's turn every
     // time and is never used up, so it goes before the queued skips (which stay for a later turn). Any step or phase
     // may be skipped (`Phase$ Untap`, `Upkeep`, ...); a move that lands in one is redirected past it.
     const rules::CardScriptLibrary *standingLibrary =

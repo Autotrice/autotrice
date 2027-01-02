@@ -1,5 +1,5 @@
 /** @file t8_638b_cascade_replacement_land_test.cpp
- *  @brief t8-638b: a cascade replacement line (Averna, the Chaos Bloom style: "as you cascade, you may put a land
+ *  @brief A cascade replacement line (Averna, the Chaos Bloom style: "as you cascade, you may put a land
  *         card from among the exiled cards onto the battlefield tapped") is read, and the cascade handler offers the
  * land pick before the cast question. No land among the exiled cards means no land question.
  *  @ingroup Tests

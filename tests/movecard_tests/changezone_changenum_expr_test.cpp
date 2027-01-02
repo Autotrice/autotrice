@@ -53,7 +53,7 @@ const char *kScripts[][2] = {
     {"pick", "Name:Test Pick\nManaCost:1 G\nTypes:Sorcery\n"
              "A:SP$ ChangeZone | Hidden$ True | Origin$ Hand | Destination$ Exile | ChangeType$ Creature | "
              "ChangeNum$ X\nSVar:X:Count$Valid Creature.YouCtrl\n"},
-    // P2a: the number of cards to pick is the size of the targeted creature's controller's hand.
+    // The number of cards to pick is the size of the targeted creature's controller's hand.
     {"banish", "Name:Test Banish\nManaCost:1 B\nTypes:Sorcery\n"
                "A:SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBHand\n"
                "SVar:DBHand:DB$ ChangeZone | Origin$ Hand | Destination$ Exile | DefinedPlayer$ TargetedController | "

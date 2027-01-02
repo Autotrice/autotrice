@@ -1,5 +1,5 @@
 /** @file t8_469_sacrificed_as_a_spell_cost_and_self_test.cpp
- *  @brief TRAIN-T8-469: a spell's own `Cost$ ... Sac<...>` records what it sacrificed, so the later
+ *  @brief A spell's own `Cost$ ... Sac<...>` records what it sacrificed, so the later
  *         `ConditionDefined$ Sacrificed` / `Defined$ Sacrificed` links read the card that paid (CR 601.2h).
  *         Uses made-up scripts only.
  *  @ingroup Tests
@@ -222,7 +222,7 @@ protected:
     }
 };
 
-// COST-PAID-LKI: a spell's own sacrifice cost is a producer for the "if it was" branch of its effect chain.
+// A spell's own sacrifice cost is a producer for the "if it was" branch of its effect chain.
 TEST(T8469Support, SpellSacCostFeedsConditionDefinedSacrificed)
 {
     EXPECT_TRUE(supported(QStringLiteral("Name:Test\nManaCost:no cost\nTypes:Sorcery\n"
@@ -242,7 +242,7 @@ TEST(T8469Support, SpellSacCostFeedsConditionDefinedSacrificed)
                                           "Artifact | LifeAmount$ 4\n")));
 }
 
-// REDUCE-COST: a reduction that counts the ability's targets is still manual: the payer's board has no target facts.
+// A reduction that counts the ability's targets is still manual: the payer's board has no target facts.
 TEST(T8469Support, ATargetDependentReduceCostStaysManual)
 {
     const rules::CardScript parsed =

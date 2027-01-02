@@ -1,4 +1,4 @@
-// ALTER-REPEAT: the resolve side of `Repeat` (the support check is libcockatrice_rules effects/repeat.cpp). The
+// The resolve side of `Repeat` (the support check is libcockatrice_rules effects/repeat.cpp). The
 // resolver's expand step plans the RepeatSubAbility$ chain MaxRepeat$ times in a row, each pass after the last.
 
 #include "../effect_support_board_eval.h"
@@ -35,7 +35,7 @@ void repeatPasses(const rules::ScriptAbility &link,
 {
     const rules::RepeatLinkSpec linkSpec{link};
     ctx.players = players;
-    // #2900: an optional Repeat ("you may repeat this process") plans its first pass only, like a stop form. The
+    // An optional Repeat ("you may repeat this process") plans its first pass only, like a stop form. The
     // resolver runs it and asks at the marker, once the players have seen what the pass did.
     const bool optional = rules::isOptionalRepeat(link);
     // a fixed-count Repeat whose pass asks an optional discard is planned a pass at a time too (rules::passAsks)
@@ -48,7 +48,7 @@ void repeatPasses(const rules::ScriptAbility &link,
         ctx.svars ? rules::ScriptAbility::parse(ctx.svars->value(head)) : rules::ScriptAbility();
     int times = 0;
     if (stops && first.isValid() && !linkSpec.hasMaxRepeat()) {
-        times = 1; // RP1: do-while, the first pass always runs; the marker measures whether another follows
+        times = 1; // Do-while, the first pass always runs; the marker measures whether another follows
     } else if (!first.isValid() || !amountOf(link, QStringLiteral("MaxRepeat"), ctx, &times)) {
         *halted = true;
         *refusal = QStringLiteral("can't work out how many times to repeat (MaxRepeat$ %1); resolve it by hand")
@@ -115,7 +115,7 @@ bool countPlannedSetInZone(const QRegularExpressionMatch &zone,
     if (counted.isEmpty() || (!live && (imprinted ? zones.second : zones.first) != counted)) {
         return false;
     }
-    // t8-988: after the pass ran, only the cards of the set that really are in the counted zone count.
+    // After the pass ran, only the cards of the set that really are in the counted zone count.
     if (live && (counted == QLatin1String("Command") || counted == QLatin1String("Stack"))) {
         return false;
     }
@@ -243,7 +243,7 @@ repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int pas
                 view.amount.reset();
                 local.remembered = &view;
                 if (defined == QLatin1String("Imprinted") && present.contains(QLatin1String("Remembered"))) {
-                    // t8-988: `RepeatDefined$ Imprinted | RepeatPresent$ Card.sharesNameWith Remembered` (Tainted
+                    // `RepeatDefined$ Imprinted | RepeatPresent$ Card.sharesNameWith Remembered` (Tainted
                     // Pact): each imprinted card against the remembered set, not against the imprinted cards.
                     ok = imprintedMatching(present, ctx, &left);
                 } else {
@@ -298,7 +298,7 @@ QString rememberedRepeatBlocker(const QList<rules::ScriptAbility> &links, int ma
             if (param.second.trimmed().compare(QLatin1String("False"), Qt::CaseInsensitive) == 0) {
                 continue;
             }
-            // T8-675: forgetting the imprinted cards only narrows the set, which was planned with them gone.
+            // Forgetting the imprinted cards only narrows the set, which was planned with them gone.
             if (link.api == QLatin1String("Bookkeeping") && key == QLatin1String("ForgetObjects") &&
                 param.second.trimmed() == QLatin1String("Imprinted")) {
                 continue;
@@ -311,11 +311,11 @@ QString rememberedRepeatBlocker(const QList<rules::ScriptAbility> &links, int ma
             const bool sacrifices =
                 link.api == QLatin1String("Sacrifice") && key == QLatin1String("RememberSacrificed");
             const bool discards = link.api == QLatin1String("Discard") && key == QLatin1String("RememberDiscarded");
-            // VOTE-COUNTS: a card vote that keeps every voted card (the cards stay where they were).
+            // A card vote that keeps every voted card (the cards stay where they were).
             const bool votes = link.api == QLatin1String("Vote") && key == QLatin1String("RememberVotedObjects");
-            // T8-789: a TapAll that remembers what it tapped; the permanents stay on the battlefield.
+            // A TapAll that remembers what it tapped; the permanents stay on the battlefield.
             const bool taps = link.api == QLatin1String("TapAll") && key == QLatin1String("RememberTapped");
-            // TOKEN-MEMORY: a Token that remembers the tokens it makes; they stay on the battlefield once made.
+            // A Token that remembers the tokens it makes; they stay on the battlefield once made.
             const bool tokens = link.api == QLatin1String("Token") && key == QLatin1String("RememberTokens");
             if (!destroys && !sacrifices && !discards && !votes && !taps && !tokens) {
                 return QStringLiteral("repeat:RepeatEach.remembered-from:%1.%2").arg(link.api, key);

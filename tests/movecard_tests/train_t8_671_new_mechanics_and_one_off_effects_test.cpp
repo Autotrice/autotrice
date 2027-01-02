@@ -1,4 +1,4 @@
-// t8-671: MakeCard `DefinedName$ TriggeredCard` is read (Kithkin Brinefarer); the other card references stay manual.
+// MakeCard `DefinedName$ TriggeredCard` is read (Kithkin Brinefarer); the other card references stay manual.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rng/rng_abstract.h>

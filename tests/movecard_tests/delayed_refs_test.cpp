@@ -1,5 +1,5 @@
 /** @file delayed_refs_test.cpp
- *  @brief DELAYED-REFS: `RememberObjects$ TriggeredNewCardLKICopy` / `TriggeredAttackerLKICopy` /
+ *  @brief `RememberObjects$ TriggeredNewCardLKICopy` / `TriggeredAttackerLKICopy` /
  * `TriggeredBlockerLKICopy` / `TriggeredTargetLKICopy` on a delayed trigger. Scripts are real cards' ability lines (as
  * in Forge), plus a made-up bear and ogre.
  *  @ingroup Tests
@@ -439,7 +439,7 @@ TEST_F(DelayedRefsTest, EachBlockerOfADoubleBlockIsRememberedByItsOwnTrigger)
     Server_Card *ogre = place(players[1], "Test Ogre", ZoneNames::TABLE);
     Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
     blockedAttack("Test Creature Alpha", {ogre, bear});
-    // G1a: the two blocks' identical triggers share one token; each Resolve takes one member.
+    // The two blocks' identical triggers share one token; each Resolve takes one member.
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(offers(players[0]).first()->getOfferCount(), 2);
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
@@ -590,7 +590,7 @@ TEST_F(DelayedRefsTest, ACardThatLeftTheGraveyardAndCameBackStaysThere)
     EXPECT_EQ(where(god), QString(ZoneNames::GRAVE)) << "rule 400.7: a new object";
 }
 
-// t8-926: Nine-Lives Familiar returns with one fewer revival counter than it died with.
+// Nine-Lives Familiar returns with one fewer revival counter than it died with.
 TEST_F(DelayedRefsTest, NineLivesFamiliarReturnsWithOneFewerRevivalCounter)
 {
     startGame();
@@ -628,7 +628,7 @@ TEST_F(DelayedRefsTest, NineLivesFamiliarWithNoCountersDoesNotReturn)
     EXPECT_EQ(where(cat), QString(ZoneNames::GRAVE));
 }
 
-// t8-926: Heart-Shaped Herb's return finds the sacrificed creature in the graveyard or in exile.
+// Heart-Shaped Herb's return finds the sacrificed creature in the graveyard or in exile.
 TEST_F(DelayedRefsTest, HeartShapedHerbReturnsTheCreatureFromTheGraveyardWithThreeCounters)
 {
     startGame();
@@ -654,7 +654,7 @@ TEST_F(DelayedRefsTest, HeartShapedHerbReturnsTheCreatureFromExileWithThreeCount
     EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
 }
 
-// t8-926: the Herb returns the creature under its owner's control, but GainControl$ True would hand a stolen creature
+// The Herb returns the creature under its owner's control, but GainControl$ True would hand a stolen creature
 // to the Herb's controller: the server leaves it to the players (the sacrifice is not undone silently, nothing
 // returns).
 TEST_F(DelayedRefsTest, HeartShapedHerbLeavesAStolenCreatureToThePlayers)

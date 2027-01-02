@@ -1,5 +1,5 @@
 /** @file train_t8_726_static_damage_kind_test.cpp
- *  @brief t8-726: `Mode$ CombatDamageNegatePower` (Loot, the Anomaly; Zimone the Calculating): a creature with
+ *  @brief `Mode$ CombatDamageNegatePower` (Loot, the Anomaly; Zimone the Calculating): a creature with
  *         negative power assigns combat damage as though its power were positive. Made-up cards.
  *  @ingroup Tests
  */

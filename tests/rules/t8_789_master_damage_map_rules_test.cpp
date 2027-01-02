@@ -1,4 +1,4 @@
-// T8-789 S1: Master of the Wild Hunt shape (RepeatEach over remembered tapped Wolves with DamageMap$, then
+// Master of the Wild Hunt shape (RepeatEach over remembered tapped Wolves with DamageMap$, then
 // DamageResolve; Imprinted$CardPower / Targeted$CardPower amounts). The script is the Forge shape, written out here.
 
 #include <gtest/gtest.h>

@@ -1,4 +1,4 @@
-// T8-147: `TriggerZones$` names the zones a watcher may sit in. Battlefield (the default), graveyard, exile and the
+// `TriggerZones$` names the zones a watcher may sit in. Battlefield (the default), graveyard, exile and the
 // command zone were read already; hand, library and stack are read now too, because a static trigger can be active
 // while the card is in one of them (a card in hand that watches the spells cast around it, a card on the stack that
 // watches its own cast). Each reason the coverage dump raised for these cards named one zone of one such list.

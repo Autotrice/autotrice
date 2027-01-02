@@ -1,5 +1,5 @@
 /** @file board_shared_guard_test.cpp
- *  @brief #4654: by-value buildBoard() copies the whole board; callers that only read it use buildBoardShared().
+ *  @brief By-value buildBoard() copies the whole board; callers that only read it use buildBoardShared().
  *         The count of by-value calls in server/remote/game may only go down.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file keyword_grant_param_test.cpp
- *  @brief GRANT-PARAM-KEYWORDS: which parameterised keywords a battlefield static may grant. */
+ *  @brief Which parameterised keywords a battlefield static may grant. */
 #include <QMap>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -45,8 +45,8 @@ TEST(KeywordGrantParam, UnreadableOrUnimplementedFormsStayManual)
         face.statics.append(
             ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ %1")
                                      .arg(QString::fromLatin1(k))));
-        // Continuous AddKeyword reads these forms since J2a (#1523); #2205 reads a granted Ward:Sac<1/Permanent>
-        // (paid through the ordinary unless payment). Protection from opponents reads who controls the source (#3063).
+        // Continuous AddKeyword reads these forms, including a granted Ward:Sac<1/Permanent>
+        // (paid through the ordinary unless payment). Protection from opponents reads who controls the source.
         const bool readNow = QStringLiteral("Protection:Card.Black:black:Card.CardUID_HostCardUID Afterlife:1 "
                                             "Annihilator:2 Flanking Ward:Sac<1/Permanent> "
                                             "Protection:Player.Opponent:opponents")

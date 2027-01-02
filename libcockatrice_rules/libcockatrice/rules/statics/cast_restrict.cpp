@@ -9,7 +9,7 @@ namespace rules
 namespace statics
 {
 
-/// CantBeCast / CantBeActivated / CastWithFlash (CAST-RESTRICT). A combined `CantAttack,CantBlock,CantBeActivated`
+/// CantBeCast / CantBeActivated / CastWithFlash. A combined `CantAttack,CantBlock,CantBeActivated`
 /// is judged by checkCombatRestriction, which drops its CantBeActivated part when this parse reads it.
 bool checkCastRestriction(const CardFace &, const ScriptAbility &ability, QStringList &reasons)
 {

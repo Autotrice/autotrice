@@ -62,7 +62,7 @@ struct SavedRemembered
     std::optional<int> amount;
     bool produced = false;
     int highestDiscarded = -1;
-    bool cleared = false; // F3-4: a `ClearRemembered$ True` Cleanup ran earlier in this chain
+    bool cleared = false; // A `ClearRemembered$ True` Cleanup ran earlier in this chain
     QList<SavedCardRef> movedFromLibrary;
     bool revealed = false;
     QList<SavedCardRef> chosen;
@@ -77,7 +77,7 @@ struct SavedRemembered
     std::optional<int> chosenNumber;
     QList<int> playerIds;         ///< the remembered players
     bool playersProduced = false; ///< an earlier link remembered players, even if none
-    QMap<QString, QString> svars; ///< EXCESS-DAMAGE: computed SVars (ExcessSVar$) the later links read
+    QMap<QString, QString> svars; ///< Computed SVars (ExcessSVar$) the later links read
 };
 
 struct SavedDamagedCard
@@ -136,12 +136,12 @@ struct PauseResumeState
     /// after a pause still reads its own amounts.
     QMap<QString, QString> splicedSvars;
     QList<SavedDamagedCard> damagedOrder;
-    /// t8-818a: the roll, question and random-charm counters of the plan, so a later Repeat pass expanded after a pause
+    /// The roll, question and random-charm counters of the plan, so a later Repeat pass expanded after a pause
     /// reads its own roll, not an earlier pass's.
     int rollsPlanned = 0;
     int offersPlanned = 0;
     int randomCharmsPlanned = 0;
-    /// review-G6-L3: which of the links the plan expands late (by index into links).
+    /// Which of the links the plan expands late (by index into links).
     QList<resolvesegment::LateLink> lateLinks;
 };
 
@@ -181,7 +181,7 @@ struct PausedResolve
     bool redirected = false;          ///< the pick failed because a replacement redirects the discard
     bool undone = false;              ///< undoPausedResolve took the executed segments back
     bool finished = false;
-    /// F2-7: set when the question is asked before combat damage is dealt: the command to run again with the answers.
+    /// Set when the question is asked before combat damage is dealt: the command to run again with the answers.
     /// Nothing has changed yet, so every other way out has nothing to finish or take back.
     std::shared_ptr<const Command_DealCombatDamage> combatDeal;
     /// Level 3 continuation state stored as value/ID snapshots; always cleared by finishPausedResolve().

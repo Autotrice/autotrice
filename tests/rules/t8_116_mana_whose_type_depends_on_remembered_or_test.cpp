@@ -1,4 +1,4 @@
-// t8-116: mana whose amount or colours come from remembered facts. Kyren Toy's `Amount$ Y` (`SVar$X/Plus.1` over the
+// Mana whose amount or colours come from remembered facts. Kyren Toy's `Amount$ Y` (`SVar$X/Plus.1` over the
 // paid X) reads on the storage path. Made-up scripts.
 
 #include <gtest/gtest.h>

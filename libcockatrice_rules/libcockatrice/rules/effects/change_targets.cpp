@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 // ChangeTargets: the support side. The resolve side is game/effects/change_targets_handler.cpp in the network library.
 //
-// Supported (CHANGE-TARGETS): change the targets of a spell on the stack, named by one target (`ValidTgts$` with
+// Supported: change the targets of a spell on the stack, named by one target (`ValidTgts$` with
 // `TargetType$ Spell`, `Spell.singleTarget`, `SpellAbility.singleTarget`, ...) or by `Defined$ TriggeredSpellAbility`,
 // `TriggeredSourceSA`, `Targeted` or `Remembered`, optionally "you may" (`Optional$ True`). `TargetRestriction$`
 // narrows the new target by player words and/or card selectors, `ChangeSingleTarget$ True` changes one target of a

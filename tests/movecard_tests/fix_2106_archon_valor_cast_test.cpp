@@ -1,5 +1,5 @@
 /** @file fix_2106_archon_valor_cast_test.cpp
- *  @brief #2106: Archon of Valor's Reach's `CantBeCast | ValidCard$ Card.ChosenType` refuses spells of the type its
+ *  @brief Archon of Valor's Reach's `CantBeCast | ValidCard$ Card.ChosenType` refuses spells of the type its
  *         controller chose, for every player, and follows the choice when it changes.
  *  @ingroup Tests
  */

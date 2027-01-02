@@ -45,7 +45,7 @@ TEST(RemovekeywordSpecTest, AffectedDefinedSelfIsSupported)
 
 TEST(RemovekeywordSpecTest, ParameterisedKeywordsStayManual)
 {
-    // A parameterised keyword the keyword walk carries is removed like the printed one: automated by #2097.
+    // A parameterised keyword the keyword walk carries is removed like the printed one: automated.
     EXPECT_FALSE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Protection:Card.Red"));
     EXPECT_FALSE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Protection:Player.Opponent"));
     // The walk carries the chosen player by id, so the written form would match nothing: it stays manual.
@@ -56,7 +56,7 @@ TEST(RemovekeywordSpecTest, ParameterisedKeywordsStayManual)
 
 TEST(RemovekeywordSpecTest, UnknownKeywordStaysManual)
 {
-    // Banding is a known keyword since L7 (#1553).
+    // Banding is a known keyword.
     EXPECT_FALSE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Banding"));
 }
 
@@ -65,7 +65,7 @@ TEST(RemovekeywordSpecTest, EmptyRemovalStaysManual)
     EXPECT_TRUE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ "));
 }
 
-// #3004: the keyword layer reads the removed and the granted keyword of one line.
+// The keyword layer reads the removed and the granted keyword of one line.
 TEST(RemovekeywordSpecTest, RemovalBesideAKeywordGrantIsRead)
 {
     EXPECT_FALSE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Trample | AddKeyword$ Flying"));

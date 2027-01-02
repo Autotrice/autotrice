@@ -1,5 +1,5 @@
 /** @file partner_with_tutor_test.cpp
- *  @brief G13: Partner with enters-the-battlefield tutor (52 cards): G13: Partner with enters-the-battlefield tutor (52
+ *  @brief Partner with enters-the-battlefield tutor (52
  * cards) Uses made-up scripts only.
  *  @ingroup Tests
  */

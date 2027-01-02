@@ -23,7 +23,7 @@ TEST(TriggerSpellCastSingleTarget, ParsesWithTargetsValid)
 TEST(TriggerSpellCastSingleTarget, TargetsValidIsOptionalAndOnlyTrueIsRead)
 {
     // Without TargetsValid$ the trigger still waits for the target event, which says whether the spell can take
-    // another target (#2687).
+    // another target.
     const TriggerSpec bare = specOf("Mode$ SpellCast | ValidCard$ Card | IsSingleTarget$ True | Execute$ X");
     EXPECT_TRUE(bare.singleTarget);
     EXPECT_FALSE(bare.hasTargetsValid);

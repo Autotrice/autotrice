@@ -1,4 +1,4 @@
-// T8-736: Mode$ MustTarget statics (Coalition Flag, Coalition Honor Guard, Standard Bearer) are supported.
+// Mode$ MustTarget statics (Coalition Flag, Coalition Honor Guard, Standard Bearer) are supported.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

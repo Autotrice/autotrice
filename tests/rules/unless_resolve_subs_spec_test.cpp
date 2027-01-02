@@ -1,4 +1,4 @@
-// S3a2: UnlessResolveSubs$ on a link with UnlessCost$ is read by the shared unless path, so every effect API takes it.
+// UnlessResolveSubs$ on a link with UnlessCost$ is read by the shared unless path, so every effect API takes it.
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

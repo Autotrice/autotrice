@@ -9,8 +9,8 @@ namespace rules
 namespace statics
 {
 
-/// MayPlay$ on a Continuous static (PLAY-PERMISSION): the server feeds it into the play-permission state.
-/// LIVE-LIMIT: a `MayPlayLimit$ N` static is spent against a per-turn count the server keeps itself (see
+/// MayPlay$ on a Continuous static: the server feeds it into the play-permission state.
+/// A `MayPlayLimit$ N` static is spent against a per-turn count the server keeps itself (see
 /// server_play_permissions.cpp), whether this is a card's own static or an Effect's. The one thing that still
 /// stays manual here is `X` in the selector when the host's own SVar X is not an expression the server can read
 /// at all: the server binds it from the board each time the permission is listed, but only when it can.

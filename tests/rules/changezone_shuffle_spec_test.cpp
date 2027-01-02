@@ -1,4 +1,4 @@
-// CHANGEZONE-SHUFFLE: `Shuffle$ True` on a remembered library move and on a spell shuffling itself into its library.
+// `Shuffle$ True` on a remembered library move and on a spell shuffling itself into its library.
 // Ability lines below are copied from Forge scripts as test input; the cards are not copied.
 
 #include <gtest/gtest.h>

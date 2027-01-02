@@ -1,5 +1,5 @@
 /** @file resolve_refused_notice_test.cpp
- *  @brief B1: gaplog::resolveRefusedNotice builds the RESOLVE_REFUSED notice every resolver site sends; fields
+ *  @brief gaplog::resolveRefusedNotice builds the RESOLVE_REFUSED notice every resolver site sends; fields
  *         without a value stay unset.
  *  @ingroup Tests
  */

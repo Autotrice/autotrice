@@ -1,5 +1,5 @@
 // Made-up Forge-syntax cards (no card names are special-cased); the shapes are the ones the
-// continuous AddAbility$ lines of the slice use.
+// continuous AddAbility$ lines here use.
 
 #include "test_helpers.h"
 

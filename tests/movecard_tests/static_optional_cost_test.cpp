@@ -1,5 +1,5 @@
 /** @file static_optional_cost_test.cpp
- *  @brief STATIC-OPTIONAL-COST: a `Mode$ OptionalCost` static (Defiler cycle) keeps auto-pay off for the spells it
+ *  @brief A `Mode$ OptionalCost` static (Defiler cycle) keeps auto-pay off for the spells it
  *         covers, since whether the life is paid is the payer's choice; a manual payment still goes through and
  *         undoes as one step. Scripts are made-up cards.
  *  @ingroup Tests
@@ -150,7 +150,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

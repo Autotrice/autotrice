@@ -1,4 +1,4 @@
-// t8-226 part 1: trigger parameters that name a player (OptionalDecider$, TriggerController$) and the
+// Trigger parameters that name a player (OptionalDecider$, TriggerController$) and the
 // CheckDefinedPlayer$ designations the shared gate can judge. Each line is the shape a real card raises; a form the
 // server does not run yet is pinned to its exact reason so the gap cannot change silently.
 
@@ -103,7 +103,7 @@ TEST(T8_226TriggerPlayers, AttacksCheckDefinedPlayerReadsMostLife)
 
 TEST(T8_226TriggerPlayers, AttacksCheckDefinedPlayerReadsDefenderMostLife)
 {
-    // "if it's attacking the player with the most life" (#2597): the attacked player's life, not the watcher's.
+    // "if it's attacking the player with the most life": the attacked player's life, not the watcher's.
     const QString line =
         QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | CheckDefinedPlayer$ TriggeredDefender.withMostLife | "
                        "Execute$ TrigDraw");

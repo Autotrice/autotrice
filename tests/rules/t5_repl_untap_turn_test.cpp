@@ -1,5 +1,5 @@
 /** @file t5_repl_untap_turn_test.cpp
- *  @brief t5b-repl-untap-turn: a permanent's "doesn't untap" line may carry a StaticCondition gate
+ *  @brief A permanent's "doesn't untap" line may carry a StaticCondition gate
  *         (`CheckSVar$`/`SVarCompare$`, `Condition$`) and a card-state selector word (`attackedLastTurn`), so the
  *         line holds only while the condition holds. Uses made-up scripts in the shapes the Forge cards use.
  *  @ingroup Tests

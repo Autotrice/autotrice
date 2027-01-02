@@ -1,7 +1,7 @@
 syntax = "proto2";
 import "game_event.proto";
 
-// One table of a prerelease round (cockatrice-commander#720).
+// One table of a prerelease round.
 message ServerInfo_PrereleaseTable {
     // 1-based table number
     optional uint32 table = 1;

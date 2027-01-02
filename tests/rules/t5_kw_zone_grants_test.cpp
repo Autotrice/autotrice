@@ -1,4 +1,4 @@
-// ZONE-GRANT-INFO: a Continuous `AffectedZone$ Hand|Stack|Graveyard | AddKeyword$ <keyword>` is supported only for
+// A Continuous `AffectedZone$ Hand|Stack|Graveyard | AddKeyword$ <keyword>` is supported only for
 // the keywords the server actually reads from the granted copy in that zone (Cycling / TypeCycling / Miracle /
 // Foretell in hand, Convoke / Improvise / Delve / Affinity / Undaunted / Cascade / Storm / Lifelink / Deathtouch /
 // Blitz on the stack, Flashback / Escape / Unearth / Harmonize / Jump-start / Retrace / Beam me up in a graveyard).
@@ -165,7 +165,7 @@ TEST(T5KwZoneGrantsTest, AMixedLineNamesOnlyTheRefusedKeyword)
         << g.unsupported.join(',').toStdString();
 }
 
-// A gate on a hand grant is still refused; the graveyard (#3756) and stack readers measure theirs.
+// A gate on a hand grant is still refused; the graveyard and stack readers measure theirs.
 TEST(T5KwZoneGrantsTest, GatesFollowTheZoneReaders)
 {
     EXPECT_FALSE(grant("Hand", "Miracle:2 | Condition$ PlayerTurn").supported());

@@ -1,4 +1,4 @@
-// CHANGEZONE-COMPUTED: AtRandom$ with DefinedPlayer$ on a hand or graveyard pick, and AtRandom$ on a search of the
+// AtRandom$ with DefinedPlayer$ on a hand or graveyard pick, and AtRandom$ on a search of the
 // caster's own library. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -40,7 +40,7 @@ TEST(ChangeZoneComputed, RandomPickStillRefusesWhatAPlayerWouldChoose)
 
 TEST(ChangeZoneComputed, RandomPickFromALibraryIsSupportedUnlessAPlayerShapesIt)
 {
-    // #2763: the server takes the found cards itself. A pick somebody else would choose is still not random.
+    // The server takes the found cards itself. A pick somebody else would choose is still not random.
     EXPECT_TRUE(
         supported("Origin$ Library | Destination$ Hand | ChangeType$ Creature | AtRandom$ True | ChangeNum$ 1"));
     EXPECT_FALSE(
@@ -53,7 +53,7 @@ TEST(ChangeZoneComputed, RandomPickReadsAComputedCountButNotAnUnreadableOne)
     EXPECT_TRUE(supported("Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | Hidden$ True | AtRandom$ True | "
                           "DefinedPlayer$ You | ChangeNum$ X",
                           "SVar:X:Count$Valid Creature.YouCtrl\n"));
-    // Count$YourSpeed is read since the Speed work (#1349).
+    // Count$YourSpeed is read since the Speed work.
     EXPECT_TRUE(supported("Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | Hidden$ True | AtRandom$ True | "
                            "DefinedPlayer$ You | ChangeNum$ X",
                            "SVar:X:Count$YourSpeed\n"));

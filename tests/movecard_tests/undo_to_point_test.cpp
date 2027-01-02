@@ -1,5 +1,5 @@
 /** @file undo_to_point_test.cpp
- *  @brief Tests for undoing resolves back to a chosen record (QOL-UNDO-TO-POINT): stable ids, all-or-nothing
+ *  @brief Tests for undoing resolves back to a chosen record: stable ids, all-or-nothing
  *         permission, a blocked middle record, and the published history. Made-up cards.
  *  @ingroup Tests
  */
@@ -484,7 +484,7 @@ TEST_F(UndoToPointTest, TheHistoryIsPublishedAndFollowsUndo)
     EXPECT_TRUE(publishedIds(cleared)->isEmpty());
 }
 
-// #2088: CR 708.6 lets a controller see their own face-down card, so the published history and the undo notices
+// CR 708.6 lets a controller see their own face-down card, so the published history and the undo notices
 // name it for the controller (and a judge) and still say "a face-down spell" for everyone else.
 TEST_F(UndoToPointTest, AFaceDownSpellIsNamedOnlyForItsController)
 {
@@ -534,7 +534,7 @@ TEST_F(UndoToPointTest, AFaceDownSpellIsNamedOnlyForItsController)
     EXPECT_TRUE(publicSeen);
 }
 
-// #2088 review: the full-view history event goes to every judge or omniscient spectator, not only the last one.
+// The full-view history event goes to every judge or omniscient spectator, not only the last one.
 TEST_F(UndoToPointTest, EveryOmniscientViewerGetsTheFullHistory)
 {
     startGame();

@@ -1,5 +1,5 @@
 /** @file t8_742_sel_compare_x_chosen_test.cpp
- *  @brief t8-742: stat filters compared with the number a permanent chose as it entered. Scripts are made-up copies
+ *  @brief Stat filters compared with the number a permanent chose as it entered. Scripts are made-up copies
  *         in Forge syntax; the real scripts are read from FORGE_CARDSFOLDER.
  *  @ingroup Tests
  */
@@ -58,7 +58,7 @@ using movecard_test::ScriptedServer;
               "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"                                                             \
     }
 
-/// G9c: like COST_WATCHER, but the cost's amount is the SVar X (@p expr) and the first link gains X life.
+/// Like COST_WATCHER, but the cost's amount is the SVar X (@p expr) and the first link gains X life.
 #define COST_WATCHER_X(path, name, cost, expr)                                                                         \
     {                                                                                                                  \
         path, "Name:" name "\nManaCost:3 W\nTypes:Artifact\n"                                                          \

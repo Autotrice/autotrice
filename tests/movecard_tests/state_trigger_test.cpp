@@ -1,5 +1,5 @@
 /** @file state_trigger_test.cpp
- *  @brief STATE-TRIGGER: Mode$ Always (CR 603.8). Scripts are made-up cards in Forge syntax.
+ *  @brief Mode$ Always (CR 603.8). Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 
@@ -285,8 +285,8 @@ TEST_F(StateTriggerTest, OffersOnceWhilePendingAndAgainAfterResolving)
     EXPECT_EQ(offers(players[0]).size(), 1) << "the state still holds, so it triggers again";
 }
 
-// #4649, CR 603.8 and CR 707.2: a permanent that is a copy of a card with a state trigger has that trigger. The check
-// for whether any permanent could have one looked the permanent up by its own name, so a clone's never fired.
+// CR 603.8 and CR 707.2: a permanent that is a copy of a card with a state trigger has that trigger. The check
+// for whether any permanent could have one must not look the permanent up by its own name, or a clone's never fires.
 TEST_F(StateTriggerTest, ACopyOfAStateTriggerCardTriggers)
 {
     startGame();

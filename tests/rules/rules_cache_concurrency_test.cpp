@@ -1,4 +1,4 @@
-// #4650: the process-wide caches of the rules library (parsed specs, memory use, the effect registry) are read and
+// The process-wide caches of the rules library (parsed specs, memory use, the effect registry) are read and
 // filled from several game threads at once. Scripts are made-up cards.
 //
 // The deterministic tests read a cache entry after the cache replaced or freed it. The build is a Debug build, whose
@@ -89,7 +89,7 @@ TEST(RulesCacheConcurrencyTest, EffectRegistryFindSurvivesGrowth)
 }
 
 // memoryUseOf kept every face it was asked about, for the life of the process. Its answer now lives on the face
-// (#4676), so it goes when the face does.
+//, so it goes when the face does.
 TEST(RulesCacheConcurrencyTest, MemoryUseLivesOnTheFace)
 {
     std::weak_ptr<const CachedMemoryUse> kept;

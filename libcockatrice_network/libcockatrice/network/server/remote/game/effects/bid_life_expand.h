@@ -1,7 +1,7 @@
 #ifndef COCKATRICE_EFFECTS_BID_LIFE_EXPAND_H
 #define COCKATRICE_EFFECTS_BID_LIFE_EXPAND_H
 
-// BID-LIFE: "each player may bid life" (Illicit Auction, Pain's Reward). Expanded while the resolver plans the chain,
+// "each player may bid life" (Illicit Auction, Pain's Reward). Expanded while the resolver plans the chain,
 // like Vote (vote_expand.h): every bid is a prompt answer, so planning again replays the same answers and nothing is
 // stored.
 //

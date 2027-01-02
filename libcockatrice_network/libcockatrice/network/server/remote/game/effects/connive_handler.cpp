@@ -66,7 +66,7 @@ const QString kPlusCounter = QStringLiteral("P1P1");
 const QString kDrawKey = QStringLiteral("draw");
 const QString kRecruit = QStringLiteral("Recruit");
 const QString kSoldierScript = QStringLiteral("w_1_1_human_soldier");
-// CY3: the discard half of a connive whose draw a replacement body changed. The resolver inserts this link after the
+// The discard half of a connive whose draw a replacement body changed. The resolver inserts this link after the
 // draw's effects and pauses before it, so it reads the hand the draw really left. It crosses the pause as ids.
 const QString kStage = QStringLiteral("ConniveStage");
 const QString kStageCtrl = QStringLiteral("ConniveCtrl");
@@ -283,7 +283,7 @@ public:
         return {QStringLiteral("Connive"), kRecruit};
     }
 
-    // CY3: the draw half of a connive whose draw a body replaces. Each outcome is a body run that reads the real top of
+    // The draw half of a connive whose draw a body replaces. Each outcome is a body run that reads the real top of
     // the library, so a draw replaced by the same body several times runs one body per stage: this link plans the
     // first and a draw stage plans the rest against the library the first left. The last stage ends in the discard.
     QString planReplacedDraw(const rules::ScriptAbility &link,
@@ -338,7 +338,7 @@ public:
         return {};
     }
 
-    // CY3: the later draws of a connive N whose draw was replaced more than once, planned on the live library.
+    // The later draws of a connive N whose draw was replaced more than once, planned on the live library.
     QString planDrawStage(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
         const rules::ConniveLinkSpec linkSpec{link};
@@ -397,7 +397,7 @@ public:
         return planReplacedDraw(link, ctx, controller, subjectId, num, left, counters, drawPlan, out);
     }
 
-    // CY3: discard N against the live hand, then a +1/+1 counter per nonland card discarded (CR 701.50a). The creature
+    // Discard N against the live hand, then a +1/+1 counter per nonland card discarded (CR 701.50a). The creature
     // may have left since; the cards' types are still read from the discarded cards (CR 701.50b).
     QString planDiscardStage(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
@@ -626,7 +626,7 @@ public:
                                    QStringLiteral("resolve"));
             return text;
         }
-        // CY3: a replacing body changes the hand the draw leaves in ways that are not known while planning, so with
+        // A replacing body changes the hand the draw leaves in ways that are not known while planning, so with
         // outcomes the discard is a continuation link the resolver pauses before. Recruit keeps refusing bodies.
         const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
             ctx.game, *ctx.library, controller, num + extra,
@@ -717,9 +717,9 @@ public:
         }
         const bool canDraw = drawPlan.draws > 0 && !deck->getCards().isEmpty();
         if (!recruit && canDraw && ctx.canPauseAfter) {
-            // P1b: draw first, then ask the discard against the hand the draw really left (CR 701.50a), so the drawn
-            // card is a card the player sees and can pick like any other. The discard stage is the same link CY3 uses
-            // for a replaced draw; the draw, the discard and the counter stay separate undo steps.
+            // Draw first, then ask the discard against the hand the draw really left (CR 701.50a), so the drawn
+            // card is a card the player sees and can pick like any other. The discard stage is the same link a replaced
+            // connive draw uses for a replaced draw; the draw, the discard and the counter stay separate undo steps.
             out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, nullptr, QList<int>(), 0, 0,
                                                                drawPlan.draws, drawPlan.loseLife));
             out.continuation = withRest(stageLink("Discard", controller->getPlayerId(), subject->getId(), num), rest);

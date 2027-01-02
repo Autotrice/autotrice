@@ -1,5 +1,5 @@
 /** @file must_block_test.cpp
- *  @brief Tests for MustBlock (COMBAT-REQS): the block requirement as an end-of-turn buff, the advisory
+ *  @brief Tests for MustBlock: the block requirement as an end-of-turn buff, the advisory
  *         "must block" combat issue, the static MustBlock mode, undo, reconnect and leaving the battlefield.
  *         Trumpeting Armodon is the real script; the rest are made-up cards.
  *  @ingroup Tests

@@ -1,5 +1,5 @@
 /** @file t8_616_other_static_restrictions_test.cpp
- *  @brief T8-616: `IgnoreEffectCost$ N` on a "players can't search libraries" static (Leonin Arbiter). Any player may
+ *  @brief `IgnoreEffectCost$ N` on a "players can't search libraries" static (Leonin Arbiter). Any player may
  *         pay {N}, a special action, to ignore that permanent's effect until end of turn. The real Forge script is read
  *         from FORGE_CARDSFOLDER.
  *  @ingroup Tests

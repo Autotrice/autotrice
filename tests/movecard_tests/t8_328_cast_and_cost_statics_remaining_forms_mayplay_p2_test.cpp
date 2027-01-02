@@ -1,5 +1,5 @@
 /** @file t8_328_cast_and_cost_statics_remaining_forms_mayplay_p2_test.cpp
- *  @brief t8-328: price-only MayPlay statics: effect-hosted, and with MayPlayWithFlash.
+ *  @brief Price-only MayPlay statics: effect-hosted, and with MayPlayWithFlash.
  * Uses made-up scripts only.
  *  @ingroup Tests
  */

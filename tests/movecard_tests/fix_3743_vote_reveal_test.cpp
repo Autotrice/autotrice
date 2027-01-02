@@ -1,5 +1,5 @@
 /** @file fix_3743_vote_reveal_test.cpp
- *  @brief #3743: once every vote is in, the table is told who voted for what, for Choices$, VoteCard$ and VotePlayer$,
+ *  @brief Once every vote is in, the table is told who voted for what, for Choices$, VoteCard$ and VotePlayer$,
  *         in secret and open votes. A secret vote shows nothing before the last vote. Scripts are made up.
  *  @ingroup Tests
  */

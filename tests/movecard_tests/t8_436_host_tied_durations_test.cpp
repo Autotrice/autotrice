@@ -1,5 +1,5 @@
 /** @file t8_436_host_tied_durations_test.cpp
- *  @brief TRAIN-T8-436-HOST-TIED-DURATIONS: a play permission that lasts until its host leaves play
+ *  @brief A play permission that lasts until its host leaves play
  *         (Intet, the Dreamer's `Duration$ UntilHostLeavesPlay`). Uses made-up scripts only.
  *  @ingroup Tests
  */

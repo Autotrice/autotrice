@@ -1,5 +1,5 @@
 /** @file mobilizekw_test.cpp
- *  @brief Mobilize keyword: Mobilize keyword
+ *  @brief Mobilize keyword
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -89,7 +89,7 @@ public:
 
 const QString kMutateFamily = QStringLiteral("MutateMerge");
 
-/// KW-MUTATE: undoes the merge of a mutating spell: the last merged card goes back to its caster's stack.
+/// Undoes the merge of a mutating spell: the last merged card goes back to its caster's stack.
 class MutateMergeHandler : public EffectHandler
 {
 public:
@@ -294,7 +294,7 @@ bool effecthandlers::auraSpellLink(const rules::CardFace &face, rules::ScriptAbi
         return false;
     }
     const rules::AttachSpec spec = rules::AttachSpec::parse(face);
-    // CURSE-ATTACH: a Curse's `K:Enchant:Player`/`Enchant:Opponent` sets playerTarget with valid == "Player"/
+    // A Curse's `K:Enchant:Player`/`Enchant:Opponent` sets playerTarget with valid == "Player"/
     // "Opponent"; AttachHandler::plan()'s Aura branch attaches it to ctx.targetPlayer instead of a card.
     if (spec.enchants.size() != 1 || !spec.enchants.first().isSupported() || spec.enchants.first().valid.isEmpty() ||
         spec.enchants.first().valid.contains(QLatin1Char('|'))) {

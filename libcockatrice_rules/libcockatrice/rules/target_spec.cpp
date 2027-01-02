@@ -15,7 +15,7 @@ namespace rules
 namespace
 {
 
-/// T6-PLAYER-BASE: a player term handed to the target reader is read by the shared player reader (PlayerSpec), and
+/// A player term handed to the target reader is read by the shared player reader (PlayerSpec), and
 /// only the restrictions TargetSpec can enforce when the target is picked are kept: the base (any player / the
 /// caster's opponents), whose turn it is (`Player.ActivePlayer`, `Opponent.ActivePlayer`), more lands than you,
 /// and the exclusions `Player.!CardOwner` / `Player.!EnchantedBy`. A form with another property
@@ -181,7 +181,7 @@ TargetSpec parseTargets(const QString &text,
             spec.cardTerms.append(part);
             cardParts << QStringLiteral("Creature") << QStringLiteral("Planeswalker") << QStringLiteral("Battle");
         } else if (part.startsWith(QLatin1String("Any."))) {
-            // J5e: `Any.!Dinosaur`: players plus a creature, planeswalker or battle that has the properties. A property
+            // `Any.!Dinosaur`: players plus a creature, planeswalker or battle that has the properties. A property
             // only a card can answer (`wasDealtDamageThisTurn`) would silently drop the players, so it is refused.
             const QStringList props = part.mid(4).split(QLatin1Char('+'));
             bool playersToo = true;
@@ -244,7 +244,7 @@ TargetSpec parseTargets(const QString &text,
     spec.dealtDamageBySourceCombat = spec.dealtDamageBySourceCombat && spec.dealtDamageBySource;
     if (!cardParts.isEmpty()) {
         spec.hasCards = true;
-        // T5A-SEL-SPELL-BASE: a `ValidTgts$` names what a link may target, and a link's target may be a spell or
+        // A `ValidTgts$` names what a link may target, and a link's target may be a spell or
         // an ability on the stack (a counterspell, a copy effect, a ChangeZone from the stack): read the stack
         // bases here, where the API's own target list says the stack is what it targets.
         const QString cardText = cardParts.join(QLatin1Char(','));
@@ -255,7 +255,7 @@ TargetSpec parseTargets(const QString &text,
                                                              .allowNamedVar = allowNamedVar,
                                                              .allowStackAbilityBase = true,
                                                              .allowAttackingRefs = allowAttackingRefs});
-        // T6-SEL-SPELL-BASE: name the parameter that sent the selector, like the player forms above, so a bare tag
+        // Name the parameter that sent the selector, like the player forms above, so a bare tag
         // (`Unreadable`, `hasManaAbility`) groups with every other `ValidTgts$` row instead of hiding in `(bare)`.
         for (const QString &reason : spec.cards.unsupported) {
             spec.unsupported.append(
@@ -414,7 +414,7 @@ StackTargetKinds StackTargetKinds::parse(const QString &text, const Options &opt
         } else if (options.spellAbilityBase && word == QLatin1String("SpellAbility")) {
             term.kind = Kind::Any;
         } else if (ValidSelector::parse(word).isSupported()) {
-            // T6-SEL-SPELL-BASE: a card word names a spell of that kind, the way Forge writes it:
+            // A card word names a spell of that kind, the way Forge writes it:
             // `TargetType$ Instant,Sorcery,Triggered` takes an instant or sorcery spell (or a triggered ability).
             term.kind = Kind::Spell;
             cardWords.append(word);
@@ -581,7 +581,7 @@ TargetZones TargetZones::parse(const ScriptAbility &ability)
 
 QStringList targetZoneRoute(const QString &api)
 {
-    // PER-API routing list: the zones a link of @p api may pick its target in, from what the resolve side reads.
+    // Per-API routing list: the zones a link of @p api may pick its target in, from what the resolve side reads.
     // Server targets are battlefield-only unless the effect family widens them (EffectHandler::targetZonesFor), so an
     // API is listed here only when its family (or the shared picker) reads TgtZone$ for those zones.
     static const QHash<QString, QStringList> routes = {

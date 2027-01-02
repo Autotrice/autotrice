@@ -1,7 +1,7 @@
 /** @file t8_181_hidden_rules_behind_started_slices_test.cpp
- *  @brief t8-181-hidden-rules-behind-started-slices: every rule a probe found inside a body that an earlier slice
- *         opens is still unraised for its faces here, because the body's own refusal comes first. Pins each face's
- *         current refusal (the PR's "Next" list) and the rules it hides, so the next slice notices when a body opens.
+ *  @brief Hidden rules: every rule a probe found inside a body that the server refuses is unraised for its faces
+ *         here, because the body's own refusal comes first. Pins each face's current refusal and the rules it hides,
+ *         so a test fails when a body opens.
  *  @ingroup Tests
  */
 
@@ -21,7 +21,7 @@ namespace
 
 using rules::FaceSupport;
 
-/// The probe's groups: the slice that opens the body, its faces, and the rules the probe found inside that body.
+/// The probe's groups: the body to open, its faces, and the rules the probe found inside that body.
 struct Group
 {
     const char *slice;
@@ -124,7 +124,7 @@ const rules::CardFace *faceByName(const QString &name)
 
 } // namespace
 
-// Each rule the probe found inside a body is still not raised for the faces of that body: the opening slice has not
+// Each rule the probe found inside a body is still not raised for the faces of that body: the server has not
 // exposed the inner line yet. When one appears, this fails and names the face, the rule and the group to move it to.
 TEST(T8_181, ListedRulesAreNotRaisedForTheirFaces)
 {
@@ -149,7 +149,7 @@ TEST(T8_181, ListedRulesAreNotRaisedForTheirFaces)
 }
 
 // The faces the probe listed for a still-refused body keep that whole-body refusal: the inner rules stay hidden
-// until the opening slice's own allow-list takes the body API.
+// until an allow-list takes the body API.
 TEST(T8_181, RefusedBodiesStayRefusedAsAWhole)
 {
     if (!haveCardsfolder()) {
@@ -172,11 +172,11 @@ TEST(T8_181, RefusedBodiesStayRefusedAsAWhole)
     }
 }
 
-// Faces that left the Next list: Phyrexian Vindicator's prevention line is read since #2848 and Vesuvan Shapeshifter's
-// turn-face-up line since #2911. The NumTimes trigger costs are read since #3470 (trigger_cost_test pays one), and
-// Deflecting Palm's shield since #3661 and Nephalia Academy's reveal and discard replacement since #3730. River Song's
-// Diary and Rod of Absorption exile the spell instead since #4061. Olag, Ludevic's Hubris copies a card exiled with it
-// since its transform replacement is run (Clone from exile, then PutCounter). Nothing else on these cards is refused.
+// Faces not pinned here: Phyrexian Vindicator's prevention line is read and Vesuvan Shapeshifter's
+// turn-face-up line. The NumTimes trigger costs are read (trigger_cost_test pays one), as are
+// Deflecting Palm's shield and Nephalia Academy's reveal and discard replacement. River Song's
+// Diary and Rod of Absorption exile the spell instead. Olag, Ludevic's Hubris copies a card exiled with it
+// through its transform replacement (Clone from exile, then PutCounter). Nothing else on these cards is refused.
 TEST(T8_181, OpenedBodiesRaiseNoReason)
 {
     if (!haveCardsfolder()) {
@@ -194,7 +194,7 @@ TEST(T8_181, OpenedBodiesRaiseNoReason)
 }
 
 // The hiding mechanism itself, with a made-up script: a Moved replacement body stops at the event's API allow-list,
-// so the PutCounter parameters inside (the rules t8-003 was expected to expose) are never read.
+// so the PutCounter parameters inside (the rules inside the body) are never read.
 TEST(T8_181, MovedBodyStopsBeforePutCounterParams)
 {
     const rules::CardScript script = rules::CardScript::parse(QStringLiteral(

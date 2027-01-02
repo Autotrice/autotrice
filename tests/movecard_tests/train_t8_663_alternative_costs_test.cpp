@@ -1,5 +1,5 @@
 /** @file train_t8_663_alternative_costs_test.cpp
- *  @brief t8-663: an alternative-cost static with `ManaRestriction$ <source>` (Security Rhox: "spend only mana produced
+ *  @brief An alternative-cost static with `ManaRestriction$ <source>` (Security Rhox: "spend only mana produced
  *         by Treasures") is read and carried as a spend rule on its sources; an unreadable source stays manual.
  *         Scripts are made-up cards in Forge syntax; the payment itself is in alt_cost_test.cpp.
  *  @ingroup Tests

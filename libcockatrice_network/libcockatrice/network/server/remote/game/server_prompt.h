@@ -44,11 +44,10 @@ struct PromptSpec
         PickPlayer = 1,
         PickCards = 2,
         PickMode = 3,
-        PickText = 4,   ///< N1: answer is one typed card name (no options); nameFilter says which cards may be named
-        Divide = 5,     ///< answer is one amount per option, in order: each >= min, together exactly total
-        OrderCards = 6, ///< answer lists every option once, in the order wanted
-        UnlessPay =
-            7, ///< "pay or let the effect happen" (PROMPT-S6): options `pay` and `decline`, answered by responderId
+        PickText = 4,    ///< Answer is one typed card name (no options); nameFilter says which cards may be named
+        Divide = 5,      ///< answer is one amount per option, in order: each >= min, together exactly total
+        OrderCards = 6,  ///< answer lists every option once, in the order wanted
+        UnlessPay = 7,   ///< "pay or let the effect happen": options `pay` and `decline`, answered by responderId
         PickAmounts = 8, ///< answer is one amount per option, in order: each in [0, option.max], sum in [min, max]
     } kind = Confirm;
     int responderId = -1; ///< who answers; -1 is the caster
@@ -63,7 +62,7 @@ struct PromptSpec
     int max = 1;
     int total = 0;           ///< Divide: the amount to divide
     int step = 0;            ///< how many questions were answered before this one
-    bool charmMode = false;  ///< the question is a Charm spell's mode pick (MODES-AT-CAST asks it at cast time)
+    bool charmMode = false;  ///< the question is a Charm spell's mode pick (asked at cast time)
     bool repeatable = false; ///< PickMode: an option may be answered more than once (Charm CanRepeatModes$)
     int budget = 0; ///< PickMode: when above 0 the answered options' weights may not add up to more (Charm Pawprint$)
     /// A budget of zero still binds (WithTotalCMC$ 0 takes only cards of mana value 0): PickCards sets this with it.
@@ -104,7 +103,7 @@ struct PromptSpec
     bool operator==(const PromptSpec &) const = default;
 };
 
-/// B1: a two-option prompt of @p kind (PickMode, UnlessPay, ...) answered by @p responderId. Labels default to the
+/// A two-option prompt of @p kind (PickMode, UnlessPay, ...) answered by @p responderId. Labels default to the
 /// keys.
 inline PromptSpec twoOptionPrompt(PromptSpec::Kind kind,
                                   int responderId,
@@ -123,7 +122,7 @@ inline PromptSpec twoOptionPrompt(PromptSpec::Kind kind,
     return spec;
 }
 
-/// B1: a yes/no Confirm prompt (option keys `yes` and `no`).
+/// A yes/no Confirm prompt (option keys `yes` and `no`).
 inline PromptSpec confirmPrompt(int responderId, const QString &question)
 {
     return twoOptionPrompt(PromptSpec::Confirm, responderId, question, QStringLiteral("yes"), QStringLiteral("no"),
@@ -168,7 +167,7 @@ public:
             return true;
         }
         if (next < answers.size() && spec.kind == PromptSpec::PickText) {
-            // N1: exactly one stored, non-empty key: the canonical face name.
+            // Exactly one stored, non-empty key: the canonical face name.
             const QStringList &stored = answers[next];
             if (stored.size() != 1 || stored.first().trimmed().isEmpty()) {
                 refusal = QStringLiteral("an earlier answer no longer fits the board; resolve it by hand");
@@ -262,11 +261,11 @@ public:
     bool revealsDraw = false;
     /// Out: the resolve stopped at that question because @ref truncateAtReveal was set.
     bool truncated = false;
-    /// MODES-AT-CAST: in: plan only, stop once the questions are known (nothing is applied even when none is needed).
+    /// in: plan only, stop once the questions are known (nothing is applied even when none is needed).
     bool castProbe = false;
-    /// F1-6: in: the resolve may run its first part and stop before its last Discard or Sacrifice (resolve_pause.h).
+    /// In: the resolve may run its first part and stop before its last Discard or Sacrifice (resolve_pause.h).
     bool canPause = false;
-    /// F1-6: out: it did. The first part has happened, the spell is still on the stack and the pick is to be asked.
+    /// Out: it did. The first part has happened, the spell is still on the stack and the pick is to be asked.
     std::shared_ptr<resolvepause::PausedResolve> paused;
 
 private:
@@ -284,37 +283,37 @@ struct PendingResolve
     QString cardName;
     QString faceName;
     int responderId = -1;
-    int resolvedById = -1; ///< OPPONENT-RESOLVES: who pressed Resolve when it wasn't the caster
+    int resolvedById = -1; ///< Who pressed Resolve when it wasn't the caster
     QList<QStringList> answers;
     PromptSpec spec;
     int deadline = 0; ///< Server_Game::secondsElapsed at which it times out
-    /// PROMPT-AFTER: the question lists cards an earlier Draw link will draw. If it is cancelled, times out, goes
+    /// the question lists cards an earlier Draw link will draw. If it is cancelled, times out, goes
     /// stale or its players leave, the draw still happens and the rest of the spell is left for manual resolution.
     bool revealsDraw = false;
-    /// F1-6: set when the resolve ran its first part and waits for its last pick: the board has changed, so closing the
+    /// Set when the resolve ran its first part and waits for its last pick: the board has changed, so closing the
     /// question unanswered must go through resolvepause::finishPausedResolve (revealsDraw is set to get it there).
     std::shared_ptr<resolvepause::PausedResolve> paused;
     /// The game as it was before the resolve command that opened this question: the record pushed on the answer keeps
     /// it as the state its delta starts from.
     std::shared_ptr<const gamestate::GameStateSnapshot> beforeCapture;
-    /// ETB-COPY: the question is a card's enters-as-a-copy choice. casterId is the card's controller and cardId the
+    /// The question is a card's enters-as-a-copy choice. casterId is the card's controller and cardId the
     /// card, which is on the battlefield, not the stack; the answer applies the copy (server_enter_copy.h).
     bool enterCopy = false;
-    /// OPTIONAL-UNTAP: the question is whether a held permanent with "You may choose not to untap CARDNAME during your
+    /// The question is whether a held permanent with "You may choose not to untap CARDNAME during your
     /// untap step" untaps now (PICK_MODE, options `untap` and `keep`). casterId is the controller, cardId the
     /// permanent. Cancelling or timing out untaps it.
     bool optionalUntap = false;
-    /// KW-OPENING-HAND: the question is which cards with MayEffectFromOpeningHand (a Leyline) begin the game on the
+    /// The question is which cards with MayEffectFromOpeningHand (a Leyline) begin the game on the
     /// battlefield (PICK_CARDS from the hand, none is fine). casterId is the owner. cardId is the card when it is the
     /// only one. The other players see neither the cards nor how many there are.
     bool openingHand = false;
     /// With openingHand: the question is the mandatory exile of one card from the hand after a Gemstone Caverns came
     /// in (PICK_CARDS, exactly one, no cancel: an unanswered question exiles the first listed card).
     bool openingHandExile = false;
-    /// PROMPT-S4b: with enterCopy, the question is a card's "as it enters, choose a type / color" (PICK_MODE) and the
+    /// With enterCopy, the question is a card's "as it enters, choose a type / color" (PICK_MODE) and the
     /// answer is stored on the card (server_enter_copy.cpp).
     bool enterChoice = false;
-    /// T8-511: with enterCopy, the question is a permanent's "as it is turned face up" choice (or, #4783, "as this
+    /// With enterCopy, the question is a permanent's "as it is turned face up" choice (or "as this
     /// transforms", asked again through effecthandlers::planTransformLines with each answer): a morph form, an
     /// Aura's attach, a copy. The card is face up on the battlefield; the answer applies it and the TurnFaceUp
     /// event is offered after it (server_enter_copy.cpp).
@@ -323,34 +322,34 @@ struct PendingResolve
     /// (PICK_CARDS, min 0, the controller's permanents the keyword allows); the answer sacrifices them and puts the
     /// counters.
     bool enterDevour = false;
-    /// PAY-BEFORE: with enterCopy, the question is a card's "sacrifice <N> permanents as it enters or it goes to the
+    /// With enterCopy, the question is a card's "sacrifice <N> permanents as it enters or it goes to the
     /// graveyard" (PICK_CARDS, min 0); the answer sacrifices them and keeps the card only if it got N.
     bool enterPayBefore = false;
     /// BACKUP: with enterCopy, the question is a card's "put N +1/+1 counters on target creature" enters trigger
     /// (PICK_CARDS, one of the creatures it can target); the answer puts the counters and grants the Backup abilities.
     bool enterBackup = false;
-    /// AURA-HOST (CR 303.4f): with enterCopy, an Aura entering without being cast chooses what it enchants
+    /// CR 303.4f: with enterCopy, an Aura entering without being cast chooses what it enchants
     /// (PICK_CARDS for a permanent, PICK_PLAYER for a Curse); the answer attaches it.
     bool enterAttachHost = false;
-    /// REPL-ETB-TAP: positive when the question is a permanent's "pay N life or enter tapped" replacement (UNLESS_PAY).
+    /// Positive when the question is a permanent's "pay N life or enter tapped" replacement (UNLESS_PAY).
     /// casterId is the controller and cardId is the permanent on the battlefield.
     int enterTapUnlessLife = 0;
     /// SNARL: the question is a permanent's "reveal a card from your hand or enter tapped" replacement (UNLESS_PAY, one
     /// `reveal:<hand card id>` option per matching hand card plus `decline`). casterId and cardId as above.
     bool enterTapUnlessReveal = false;
-    /// ALT-COST-PICK: set when the question is the card or opponent pick of a spell's alternative cost; the request is
+    /// Set when the question is the card or opponent pick of a spell's alternative cost; the request is
     /// the Command_PayCost that asked, paid again with the answer. casterId is the payer and cardId the spell on the
     /// stack.
     std::shared_ptr<CostPayRequest> altCostRequest;
-    /// KW-CREW-COST (CR 702.122, 602.2b): non-negative when the question is the crew a Vehicle's Crew ability taps as
+    /// CR 702.122, 602.2b: non-negative when the question is the crew a Vehicle's Crew ability taps as
     /// its cost: the power N the chosen creatures must total. casterId is the activator, cardId the ability token on
     /// the stack and crewVehicleId the Vehicle. Cancelling, timing out or going stale takes the token off the stack
-    /// again. KW-MADNESS (CR 702.35): the question is whether to cast a discarded card with madness from exile for its
+    /// again. CR 702.35: the question is whether to cast a discarded card with madness from exile for its
     /// madness cost (UNLESS_PAY, options `pay` and `decline`). casterId is the owner and cardId the card in their
     /// exile. Declining, cancelling, timing out or going stale puts the card into the graveyard; paying puts it on the
     /// stack to be paid.
     bool madness = false;
-    /// KW-MIRACLE (CR 702.94): the question is whether to reveal the first card drawn this turn and cast it for its
+    /// CR 702.94: the question is whether to reveal the first card drawn this turn and cast it for its
     /// miracle cost (UNLESS_PAY, options `pay` and `decline`; a split card lists its halves instead: PICK_MODE, options
     /// `pay:<face>` and `decline`). casterId is the drawer and cardId the card in their hand; miracleKeyword is the
     /// `Miracle:<cost>` it had when asked. Declining, cancelling or timing out leaves it in hand.
@@ -358,7 +357,7 @@ struct PendingResolve
     QString miracleKeyword;
     int crewNeeded = -1;
     int crewVehicleId = -1;
-    /// MODES-AT-CAST: the question is a choice made as part of casting the spell (CR 601.2b), asked after it went onto
+    /// The question is a choice made as part of casting the spell (CR 601.2b), asked after it went onto
     /// the stack. cardId is the spell and casterId its caster. The answer is stored on the spell; nothing resolves.
     /// Named generically so X and kicker can move into it later.
     enum CastChoice
@@ -368,7 +367,7 @@ struct PendingResolve
         /// 17b: which `K:AlternateAdditionalCost` option to pay (PICK_MODE, one option per cost field, keyed by
         /// index). Asked first; answering it reopens the question for the modes.
         CastExtraCost = 2,
-        /// ANNOUNCED-NUMBER / ANNOUNCED-COST: a number (`AnnounceType$ ChooseNumber`) or how often an additional cost
+        /// A number (`AnnounceType$ ChooseNumber`) or how often an additional cost
         /// is paid (`K:AnnouncedCost`). One question each, asked before the modes.
         CastNumber = 3,
     } castChoice = NoCastChoice;

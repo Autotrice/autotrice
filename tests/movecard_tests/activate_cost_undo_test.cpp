@@ -57,7 +57,7 @@ const char *kScripts[][2] = {
                "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
                "Execute$ TrigLife | TriggerDescription$ When this dies, gain 1 life.\n"
                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    // Made-up card: an artifact whose ability removes every eyeball counter as its cost (t8-722).
+    // Made-up card: an artifact whose ability removes every eyeball counter as its cost.
     {"jar", "Name:Test Jar\nManaCost:3\nTypes:Artifact\n"
             "A:AB$ Dig | Cost$ SubCounter<All/EYEBALL> | DigNum$ X | ChangeNum$ 1 | DestinationZone$ Hand | "
             "DestinationZone2$ Library | LibraryPosition$ -1\n"

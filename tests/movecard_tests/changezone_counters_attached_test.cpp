@@ -64,19 +64,19 @@ const char *kCounterSelf = "Name:Test Ghoul\nManaCost:B\nTypes:Creature Ghoul\nP
                            "SVar:TrigReturn:DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | "
                            "Destination$ Battlefield | WithCountersType$ P1P1 | WithCountersAmount$ 3\n";
 
-// B3: when a creature enters, search the library for an Aura and put it onto the battlefield attached to this card.
+// When a creature enters, search the library for an Aura and put it onto the battlefield attached to this card.
 const char *kSeeker = "Name:Test Seeker\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
                       "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
                       "TriggerZones$ Battlefield | Execute$ TrigSearch\n"
                       "SVar:TrigSearch:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | "
                       "ChangeType$ Aura.YouOwn | ChangeNum$ 1 | AttachedTo$ Self\n";
-// B3: when a creature enters, put an Aura from your hand onto the battlefield attached to this card.
+// When a creature enters, put an Aura from your hand onto the battlefield attached to this card.
 const char *kHandler = "Name:Test Handler\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
                        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
                        "TriggerZones$ Battlefield | Execute$ TrigPut\n"
                        "SVar:TrigPut:DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | "
                        "ChangeType$ Aura | ChangeNum$ 1 | AttachedTo$ Self | Hidden$ True\n";
-// B3: the same hand pick, but the Aura enters tapped.
+// The same hand pick, but the Aura enters tapped.
 const char *kTapHandler = "Name:Test Tap Handler\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
                           "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
                           "TriggerZones$ Battlefield | Execute$ TrigPut\n"

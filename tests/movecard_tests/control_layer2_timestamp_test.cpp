@@ -1,5 +1,5 @@
 /** @file control_layer2_timestamp_test.cpp
- *  @brief S5-3: Unified Layer 2 ControlEffect stack ordered by timestamps.
+ *  @brief Unified Layer 2 ControlEffect stack ordered by timestamps.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -265,7 +265,7 @@ TEST_F(ControlLayer2TimestampTest, EotStealThenControlMagicLayersByTimestampAndR
     Server_Card *bear = put(players[1], "Test Bear");
     ASSERT_EQ(bear->getDefaultControllerId(), 1);
 
-    // 1. P0 casts Test Borrow (EOT, T1).
+    // 1. P0 casts Test Borrow (EOT).
     ASSERT_EQ(castAt(players[0], "Test Borrow", bear), Response::RespOk);
     EXPECT_EQ(controllerOf(bear), 0);
 
@@ -274,7 +274,7 @@ TEST_F(ControlLayer2TimestampTest, EotStealThenControlMagicLayersByTimestampAndR
     ASSERT_EQ(attachCmd(players[2], aura, bear), Response::RespOk);
     EXPECT_EQ(controllerOf(bear), 2);
 
-    // 3. Test Mind Aura leaves before EOT: P0's EOT effect is still active (T1), so bear goes to P0, NOT P1.
+    // 3. Test Mind Aura leaves before EOT: P0's EOT effect is still active, so bear goes to P0, NOT P1.
     ASSERT_EQ(moveCmd(players[2], aura, players[2], ZoneNames::GRAVE), Response::RespOk);
     EXPECT_EQ(controllerOf(bear), 0);
 
@@ -419,10 +419,10 @@ TEST_F(ControlLayer2TimestampTest, UndoOfGainControlRestoresEarlierStaticAuraOrD
     ASSERT_EQ(undoCmd(players[2]), Response::RespOk);
     EXPECT_EQ(controllerOf(bear), 0);
 
-    // Destroy Test Mind Aura, re-cast T2, then undo T2 -> falls back to defaultControllerId (P1). Since #2131 every
+    // Destroy Test Mind Aura, re-cast T2, then undo T2 -> falls back to defaultControllerId (P1). Every
     // command is its own undo entry, so the aura must leave before T2: a later aura move would be taken back first
     // (and P2's undo of P0's move asks P0 instead of running). With the aura gone before T2, the undo restores the
-    // controller T2 saw (P1); the recompute after a mid-history aura departure is no longer reachable by commands.
+    // controller T2 saw (P1); the recompute after a mid-history aura departure is not reachable by commands.
     ASSERT_EQ(moveCmd(players[0], aura, players[0], ZoneNames::GRAVE), Response::RespOk);
     EXPECT_EQ(controllerOf(bear), 1);
     ASSERT_EQ(castAt(players[2], "Test Steal", bear), Response::RespOk);
@@ -503,7 +503,7 @@ TEST_F(ControlLayer2TimestampTest, WhileSourceOverridingPermanentStealOnAuraLeav
     Server_Card *aura = put(players[1], "Test Mind Aura");
     ASSERT_EQ(attachCmd(players[1], aura, bear), Response::RespOk);
 
-    // P2 steals P1's Test Mind Aura permanently (T1) -> P2 controls both aura and bear.
+    // P2 steals P1's Test Mind Aura permanently -> P2 controls both aura and bear.
     ASSERT_EQ(castAt(players[2], "Test Steal Perm", aura), Response::RespOk);
     EXPECT_EQ(controllerOf(aura), 2);
     EXPECT_EQ(controllerOf(bear), 2);

@@ -1,5 +1,5 @@
 /** @file t8_241_amount_and_count_reader_smaller_keys_part_p1_test.cpp
- *  @brief T8-241 (part 1): the amount and count reader reads a card property off the
+ *  @brief The amount and count reader reads a card property off the
  *         `TriggerObjectsAttackers$` list (the attackers of the triggering declaration), not only its count and a
  *         `Valid` filter: Aloy, Savior of Meridian's `$GreatestCardPower` and Witch-king, Sky Scourge's summed
  *         `$CardPower`.

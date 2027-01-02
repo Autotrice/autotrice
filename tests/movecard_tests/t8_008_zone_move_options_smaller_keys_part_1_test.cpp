@@ -1,5 +1,5 @@
 /** @file t8_008_zone_move_options_smaller_keys_part_1_test.cpp
- *  @brief ZONE-MOVE-OPTIONS: `ExileFaceDown$ True` is a shared ZoneMoveSpec option (ChangeZoneAll here), and the
+ *  @brief `ExileFaceDown$ True` is a shared ZoneMoveSpec option (ChangeZoneAll here), and the
  *         ChangeZoneAll resolver exiles the moved cards face down from every origin it reads. Made-up cards.
  *  @ingroup Tests
  */

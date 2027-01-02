@@ -1,5 +1,5 @@
 /** @file deck_foil_test.cpp
- *  @brief DECK-FOIL (webatrice#287): a foil card's finish goes to players with its name: in its card info and move
+ *  @brief A foil card's finish goes to players with its name: in its card info and move
  *  and draw events, never while it is face down.
  *  @ingroup Tests
  */

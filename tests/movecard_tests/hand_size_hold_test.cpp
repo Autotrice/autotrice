@@ -241,7 +241,7 @@ protected:
         return command(player, gc);
     }
 
-    /// #3903: @p active has a Test Alarm, and every other player a tapped Test Warden and a tapped Test Idol.
+    /// @p active has a Test Alarm, and every other player a tapped Test Warden and a tapped Test Idol.
     void setUpUntapCheck(Server_Player *active)
     {
         ASSERT_NE(put(active, "Test Alarm", ZoneNames::TABLE), nullptr);
@@ -324,7 +324,7 @@ TEST_F(HandSizeHoldTest, DiscardingToTheLimitReleasesTheTurn)
     EXPECT_EQ(game->handSizeHeldPlayer(), -1);
 }
 
-// #3903: the untap step after the discard read the board as it was on the turn that ended.
+// The untap step after the discard read the board as it was on the turn that ended.
 TEST_F(HandSizeHoldTest, TheUntapStepAfterADiscardSeesTheNewTurn)
 {
     startGame();
@@ -390,7 +390,7 @@ TEST_F(HandSizeHoldTest, AnUnlimitedHandNeverHolds)
     EXPECT_EQ(game->handSizeHeldPlayer(), -1);
 }
 
-// #3913: Reliquary Tower while phased out.
+// Reliquary Tower while phased out.
 TEST_F(HandSizeHoldTest, APhasedOutPermanentDoesNotChangeTheHandSize)
 {
     for (const bool phasedOut : {false, true}) {

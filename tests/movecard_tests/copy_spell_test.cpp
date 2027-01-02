@@ -1,5 +1,5 @@
 /** @file copy_spell_test.cpp
- *  @brief COPY-SPELL: CopySpellAbility on the server. A targeted spell copy with the original's targets, undo,
+ *  @brief CopySpellAbility on the server. A targeted spell copy with the original's targets, undo,
  * refusals, a cast trigger copying the spell it is about, and an ability copying a triggered ability. Made-up cards.
  *  @ingroup Tests
  */
@@ -400,7 +400,7 @@ TEST_F(CopySpellTest, TargetedSpellCopyKeepsTargetsAndResolves)
     EXPECT_EQ(life(players[1]), 34);
 }
 
-// t8-120: TargetType$ Instant copies an instant spell, and refuses a sorcery (the card word is judged on the face).
+// TargetType$ Instant copies an instant spell, and refuses a sorcery (the card word is judged on the face).
 TEST_F(CopySpellTest, TargetTypeCardWordLimitsWhatIsCopied)
 {
     startGame();
@@ -464,7 +464,7 @@ TEST_F(CopySpellTest, UndoTakesTheCopyOffTheStack)
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 2) << "the original and the copy spell are back";
 }
 
-// #4615: the arrows are a player value: undoing the resolve of a spell copy gives back each one it took away, the
+// The arrows are a player value: undoing the resolve of a spell copy gives back each one it took away, the
 // original spell's too when the copy's damage takes their shared target off the battlefield.
 class CopyUndoArrowsTest : public CopySpellTest
 {
@@ -600,7 +600,7 @@ TEST_F(CopySpellTest, CopyingANonSpellOrAnUnreadableFormIsRefused)
     EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(twin));
 }
 
-// t8-065: `Controller$` names who makes the copy through the shared player reader. The seat to your left is
+// `Controller$` names who makes the copy through the shared player reader. The seat to your left is
 // players[1] here (seats are player id order), so the copy goes on their stack, not the caster's.
 TEST_F(CopySpellTest, ControllerNamesWhoMakesTheCopy)
 {
@@ -666,7 +666,7 @@ TEST_F(CopySpellTest, AbilityCopiesATriggeredAbility)
     EXPECT_EQ(life(players[0]), before + 2);
 }
 
-// COPY-SPELL: a copy of an ability keeps the original's snapshotted source zone-change count (LKI, CR 400.7 / 707.10),
+// A copy of an ability keeps the original's snapshotted source zone-change count (LKI, CR 400.7 / 707.10),
 // not the source's count now, so "dealt damage by the source" checks stay with the object that made the ability.
 TEST_F(CopySpellTest, CopyOfATriggerKeepsTheOriginalsOfferedSourceZoneChanges)
 {
@@ -696,7 +696,7 @@ TEST_F(CopySpellTest, CopyOfATriggerKeepsTheOriginalsOfferedSourceZoneChanges)
     }
 }
 
-// COPY-SPELL: a copy of an offered trigger keeps the face it shows. The back face's trigger and the front face's sit
+// A copy of an offered trigger keeps the face it shows. The back face's trigger and the front face's sit
 // at the same index with different effects; the copy must run the back face's, as the original does.
 TEST_F(CopySpellTest, CopyOfATriggerFromAShowingBackFaceKeepsTheFace)
 {
@@ -733,7 +733,7 @@ TEST_F(CopySpellTest, CopyOfATriggerFromAShowingBackFaceKeepsTheFace)
     EXPECT_EQ(life(players[0]), before + 5) << "the back face's effect, not the front face's";
 }
 
-// COPY-SPELL: a copy of a permanent spell becomes a token permanent on resolve, and undo puts the copy back.
+// A copy of a permanent spell becomes a token permanent on resolve, and undo puts the copy back.
 TEST_F(CopySpellTest, CopyOfAPermanentSpellBecomesATokenPermanentAndUndoRestoresIt)
 {
     startGame();
@@ -763,7 +763,7 @@ TEST_F(CopySpellTest, CopyOfAPermanentSpellBecomesATokenPermanentAndUndoRestores
     EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(bear)) << "the original is untouched";
 }
 
-// T8-152: "except the copy is a 1/1 red Spirit in addition to its other types" rides the copy token's mods.
+// "except the copy is a 1/1 red Spirit in addition to its other types" rides the copy token's mods.
 TEST_F(CopySpellTest, CopyExceptionsSetPowerToughnessTypesAndColour)
 {
     startGame();
@@ -789,7 +789,7 @@ TEST_F(CopySpellTest, CopyExceptionsSetPowerToughnessTypesAndColour)
     EXPECT_EQ(table->getCards().first()->getPT(), QString("1/1"));
 }
 
-// #4690: the copy spell's own exceptions come on top of those the copied spell has as a copy (CR 707.2, 707.9b).
+// The copy spell's own exceptions come on top of those the copied spell has as a copy (CR 707.2, 707.9b).
 TEST_F(CopySpellTest, ExceptionsOfACopyOfACopySpellReplaceTheCopiedOnes)
 {
     startGame();
@@ -811,7 +811,7 @@ TEST_F(CopySpellTest, ExceptionsOfACopyOfACopySpellReplaceTheCopiedOnes)
     EXPECT_TRUE(facts.types.contains("Zombie") && facts.types.contains("Spirit"));
 }
 
-// T8-152: Fork ("except the copy is red") copies an instant: the colour rides the copy's mods, the original's don't
+// Fork ("except the copy is red") copies an instant: the colour rides the copy's mods, the original's don't
 // change.
 TEST_F(CopySpellTest, ForkCopyOfAnInstantIsRedAndLeavesTheOriginalAlone)
 {
@@ -836,7 +836,7 @@ TEST_F(CopySpellTest, ForkCopyOfAnInstantIsRedAndLeavesTheOriginalAlone)
     EXPECT_TRUE(original.colors.isEmpty());
 }
 
-// COPY-SPELL: the copy keeps the choices made for the original: X and the chosen modes (707.10).
+// The copy keeps the choices made for the original: X and the chosen modes (707.10).
 TEST_F(CopySpellTest, ACopyKeepsTheOriginalsXAndChosenModes)
 {
     startGame();
@@ -855,7 +855,7 @@ TEST_F(CopySpellTest, ACopyKeepsTheOriginalsXAndChosenModes)
     EXPECT_EQ(copies.first()->getCastModes(), QStringList{"ModeA"});
 }
 
-// COPY-FOR-EACH: one copy per other creature the spell could target, each aimed at that one creature.
+// One copy per other creature the spell could target, each aimed at that one creature.
 class CopyForEachTest : public CopySpellTest
 {
 protected:
@@ -961,7 +961,7 @@ TEST_F(CopyForEachTest, CopyStillAimedWhenTheOriginalTargetLeftPlay)
     EXPECT_EQ(targetOf(players[0], copies.first()), b);
 }
 
-// COPY-SPELL: the copy keeps how the original was cast (707.10). A spell has one mode, the later one (CR 118.9a).
+// The copy keeps how the original was cast (707.10). A spell has one mode, the later one (CR 118.9a).
 TEST_F(CopySpellTest, ACopyKeepsTheCastMode)
 {
     startGame();
@@ -993,7 +993,7 @@ TEST_F(CopySpellTest, ACopyKeepsTheCastMode)
     EXPECT_EQ(normalBolt->castAs().mode, CastMode::Normal);
 }
 
-// #2906, CR 115.1 / 707.10: an arrow another player draws from the spell is only a pointer, so the copy takes only the
+// CR 115.1 / 707.10: an arrow another player draws from the spell is only a pointer, so the copy takes only the
 // controller's own targets.
 TEST_F(CopySpellTest, AnotherPlayersPointerIsNotCopiedAsATarget)
 {

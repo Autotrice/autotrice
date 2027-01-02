@@ -1,5 +1,5 @@
 /** @file targets_none_flashback_test.cpp
- *  @brief A1: targets:none in flashback_grant.cpp: A1: targets:none in flashback_grant.cpp
+ *  @brief Targets:none in flashback_grant.cpp
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file forget_played_test.cpp
- *  @brief FORGET-PLAYED: `Play | ForgetPlayed$ True` takes the cast card out of Remembered, so later
+ *  @brief `Play | ForgetPlayed$ True` takes the cast card out of Remembered, so later
  *         ConditionDefined$ Remembered links skip it; a declined card stays remembered. The chain is Commander
  *         Spock's, on a made-up sorcery.
  *  @ingroup Tests
@@ -67,7 +67,7 @@ const char *kScripts[][2] = {
      "SVar:DBDraw:DB$ Draw | ConditionDefined$ Remembered | ConditionPresent$ Card | SubAbility$ DBCleanup\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
      "SVar:X:Count$Valid Land.YouCtrl$DifferentCardNames\n"},
-    // CHANGEZONE-SHUFFLE: the same remembered library move to the hand, with and without `Shuffle$ True`.
+    // The same remembered library move to the hand, with and without `Shuffle$ True`.
     {"shuffle",
      "Name:Test Shuffle Chain\nManaCost:U\nTypes:Sorcery\n"
      "A:SP$ PeekAndReveal | PeekAmount$ 1 | RevealValid$ Card | RememberRevealed$ True | SubAbility$ DBMove\n"

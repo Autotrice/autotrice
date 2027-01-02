@@ -152,19 +152,19 @@ message Event_GameLogNotice {
         // it; card_id/card_name name the card found (-1 when none matched) and reason says where everything went.
         // The revealed cards are public, since the script reveals them. Undo puts them all back on top, in order.
         DIG_UNTIL = 62;
-        // Automated card effects (TOKEN-ATTACKING): card_id/card_name is a token that entered the battlefield
+        // Automated card effects: card_id/card_name is a token that entered the battlefield
         // attacking (rule 508.4) and reason names the player or planeswalker it attacks. Undo removes the token.
         ENTERED_ATTACKING = 63;
-        // Automated card effects (ALT-COST-ADVERTISE): the player paid the alternative cost of the spell card_id
+        // Automated card effects: the player paid the alternative cost of the spell card_id
         // (card_name) on the stack instead of its mana cost; reason is the cost paid as written. Sent with COST_PAID.
         ALT_COST_PAID = 64;
-        // Automated card effects (LIFE-END): a LosesGame or WinsGame effect named the sender; card_name is its source and
+        // Automated card effects: a LosesGame or WinsGame effect named the sender; card_name is its source and
         // reason is "loses" or "wins". Nothing ends: the player is only offered a concede, which they may decline.
         GAME_END_EFFECT = 65;
-        // Automated card effects (PLAY-PERMISSION): the player has now played more lands this turn than they may; value is
+        // Automated card effects: the player has now played more lands this turn than they may; value is
         // the number played and card_id / card_name the land. Advisory only: the land stays where the player put it.
         LAND_PLAY_LIMIT = 66;
-        // Automated card effects (I-009): a spell left the stack without resolving or being countered (a ChangeZone with
+        // Automated card effects: a spell left the stack without resolving or being countered (a ChangeZone with
         // Origin$ Stack). card_id / card_name is the spell; zone_name is where it went (hand, exile or deck).
         SPELL_LEFT_STACK = 68;
         // Automated card effects (PHASING): a Phases effect phased out card_name; value is how many more permanents phased out
@@ -173,24 +173,24 @@ message Event_GameLogNotice {
         // Automated card effects (PHASING): permanents phased in at the active player's untap step; card_name is the first,
         // value is how many more phased in with it.
         PHASED_IN = 71;
-        // Automated card effects (CAST-RESTRICT): a spell was cast that a static says can't be cast (CantBeCast). card_id /
+        // Automated card effects: a spell was cast that a static says can't be cast (CantBeCast). card_id /
         // card_name is the spell; reason says which static and why. Advisory only: the spell stays on the stack.
         CAST_RESTRICTED = 72;
-        // Automated card effects (G1b): a Command_ResolveCard with a count stopped before it was done.
+        // Automated card effects: a Command_ResolveCard with a count stopped before it was done.
         // card_id/card_name is the grouped offer; value is how many members resolved, remaining how many are still
         // grouped on the token, and reason why it stopped (a refusal, a prompt, a new offer, the token left).
         OFFER_GROUP_STOPPED = 73;
-        // Automated card effects (L1): a shortcut run (Command_ProposeShortcut) ended. value is how many iterations
+        // Automated card effects: a shortcut run (Command_ProposeShortcut) ended. value is how many iterations
         // ran, card_name the repeated command's card, reason the stop cause and a before/after summary of life, hand,
         // library, graveyard and permanents. One Command_UndoResolve takes the whole run back.
         SHORTCUT_DONE = 74;
-        // Automated card effects (L1): a shortcut was refused before it ran; reason says why and nothing changed.
+        // Automated card effects: a shortcut was refused before it ran; reason says why and nothing changed.
         SHORTCUT_REFUSED = 75;
-        // Automated card effects (#1748): a Command_ResolveCard with merge took other offers of the same trigger into
-        // one group. card_id/card_name is the surviving token; value is how many tokens were taken in, remaining how many
-        // members the group holds now.
+        // Automated card effects: a Command_ResolveCard with merge took other offers of the same trigger into
+        // one group. card_id/card_name is the surviving token; value is how many tokens were taken in, remaining how
+        // many members the group holds now.
         OFFERS_MERGED = 76;
-        // Commander rules (HAND-SIZE-HOLD): the held player chose to keep a hand over their limit instead of discarding
+        // Commander rules: the held player chose to keep a hand over their limit instead of discarding
         // (Command_KeepHandSize); value is the hand size, limit the maximum. The turn then goes on.
         HAND_SIZE_KEPT = 77;
         // CR 722 (ControlPlayer): another player starts controlling the turn of the player the event is for; value is
@@ -212,16 +212,16 @@ message Event_GameLogNotice {
     optional string reason = 6;
     // ABILITY_ACTIVATED: the card id of the source permanent (-1 when none); card_id is the ability token
     optional sint32 source_card_id = 7 [default = -1];
-    // DIG_UNTIL (cockatrice-commander#636): the revealed cards, top first, with their ids before they moved, names and
+    // DIG_UNTIL: the revealed cards, top first, with their ids before they moved, names and
     // printings, so clients can show them; the found card is the one whose id is card_id. Empty for other notices.
     repeated ServerInfo_Card revealed_cards = 8;
     // OFFER_GROUP_STOPPED: members still grouped on the offer when the resolve loop stopped; value is how many
     // resolved.
     optional sint32 remaining = 9;
-    // HAND_SIZE_EXCEEDED / HAND_SIZE_KEPT (HAND-SIZE-HOLD): the player's maximum hand size. HAND_SIZE_EXCEEDED also
+    // HAND_SIZE_EXCEEDED / HAND_SIZE_KEPT: the player's maximum hand size. HAND_SIZE_EXCEEDED also
     // means the server holds the turn at cleanup until the hand is within it (discard) or Command_KeepHandSize.
     optional sint32 limit = 10;
-    // OPPONENT-RESOLVES: CARD_RESOLVED, CARD_PARTIALLY_RESOLVED, RESOLVE_REFUSED and OFFER_GROUP_STOPPED of a trigger
+    // CARD_RESOLVED, CARD_PARTIALLY_RESOLVED, RESOLVE_REFUSED and OFFER_GROUP_STOPPED of a trigger
     // offer that another player than its controller resolved (StackEntry.resolver_player_id): that player, whom the log
     // names as the one who did it. The event's player stays the controller, whose resolve and undo entry it is. Absent
     // when the controller resolved it themselves.

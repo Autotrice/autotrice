@@ -1,5 +1,5 @@
 /** @file train_t8_796b_planned_player_counters_test.cpp
- *  @brief t8-796b: energy an earlier link gains is visible to later Max$, unless and Subtract reads
+ *  @brief Energy an earlier link gains is visible to later Max$, unless and Subtract reads
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

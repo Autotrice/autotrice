@@ -1,5 +1,5 @@
 /** @file combat_damage_test.cpp
- *  @brief Tests for combat slices S3 and S4: Command_DealCombatDamage to players and creatures (plan, deal, undo).
+ *  @brief Tests: Command_DealCombatDamage to players and creatures (plan, deal, undo).
  * Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -1048,7 +1048,7 @@ TEST_F(CombatDamageTest, ABlockerMovedAwayByHandLeavesTheAttackerBlocked)
     EXPECT_EQ(players[1]->getLifeTotal(), 36); // only the trampler's 4: the bear stays blocked
 }
 
-/// T1b: loyalty or defense counters on an attacked permanent, as the test sees them.
+/// Loyalty or defense counters on an attacked permanent, as the test sees them.
 static int countersOf(const Server_Card *card, const char *kind)
 {
     return card->getCounter(card->counterIdForType(QString::fromLatin1(kind)));
@@ -1653,7 +1653,7 @@ TEST_F(CombatDamageTest, UndoIsRefusedOncePlayersChangeTheBoardOrAnotherUnitIsOn
     Command_UndoResolve undo;
     ResponseContainer urc(0);
     GameEventStorage byOther;
-    // #2131 (UNDO-S4): another player's undo asks the unit's owner instead of being refused; it opens a rewind
+    // Another player's undo asks the unit's owner instead of being refused; it opens a rewind
     // request and changes nothing until the owner approves.
     EXPECT_EQ(players[2]->cmdUndoResolve(undo, urc, byOther), Response::RespOk);
     EXPECT_TRUE(rewindvote::isPending(game));

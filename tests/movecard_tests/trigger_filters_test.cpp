@@ -1,6 +1,6 @@
 /** @file trigger_filters_test.cpp
- *  @brief F2: SpellCast ValidSA and trigger Static, IsPresent, CheckSVar: F2: SpellCast ValidSA and trigger Static,
- * IsPresent, CheckSVar Uses made-up scripts only.
+ *  @brief SpellCast ValidSA and trigger Static, IsPresent, CheckSVar.
+ *         Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -370,7 +370,7 @@ TEST(TriggerFiltersParse, AbilityCastControllerPropsNarrowTheActivator)
 
 TEST(TriggerFiltersParse, AbilityCastWithoutAKindOrManaExclusionStaysManual)
 {
-    // #2172 reads the bare forms: `Activated[.OppCtrl]` is any activated ability, mana abilities included (as with no
+    // The bare forms are read: `Activated[.OppCtrl]` is any activated ability, mana abilities included (as with no
     // ValidSA$), and `SpellAbility` never names a mana ability.
     for (const char *sa : {"Activated.OppCtrl", "Activated", "SpellAbility"}) {
         const rules::TriggerSpec spec =
@@ -406,7 +406,7 @@ TEST_F(TriggerFiltersTest, LifeGainedFirstTimeOffersOnlyTheFirstGainOfTheTurn)
     const int life = players[0]->getLifeTotal();
     ASSERT_EQ(gain(1), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "a second gain the same turn is not the first time";
-    // #2131 made a manual life change its own undo entry: the first undo takes back the second gain.
+    // A manual life change is its own undo entry: the first undo takes back the second gain.
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), life);
     EXPECT_EQ(handSize(players[0]), hand + 1);
@@ -490,7 +490,7 @@ TEST(TriggerFiltersParse, CostPropsWaitForThePaidEvent)
         EXPECT_TRUE(spec.needsCostFacts) << sa;
     }
     EXPECT_FALSE(specOf("Mode$ SpellCast | ValidCard$ Card | ValidSA$ Spell.Creature | Execute$ X").needsCostFacts);
-    // CS3: a compare that 0 satisfies is a free cast, which Play / cascade / discover now report with zero spent.
+    // A compare that 0 satisfies is a free cast, which Play / cascade / discover now report with zero spent.
     for (const char *sa : {"Spell.ManaSpent EQ0", "Spell.ManaSpent LE2", "Spell.ManaSpent GE0", "Spell.ManaSpent NE1",
                            "Spell.ManaSpent LT3", "Spell.Kicked+ManaSpent GE0", "Spell.ManaSpent GTX"}) {
         const rules::TriggerSpec spec =
@@ -503,7 +503,7 @@ TEST(TriggerFiltersParse, CostPropsWaitForThePaidEvent)
             specOf(QStringLiteral("Mode$ SpellCast | ValidCard$ Card | ValidSA$ %1 | Execute$ X").arg(sa));
         EXPECT_TRUE(spec.unsupported.contains("trigger-param:SpellCast.ValidSA")) << sa;
     }
-    // CS8: where the mana came from is judged on the paid event, like the amount spent.
+    // Where the mana came from is judged on the paid event, like the amount spent.
     for (const char *sa : {"Spell.ManaFromTreasure", "Spell.ManaFromArtifact", "Spell.ManaFromCreature_2",
                            "Spell.ManaFromCard.StrictlySelf", "Spell.ManaFromTreasure+ManaSpent GE2"}) {
         const rules::TriggerSpec spec =

@@ -1,5 +1,5 @@
 /** @file disguise_ward_test.cpp
- *  @brief A face-down Disguise permanent has ward {2}, offered without naming the hidden card (KW-MORPH).
+ *  @brief A face-down Disguise permanent has ward {2}, offered without naming the hidden card.
  *  @ingroup Tests
  */
 
@@ -317,7 +317,7 @@ TEST_F(DisguiseWardTest, FaceDownMorphHasNoWard)
 
 TEST_F(DisguiseWardTest, ACloakedPermanentHasAnonymousWard)
 {
-    // #1986 (CR 701.58a): a cloaked permanent has ward {2}, whatever its hidden face says (here a vanilla creature).
+    // CR 701.58a: a cloaked permanent has ward {2}, whatever its hidden face says (here a vanilla creature).
     startGame();
     Server_Card *card = place(players[1], "Test Plain", ZoneNames::TABLE);
     ASSERT_NE(card, nullptr);
@@ -330,7 +330,7 @@ TEST_F(DisguiseWardTest, ACloakedPermanentHasAnonymousWard)
 
 TEST_F(DisguiseWardTest, TurningACloakedPermanentFaceDownByHandAgainGivesNoWard)
 {
-    // #1986: once turned face up, a permanent turned face down again by hand is no longer cloaked.
+    // Once turned face up, a permanent turned face down again by hand is no longer cloaked.
     startGame();
     Server_Card *card = place(players[1], "Test Plain", ZoneNames::TABLE);
     ASSERT_NE(card, nullptr);
@@ -393,7 +393,7 @@ TEST_F(DisguiseWardTest, AnonymousWardStillAsksWhenItsSourceTurnedFaceUpBeforeRe
 
 } // namespace
 
-// cockatrice-commander#1220: an undone Ward resolve restores the spell and its Ward offer; pointing the spell at the
+// An undone Ward resolve restores the spell and its Ward offer; pointing the spell at the
 // permanent again must not add a second offer for the same spell, permanent and Ward.
 TEST_F(DisguiseWardTest, RetargetingAfterAnUndoneWardResolveDoesNotOfferWardTwice)
 {

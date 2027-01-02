@@ -1,5 +1,5 @@
 /** @file intelligent_grid_grouping_test.cpp
- *  @brief Tests for intelligent battlefield grid grouping on entry (issue #3101):
+ *  @brief Tests for intelligent battlefield grid grouping on entry:
  *         non-token creatures and row-1 permanents never auto-stack, identical tokens stack (even under anthems),
  *         non-creature lands stack by effective tap-mana color signature (with Commander color-identity projection),
  *         and manual drops, undo, automation-off, and Aura/Equipment attachments all keep working.

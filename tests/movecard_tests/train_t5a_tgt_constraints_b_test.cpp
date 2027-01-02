@@ -1,5 +1,5 @@
 /** @file train_t5a_tgt_constraints_b_test.cpp
- *  @brief t5a-tgt-constraints-b: the target keys the shared target reader enforces are judged once, for every API,
+ *  @brief The target keys the shared target reader enforces are judged once, for every API,
  *         not per effect: TargetingPlayer$ / TargetingPlayerControls$, TargetsWithDefinedController$,
  *         TargetsWithSameController$ / TargetsWithDifferentControllers$ / TargetsForEachPlayer$ and TargetUnique$.
  *         Constraints the server does not read yet (WithTotalCMC$, Radiance$, TargetsAtRandom$, ...) still keep
@@ -63,7 +63,7 @@ void expectSupported(const QString &text)
 
 } // namespace
 
-// S1a2: TargetingPlayer$ is read by the shared pick prompt, so every targeted effect may carry it, not only the
+// TargetingPlayer$ is read by the shared pick prompt, so every targeted effect may carry it, not only the
 // six the old per-API list named.
 TEST(T5TgtConstraintsB, TargetingPlayerIsReadForEveryTargetedApi)
 {
@@ -143,7 +143,7 @@ TEST(T5TgtConstraintsB, SharedControllerKeysAreJudgedForEveryApi)
     expectSupported(head() + QStringLiteral("A:SP$ Tap | ValidTgts$ Creature | TargetUnique$ True\n"));
 }
 
-// Constraints the shared target reader does not enforce yet keep the link manual (listed in the PR as still manual).
+// Constraints the shared target reader does not enforce yet keep the link manual.
 TEST(T5TgtConstraintsB, UnreadTargetConstraintsStayManual)
 {
     const auto blocked = [](const QString &line, const QString &reason) {
@@ -154,22 +154,22 @@ TEST(T5TgtConstraintsB, UnreadTargetConstraintsStayManual)
     blocked(QStringLiteral("A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Graveyard | Destination$ Battlefield | "
                            "WithTotalCMC$ 4"),
             QStringLiteral("param:ChangeZone.WithTotalCMC"));
-    // TargetsWithSameCreatureType on a targeted ChangeZone is enforced by the zone handler (t6-tgt-constraints-b).
+    // TargetsWithSameCreatureType on a targeted ChangeZone is enforced by the zone handler.
     expectSupported(head() + QStringLiteral("A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Graveyard | "
                                             "Destination$ Hand | TargetsWithSameCreatureType$ True | "
                                             "TargetMin$ 2 | TargetMax$ 2\n"));
-    // Radiance$ True is read now (t8-099): the server spreads the chosen target before any effect runs.
+    // Radiance$ True is read now: the server spreads the chosen target before any effect runs.
     expectSupported(head() + QStringLiteral("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | NumDef$ +1 | "
                                             "Radiance$ True\n"));
     blocked(QStringLiteral("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | NumDef$ +1 | Radiance$ False"),
             QStringLiteral("param:Pump.Radiance"));
-    // TargetsAtRandom$ is read now (t5a-tgt-constraints-a): the server picks the targets itself.
+    // TargetsAtRandom$ is read now: the server picks the targets itself.
     expectSupported(head() + QStringLiteral("A:SP$ DealDamage | ValidTgts$ Player.Opponent | NumDmg$ 5 | "
                                             "TargetsAtRandom$ True\n"));
-    // MaxTotalTargetCMC on Destroy is read now (t8-130): the Destroy arm enforces the cap at plan time.
+    // MaxTotalTargetCMC on Destroy is read now: the Destroy arm enforces the cap at plan time.
     expectSupported(head() + QStringLiteral("A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 4 | "
                                             "MaxTotalTargetCMC$ 6\n"));
-    // TargetValidTargeting$ on a copied spell is read now (#2686); a filter the selector reader can't judge is not.
+    // TargetValidTargeting$ on a copied spell is read now; a filter the selector reader can't judge is not.
     expectSupported(head() + QStringLiteral("A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | "
                                             "TargetType$ Spell | TargetValidTargeting$ You\n"));
     blocked(QStringLiteral("A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | "

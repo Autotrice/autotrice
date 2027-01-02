@@ -1,4 +1,4 @@
-// TRAIN-T8-199-STATICS-LAND-PLAY-ATTACK-RULES-DOUBLED-TRIGGER: statics: land play, attack rules, doubled triggers.
+// statics: land play, attack rules, doubled triggers.
 // Script lines are `S:`/`A:` values as they appear in Forge scripts; the cards are not copied.
 
 #include <gtest/gtest.h>
@@ -128,7 +128,7 @@ TEST(T8199StaticsLandPlayAttackRulesDoubledTriggerTest, CantPlayLandOriginMatche
 
 TEST(T8199StaticsLandPlayAttackRulesDoubledTriggerTest, CantPlayLandNamedCardStaysManual)
 {
-    // Conjurer's Ban: the chosen name is not read, so the line stays manual. Since #2825 a ValidCard$ that every land
+    // Conjurer's Ban: the chosen name is not read, so the line stays manual. A ValidCard$ that every land
     // fits is read, and the reason names the selector that doesn't.
     const LandPlayStatic named =
         LandPlayStatic::parse(ScriptAbility::parse(QStringLiteral("Mode$ CantPlayLand | ValidCard$ Card.NamedCard")));

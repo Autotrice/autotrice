@@ -159,7 +159,7 @@ struct TriggerSpec
         EnchantedPlayer,     ///< Phase triggers: `Player.EnchantedBy`, the player the source enchants
         EnchantedOpponent,   ///< Phase triggers: `Opponent.EnchantedBy`, that player when an opponent of the controller
         EnchantedController, ///< Phase triggers: `Player.EnchantedController`, who controls the enchanted permanent
-        Remembered, ///< Phase triggers of an Effect: `Player.IsRemembered`, a player the effect remembered (F3-10)
+        Remembered,          ///< Phase triggers of an Effect: `Player.IsRemembered`, a player the effect remembered
         ControlsRememberedCard, ///< Phase triggers of an Effect: `Player.controlsCard.IsRemembered`, the turn player
                                 ///< controls a card the effect remembered
         ControlsRememberedCreature, ///< `Player.controlsCreature.IsRemembered_GE1`: controls a remembered creature
@@ -395,7 +395,7 @@ struct TriggerSpec
     bool firstTimeSaddled = false;
     TriggerSelfState selfState; ///< ChangesZone: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
     /// Destroyed: only a Dies event whose card was destroyed (a Destroy effect, lethal damage or deathtouch) offers it,
-    /// not a sacrifice, zero toughness or the legend rule (#2269, CR 701.8).
+    /// not a sacrifice, zero toughness or the legend rule (CR 701.8).
     bool destroyedOnly = false;
     /// Destroyed: `ValidCauser$ Player.Opponent` / `Player.You`, whose spell or ability destroyed it. 0 any.
     enum class Causer
@@ -410,7 +410,7 @@ struct TriggerSpec
     bool notThisAbility = false;
     bool staticCleanup = false; ///< Any chain-checked mode: `Static$ True` bookkeeping (a Cleanup-only chain, checked
                                 ///< by checkTrigger); never offered
-    bool staticRuns = false;    ///< M1-2: a `Static$ True` line of an event the server runs at the end of the command
+    bool staticRuns = false;    ///< A `Static$ True` line of an event the server runs at the end of the command
                                 ///< (Phase, SpellCast, LandPlayed, zone changes, damage, counters). Whether this line's
                                 ///< chain asks nothing is staticTriggerRuns; the server then lifts staticCleanup.
     ValidSelector
@@ -440,7 +440,7 @@ struct TriggerSpec
     QString
         activationKind; ///< AbilityActivated: `ValidSA$ Activated.<kind>` ("Loyalty", "Boast", "PowerUp"); empty: any
     bool activationFromBattlefield = false; ///< AbilityActivated: only an ability of a permanent counts
-    /// AbilityActivated: mana abilities count too (CS10: no `ValidSA$`, or `Activated` without `!ManaAbility`); the
+    /// AbilityActivated: mana abilities count too (no `ValidSA$`, or `Activated` without `!ManaAbility`); the
     /// server raises the event for them from the tap, with the kind "ManaAbility".
     bool activationIncludesMana = false;
     int activationTapCost = 0; ///< AbilityActivated: 1 `hasTapCost`, -1 `!hasTapCost`, 0 either
@@ -470,7 +470,7 @@ struct TriggerSpec
     /// A spell's own cast trigger gated on `CheckSVar$ CastSA>Count$xPaid` ("if you do"): judged on the paid event
     /// (needsCostFacts), offered only when the server recorded an X that passes, and the offer carries that X.
     bool paidXGate = false;
-    /// ChangesZone `ManaSpent$ <colour>` (CS3): the colour index (`WUBRG` = 0..4) of mana that must have been spent to
+    /// ChangesZone `ManaSpent$ <colour>`: the colour index (`WUBRG` = 0..4) of mana that must have been spent to
     /// cast the moved card; -1 when the trigger has none.
     int movedManaSpentColor = -1;
     /// ChangesZone `ManaNotSpent$ <colour>`: the colour index that must not have been spent to cast the moved card
@@ -636,7 +636,7 @@ struct TriggerSpec
 /// on your own life). @p compare receives the `GE5` text. The shared gate judges it as `Count$YourLifeTotal`.
 bool lifeGateCompare(const ScriptAbility &trigger, QString *compare = nullptr);
 
-/// M1-2: a `Static$ True` line (spec.staticRuns) whose chain the server can run at the end of the command with no
+/// A `Static$ True` line (spec.staticRuns) whose chain the server can run at the end of the command with no
 /// stack and no question: not a no-op or Cleanup-only line, no target, choice, optional or cost-to-pay link, and every
 /// link a supported effect. The server lifts the refusal for exactly these lines.
 bool staticTriggerRuns(const CardFace &face, const ScriptAbility &trigger);

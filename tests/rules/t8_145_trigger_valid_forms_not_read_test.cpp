@@ -1,4 +1,4 @@
-// t8-145: trigger-valid forms not read.
+// Trigger-valid forms not read.
 // Drawn ValidCard$ reads the owner forms (`Card.OwnedBy Opponent.!Active` on Tataru Taru): a drawn card is owned
 // by its drawer, so the form is the drawer's identity plus whether that player is the active player. Scripts are
 // made-up cards.

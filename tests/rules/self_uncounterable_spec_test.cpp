@@ -47,7 +47,7 @@ TEST(SelfUncounterableSpecTest, ConditionalAndGlobalFormsStayUnsupported)
 
 TEST(SelfUncounterableSpecTest, ReadableConditionalAndGlobalFormsAreApplied)
 {
-    // automated by #1793: a readable condition on the self form, and battlefield grants without ActiveZones$.
+    // automated: a readable condition on the self form, and battlefield grants without ActiveZones$.
     {
         CardFace face;
         EXPECT_EQ(parseReplacement("Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen | "

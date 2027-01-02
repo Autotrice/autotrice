@@ -1,4 +1,4 @@
-// t8-317 cost parts: unless cost (part 1): the unless-cost part reader pays RemoveAnyCounter from any permanent,
+// Unless cost: the unless-cost part reader pays RemoveAnyCounter from any permanent,
 // a Mandatory single part, PutCardToLibFromSameGrave, LifeTotalHalfUp and GainLife for an opponent.
 // Scripts are made-up cards in Forge syntax, shaped like the real ones (Chisei, Egon, Jotun Grunt, Temporal
 // Extortion, Wall of Shards).

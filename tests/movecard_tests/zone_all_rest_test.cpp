@@ -1,5 +1,5 @@
 /** @file zone_all_rest_test.cpp
- *  @brief W21-10 + W21-11 + W24-8: Remaining ChangeZoneAll forms (library, attacking, attached, shuffle,
+ *  @brief Remaining ChangeZoneAll forms (library, attacking, attached, shuffle,
  *         Hurkyl's Recall). Uses made-up scripts only.
  *  @ingroup Tests
  */

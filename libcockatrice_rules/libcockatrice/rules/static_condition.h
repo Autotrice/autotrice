@@ -142,7 +142,7 @@ struct StaticCondition
     /// @p triggerGate: the line is a trigger's intervening-if, judged by phaseGateHolds, which fills the source's
     /// remembered cards and offers the trigger unless the gate is provably No. Only there are `PresentDefined$
     /// Remembered` and, on the battlefield, `YouOwn` beside `YouCtrl` in an at-least count read; a static needs a Yes
-    /// it can't get for them, so it keeps them as reasons (#2446, #2448).
+    /// it can't get for them, so it keeps them as reasons.
     static StaticCondition parseParams(const ScriptAbility &ability, bool triggerGate = false);
 
     /// Why the counts can't be measured from @p svars (`svar-missing:X`, `count:...`); empty when they can.
@@ -179,7 +179,7 @@ struct StaticCondition
 };
 
 /**
- * NAME-STATIC: `S:Mode$ Continuous | AffectedDefined$ Self|Enchanted|Equipped | SetName$ <name>`, a layer 3 text
+ * `S:Mode$ Continuous | AffectedDefined$ Self|Enchanted|Equipped | SetName$ <name>`, a layer 3 text
  * change: the affected battlefield permanent has that name (Witness Protection). The server reads it in
  * nameInEffect on every call, so it ends with the static. Only `ChosenName` is read from a choice (any other `Chosen*`
  * stays unsupported); a gated line, an `Affected$`-only line and an Enchanted/Equipped line without `Affected$` stay

@@ -1,5 +1,5 @@
 /** @file t8_4229_agent_search_shapes_test.cpp
- *  @brief #4229: Opposition Agent handles every search shape: tutors to the top of the library, searches that already
+ *  @brief Opposition Agent handles every search shape: tutors to the top of the library, searches that already
  *         exile their find, searches that give the card to another player, and searches that add counters.
  *  @ingroup Tests
  */

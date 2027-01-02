@@ -1,5 +1,5 @@
 /** @file bonus_mana_replacement_test.cpp
- *  @brief #3619: a `ProduceMana` replacement changes the mana the tapped permanent makes, never the mana a separate
+ *  @brief A `ProduceMana` replacement changes the mana the tapped permanent makes, never the mana a separate
  *         triggered mana ability adds (CR 605.1b). A bonus "of any type that land produced" reads what the land made
  *         after the replacement. Each case runs with made-up cards and, with FORGE_CARDSFOLDER set, the real scripts.
  *  @ingroup Tests

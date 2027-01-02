@@ -1,5 +1,5 @@
 /** @file minigames2_test.cpp
- *  @brief Tests for MINIGAMES-2 Clash and TwoPiles. Scripts are made up.
+ *  @brief Tests for Clash and TwoPiles. Scripts are made up.
  *  @ingroup Tests
  */
 

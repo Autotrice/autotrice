@@ -1,5 +1,5 @@
 /** @file targets_none_core_test.cpp
- *  @brief A1: PutCounter/RemoveCounter with no ValidTgts$ (missing Defined$, Targeted, Remembered)
+ *  @brief PutCounter/RemoveCounter with no ValidTgts$ (missing Defined$, Targeted, Remembered)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

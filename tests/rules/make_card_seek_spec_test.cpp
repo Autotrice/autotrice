@@ -1,4 +1,4 @@
-// MakeCard and Seek remaining shapes: MakeCard and Seek remaining shapes
+// MakeCard and Seek remaining shapes
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

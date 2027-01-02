@@ -1,5 +1,5 @@
 /** @file opponent_resolves_offer_test.cpp
- *  @brief OPPONENT-RESOLVES: the one opponent a trigger offer is about may resolve it as well as its controller; who
+ *  @brief The one opponent a trigger offer is about may resolve it as well as its controller; who
  *         that is, what clients are told, and what stays the controller's. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -569,7 +569,7 @@ TEST_F(OpponentResolvesTest, AResolveThatPausedHalfwayStillNamesWhoPressedResolv
     EXPECT_EQ(newestHistoryEntry(2), expected);
 }
 
-// A spell cast in response has to resolve first, so the opponent can't resolve the trigger from under it (#4449).
+// A spell cast in response has to resolve first, so the opponent can't resolve the trigger from under it.
 TEST_F(OpponentResolvesTest, NobodyResolvesATriggerThatHasAResponseOnTop)
 {
     for (const int responder : {0, 1}) {
@@ -638,7 +638,7 @@ TEST_F(OpponentResolvesTest, OfTwoTriggersOnlyTheTopOneIsTheirsUntilItResolved)
     EXPECT_EQ(toldResolver(1, below), players[1]->getPlayerId());
 }
 
-// CR 603.3b: a player orders their own triggers that go on the stack together (#4680). A guard: any order worked
+// CR 603.3b: a player orders their own triggers that go on the stack together. A guard: any order worked
 // before the check existed.
 TEST_F(OpponentResolvesTest, AControllerResolvesTheirOwnTriggersInEitherOrder)
 {
@@ -651,7 +651,7 @@ TEST_F(OpponentResolvesTest, AControllerResolvesTheirOwnTriggersInEitherOrder)
     EXPECT_EQ(run(players[0], resolveCommand(players[0], below)), Response::RespOk);
 }
 
-// CR 405.5, #4680: a trigger that came later resolves first, also when both are the same player's.
+// CR 405.5: a trigger that came later resolves first, also when both are the same player's.
 TEST_F(OpponentResolvesTest, AnEarlierOwnTriggerIsNotResolvedFromUnderALaterOne)
 {
     startGame();

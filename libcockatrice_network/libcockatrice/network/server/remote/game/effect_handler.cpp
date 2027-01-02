@@ -13,16 +13,14 @@
 
 namespace effecthandlers
 {
-// SEEK-MAKECARD: declared here, not in effect_handler.h, so this slice doesn't touch the header other slices edit.
+// Declared here, not in effect_handler.h, which this file does not need to change.
 std::shared_ptr<const EffectHandler> makeSeekHandler();
 std::shared_ptr<const EffectHandler> makeMakeCardHandler();
-// RING-VENTURE
 std::shared_ptr<const EffectHandler> makeDesignationHandler();
-// RING-TEMPTS
 std::shared_ptr<const EffectHandler> makeRingTemptsHandler();
-// W11: defined in effects/animate_handler.cpp
+// Defined in effects/animate_handler.cpp
 std::shared_ptr<const EffectHandler> makePermanentCreatureHandler();
-// API-ADD-PHASE: defined in effects/add_phase_handler.cpp
+// Defined in effects/add_phase_handler.cpp
 std::shared_ptr<const EffectHandler> makeAddPhaseHandler();
 // STICKERSHEET: defined in effects/put_sticker_handler.cpp
 std::shared_ptr<const EffectHandler> makePutStickerHandler();
@@ -54,7 +52,7 @@ bool EffectHandler::legalTargets(const rules::ScriptAbility &,
 
 namespace effecthandlers
 {
-/// FLASHBACK-GRANT: the Pump / PumpAll form that gives graveyard cards Flashback (effects/effect_static_handler.cpp).
+/// The Pump / PumpAll form that gives graveyard cards Flashback (effects/effect_static_handler.cpp).
 std::shared_ptr<const EffectHandler> makeFlashbackGrantHandler();
 } // namespace effecthandlers
 
@@ -150,14 +148,14 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeMustBlockHandler());
     add(effecthandlers::makeCombatBlockHandler());
     add(effecthandlers::makeLearnHandler());
-    add(effecthandlers::makeConniveHandler());       // API-SMALL-3
-    add(effecthandlers::makeSoulbondHandler());      // E5
-    add(effecthandlers::makeDetainHandler());        // API-SMALL-4
-    add(effecthandlers::makeEndureHandler());        // API-SMALL-3
-    add(effecthandlers::makeProtectionAllHandler()); // API-SMALL-3
+    add(effecthandlers::makeConniveHandler());
+    add(effecthandlers::makeSoulbondHandler()); //
+    add(effecthandlers::makeDetainHandler());
+    add(effecthandlers::makeEndureHandler());
+    add(effecthandlers::makeProtectionAllHandler());
     add(effecthandlers::makeEachDamageHandler());
     add(effecthandlers::makeRemoveFromCombatHandler());
-    add(effecthandlers::makeAddPhaseHandler());   // API-ADD-PHASE
+    add(effecthandlers::makeAddPhaseHandler());
     add(effecthandlers::makePutStickerHandler()); // STICKERSHEET
     add(std::make_shared<bidlifeexpand::BidLifeHandler>());
     add(std::make_shared<minigames::ClashHandler>());

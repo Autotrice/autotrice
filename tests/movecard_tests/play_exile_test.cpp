@@ -1,5 +1,5 @@
 /** @file play_exile_test.cpp
- *  @brief PLAY-EXILE: ChooseCard from exile followed by Play Defined$ ChosenCard, a Play pool in the caster's own
+ *  @brief ChooseCard from exile followed by Play Defined$ ChosenCard, a Play pool in the caster's own
  *         exile, Play Defined$ Imprinted / ExiledWith and ForgetOtherRemembered$, with undo. Made-up scripts only.
  *  @ingroup Tests
  */
@@ -478,7 +478,7 @@ TEST_F(PlayExileTest, DigDoesNotImprintOntoASourceThatLeftTheBattlefield)
         resolveCard(me, offer, ges);
     }
     // The trigger still does what it can (CR 608.2): the two cards are exiled. The Digger in the graveyard is a new
-    // object (CR 400.7), so nothing is imprinted onto it; since #1953 the resolve keeps those cards in its own memory.
+    // object (CR 400.7), so nothing is imprinted onto it; the resolve keeps those cards in its own memory.
     ASSERT_NE(offer, nullptr);
     EXPECT_EQ(me->getZones().value(ZoneNames::EXILE)->getCards().size(), exileBefore + 2);
     EXPECT_TRUE(digger->getImprintedCards().isEmpty());

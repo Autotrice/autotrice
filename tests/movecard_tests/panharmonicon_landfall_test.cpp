@@ -1,5 +1,5 @@
 /** @file panharmonicon_landfall_test.cpp
- *  @brief #1764: Sazh's Chocobo's landfall trigger is doubled by Traveling Chocobo and Roaming Throne (chosen type
+ *  @brief Sazh's Chocobo's landfall trigger is doubled by Traveling Chocobo and Roaming Throne (chosen type
  * Bird), and the doubled triggers are not lost when identical ones group. Mirrors the real scripts.
  *  @ingroup Tests
  */
@@ -160,13 +160,13 @@ int offerCount(Server_Player *player)
 {
     int count = 0;
     for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
-        // G1a: identical offers from one event share a token; count the triggers it stands for.
+        // Identical offers from one event share a token; count the triggers it stands for.
         count += card->isOfferedTrigger() ? card->getOfferCount() : 0;
     }
     return count;
 }
 
-/// #1764: a land entering with Traveling Chocobo and a Bird-named Roaming Throne out offers Sazh's Chocobo's
+/// A land entering with Traveling Chocobo and a Bird-named Roaming Throne out offers Sazh's Chocobo's
 /// landfall trigger three times: once, plus one for each Panharmonicon.
 TEST_F(PanharmoniconLandfallTest, LandfallTriggerIsOfferedThreeTimesWithBothPanharmonicons)
 {

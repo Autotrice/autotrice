@@ -1,5 +1,5 @@
 /** @file cda_condition_test.cpp
- *  @brief CDA-CONDITION: a characteristic-defining static (`CharacteristicDefining$ True | SetPower$ ... |
+ *  @brief A characteristic-defining static (`CharacteristicDefining$ True | SetPower$ ... |
  *         Condition$ ...`) reads the same `StaticCondition` gate an additive or Set static does, so cards
  *         that switch base P/T by whose turn it is (or another board fact) stay automated.
  *  @ingroup Tests

@@ -1,4 +1,4 @@
-// F2-1: the order of replacement effects that apply to one event (MTG 616.1). Header only and knows nothing about
+// The order of replacement effects that apply to one event (MTG 616.1). Header only and knows nothing about
 // cards: the caller supplies the state of the event, its lines and four small functions. Every order of the lines is
 // tried; if one result is at least as good as every other for the choosing player it is used, otherwise the caller
 // refuses (later: asks). Each line applies at most once per event (CR 614.5). Kept out of every CMake HEADERS list.

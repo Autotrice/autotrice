@@ -1,4 +1,4 @@
-// T8-222 (part 4 of 7): condition gates that read what an earlier link of the same chain changed, for the
+// Condition gates that read what an earlier link of the same chain changed, for the
 // `condition:after-<api>` refusals of PutCounter/RemoveCounter, MakeCard, NameCard and PeekAndReveal.
 //
 // The gate is measured when the link is planned, before the earlier links have run, so it stands only when nothing
@@ -181,7 +181,7 @@ TEST(T8_222ConditionGates, CounterGateAfterTheCounterItReads)
 }
 
 // Still manual: the draw reads what the sacrifice remembered, and the server refuses that after a sacrifice that may
-// be skipped (rememberedReadersBound). The support check says the same since #3522.
+// be skipped (rememberedReadersBound). The support check says the same.
 TEST(T8_222ConditionGates, CounterGateBeforeADrawThatReadsTheSacrificeStaysManual)
 {
     for (const char *name : {"Charitable Levy", "Daredevil Dragster"}) {
@@ -200,7 +200,7 @@ TEST(T8_222ConditionGates, GateAfterAPlayerCounterAndAChoice)
 }
 
 // The server plans the source's own +1/+1 counter ahead of the amount, so the power the mana is counted from already
-// includes it (t8-679).
+// includes it.
 TEST(T8_222ConditionGates, GateAfterASelfCounterAndAComputedManaAmountIsRead)
 {
     const QStringList reasons = reasonsFor(card("Molten-Core Maestro"));

@@ -1,5 +1,5 @@
 /** @file t8_534_haunt_test.cpp
- *  @brief t8-534 Haunt keyword slice: K:Haunt:<SVar> expands into the enters trigger, the dies trigger that exiles
+ *  @brief Haunt keyword: K:Haunt:<SVar> expands into the enters trigger, the dies trigger that exiles
  *         the card haunting a target creature, and the trigger the haunting card runs while it sits in exile when
  *         the haunted creature dies. Made-up scripts only.
  *  @ingroup Tests
@@ -51,7 +51,7 @@ using movecard_test::QuietUserInterface;
 
 using movecard_test::ScriptedServer;
 
-// Made-up cards in Forge syntax: the keyword line is exactly what the slice expands.
+// Made-up cards in Forge syntax: the keyword line is exactly what gets expanded.
 const char *kScripts[][2] = {
     {"haunter", "Name:Test Haunter\nManaCost:1 B\nTypes:Creature Spirit\nPT:2/2\nK:Haunt:TrigPing\n"
                 "SVar:TrigPing:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
@@ -349,7 +349,7 @@ TEST_F(HauntTest, UndoOfTheExilePutsTheCardBackAndDropsTheLink)
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCard(haunter->getId()), haunter);
 }
 
-/// #4247: the haunt link is removed when the haunted creature dies; undoing that death puts the link back, so the
+/// The haunt link is removed when the haunted creature dies; undoing that death puts the link back, so the
 /// haunted creature dying again still triggers the exiled card.
 TEST_F(HauntTest, UndoOfTheHauntedCreaturesDeathKeepsTheHauntLink)
 {

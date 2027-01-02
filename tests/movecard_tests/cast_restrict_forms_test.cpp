@@ -1,5 +1,5 @@
 /** @file cast_restrict_forms_test.cpp
- *  @brief W23-1: CantBeCast / CantBeActivated forms read since this slice, with three players (the controller, an
+ *  @brief CantBeCast / CantBeActivated forms that are read, with three players (the controller, an
  *         opponent it applies to and one it does not). Made-up cards in Forge syntax.
  *  @ingroup Tests
  */

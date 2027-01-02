@@ -85,7 +85,7 @@ struct ScriptAbility
     static ScriptAbility parse(const QString &text);
 
     /// `ChangeZone | Origin$ Stack | Destination$ Exile` with no subject: "exile CARDNAME" as the last step of a spell.
-    /// The server sends the resolving spell to exile instead of the graveyard (TGT-NONE); there is no move to plan.
+    /// The server sends the resolving spell to exile instead of the graveyard; there is no move to plan.
     [[nodiscard]] bool isSpellSelfExile() const;
     [[nodiscard]] bool isValid() const
     {
@@ -107,10 +107,10 @@ struct ScriptAbility
     }
 };
 
-/// KW-OVERLOAD (CR 702.96): the SVar CardScript::parse stores the overloaded form of the spell in.
+/// CR 702.96: the SVar CardScript::parse stores the overloaded form of the spell in.
 inline const QString kOverloadSpellSVar = keywordSVar(u"OverloadSpell");
 
-/// KW-OVERLOAD: @p spell (the face's one `SP$` line) with "target" changed to "each": `Destroy` becomes `DestroyAll`,
+/// @p spell (the face's one `SP$` line) with "target" changed to "each": `Destroy` becomes `DestroyAll`,
 /// `ChangeZone` from the battlefield `ChangeZoneAll` and so on, `ValidTgts$` becoming the cards it acts on. Returns an
 /// invalid ability and sets @p reason when the line has no such form (a player target, an API with no `All` form, or
 /// a sub-ability that reads the target).
@@ -148,7 +148,7 @@ struct CardFace
     QMap<QString, QString> svars;
     /// Line keys the parser does not know, in order, for the coverage report.
     QStringList unknownKeys;
-    /// PREPARED-1 (CR 723.2a): this face is the prepare spell (the inset frame) of a card with `AlternateMode:Prepare`.
+    /// CR 723.2a: this face is the prepare spell (the inset frame) of a card with `AlternateMode:Prepare`.
     bool prepareSpell = false;
     /// `SPECIALIZE:<COLOR>` (Alchemy): the colour (`WHITE`, `BLUE`, ...) this face is the specialized version for.
     /// Empty on every other face.
@@ -179,7 +179,7 @@ bool spellTakesOneTarget(const CardFace &face);
 /// have one target at most, so the first target chosen is its only one.
 bool abilityTakesOneTarget(const CardFace &face, int abilityIndex);
 
-/// KW-FIREBENDING: the amount of a `K:Firebending` line: `Firebending:<N>` (a plain positive integer), `Firebending:X`
+/// The amount of a `K:Firebending` line: `Firebending:<N>` (a plain positive integer), `Firebending:X`
 /// or `Firebending:X:, where X is ...` (the text is for the reader only). X counts only when @p svars define it as a
 /// count the server reads. Returns `N` or `X`, or an empty string when the amount can't be read.
 /// The ability line a graveyard token-copy keyword stands for (CR 702.128a Embalm): "<cost>, exile this card from your

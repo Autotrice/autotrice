@@ -1,5 +1,5 @@
 /** @file train_t8_605_conditions_and_amounts_read_after_an_earlier_test.cpp
- *  @brief t8-605: a gated step followed by an ungated step that reads nothing it wrote (Fblthp's shape). Uses
+ *  @brief A gated step followed by an ungated step that reads nothing it wrote (Fblthp's shape). Uses
  * made-up scripts only.
  *  @ingroup Tests
  */

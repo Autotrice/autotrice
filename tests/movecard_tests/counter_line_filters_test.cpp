@@ -1,5 +1,5 @@
 /** @file counter_line_filters_test.cpp
- *  @brief #4372: a counter replacement line only touches the placements its own filters name: the affected card and its
+ *  @brief A counter replacement line only touches the placements its own filters name: the affected card and its
  *         zone, the player, the counter type, who puts the counters and what makes them. A line the server can't apply
  *         refuses those placements with a notice and leaves every other one alone. Scripts are made-up cards.
  *  @ingroup Tests
@@ -492,7 +492,7 @@ protected:
     std::unique_ptr<GameEventStorage> last;
 };
 
-// #4262: the raider's lines are about permanents and players; the exiled card is neither.
+// The raider's lines are about permanents and players; the exiled card is neither.
 TEST_F(CounterLineFiltersTest, ALineAboutPermanentsLeavesACounterOnAnExiledCardAlone)
 {
     startGame();
@@ -512,7 +512,7 @@ TEST_F(CounterLineFiltersTest, TheSameLineStillReadsPermanents)
     EXPECT_EQ(countersOf(enter(players[1], "Test Cub"), "P1P1"), 1); // an opponent does: halved
 }
 
-// #4276: a permanent entering with counters is no modular trigger.
+// A permanent entering with counters is no modular trigger.
 TEST_F(CounterLineFiltersTest, ALineAboutModularTriggersLeavesOtherCountersAlone)
 {
     startGame();

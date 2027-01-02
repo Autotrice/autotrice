@@ -1,5 +1,5 @@
 /** @file restricted_source_test.cpp
- *  @brief F4-S2: the auto-payer uses a mana source with `RestrictValid$` only for what its restriction allows. A source
+ *  @brief The auto-payer uses a mana source with `RestrictValid$` only for what its restriction allows. A source
  *         the player taps on purpose still works, with an issue when its mana may not pay for the spell or ability.
  *         Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

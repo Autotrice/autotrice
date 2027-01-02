@@ -113,12 +113,12 @@ QStringList checkLinkParams(const ScriptAbility &ability,
                             const QMap<QString, QString> *svars = nullptr);
 
 /// Why a trigger line (the value of an SVar a `Triggers$` list names, or a `T:` line) can't be offered and run on
-/// @p face, whose `svars` hold its Execute$ chain. Empty when it can. Used by the Effect-with-triggers check (FX-S3).
+/// @p face, whose `svars` hold its Execute$ chain. Empty when it can. Used by the Effect-with-triggers check.
 QStringList checkTriggerLine(const CardFace &face,
                              const ScriptAbility &trigger,
                              bool remembers = false,
                              bool remembersPlayers = false);
-/// P3b: the same check for a trigger an Effect hosts (a `Triggers$` SVar of a `DB$ Effect` line). A `Static$ True` line
+/// The same check for a trigger an Effect hosts (a `Triggers$` SVar of a `DB$ Effect` line). A `Static$ True` line
 /// whose chain asks nothing is accepted: the server runs it at the end of the causing command. @p remembers says the
 /// Effect keeps cards its trigger and chain read as `Remembered`. @p delayed says a DelayedTrigger link makes it, so
 /// its chain can read the trigger that made it (`Spawner>`).
@@ -126,11 +126,11 @@ QStringList checkEffectTriggerLine(const CardFace &face,
                                    const ScriptAbility &trigger,
                                    bool remembers = false,
                                    bool delayed = false);
-/// P3b: whether an Effect-hosted `Static$ True` line is one the runner resolves (not a no-op, its chain supported and
+/// Whether an Effect-hosted `Static$ True` line is one the runner resolves (not a no-op, its chain supported and
 /// asking nothing). The offer then lifts the static refusal and queues it.
 bool effectStaticTriggerRuns(const CardFace &face, const ScriptAbility &trigger, bool remembers);
 /// Why an ability line (an `AB$` / `SP$` / `DB$` SVar, with its SubAbility$ chain read from @p face's SVars) can't be
-/// run as written, with no trigger or target context. Empty when it can (GRANTED-ABILITIES S1).
+/// run as written, with no trigger or target context. Empty when it can.
 QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability);
 /// The same, with a remembered set already in hand: @p remembers when the ability is hosted by something that keeps
 /// cards (`DB$ Effect | RememberObjects$ Targeted | Abilities$ X`), so its `Defined$ Remembered` reads that set.
@@ -141,12 +141,12 @@ QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability
 /// Why a static line can't be run on @p face (the reasons `checkStatic` gives for an `S:` line).
 QStringList checkStaticLine(const CardFace &face, const ScriptAbility &ability);
 /// The reasons an untargeted `ChangeZone` out of the caster's own library (a search) can't be automated
-/// (effects/library_search.cpp, SEARCH-S3). Empty when the server can resolve it.
+/// (effects/library_search.cpp). Empty when the server can resolve it.
 QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability,
                                        bool playerChosen,
                                        const QMap<QString, QString> *svars = nullptr);
 
-/// ZONE-MOVE-OPTIONS: why the `WithCountersType$` / `WithCountersAmount$` of a zone move can't be automated
+/// Why the `WithCountersType$` / `WithCountersAmount$` of a zone move can't be automated
 /// (effects/zone.cpp). @p origins are the origins the shape grants counters from, @p destination the single
 /// destination it grants them on, and @p api the effect the reason is reported under (ChangeZone by default;
 /// ChangeZoneAll shares this reader). Empty when the link has neither parameter or the shape is one the server runs.
@@ -156,20 +156,20 @@ QStringList counterShapeReasons(const ScriptAbility &ability,
                                 const QMap<QString, QString> *svars = nullptr,
                                 const QString &api = QStringLiteral("ChangeZone"));
 
-/// The reasons the `ChangeNum$` of a hidden-zone ChangeZone can't be read (ZONE-S3): an integer of at least 1, or an X
+/// The reasons the `ChangeNum$` of a hidden-zone ChangeZone can't be read: an integer of at least 1, or an X
 /// / `Count$` amount the server works out when the effect resolves (needs the face's @p svars). Empty when it can.
 QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QString> *svars);
 
-/// T8-131: why the `DestAltSVar$` / `DestAltSVarCompare$` of a zone move can't be read: the alternative destination is
+/// Why the `DestAltSVar$` / `DestAltSVarCompare$` of a zone move can't be read: the alternative destination is
 /// missing or the same, the compare isn't a plain literal test, or the expression isn't a supported count expression
 /// (needs the face's @p svars). Empty when neither parameter is given or the shape is one the server runs.
 QStringList destAltSVarReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars);
 
-/// E1: `RemoveCounter | ValidTgts$ Player` with a player counter kind (or `CounterType$ All`): the counters come off
+/// `RemoveCounter | ValidTgts$ Player` with a player counter kind (or `CounterType$ All`): the counters come off
 /// the targeted player. The support check (effects/counter_pick.cpp) and the resolve handler both read this.
 bool removesPlayerCounters(const ScriptAbility &ability);
 
-/// CULTIST-REMOVE-ALL: `RemoveCounter | ValidTgts$ Permanent,Opponent | TargetMin$ 0 | TargetMax$ 1 | Defined$ Targeted
+/// `RemoveCounter | ValidTgts$ Permanent,Opponent | TargetMin$ 0 | TargetMax$ 1 | Defined$ Targeted
 /// | CounterType$ All | CounterNum$ All | RememberAmount$ True`: every counter comes off the one chosen permanent or
 /// opponent (nothing when none is chosen) and the total taken is remembered (`Count$RememberedNumber`).
 bool removesAllFromPermanentOrOpponent(const ScriptAbility &ability);
@@ -191,10 +191,10 @@ QStringList eachChangeTypes(const QString &changeType);
 /// a planeswalker they control. Rules, support check and server read this one literal.
 QString attackingDefenderOrPlaneswalkerForm();
 
-/// GRAVE-EACH: `ChangeType$ EACH A & B` picked from the caster's graveyard (or graveyard and exile): one question per
+/// `ChangeType$ EACH A & B` picked from the caster's graveyard (or graveyard and exile): one question per
 /// type, up to one card each. Taking none is the "you may", so `Optional$ True` asks nothing of its own.
 bool picksOneOfEachFromGraveyard(const ScriptAbility &ability);
-/// t8-1045: an untargeted `Hidden$ True` Exile-to-Battlefield ChangeZone whose every `ChangeType$` alternative names
+/// An untargeted `Hidden$ True` Exile-to-Battlefield ChangeZone whose every `ChangeType$` alternative names
 /// `IsRemembered` (Rona, Tolarian Obliterator): the pick is bounded by the remembered cards. The support check and the
 /// server's planChosen both read this one helper.
 bool rememberedGainControlPick(const ScriptAbility &ability);
@@ -206,13 +206,13 @@ bool rememberedGainControlPick(const ScriptAbility &ability);
 /// `ChangeType$` at all, unless `GainControl$` is there, which only another player's card needs. @p svars are the
 /// face's SVars. The server's planChosen reads its pool with this.
 bool picksFromEveryGraveyard(const ScriptAbility &ability, const QMap<QString, QString> *svars);
-/// M374: an `Optional$ True` Scry/Surveil that names other players (`Defined$ Player`, `Opponent`): each of them is
+/// An `Optional$ True` Scry/Surveil that names other players (`Defined$ Player`, `Opponent`): each of them is
 /// asked their own "may" by the handler, not the caster by the generic prompt.
 bool scryAsksEachPlayer(const ScriptAbility &ability);
-/// #2725: a Dig that exiles every card it looks at ("all but the bottom N"). Nothing is offered for a choice, so the
+/// A Dig that exiles every card it looks at ("all but the bottom N"). Nothing is offered for a choice, so the
 /// cap on looked cards does not apply to it.
 bool digExilesEveryLookedCard(const ScriptAbility &ability);
-/// T8-371: a `DB$ DealDamage | Defined$ Targeted | OptionalDecider$ TargetedController` (or ParentTargetedController):
+/// A `DB$ DealDamage | Defined$ Targeted | OptionalDecider$ TargetedController` (or ParentTargetedController):
 /// the targeted permanent's controller answers the "may", not the caster.
 bool dealDamageTargetControllerDecider(const ScriptAbility &ability);
 
@@ -220,19 +220,19 @@ bool dealDamageTargetControllerDecider(const ScriptAbility &ability);
 /// Empty when the link has no Reorder$ or has that shape.
 QStringList reorderReasons(const ScriptAbility &ability);
 
-/// RAMP-SEARCH: the reasons a `ChangeZone` of `Defined$ Remembered` out of the caster's library can't be automated
+/// The reasons a `ChangeZone` of `Defined$ Remembered` out of the caster's library can't be automated
 /// (effects/library_search.cpp). Empty when the server can resolve it.
 QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, bool playerChosen);
 
 /// Whether @p ability is a gated (`ConditionPresent$` or `ConditionCheckSVar$`) move of `Defined$ Remembered` cards out
 /// of the library. Its `Optional$ True` is asked by the handler, once the condition holds and there is a card to move.
 bool movesRememberedFromLibraryIf(const ScriptAbility &ability);
-/// T8-778: "put them on the bottom of your library in a random order": `Destination$ Library | LibraryPosition$ -1 |
+/// "put them on the bottom of your library in a random order": `Destination$ Library | LibraryPosition$ -1 |
 /// RandomOrder$ True`, the one library-to-library move of named cards the server reads.
 bool isRandomLibraryBottom(const ScriptAbility &ability);
 /// A "you may" move of the remembered exiled card (Primal Surge). Its handler asks once an earlier step has shown it.
 bool asksRememberedExileMove(const ScriptAbility &ability);
-/// t8-1039: a "you may" move of the card an earlier link of the resolve imprinted out of exile (`Defined$ Imprinted |
+/// A "you may" move of the card an earlier link of the resolve imprinted out of exile (`Defined$ Imprinted |
 /// Origin$ Exile | Optional$ True`, Tainted Pact's "you may put that card into your hand"). Its handler asks once the
 /// earlier steps have shown the card, and its gate is read on the board they left.
 bool asksImprintedExileMove(const ScriptAbility &ability);
@@ -400,7 +400,7 @@ void registerAttackEnlistChecks(EffectRegistry &registry);
 void registerPeekAndRevealChecks(EffectRegistry &registry);
 void registerRearrangeTopChecks(EffectRegistry &registry);
 void registerPlayChecks(EffectRegistry &registry);
-/// REMEMBERED-PLAY: one Play `ValidSA$` alternative as a card selector (`Spell.cmcLE4` -> `Card.nonLand+cmcLE4`);
+/// One Play `ValidSA$` alternative as a card selector (`Spell.cmcLE4` -> `Card.nonLand+cmcLE4`);
 /// empty when its base is not a spell kind. Shared by the support check and the server's Play handler.
 QString playSASelector(const QString &part);
 void registerRepeatEachChecks(EffectRegistry &registry);

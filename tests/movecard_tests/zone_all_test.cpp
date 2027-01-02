@@ -1,5 +1,5 @@
 /** @file zone_all_test.cpp
- *  @brief Tests for ChangeZoneAll and SacrificeAll (ZONE-S3): graveyard and battlefield origins, the support check,
+ *  @brief Tests for ChangeZoneAll and SacrificeAll: graveyard and battlefield origins, the support check,
  *         Auras left alone, unknown-type refusal, the 100 card cap and undo. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -201,7 +201,7 @@ protected:
     }
 };
 
-// #4302: a card printed under an alternate title has the same name as every other printing, whichever is targeted.
+// A card printed under an alternate title has the same name as every other printing, whichever is targeted.
 TEST_F(ZoneAllTest, SameNameReachesCopiesPrintedUnderAnAlternateTitle)
 {
     alternateTitles = true;
@@ -282,7 +282,7 @@ TEST_F(ZoneAllTest, SupportCheck)
                   "SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile")),
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | ValidCards$ Creature.OppCtrl")), QStringList{});
-    // SACRIFICE-PARAMS: Defined$ Self / Enchanted / Equipped and Controller$ You are read; Defined$ Targeted beside a
+    // Defined$ Self / Enchanted / Equipped and Controller$ You are read; Defined$ Targeted beside a
     // card ValidTgts$ names the same subject (its controller sacrifices it), and DelayTriggerRememberedLKI is the
     // delayed trigger's carried cards, which DefinedSpec reads as Remembered.
     for (const char *ok :
@@ -302,8 +302,8 @@ TEST_F(ZoneAllTest, SupportCheck)
              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Library",
              // A missing ChangeType$ is every card, as the resolver reads it.
              "SP$ ChangeZoneAll | Origin$ Graveyard | Destination$ Hand",
-             // SacrificeAll reads Defined$ Targeted with its own card target (#1983), and a delayed trigger's
-             // remembered cards (#1857), which the parser rewrites to Remembered.
+             // SacrificeAll reads Defined$ Targeted with its own card target, and a delayed trigger's
+             // remembered cards, which the parser rewrites to Remembered.
              "SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Creature",
              "SP$ SacrificeAll | Defined$ DelayTriggerRememberedLKI",
              // The triggering player (Archfiend of Depravity): the server resolves Controller$ through the shared
@@ -596,7 +596,7 @@ TEST_F(ZoneAllTest, GainControlReanimatesAllGraveyardsUnderCasterControlAndUndoe
     EXPECT_EQ(countNamed(players[2], ZoneNames::GRAVE, "Test Bear"), 1);
 }
 
-// #1754: Farewell's creature and enchantment modes both match an enchantment creature. It leaves once.
+// Farewell's creature and enchantment modes both match an enchantment creature. It leaves once.
 TEST_F(ZoneAllTest, ModesMatchingTheSameCardExileItOnceAndUndo)
 {
     startGame();

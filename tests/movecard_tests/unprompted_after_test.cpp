@@ -1,4 +1,4 @@
-// F1-4: picks that ask nobody ("sacrifice this", "discard your hand", "discard N at random") after an earlier effect.
+// Picks that ask nobody ("sacrifice this", "discard your hand", "discard N at random") after an earlier effect.
 // The cards are collected when the step runs. Scripts are made-up cards in Forge syntax.
 
 #include "game/game_config.h"
@@ -442,7 +442,7 @@ TEST_F(UnpromptedAfterTest, EachOpponentDiscardsAtRandom)
     }
 }
 
-/// A chosen discard behind a fetch (F1-6 resolve pause): the fetch runs, the spell waits on the stack, the caster is
+/// A chosen discard behind a fetch (resolve pause): the fetch runs, the spell waits on the stack, the caster is
 /// asked which card to discard (the fetched card included), the pick is discarded, and one undo takes back both steps.
 TEST_F(UnpromptedAfterTest, ChosenDiscardAsksAfterTheFetch)
 {
@@ -508,7 +508,7 @@ TEST_F(UnpromptedAfterTest, DefinedAndRevealDiscardAllStayManualAfterAFetch)
     }
 }
 
-/// P1b: a Discard with no Defined$ is the controller's, so it needs no pick: "discard your hand" after a fetch
+/// A Discard with no Defined$ is the controller's, so it needs no pick: "discard your hand" after a fetch
 /// discards the fetched card too, and one undo takes both steps back.
 TEST_F(UnpromptedAfterTest, DiscardWithoutDefinedMeansTheControllerAfterTheFetch)
 {
@@ -530,7 +530,7 @@ TEST_F(UnpromptedAfterTest, DiscardWithoutDefinedMeansTheControllerAfterTheFetch
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Golem"), 1);
 }
 
-/// P1b: SacMessage$ and TgtPrompt$ only word the question, so a chosen sacrifice behind a fetch is still asked.
+/// SacMessage$ and TgtPrompt$ only word the question, so a chosen sacrifice behind a fetch is still asked.
 TEST_F(UnpromptedAfterTest, SacrificeWithQuestionWordingAsksAfterTheFetch)
 {
     startGame();
@@ -561,7 +561,7 @@ TEST_F(UnpromptedAfterTest, SacrificeWithQuestionWordingAsksAfterTheFetch)
     EXPECT_EQ(countNamed(players[0], ZoneNames::STACK, "Test Cull"), 1);
 }
 
-/// P1b: "that player reveals their hand, you choose a card, they discard it" behind a fetch: the caster is asked once
+/// "that player reveals their hand, you choose a card, they discard it" behind a fetch: the caster is asked once
 /// per opponent, from that opponent's hand, and one undo gives back the fetch and both discards.
 TEST_F(UnpromptedAfterTest, RevealYouChooseAsksTheCasterAfterTheFetch)
 {
@@ -597,7 +597,7 @@ TEST_F(UnpromptedAfterTest, RevealYouChooseAsksTheCasterAfterTheFetch)
     EXPECT_EQ(countNamed(players[0], ZoneNames::STACK, "Test Peeker"), 1);
 }
 
-/// P1b: a `Condition$ Kicked` pick behind another pick: unkicked it never asks, kicked it asks after the first pick.
+/// A `Condition$ Kicked` pick behind another pick: unkicked it never asks, kicked it asks after the first pick.
 TEST_F(UnpromptedAfterTest, KickedDiscardAsksOnlyWhenKicked)
 {
     for (int kicks : {0, 1}) {
@@ -636,7 +636,7 @@ TEST_F(UnpromptedAfterTest, KickedDiscardAsksOnlyWhenKicked)
     }
 }
 
-/// P1b: "exile a golem; if you do, a counter; otherwise sacrifice this": the Remembered gates are read as the links are
+/// "exile a golem; if you do, a counter; otherwise sacrifice this": the Remembered gates are read as the links are
 /// reached. With a golem the permanent grows and stays, without one it is sacrificed; undo restores either.
 TEST_F(UnpromptedAfterTest, RememberedGatedSelfSacrificeFollowsTheMove)
 {

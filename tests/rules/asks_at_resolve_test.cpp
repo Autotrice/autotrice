@@ -1,9 +1,8 @@
-// G6-L1: rules::asksPickAtResolve, the one "asks at resolve" link fact (an audited-quiet API, Optional$ / UnlessCost$
-// and a chosen Discard / Sacrifice / ChangeZone pick, CR 608.2c), and rules::voteWaitsFor, which replaced #4251's
-// seven-API whitelist. The switch is behaviour-neutral: voteWaitsFor gives the old whitelist's answer for every API the
-// whitelist named and every API plainBeforePause lists, and the APIs where plainBeforePause alone would answer
-// differently are pinned here. review-G6: L1's separate asksAtResolve fact (no production caller) is retired; its
-// cases are checked on asksPickAtResolve and chosenPickAtResolve.
+// rules::asksPickAtResolve, the one "asks at resolve" link fact (an audited-quiet API, Optional$ / UnlessCost$
+// and a chosen Discard / Sacrifice / ChangeZone pick, CR 608.2c), and rules::voteWaitsFor, measured against a
+// seven-API whitelist: voteWaitsFor gives the whitelist's answer for every API the whitelist names and every API
+// plainBeforePause lists, and the APIs where plainBeforePause alone would answer differently are pinned here.
+// asksPickAtResolve and chosenPickAtResolve are checked case by case.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -14,10 +13,10 @@ using namespace rules;
 
 namespace
 {
-/// The seven APIs #4251's whitelist called quiet.
+/// The seven APIs the whitelist calls quiet.
 const QStringList kWhitelist = {"BlankLine", "GainLife", "LoseLife", "Draw", "Planeswalk", "ChaosEnsues", "Cleanup"};
 
-/// Every API plainBeforePause lists at the time of G6-L1.
+/// Every API plainBeforePause lists.
 const QStringList kPlain = {
     "ChangeZone",
     "ChangeZoneAll",
@@ -65,7 +64,7 @@ const QStringList kPlain = {
 const QStringList kNeither = {"Charm",    "GenericChoice", "Vote",   "FlipACoin",
                               "RollDice", "ChooseNumber",  "Repeat", "NoSuchApi"};
 
-/// #4251's whitelist exactly as it was (the deleted server_card_effects.cpp helper), negated: the oracle.
+/// The seven-API whitelist, negated: the oracle.
 bool oldAsks(const ScriptAbility &earlier)
 {
     return !(kWhitelist.contains(earlier.api) && !earlier.has(QStringLiteral("Optional")) &&
@@ -141,7 +140,7 @@ TEST(AsksAtResolve, VoteWaitsForMatchesOldWhitelistEverywhere)
 }
 
 /// The APIs where plainBeforePause alone ("runs straight through") would change the vote's answer: the 39 exceptions
-/// L1 shipped. Each keeps the whitelist's answer until a behaviour slice decides it with a test; this pins the list so
+/// are pinned. Each keeps the whitelist's answer; this pins the list so
 /// a change to either side shows up here.
 TEST(AsksAtResolve, DifferencesFromPlainBeforePauseArePinned)
 {
@@ -326,7 +325,7 @@ TEST(AsksAtResolve, ChangeZonePickKeyTableAsksForEveryPickKey)
     EXPECT_FALSE(changeZoneModeAsks(ScriptAbility::parse(QStringLiteral("DB$ ChangeZoneAll | ChangeType$ Card"))));
 }
 
-/// review-G6: the Discard Mode$ forms the list above leaves out. LookYouChoose and RevealTgtChoose leave the cards to
+/// The Discard Mode$ forms the list above leaves out. LookYouChoose and RevealTgtChoose leave the cards to
 /// someone's choice (Forge's DiscardEffect), so they ask at resolve and the vote waits for them; both are supported.
 /// A missing Mode$ and a mode with no reader ask too (discardModeAsks: the safe default), and the support check refuses
 /// both with param:Discard.Mode. Only RevealTgtChoose pauses cleanly behind an earlier link (pausedPick); LookYouChoose

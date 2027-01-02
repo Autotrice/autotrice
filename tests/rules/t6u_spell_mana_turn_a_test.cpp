@@ -1,4 +1,4 @@
-// t6u-spell-mana-turn-a: the parameters this slice reads for Mana / Play / CopySpellAbility / ChangeTargets /
+// The parameters read for Mana / Play / CopySpellAbility / ChangeTargets /
 // AddTurn.
 // - ShowMessage$ is Forge's own log-line toggle: the server writes its own messages, so it changes no rule.
 // - CopySpellAbility reads NonLegendary$ True (the copy of a legendary permanent spell isn't legendary).

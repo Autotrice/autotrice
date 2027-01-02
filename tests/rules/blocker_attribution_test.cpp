@@ -1,4 +1,4 @@
-// BLOCKER-ATTRIBUTION: an unreadable value is reported by what is missing (`count:`, `valid:`, `defined:`), not by the
+// An unreadable value is reported by what is missing (`count:`, `valid:`, `defined:`), not by the
 // API that wanted it. Lines are made-up Forge syntax.
 
 #include <QMap>

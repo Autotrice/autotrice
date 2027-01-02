@@ -1,5 +1,5 @@
 /** @file values_in_comparisons_test.cpp
- *  @brief D4: Named and computed values in stat comparisons: D4: Named and computed values in stat comparisons
+ *  @brief Named and computed values in stat comparisons
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -54,7 +54,7 @@ const char *kScripts[][2] = {
     // creatures).
     {"melt", "Name:Test Melt\nManaCost:R\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature.cmcLEFoo\n"
              "SVar:Foo:Count$ValidBattlefield Creature.YouCtrl\n"},
-    // J5b: the same count read through SVar Y (cmcLEY / cmcEQY) and SVar X (cmcEQX).
+    // The same count read through SVar Y (cmcLEY / cmcEQY) and SVar X (cmcEQX).
     {"yle", "Name:Test Yle\nManaCost:R\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature.cmcLEY\n"
             "SVar:Y:Count$ValidBattlefield Creature.YouCtrl\n"},
     {"yeq", "Name:Test Yeq\nManaCost:R\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature.cmcEQY\n"
@@ -65,7 +65,7 @@ const char *kScripts[][2] = {
     // Celestial Convergence shaped: the player with the highest life total wins.
     {"champion", "Name:Test Champion\nManaCost:U\nTypes:Sorcery\nA:SP$ WinsGame | Defined$ Player.lifeEQX\n"
                  "SVar:X:PlayerCountPlayers$HighestLifeTotal\n"},
-    // C1-5: the same win, gated on nobody tying for the highest life total (Celestial Convergence shaped).
+    // The same win, gated on nobody tying for the highest life total (Celestial Convergence shaped).
     {"tiegate", "Name:Test Tiegate\nManaCost:U\nTypes:Sorcery\nA:SP$ WinsGame | Defined$ Player.lifeEQX | "
                 "ConditionCheckSVar$ NumTop | ConditionSVarCompare$ LT2\n"
                 "SVar:X:PlayerCountPlayers$HighestLifeTotal\nSVar:NumTop:PlayerCountPlayers$TiedForHighestLife\n"},

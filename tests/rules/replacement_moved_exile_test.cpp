@@ -175,7 +175,7 @@ TEST(ReplacementMovedExile, AnEffectHeldLineFromTheCommandZoneIsRead)
 
 TEST(ReplacementMovedExile, AFollowUpLinkIsReadWithTheMovedCardAsRemembered)
 {
-    // S2a1: the body's second link runs after the move; ReplacedCard is the moved card (Remembered) there.
+    // The body's second link runs after the move; ReplacedCard is the moved card (Remembered) there.
     CardFace f;
     f.replacements.append(
         ScriptAbility::parse("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Self | ReplaceWith$ X"));
@@ -206,7 +206,7 @@ TEST(ReplacementMovedExile, FollowUpsTheBodyPlannerCannotRunStayRefused)
     EXPECT_NE(kind("DB$ Missing"), ReplacementSpec::MoveBodyLine);
     EXPECT_NE(kind("DB$ Token | TokenScript$ x | SubAbility$ Next"), ReplacementSpec::MoveBodyLine);
     EXPECT_NE(kind("DB$ Token | TokenScript$ x | ValidTgts$ Creature"), ReplacementSpec::MoveBodyLine);
-    // automated by #2116: a GainLife follow-up is planned by the replacement body planner.
+    // automated: a GainLife follow-up is planned by the replacement body planner.
     EXPECT_EQ(kind("DB$ GainLife | LifeAmount$ 2"), ReplacementSpec::MoveBodyLine);
 }
 
@@ -239,7 +239,7 @@ TEST(ReplacementMovedExile, UnsupportedMoveBodiesStayRefused)
                    "DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Exile"),
               ReplacementSpec::MoveBodyLine);
     // An entering card sent to the graveyard instead is not a move body. (Entering exiled instead, Containment
-    // Priest style, is automated by #1972; see T5ReplMovedRedirect.EnteringCreatureIsExiledInstead.)
+    // Priest style, is automated; see T5ReplMovedRedirect.EnteringCreatureIsExiledInstead.)
     EXPECT_NE(kind("Event$ Moved | ActiveZones$ Battlefield | Destination$ Battlefield | "
                    "ValidCard$ Creature.!token+!wasCast | ReplaceWith$ X",
                    "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Graveyard | Defined$ ReplacedCard"),

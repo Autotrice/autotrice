@@ -4,7 +4,7 @@ name: Server Sanitizers
 # undefined behaviour often passes a normal build; here it aborts the test that runs into it, and the check fails.
 #
 # It runs once a day on develop, and by hand on any branch. Not on every push to a PR: one run takes about 9 machine
-# hours, and a few at once held most of the runners, so Server Tests had to wait (#4786). The daily run writes the
+# hours, and a few at once held most of the runners, so Server Tests had to wait. The daily run writes the
 # compiler cache that the runs on other branches start from.
 #
 # For a PR that changes pointers, lifetimes or threads, start it on the PR's branch:

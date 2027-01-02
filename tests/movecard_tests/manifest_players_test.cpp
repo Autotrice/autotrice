@@ -1,5 +1,5 @@
 /** @file manifest_players_test.cpp
- *  @brief Manifest for other players and RememberManifested: Manifest for other players and RememberManifested
+ *  @brief Manifest for other players and RememberManifested
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

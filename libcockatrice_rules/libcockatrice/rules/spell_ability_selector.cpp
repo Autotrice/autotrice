@@ -25,7 +25,7 @@ bool isCastModeProp(const QString &prop)
 
 /// Modes the server runs as a cast mode: it prices their alternative cost (server_mana.cpp) and the cast records
 /// the mode on the spell. Prowl, Sneak, Miracle, Harmonize, Madness and Mayhem are priced today; Blitz, Surge and
-/// Dash with this slice.
+/// Dash.
 bool castModeIsRunImpl(const QString &mode)
 {
     static const QSet<QString> modes = {"Blitz",        "Surge",       "Prowl",     "Sneak",   "Miracle", "Harmonize",

@@ -1,5 +1,5 @@
-// t8-341-replacement-bodies-draw-p3: Replacement bodies: Draw (part 3 of 3). What the readers make of the Draw
-// replacement lines of the cards this part names: a granted "draw two instead" (Vnwxt, Verbose Host) and a
+// Replacement bodies: Draw. What the readers make of the Draw
+// replacement lines of the cards named here: a granted "draw two instead" (Vnwxt, Verbose Host) and a
 // remembered-player draw replacement (Plagiarize) are read; the rest stay manual for the reason named in each test.
 // Real card lines are quoted; every other script is made up.
 
@@ -61,7 +61,7 @@ TEST(T8341ReplacementBodiesDrawP3, RememberedPlayerDrawBodyIsReadButTheEffectSta
     // Plagiarize, verbatim: "Until end of turn, if target player would draw a card, instead that player skips that draw
     // and you draw a card." The body is a plain draw for the Effect's controller, so the draw gate can run it; the
     // Effect line itself stays manual because the remembered read is in `ValidPlayer$`, a place the Effect reader
-    // does not know yet (its file is another slice's).
+    // does not read.
     const CardFace card = face(QStringLiteral(
         "Name:Plagiarize\nManaCost:3 U\nTypes:Instant\n"
         "A:SP$ Effect | ReplacementEffects$ EventDraw | RememberObjects$ Targeted | ValidTgts$ Player | IsCurse$ True "
@@ -84,7 +84,7 @@ TEST(T8341ReplacementBodiesDrawP3, RememberedPlayerDrawBodyIsReadButTheEffectSta
 
 TEST(T8341ReplacementBodiesDrawP3, DigThenDrawIsRead)
 {
-    // Aladdin's Lamp (t8-438d): the Dig takes its count from `Count$ChosenNumber`, puts the pick back on top and the
+    // Aladdin's Lamp: the Dig takes its count from `Count$ChosenNumber`, puts the pick back on top and the
     // rest on the bottom in a random order, and the draw that follows ends the Effect two links down. The tail is the
     // draw gate's to retire after the body, so the whole chain is read.
     const CardFace card = face(QStringLiteral(

@@ -1,5 +1,5 @@
 /** @file fix_3058_stack_damage_prevention_test.cpp
- *  @brief #3058: "Prevent all damage target instant or sorcery spell would deal this turn" (Hidden Retreat): the
+ *  @brief "Prevent all damage target instant or sorcery spell would deal this turn" (Hidden Retreat): the
  *         keyword an Effect gives a spell on the stack stops the damage of that spell only. Made-up cards.
  *  @ingroup Tests
  */

@@ -145,7 +145,7 @@ AttackRequirement AttackRequirement::parse(const ScriptAbility &ability)
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
         }
     }
-    // ZONE-WORDS: a requirement from the battlefield or the command zone (an emblem or effect) is read.
+    // A requirement from the battlefield or the command zone (an emblem or effect) is read.
     staticZoneOk(ability, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, result.reasons);
     for (const QString &key : {QStringLiteral("ValidCard"), QStringLiteral("ValidAttacker")}) {
         if (!ability.has(key)) {
@@ -381,7 +381,7 @@ DeclaresCombat DeclaresCombat::parse(const ScriptAbility &ability)
     if (affectedZone != QLatin1String("Battlefield")) {
         result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:AffectedZone")));
     }
-    // ZONE-WORDS: a restriction from the battlefield or the command zone (an emblem or effect) is read.
+    // A restriction from the battlefield or the command zone (an emblem or effect) is read.
     staticZoneOk(rest, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, result.reasons);
     return result;
 }
@@ -393,7 +393,7 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         return result;
     }
     if (ability.api == QLatin1String("Continuous") && ability.has(QStringLiteral("AddHiddenKeyword"))) {
-        // HIDDEN-KW: a static that only grants a combat-restricting hidden keyword. Anything else it also does
+        // A static that only grants a combat-restricting hidden keyword. Anything else it also does
         // (power, keywords, ...) stays with the other parsers.
         // A keyword grant on the same line is read by KeywordGrant: judge it without the hidden keyword, which is
         // this reader's.
@@ -451,12 +451,12 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         if (affectedZone != QLatin1String("Battlefield")) {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:AffectedZone")));
         }
-        // ZONE-WORDS: a restriction from the battlefield or the command zone (an emblem or effect) is read.
+        // A restriction from the battlefield or the command zone (an emblem or effect) is read.
         staticZoneOk(ability, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, result.reasons);
         return result;
     }
     if (ability.api == QLatin1String("Continuous")) {
-        // DECLARES-COMBAT: who chooses the affected players' attackers / blockers (a controller override).
+        // Who chooses the affected players' attackers / blockers (a controller override).
         result.declares = DeclaresCombat::parse(ability);
         if (result.declares.present) {
             result.kind = Declares;
@@ -470,7 +470,7 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     QString blockerKey;
     QSet<QString> allowed = {"EffectZone"};
     QString mode = ability.api;
-    // COMBINED-STATIC: a `Continuous`-led line (`Continuous,CantAttack,CantBlock,CantBeActivated`) hosts one static
+    // A `Continuous`-led line (`Continuous,CantAttack,CantBlock,CantBeActivated`) hosts one static
     // per mode, all sharing the parameters; its Affected$/AffectedDefined$ belong to the Continuous part.
     bool hosted = false;
     if (mode.contains(QLatin1Char(','))) {
@@ -735,7 +735,7 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
             result.unlessDefender.append(test);
         }
     }
-    // ZONE-WORDS: a static from the command zone (an emblem or effect) is as active as one on the battlefield.
+    // A static from the command zone (an emblem or effect) is as active as one on the battlefield.
     staticZoneOk(ability, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, result.reasons);
     // A MustAttack requirement only makes sense for creatures on the battlefield; any other affected zone is not
     // enforced and keeps its reason.
@@ -882,7 +882,7 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability, const Q
                                                     QStringLiteral("DefenderNotNearestToYouInChosenDirection")));
     }
     const QString var = ability.param(QStringLiteral("Cost")).trimmed();
-    // COST-VAR: `Cost$ X/Y/Z` (War Cadence) and any named SVar the card defines as a count (Whipgrass Entangler's
+    // `Cost$ X/Y/Z` (War Cadence) and any named SVar the card defines as a count (Whipgrass Entangler's
     // `Cost$ WhipgrassClericNum`). The server prices it from the same SVar when the attack is declared.
     if ((result.kind != AttackCost && result.kind != BlockCost) || var.isEmpty() || !svars.contains(var)) {
         return result;

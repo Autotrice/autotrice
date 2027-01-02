@@ -1,5 +1,5 @@
 /** @file t6u_static_granted_c_test.cpp
- *  @brief u-static-granted-c: `Mode$ DrawFromBottom` (draw from the bottom of the library) is read from the live board,
+ *  @brief `Mode$ DrawFromBottom` (draw from the bottom of the library) is read from the live board,
  *         for the player the static names, and is not read when its parameters do not parse. Made-up cards drive the
  *         mechanics.
  *  @ingroup Tests

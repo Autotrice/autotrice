@@ -1,5 +1,5 @@
 // Amounts that count cards in the library stay manual wherever the board is built without the library. A spell's cost
-// change counts its caster's own library (#3434), never another player's.
+// change counts its caster's own library, never another player's.
 
 #include <QMap>
 #include <gtest/gtest.h>
@@ -67,7 +67,7 @@ TEST(LibraryCountRefusal, PtStaticReadsCountsOverItsControllersLibrary)
     const QMap<QString, QString> svars{{"X", "Count$ValidLibrary Dragon.YouOwn"}, {"Y", "Count$ValidLibrary Card.YouOwn"}};
     const PtStatic library =
         PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ X"), svars);
-    EXPECT_FALSE(library.reasons.contains("count:ValidLibrary")); // #3252
+    EXPECT_FALSE(library.reasons.contains("count:ValidLibrary"));
     const PtStatic size =
         PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ Y"), svars);
     EXPECT_FALSE(size.reasons.contains("count:ValidLibrary"));

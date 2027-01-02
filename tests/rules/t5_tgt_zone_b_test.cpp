@@ -1,4 +1,4 @@
-// t5a-tgt-zone-b: one per-API routing list for `TgtZone$`, read by the support check and by the server's target pick.
+// One per-API routing list for `TgtZone$`, read by the support check and by the server's target pick.
 // The list names only zones the resolve side can really pick a target in; APIs whose resolve can't act off the
 // battlefield stay manual. Scripts are made-up cards.
 
@@ -56,9 +56,9 @@ TEST(T5TgtZoneBTest, RoutingListIsPerApi)
     // Animate changes a spell on the stack ("target spell or permanent becomes red") as well as a permanent.
     EXPECT_EQ(targetZoneRoute(QStringLiteral("Animate")),
               (QStringList{QStringLiteral("Battlefield"), QStringLiteral("Stack")}));
-    // #2542: a vote names the spell it votes on, on the stack (Split Decision).
+    // A vote names the spell it votes on, on the stack (Split Decision).
     EXPECT_EQ(targetZoneRoute(QStringLiteral("Vote")), QStringList{QStringLiteral("Stack")});
-    // APIs another slice owns, or no API at all, route nothing.
+    // APIs handled elsewhere, or no API at all, route nothing.
     EXPECT_TRUE(targetZoneRoute(QStringLiteral("Draw")).isEmpty());
     EXPECT_TRUE(targetZoneRoute(QString()).isEmpty());
 }

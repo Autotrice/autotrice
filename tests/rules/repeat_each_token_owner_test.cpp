@@ -1,5 +1,5 @@
 /** @file repeat_each_token_owner_test.cpp
- *  @brief REPEAT-TOKENOWNER: a Token inside a RepeatEach over players is owned by the iteration's player.
+ *  @brief A Token inside a RepeatEach over players is owned by the iteration's player.
  *  @ingroup Tests
  */
 

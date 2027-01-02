@@ -1,5 +1,5 @@
 /** @file t8_940_changezone_graveyard_exile_list_origin_defined_set_test.cpp
- *  @brief t8-940: `Origin$ Graveyard,Exile` on a delayed-remembered or imprinted set (The Guardian of Forever, Queen
+ *  @brief `Origin$ Graveyard,Exile` on a delayed-remembered or imprinted set (The Guardian of Forever, Queen
  *         Kayla bin-Kroog). Made-up scripts in the Forge shape.
  *  @ingroup Tests
  */
@@ -266,7 +266,7 @@ TEST_F(DelayedReturnTest, ACardInTheGraveyardReturnsAtTheEndStep)
 
 TEST_F(DelayedReturnTest, ACardExiledAfterItDiedIsAnotherObjectAndStaysPut)
 {
-    // Known gap (listed under Next in the PR): Forge's Guardian of Forever text would also return a creature that
+    // Known gap: Forge's Guardian of Forever text would also return a creature that
     // went graveyard -> exile before the end step. This pins the current CR 400.7 behaviour: the delayed set drops a
     // card that moved off the battlefield again (delayed_trigger_handler.cpp). Change both together if that is built.
     startGame();

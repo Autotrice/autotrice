@@ -1,5 +1,5 @@
 /** @file effect_static_test.cpp
- *  @brief Tests for Effect statics until end of turn (FX-S1): support check, P/T, keyword grants, combat
+ *  @brief Tests for Effect statics until end of turn: support check, P/T, keyword grants, combat
  *         restrictions, turn-end expiry, undo, unsupported refusals, and controller concession. Made-up cards.
  *  @ingroup Tests
  */
@@ -80,7 +80,7 @@ const char *kScripts[][2] = {
                 "Permanent\nSVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"junk", "Name:Test Junk\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Hand | Duration$ "
              "Permanent\nSVar:Hand:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited | MayLookAt$ Top\n"},
-    // FX-S3: an Effect with a trigger, until end of turn (Vow) and for good (Seal, an emblem).
+    // An Effect with a trigger, until end of turn (Vow) and for good (Seal, an emblem).
     {"vow", "Name:Test Vow\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Effect | Triggers$ Upkeep | Duration$ EOT\n"
             "SVar:Upkeep:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Heal | "
             "TriggerDescription$ At the beginning of your upkeep, you gain 2 life.\nSVar:Heal:DB$ GainLife | Defined$ "
@@ -90,7 +90,7 @@ const char *kScripts[][2] = {
              "SVar:Upkeep:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Heal | "
              "TriggerDescription$ At the beginning of your upkeep, you gain 2 life.\nSVar:Heal:DB$ GainLife | Defined$ "
              "You | LifeAmount$ 2\n"},
-    // R4a: SetChosenNumber stamps a number the effect's cost reduction reads.
+    // SetChosenNumber stamps a number the effect's cost reduction reads.
     {"toll", "Name:Test Toll\nManaCost:W\nTypes:Instant\nA:SP$ Effect | SetChosenNumber$ 2 | StaticAbilities$ Cut | "
              "Duration$ Permanent\nSVar:Cut:Mode$ ReduceCost | ValidCard$ Card | Activator$ You | Type$ Spell | "
              "Amount$ Count$ChosenNumber\n"},
@@ -98,7 +98,7 @@ const char *kScripts[][2] = {
     {"odd", "Name:Test Odd\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Effect | Triggers$ Odd | Duration$ EOT\n"
             "SVar:Odd:Mode$ OddMode | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ "
             "Heal\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
-    // FX-REPL: an Effect that redirects graveyard moves to exile until end of turn, and one with two statics.
+    // An Effect that redirects graveyard moves to exile until end of turn, and one with two statics.
     {"pall", "Name:Test Pall\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Effect | ReplacementEffects$ Void | Duration$ EOT\n"
              "SVar:Void:Event$ Moved | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Exiled | Description$ "
              "Cards go to exile instead.\n"
@@ -106,7 +106,7 @@ const char *kScripts[][2] = {
     {"twin", "Name:Test Twin\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump,Wings\n"
              "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"
              "SVar:Wings:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Trample\n"},
-    // FX-S4: an effect that remembers what it targets, and ends or forgets when that card moves.
+    // An effect that remembers what it targets, and ends or forgets when that card moves.
     {"boon", "Name:Test Boon\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
              "Targeted | ExileOnMoved$ Battlefield | StaticAbilities$ Big\n"
              "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
@@ -120,7 +120,7 @@ const char *kScripts[][2] = {
                "Targeted | ExileOnMoved$ Battlefield | ReplacementEffects$ Mute\n"
                "SVar:Mute:Event$ DamageDone | Prevent$ True | ValidTarget$ Card.IsRemembered\n"},
     {"spark", "Name:Test Spark\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
-    // W13: the targeted player owns the effect, a ThisTargetedCard remember, and a ConditionPresent$ gate.
+    // The targeted player owns the effect, a ThisTargetedCard remember, and a ConditionPresent$ gate.
     {"lend", "Name:Test Lend\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Player | EffectOwner$ Targeted | "
              "StaticAbilities$ Pump\n"
              "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
@@ -138,18 +138,18 @@ const char *kScripts[][2] = {
     {"imprint", "Name:Test Imprint\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | ImprintCards$ "
                 "ThisTargetedCard | StaticAbilities$ Big\n"
                 "SVar:Big:Mode$ Continuous | Affected$ Card.IsImprinted | AddPower$ 2 | AddToughness$ 2\n"},
-    // F3-12: a Moved line that judges the moving card against the effect's remembered set.
+    // A Moved line that judges the moving card against the effect's remembered set.
     {"ward", "Name:Test Ward\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Effect | ReplacementEffects$ Void | Duration$ EOT\n"
              "SVar:Void:Event$ Moved | ValidCard$ Card.IsRemembered | Destination$ Graveyard | ReplaceWith$ Exiled\n"
              "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
-    // I7a: the owner of the targeted card / the one opponent controls the effect.
+    // The owner of the targeted card / the one opponent controls the effect.
     {"loan", "Name:Test Loan\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | EffectOwner$ "
              "TargetedOwner | Duration$ Permanent | StaticAbilities$ Pump\n"
              "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"tithe", "Name:Test Tithe\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | EffectOwner$ Opponent | Duration$ "
               "Permanent | StaticAbilities$ Pump\n"
               "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
-    // EFFECT-GRANTS / EFFECT-GOAD: an Effect that gives the targeted creature abilities, a trigger, or a goad.
+    // An Effect that gives the targeted creature abilities, a trigger, or a goad.
     {"lode", "Name:Test Lode\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
              "Targeted | Duration$ Permanent | StaticAbilities$ Gift\n"
              "SVar:Gift:Mode$ Continuous | Affected$ Card.IsRemembered | AddAbility$ Tap | AddTrigger$ Watch\n"
@@ -160,7 +160,7 @@ const char *kScripts[][2] = {
     {"taunt", "Name:Test Taunt\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
               "Targeted | Duration$ Permanent | StaticAbilities$ Lure\n"
               "SVar:Lure:Mode$ Continuous | Affected$ Card.IsRemembered | Goad$ True\n"},
-    // R4a: a boon (a one-shot trigger whose Effect is removed once it resolves), an effect watching a remembered
+    // A boon (a one-shot trigger whose Effect is removed once it resolves), an effect watching a remembered
     // spell leave the stack, and one watching its source leave the battlefield (nothing remembered).
     {"bounty",
      "Name:Test Bounty\nManaCost:W\nTypes:Instant\nA:SP$ Effect | Boon$ True | Duration$ Permanent | Triggers$ "
@@ -182,7 +182,7 @@ const char *kScripts[][2] = {
                "SVar:DBEffect:DB$ Effect | ExileOnMoved$ Exile | StaticAbilities$ Play\n"
                "SVar:Play:Mode$ Continuous | Affected$ Card.ChosenCard | AffectedZone$ Exile | MayPlay$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // EFFECT-TYPES: an Effect whose static adds a type (and drops the land subtypes) until end of turn.
+    // An Effect whose static adds a type (and drops the land subtypes) until end of turn.
     {"mire", "Name:Test Mire\nManaCost:1 B\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Bog\nSVar:Bog:Mode$ "
              "Continuous | Affected$ Land.YouCtrl | AddType$ Swamp | RemoveLandTypes$ True\n"},
     {"relic", "Name:Test Relic\nManaCost:1\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Gear\nSVar:Gear:Mode$ "
@@ -243,7 +243,7 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     for (const char *name : {"Test Mire", "Test Relic", "Test Mire", "Test Meadow", "Test Meadow", "Test Tidecaller"}) {
-        deck.addCard(name, "main"); // EFFECT-TYPES
+        deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -449,7 +449,7 @@ protected:
 
 namespace
 {
-/// F1: the chain check's reasons for a one-link face (`A:` line plus SVars); a targets:none reason means it is refused.
+/// The chain check's reasons for a one-link face (`A:` line plus SVars); a targets:none reason means it is refused.
 QStringList chainReasons(const QString &link, const QString &svars)
 {
     const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:") + link + QLatin1Char('\n') + svars;
@@ -482,7 +482,7 @@ TEST_F(EffectStaticTest, SupportCheck)
     EXPECT_FALSE(
         EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Triggers$ T"), svars)
             .supported());
-    // F1: kept from the parent link; the chain check (not the spec) refuses it without an earlier target.
+    // Kept from the parent link; the chain check (not the spec) refuses it without an earlier target.
     EXPECT_TRUE(EffectStaticSpec::parse(
                     ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | RememberObjects$ Targeted"), svars)
                     .remembersParentTarget);
@@ -514,18 +514,18 @@ TEST_F(EffectStaticTest, RememberObjectsSupportCheck)
         parse("AB$ Effect | RememberObjects$ Self | ExileOnMoved$ Battlefield | StaticAbilities$ Big").supported());
     EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ RememberedCard | ForgetOnMoved$ Exile | StaticAbilities$ Big")
                     .supported());
-    // R4a: a remembered spell may be watched on the stack.
+    // A remembered spell may be watched on the stack.
     EXPECT_TRUE(parse("AB$ Effect | RememberObjects$ Self | ExileOnMoved$ Stack | StaticAbilities$ Big").supported());
-    // automated by #1941: RememberObjects$ reads the shared DefinedSpec, so the LKI trigger forms are remembered.
+    // automated: RememberObjects$ reads the shared DefinedSpec, so the LKI trigger forms are remembered.
     EXPECT_FALSE(parse("SP$ Effect | RememberObjects$ TriggeredCardLKICopy | StaticAbilities$ Big")
                      .reasons.contains("param:Effect.RememberObjects.TriggeredCardLKICopy"));
     // Forms the server can't read name themselves.
     EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ DiscardedCards | StaticAbilities$ Big")
                     .reasons.contains("param:Effect.RememberObjects.DiscardedCards"));
-    // F1: no ValidTgts keeps the parent link's target; the chain check refuses it when no earlier link targets.
+    // No ValidTgts keeps the parent link's target; the chain check refuses it when no earlier link targets.
     EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ Targeted | StaticAbilities$ Big").remembersParentTarget);
     EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Big").reasons.contains("static:remembered"));
-    // R4a: with nothing remembered, the effect can watch the card its lines name as EffectSource.
+    // With nothing remembered, the effect can watch the card its lines name as EffectSource.
     EXPECT_TRUE(parse("SP$ Effect | ExileOnMoved$ Battlefield | StaticAbilities$ Limited").supported());
     EXPECT_TRUE(parse("SP$ Effect | ExileOnMoved$ Battlefield | StaticAbilities$ Plain")
                     .reasons.contains("param:Effect.ExileOnMoved.nothing-remembered"));
@@ -583,7 +583,7 @@ TEST_F(EffectStaticTest, BoonTriggerResolvesOnceAndTheEffectIsRemovedWithUndo)
     EXPECT_TRUE(game->getEffectStatics()[0].fired);
 }
 
-// #4660: the effect a dies trigger makes reads its departed source from a snapshot; the record names that snapshot by
+// The effect a dies trigger makes reads its departed source from a snapshot; the record names that snapshot by
 // the snapshot's own serial (the source's card is another object now), not by an address a later card could take.
 TEST_F(EffectStaticTest, ADepartedSourcesSnapshotIsNamedByItsOwnSerial)
 {
@@ -731,7 +731,7 @@ TEST_F(EffectStaticTest, ReplacementAndMultiStaticSupportCheck)
     EXPECT_TRUE(twin.supported()) << twin.reasons.join(",").toStdString().c_str();
     EXPECT_EQ(twin.statics, (QStringList{"Pump", "Wings"}));
     EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Pump,Hand").supported());
-    // I2 (#1491): an effect-hosted RaiseCost is priced by the server, so it can stand beside a P/T static.
+    // An effect-hosted RaiseCost is priced by the server, so it can stand beside a P/T static.
     EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Pump,Cost").supported());
     EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Pump,Pump").supported());
     const EffectStaticSpec pall = parse("SP$ Effect | ReplacementEffects$ Void | IsCurse$ True");
@@ -739,7 +739,7 @@ TEST_F(EffectStaticTest, ReplacementAndMultiStaticSupportCheck)
     EXPECT_EQ(pall.replacements, QStringList{"Void"});
     EXPECT_TRUE(parse("SP$ Effect | ReplacementEffects$ Void | Duration$ Permanent").permanent);
     EXPECT_TRUE(parse("SP$ Effect | ReplacementEffects$ Void | StaticAbilities$ Pump").supported());
-    // R1: UntilHostLeavesPlay is a source-tied duration for statics, triggers and replacements alike
+    // UntilHostLeavesPlay is a source-tied duration for statics, triggers and replacements alike
     EXPECT_TRUE(parse("SP$ Effect | ReplacementEffects$ Void | Duration$ UntilHostLeavesPlay").asLongAsInPlay);
     const EffectStaticSpec self = parse("SP$ Effect | ReplacementEffects$ Self");
     EXPECT_FALSE(self.supported());
@@ -1160,11 +1160,11 @@ TEST_F(EffectStaticTest, MayPlaySupportCheckReadsRealForgeCards)
     // Price words are read, not applied: the permission is stored and the player pays by hand.
     EXPECT_TRUE(link("Free").supported()) << link("Free").reasons.join(",").toStdString();
     EXPECT_TRUE(link("Alt").supported()) << link("Alt").reasons.join(",").toStdString();
-    // MAYPLAY-LIVE: a selector over the whole zone is no stored grant; it stays a static the server lists live.
+    // A selector over the whole zone is no stored grant; it stays a static the server lists live.
     EXPECT_TRUE(link("All").supported()) << link("All").reasons.join(",").toStdString();
     EXPECT_TRUE(link("All").mayPlay.isEmpty());
     EXPECT_EQ(link("All").statics, QStringList{"All"});
-    // FLASHBACK-GRANT: a gate that reads only the table is judged each time the permissions are listed; one that reads
+    // A gate that reads only the table is judged each time the permissions are listed; one that reads
     // the remembered card can't be, so it stays manual.
     EXPECT_TRUE(link("Gated").supported()) << link("Gated").reasons.join(",").toStdString();
     EXPECT_TRUE(link("GatedByCard").reasons.contains("static:MayPlay:effect-condition"));
@@ -1260,12 +1260,12 @@ TEST(LandPlayStaticParser, ReadsPlayerWordsAmountsAndKeepsOtherLinesManual)
     EXPECT_TRUE(parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ Unlimited").unlimited);
     EXPECT_FALSE(parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ Z").isSupported());
     EXPECT_FALSE(parse("Mode$ Continuous | Affected$ Player.NotedForGreenAnchor | AdjustLandPlays$ 1").isSupported());
-    // automated by #2103: an IsPresent$ gate is read (the line applies while it holds).
+    // automated: an IsPresent$ gate is read (the line applies while it holds).
     const LandPlayStatic gated =
         parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1 | IsPresent$ Elf.YouCtrl+Other");
     EXPECT_TRUE(gated.isSupported());
     EXPECT_TRUE(gated.condition.conditional);
-    // automated by #2168: a command-zone line (a conspiracy) is read from the command zone.
+    // automated: a command-zone line (a conspiracy) is read from the command zone.
     const LandPlayStatic command = parse("Mode$ Continuous | Affected$ You | EffectZone$ Command | AdjustLandPlays$ 1");
     EXPECT_TRUE(command.isSupported());
     EXPECT_TRUE(command.commandZone);
@@ -1417,7 +1417,7 @@ TEST(EffectStaticRememberForms, ParentTargetAndTriggeredAttackerLKICopyParse)
     const auto parent = parse("DB$ Effect | RememberObjects$ ParentTarget | StaticAbilities$ Big");
     EXPECT_TRUE(parent.supported()) << parent.reasons.join(",").toStdString();
     EXPECT_TRUE(parent.remembersParentTarget);
-    // With a target of its own the link's target is not the parent's; automated by #1941: the shared Defined reader
+    // With a target of its own the link's target is not the parent's; automated: the shared Defined reader
     // names the parent link's target (ctx.parentTargets), so it is no longer refused.
     const auto ownTarget =
         parse("DB$ Effect | ValidTgts$ Creature | RememberObjects$ ParentTarget | StaticAbilities$ Big");
@@ -1426,7 +1426,7 @@ TEST(EffectStaticRememberForms, ParentTargetAndTriggeredAttackerLKICopyParse)
     const auto attacker = parse("DB$ Effect | RememberObjects$ TriggeredAttackerLKICopy | StaticAbilities$ Big");
     EXPECT_TRUE(attacker.supported()) << attacker.reasons.join(",").toStdString();
     EXPECT_TRUE(attacker.remembersTriggeredAttacker);
-    // automated by #1941: without a target of its own, `Targeted & Self` is a combined Defined value (the chain's
+    // automated: without a target of its own, `Targeted & Self` is a combined Defined value (the chain's
     // targets and the source), read by the shared Defined reader.
     EXPECT_FALSE(parse("DB$ Effect | RememberObjects$ Targeted & Self | StaticAbilities$ Big")
                      .reasons.contains("param:Effect.RememberObjects.Targeted & Self"));
@@ -1449,7 +1449,7 @@ TEST(EffectStaticParamForms, EffectOwnerTargetedOwnerAndOpponent)
     const auto opp = parse("DB$ Effect | EffectOwner$ Opponent | Duration$ Permanent | StaticAbilities$ Pump");
     EXPECT_TRUE(opp.supported()) << opp.reasons.join(",").toStdString();
     EXPECT_EQ(opp.ownerWord, QString("Opponent"));
-    // CE7: with no target of its own the word reads the parent link's target (the server refuses when it has none).
+    // With no target of its own the word reads the parent link's target (the server refuses when it has none).
     EXPECT_TRUE(parse("DB$ Effect | EffectOwner$ TargetedOwner | StaticAbilities$ Pump").supported());
     for (const char *text : {"SP$ Effect | ValidTgts$ Player | EffectOwner$ TargetedOwner | StaticAbilities$ Pump",
                              "SP$ Effect | ValidTgts$ Creature | EffectOwner$ Opponent | StaticAbilities$ Pump"}) {
@@ -1540,14 +1540,14 @@ TEST(EffectStaticImprintForms, ParseSupportsTheBoundedFormsAndRefusesTheRest)
     // Other forms, a second memory on the same link, and readers of an imprint the link never made stay manual.
     EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ NoSuchForm | StaticAbilities$ Big")
                     .reasons.contains("param:Effect.ImprintCards.NoSuchForm"));
-    // CE5: Self/Targeted imprints beside a remembered set are supported now; an imprint read from an earlier link
+    // Self/Targeted imprints beside a remembered set are supported now; an imprint read from an earlier link
     // beside a remembered set still is not.
     EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Self | RememberObjects$ Self | StaticAbilities$ Big").supported());
     EXPECT_TRUE(
         parse("DB$ Effect | ImprintCards$ Imprinted | RememberObjects$ Self | StaticAbilities$ Big").supported());
     EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ Big").reasons.contains("static:imprinted"));
     EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Self | StaticAbilities$ Rem").reasons.contains("static:remembered"));
-    // CE5: a `Prevent$ True` line reading `IsImprinted` runs now, but only on a link that keeps an imprinted set.
+    // A `Prevent$ True` line reading `IsImprinted` runs now, but only on a link that keeps an imprinted set.
     EXPECT_TRUE(parse("SP$ Effect | ImprintCards$ Self | ReplacementEffects$ Pre").supported());
     EXPECT_TRUE(parse("SP$ Effect | ReplacementEffects$ Pre").reasons.contains("replacement:imprinted"));
     EXPECT_FALSE(parse("DB$ Effect | Triggers$ Trig").supported());
@@ -1775,7 +1775,7 @@ TEST(EffectStaticTypeForms, ParseSupportsPlainTypeLinesAndRefusesTheRest)
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_FALSE(support.abilities.first().reasons.isEmpty());
     EXPECT_FALSE(reasons("Mode$ Continuous | AffectedDefined$ Self | AddType$ Artifact").isEmpty());
-    // automated by #1863: the server measures the gate when it applies the grant (typeGrantsOf).
+    // automated: the server measures the gate when it applies the grant (typeGrantsOf).
     EXPECT_TRUE(
         reasons("Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Artifact | Condition$ PlayerTurn").isEmpty());
 }

@@ -106,7 +106,7 @@ public:
             return QStringLiteral("%1 is not resolved by the server yet").arg(link.api);
         }
         const QString defined = rules::FixedTokensLinkSpec(link).defined().trimmed();
-        // DR2c: Defined$ Targeted / ParentTarget / TargetedController names the player who makes the tokens.
+        // Defined$ Targeted / ParentTarget / TargetedController names the player who makes the tokens.
         // ValidTgts$ names that player directly ("target player investigates").
         QList<Server_Player *> makers{ctx.caster};
         if (ctx.targeted) {
@@ -165,7 +165,7 @@ public:
             if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {
                 return reason;
             }
-            // DOUBLE-TOKEN: the maker of these tokens is the caster, or the named player.
+            // The maker of these tokens is the caster, or the named player.
             bool asking = false;
             if (const QString reason = effectsupport::applyTokenReplacements(*ctx.library, ctx.players, tokenMaker,
                                                                              tokenPlan, ctx.ask, &asking);

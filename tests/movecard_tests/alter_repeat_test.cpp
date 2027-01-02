@@ -1,5 +1,5 @@
 /** @file alter_repeat_test.cpp
- *  @brief Tests for ALTER-REPEAT: a Repeat with a fixed MaxRepeat$ (a literal, X paid, or a server-computed count)
+ *  @brief Tests for repeats: a Repeat with a fixed MaxRepeat$ (a literal, X paid, or a server-computed count)
  *         runs its RepeatSubAbility$ chain that many times in a row, then the Repeat link's own SubAbility$. The
  *         conditional forms stay manual. Scripts are made-up cards in Forge syntax plus real cards.
  *  @ingroup Tests
@@ -329,7 +329,7 @@ TEST_F(AlterRepeatTest, UndoPutsEverythingBack)
 TEST_F(AlterRepeatTest, ConditionalAndTargetedShapesStayManual)
 {
     startGame();
-    // RP1: with a creature out, Test Check's count never changes (LoseLife doesn't touch it), so the loop would run
+    // With a creature out, Test Check's count never changes (LoseLife doesn't touch it), so the loop would run
     // for ever and the planner refuses it at the link cap; Test Inner stays manual outright.
     ASSERT_NE(put(players[0], "Test Bear"), nullptr);
     for (const char *name : {"Test Check", "Test Inner"}) {
@@ -369,7 +369,7 @@ TEST_F(AlterRepeatTest, TheRepeatsOwnTargetIsPickedOnceAndEveryPassUsesIt)
 
 TEST_F(AlterRepeatTest, OptionalRepeatAsksBetweenPasses)
 {
-    // T8-514: the first pass runs, then the caster is asked whether another runs; MaxRepeat$ 2 caps it.
+    // The first pass runs, then the caster is asked whether another runs; MaxRepeat$ 2 caps it.
     startGame();
     Server_Card *spell = put(players[0], "Test Optional", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
@@ -386,7 +386,7 @@ TEST_F(AlterRepeatTest, OptionalRepeatAsksBetweenPasses)
 
 TEST_F(AlterRepeatTest, ALiveCheckThatFailsAtOnceRunsTheFirstPassOnly)
 {
-    // RP1: the check counts creatures; with none out it fails after the first (always-run) pass.
+    // The check counts creatures; with none out it fails after the first (always-run) pass.
     startGame();
     CAST(spell, "Test Check", players[0]);
     GameEventStorage ges;

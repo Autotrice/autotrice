@@ -1,5 +1,5 @@
 /** @file undo_paid_spell_test.cpp
- *  @brief #3746: the undo of a cast takes its payment back too, or changes nothing. Made-up cards.
+ *  @brief The undo of a cast takes its payment back too, or changes nothing. Made-up cards.
  */
 
 #include "game/effect_handler.h"
@@ -118,7 +118,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -522,7 +522,7 @@ TEST_F(UndoPaidSpellTest, TwoCapturesOfAnUnchangedGameAreTheSame)
     EXPECT_FALSE(before.sameAs(GameStateSnapshot::capture(game)));
 }
 
-/// #3746: the mana was tapped before the cast, so it is back in the pool, and Undo mana goes on from there.
+/// The mana was tapped before the cast, so it is back in the pool, and Undo mana goes on from there.
 TEST_F(UndoPaidSpellTest, UndoOfACastGivesTheManaBack)
 {
     startGame();
@@ -1098,7 +1098,7 @@ TEST_F(UndoPaidSpellTest, ARefusedRewindKeepsWhatOlderEntriesSayOfASacrificedTok
     EXPECT_EQ(serverrules::rememberedCard(game, imprinted.first()), gemOnTable());
 }
 
-/// #3695 comment: a rewind past a resolved paid ability takes its payment back too, so the older mana can be undone.
+/// A rewind past a resolved paid ability takes its payment back too, so the older mana can be undone.
 TEST_F(UndoPaidSpellTest, RewindPastAResolvedPaidAbilityLeavesOlderManaUndoable)
 {
     startGame();
@@ -1161,7 +1161,7 @@ TEST_F(UndoPaidSpellTest, UndoOfAResolvedPaidAbilityLeavesItsPaymentUndoable)
     EXPECT_EQ(green(p), 0);
 }
 
-/// #3695 case 6 rider: the "can Undo mana?" check runs the rider's undo in check-only mode too.
+/// The "can Undo mana?" check runs the rider's undo in check-only mode too.
 TEST_F(UndoPaidSpellTest, CanUndoManaRunsTheRidersCheckOnly)
 {
     startGame();
@@ -1212,7 +1212,7 @@ TEST_F(UndoPaidSpellTest, UndoOfACastDoesNotEmitManaFailedNoticeForKeptNewerPaid
     EXPECT_EQ(countOf(notices, Event_GameLogNotice::UNDO_MANA_FAILED), 0);
 }
 
-/// #3695 case 6 rider: Undo mana is stuck over a milled card that has moved since; its check sees that from the
+/// Undo mana is stuck over a milled card that has moved since; its check sees that from the
 /// start, so the cast's undo goes on without the payment.
 class RefusedUndoManaTest : public UndoPaidSpellTest
 {
