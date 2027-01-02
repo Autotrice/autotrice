@@ -112,6 +112,9 @@ const char *kScripts[][2] = {
     {"copier", "Name:Test Copier\nManaCost:1 U\nTypes:Instant\n"
                "A:SP$ CopySpellAbility | ValidTgts$ Card | TargetType$ Activated | "
                "SpellDescription$ Copy target activated ability.\n"},
+    {"paid_giver", "Name:Test Paid Giver\nManaCost:2\nTypes:Enchantment\n"
+                   "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ PaidGain\n"
+                   "SVar:PaidGain:AB$ GainLife | Cost$ 1 | LifeAmount$ 2 | SpellDescription$ Gain 2 life.\n"},
 };
 
 std::string makeDeck()
@@ -119,7 +122,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Seer", "Test Charm", "Test Moon", "Test Elder", "Test Walker", "Test Limiter", "Test Giver",
-          "Test Cycler", "Test Snatcher", "Test Spirit", "Test Tapper", "Test Copier"}) {
+          "Test Cycler", "Test Snatcher", "Test Spirit", "Test Tapper", "Test Copier", "Test Paid Giver"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -164,6 +167,8 @@ protected:
                                       "A:AB$ GainLife | Cost$ 2 T Sac<1/CARDNAME/this token> | LifeAmount$ 3 | "
                                       "SpellDescription$ You gain 3 life.\n"
                                       "Oracle:{2}, {T}, Sacrifice this token: You gain 3 life.\n");
+        server.library.addTokenScript("g_1_1_elf",
+                                      "Name:Elf Token\nManaCost:no cost\nColors:green\nTypes:Creature Elf\nPT:1/1\n");
         MoveCardTestBase::SetUp();
     }
 
@@ -1239,6 +1244,51 @@ TEST_F(ActivateTest, CopiedClueAbilityOnStackResolves)
     GameEventStorage resolveCopyGes;
     ASSERT_EQ(resolve(copiedAbility, resolveCopyGes), Response::RespOk);
     EXPECT_EQ(hand->getCards().size(), handBefore + 1);
+}
+
+TEST_F(ActivateTest, GrantedManaCostAbilityOnTokenActivatesPaysAndResolves)
+{
+    startGame();
+    Server_Player *p0 = players[0];
+    Server_CardZone *table = zone(p0, ZoneNames::TABLE);
+    Server_CardZone *stack = zone(p0, ZoneNames::STACK);
+
+    ASSERT_NE(put(p0, QStringLiteral("Test Paid Giver")), nullptr);
+    Server_Card *forest = put(p0, QStringLiteral("Forest"));
+    ASSERT_NE(forest, nullptr);
+    {
+        GameEventStorage tapGes;
+        ASSERT_EQ(tap(p0, forest, tapGes).code, Response::RespOk);
+    }
+    ASSERT_EQ(pool(p0, QStringLiteral("g")), 1);
+
+    GameEventStorage createGes;
+    Server_Card *elf =
+        p0->createTokenCard(table, {"Elf Token", QString(), "g_1_1_elf", "Creature Elf"}, 0, 0, QString(), true,
+                            createGes, false, QStringLiteral("G"), QStringLiteral("1/1"));
+    ASSERT_NE(elf, nullptr);
+
+    const Response_CardSupport support = query(elf);
+    ASSERT_EQ(support.abilities_size(), 1);
+    EXPECT_TRUE(support.abilities(0).automated());
+    ASSERT_FALSE(support.abilities(0).ability_key().empty());
+
+    const int lifeBefore = pool(p0, QStringLiteral("life"));
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(elf->getId());
+    cmd.set_ability_index(support.abilities(0).ability_index());
+    cmd.set_ability_key(support.abilities(0).ability_key());
+    cmd.set_pay_cost(true);
+    ResponseContainer rc(0);
+    GameEventStorage actGes;
+    ASSERT_EQ(p0->cmdActivateAbility(cmd, rc, actGes), Response::RespOk);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    EXPECT_EQ(stack->getCards().first()->getTokenScript(), QStringLiteral("g_1_1_elf"));
+    EXPECT_EQ(pool(p0, QStringLiteral("g")), 0) << "granted ability cost {1} was paid from the pool";
+
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(stack->getCards().first(), resolveGes), Response::RespOk);
+    EXPECT_EQ(pool(p0, QStringLiteral("life")), lifeBefore + 2);
 }
 
 } // namespace

@@ -927,12 +927,9 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
     }
     evalScope.reset();
-    // Script-made tokens (Clue, Food, Blood, Incubator...) have no cardsfolder entry, so the stack offer must carry
-    // the source's tokenScript for chooseFace() during cost payment, target checks and resolution.
-    const QString tokenScript = source->getCopyOf().isEmpty() ? source->getTokenScript() : QString();
-    Server_Card *token = effectsupport::createAbilityOffer(
-        player, stack, {source->getName(), source->getProviderId(), tokenScript},
-        annotationFor(ability, source->getName()), AbilityTokenMark{source, abilityIndex, -1}, ges);
+    Server_Card *token = effectsupport::createAbilityOffer(player, stack, effectsupport::offerCardRef(source),
+                                                           annotationFor(ability, source->getName()),
+                                                           AbilityTokenMark{source, abilityIndex, -1}, ges);
     token->setActiveFace(source->getActiveFace());
     // The source's chosen values stay readable on the ability after a cost sacrifices it (Floating Shield's
     // `Gains$ ChosenColor` reads the colour chosen for the permanent that is gone by resolve time).
@@ -1123,7 +1120,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     }
     evalScope.reset();
     Server_Card *token = effectsupport::createAbilityOffer(
-        player, stack, {source->getName(), source->getProviderId()}, annotationFor(granted.line, source->getName()),
+        player, stack, effectsupport::offerCardRef(source), annotationFor(granted.line, source->getName()),
         AbilityTokenMark{source, rules::kGrantedAbilityOffer, -1, const_cast<Server_Card *>(granted.grantor)}, ges);
     token->setActiveFace(source->getActiveFace());
     token->setOfferedTriggerSvar(grantToken);
