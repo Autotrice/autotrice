@@ -447,11 +447,11 @@ struct ResolveUndoStep
     } kind = Draw;
     int playerId = -1;
     int lifeDelta = 0;
-    int cardId = -1;     ///< Damage, CardCounter, Tap: the permanent on playerId's battlefield
-    int counterId = 0;   ///< CardCounter, Counter
+    int cardId = -1;             ///< Damage, CardCounter, Tap: the permanent on playerId's battlefield
+    int counterId = 0;           ///< CardCounter, Counter
     bool counterIdExact = false; ///< CardCounter: undo restores under counterId itself, not the id the name resolves to
-    QString counterType; ///< CardCounter: the name the counter had, empty for an unnamed one
-    /// CardCounter: suspend: the zone of a card that is not a permanent (a suspended card in exile); empty is the
+    QString counterType;         ///< CardCounter: the name the counter had, empty for an unnamed one
+    /// CardCounter: KW-SUSPEND: the zone of a card that is not a permanent (a suspended card in exile); empty is the
     /// battlefield.
     QString counterZone;
     bool noLifeMirror = false; ///< Counter: a commander damage counter changed without the life mirror (infect)
@@ -487,6 +487,8 @@ struct ResolveUndoStep
     /// CreateTokens: trigger offers (player id, card id of the stack token) made by the tokens' blocks; undo
     /// removes the ones still on a stack.
     QList<QPair<int, int>> blockOffers;
+    /// CombatBlock: the block records the effect added to the turn's history; undo takes them back.
+    std::shared_ptr<const rules::TurnHistory> blocksAdded;
 };
 
 /// Where a permanent sat on a battlefield. Cards that stay on the battlefield slide to fill the gap a leaving card
@@ -608,8 +610,8 @@ struct ResolveRecord
     /// makes the token again from spellSnapshot when the group is gone.
     bool spellGroupAdvanced = false;
     OfferedMember groupMember;
-    QList<ResolveTableSlot> tableSlots; ///< every battlefield slot before the command, put back by undo
-    int spellVanishedTargets = 0;       ///< targets that left while the spell waited, put back by undo
+    QList<ResolveTableSlot> tableSlots;       ///< every battlefield slot before the command, put back by undo
+    int spellVanishedTargets = 0;             ///< targets that left while the spell waited, put back by undo
     QList<VanishedTarget> spellVanishedFacts; ///< what each of them was, put back with the count
     bool spellBestowed = false;               ///< The spell was bestowed; undo marks it again
     QList<ResolveArrowSnapshot> spellArrows;  ///< the targeting arrows the spell had on the stack, drawn again by undo

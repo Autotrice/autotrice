@@ -826,14 +826,15 @@ public:
                                 .arg(nameOf(card));
                         }
                         out.continuation =
-                            rules::LinkBuilder::db("SetState")
-                                .param("Mode", "TurnFaceUp")
-                                .param("Optional", "True")
-                                .param("ValidNewFace",
-                                       spec.validNewFace.isEmpty() ? QStringLiteral("Card") : spec.validNewFace)
-                                .param(kTurnUpStage, card->getId())
-                                .param(kTurnUpCtrl, controller->getPlayerId())
-                                .build();
+                            rules::SetStateLink{
+                                .mode = QStringLiteral("TurnFaceUp"),
+                                .optional = true,
+                                .validNewFace =
+                                    spec.validNewFace.isEmpty() ? QStringLiteral("Card") : spec.validNewFace,
+                                .turnUpStage = card->getId(),
+                                .turnUpCtrl = controller->getPlayerId(),
+                            }
+                                .toAbility();
                         out.continuationRefusal = QStringLiteral("this chain can't stop to ask whether to turn %1 face "
                                                                  "up after showing it; do it by hand")
                                                       .arg(nameOf(card));
