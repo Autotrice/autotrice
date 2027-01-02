@@ -22,7 +22,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/seek_make_card.h>
-#include <libcockatrice/rules/link_specs/seek_link_spec.h>
+#include <libcockatrice/rules/effects/seek_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -108,8 +108,9 @@ public:
         if (!deck || !player->getZones().value(ZoneNames::HAND)) {
             return QStringLiteral("the library is unavailable");
         }
+        const std::shared_ptr<const rules::SeekSpec> seekSpec = rules::SeekSpec::cached(link, ctx.svars);
         // Defined$ Targeted / ParentTarget / TargetedController seeks the earlier target's player's library.
-        const QString defined = rules::SeekLinkSpec(link).defined(QStringLiteral("You")).trimmed();
+        const QString &defined = seekSpec->defined;
         if (ctx.targeted) {
             return manual;
         }
@@ -135,22 +136,22 @@ public:
         }
         // `Types$ A,B`: Num cards for each selector in turn, each card taken once. `Type$` is the one-selector case.
         QStringList selectorTexts;
-        if (rules::SeekLinkSpec(link).hasTypes()) {
-            if (rules::SeekLinkSpec(link).hasType()) {
+        if (seekSpec->hasTypes) {
+            if (seekSpec->hasType) {
                 return manual;
             }
-            selectorTexts = rules::seekTypesList(rules::SeekLinkSpec(link).types());
+            selectorTexts = seekSpec->typesList;
         } else {
-            selectorTexts.append(rules::SeekLinkSpec(link).type(QStringLiteral("Card")));
+            selectorTexts.append(seekSpec->typeOrCard);
         }
         int topN = 0;
-        if (rules::SeekLinkSpec(link).hasDefinedCards()) {
-            topN = rules::topNOfLibraryCount(rules::SeekLinkSpec(link).definedCards());
+        if (seekSpec->hasDefinedCards) {
+            topN = seekSpec->definedCardsTopN;
             if (topN == 0) {
                 return manual;
             }
         }
-        const bool remember = rules::SeekLinkSpec(link).rememberFound().trimmed() == QLatin1String("True");
+        const bool remember = seekSpec->rememberFound;
         if (remember && !ctx.remembered) {
             return manual;
         }

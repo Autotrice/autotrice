@@ -595,21 +595,25 @@ bool hasBlitzedCondition(const ScriptAbility &link)
     return link.isValid() && link.param(QStringLiteral("Condition")).trimmed() == QLatin1String("Blitzed");
 }
 
-/// `ConditionDefined$ CastSA>Collected | ConditionPresent$ Card`: "if evidence was collected" for the spell the
-/// permanent was cast as. Only that bare pair: any other compare or zone reads more than the caster's answer.
+/// `ConditionDefined$ CastSA>Collected` (the spell a permanent was cast as) or `Collected` (the spell itself) with
+/// `ConditionPresent$ Card`: "if evidence was collected"; `ConditionCompare$ EQ0` is "if it wasn't" (Analyze the
+/// Pollen). Any other compare or zone reads more than the caster's answer.
 static bool isCollectedGate(const ScriptAbility &link)
 {
-    return link.isValid() &&
-           link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("CastSA>Collected") &&
-           link.param(QStringLiteral("ConditionPresent")).trimmed() == QLatin1String("Card") &&
-           !link.has(QStringLiteral("ConditionCompare")) && !link.has(QStringLiteral("ConditionZone")) &&
-           !link.has(QStringLiteral("Condition"));
+    if (!link.isValid() || link.param(QStringLiteral("ConditionPresent")).trimmed() != QLatin1String("Card") ||
+        link.has(QStringLiteral("ConditionZone")) || link.has(QStringLiteral("Condition"))) {
+        return false;
+    }
+    const QString defined = link.param(QStringLiteral("ConditionDefined")).trimmed();
+    return (defined == QLatin1String("CastSA>Collected") || defined == QLatin1String("Collected")) &&
+           (!link.has(QStringLiteral("ConditionCompare")) ||
+            link.param(QStringLiteral("ConditionCompare")).trimmed() == QLatin1String("EQ0"));
 }
 
 OptionalPaidGate optionalPaidGateOf(const ScriptAbility &link)
 {
     if (isCollectedGate(link)) {
-        return OptionalPaidGate::IfPaid;
+        return link.has(QStringLiteral("ConditionCompare")) ? OptionalPaidGate::IfNotPaid : OptionalPaidGate::IfPaid;
     }
     if (!link.isValid() || link.param(QStringLiteral("Condition")).trimmed() != QLatin1String("OptionalCost")) {
         return OptionalPaidGate::None;
@@ -627,7 +631,8 @@ ScriptAbility withoutOptionalPaidGate(const ScriptAbility &link)
     result.params.clear();
     for (const auto &pair : link.params) {
         const bool collected = isCollectedGate(link) && (pair.first == QLatin1String("ConditionDefined") ||
-                                                         pair.first == QLatin1String("ConditionPresent"));
+                                                         pair.first == QLatin1String("ConditionPresent") ||
+                                                         pair.first == QLatin1String("ConditionCompare"));
         if (!collected && pair.first != QLatin1String("Condition") &&
             pair.first != QLatin1String("ConditionOptionalPaid")) {
             result.params.append(pair);
@@ -661,7 +666,8 @@ bool readsOptionalCostPaid(const CardFace &face)
     const auto reads = [&face](const QString &text) {
         return text.contains(QLatin1String("Condition$ OptionalCost")) ||
                text.contains(QLatin1String("OptionalGenericCostPaid")) ||
-               (hasOwnCollectEvidenceCost(face) && text.contains(QLatin1String("CastSA>Collected")));
+               (hasOwnCollectEvidenceCost(face) && (text.contains(QLatin1String("CastSA>Collected")) ||
+                                                    text.contains(QLatin1String("ConditionDefined$ Collected"))));
     };
     for (const ScriptAbility &a : face.abilities) {
         for (const auto &pair : a.params) {

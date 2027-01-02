@@ -233,12 +233,60 @@ void TurnHistory::addAttacker(const TurnAttacker &attacker)
     attackers.append(attacker);
 }
 
-void TurnHistory::keepAttackersOf(const TurnHistory &now)
+void TurnHistory::keepDeclarationsOf(const TurnHistory &now)
 {
     attackers = now.attackers;
     attackersTruncated = now.attackersTruncated;
     attackersDeclared = now.attackersDeclared;
     attackersByCombat = now.attackersByCombat;
+    blockersByCombat = now.blockersByCombat;
+    blockPairsByCombat = now.blockPairsByCombat;
+    blockedSinceUpkeep = now.blockedSinceUpkeep;
+}
+
+namespace
+{
+template <typename Records> Records entriesAddedSince(const Records &now, const Records &before)
+{
+    Records added;
+    for (auto it = now.cbegin(); it != now.cend(); ++it) {
+        auto entries = it.value();
+        entries.subtract(before.value(it.key()));
+        if (!entries.isEmpty()) {
+            added.insert(it.key(), entries);
+        }
+    }
+    return added;
+}
+
+template <typename Records> void removeEntries(Records &records, const Records &added)
+{
+    for (auto it = added.cbegin(); it != added.cend(); ++it) {
+        auto found = records.find(it.key());
+        if (found != records.end()) {
+            found->subtract(it.value());
+            if (found->isEmpty()) {
+                records.erase(found);
+            }
+        }
+    }
+}
+} // namespace
+
+TurnHistory TurnHistory::blocksAddedSince(const TurnHistory &before) const
+{
+    TurnHistory added;
+    added.blockersByCombat = entriesAddedSince(blockersByCombat, before.blockersByCombat);
+    added.blockPairsByCombat = entriesAddedSince(blockPairsByCombat, before.blockPairsByCombat);
+    added.blockedSinceUpkeep = entriesAddedSince(blockedSinceUpkeep, before.blockedSinceUpkeep);
+    return added;
+}
+
+void TurnHistory::forgetBlocks(const TurnHistory &added)
+{
+    removeEntries(blockersByCombat, added.blockersByCombat);
+    removeEntries(blockPairsByCombat, added.blockPairsByCombat);
+    removeEntries(blockedSinceUpkeep, added.blockedSinceUpkeep);
 }
 
 std::optional<int> TurnHistory::countAttackers(const ValidSelector &selector, int viewerId) const
@@ -414,9 +462,7 @@ std::optional<int> TurnHistory::countActivations(const ValidSelector &selector, 
     return total;
 }
 
-std::optional<int> TurnHistory::countLandPlays(const ValidSelector &selector,
-                                              int viewerId,
-                                              SacrificeScope scope) const
+std::optional<int> TurnHistory::countLandPlays(const ValidSelector &selector, int viewerId, SacrificeScope scope) const
 {
     int total = 0;
     for (const TurnLandPlay &play : landPlayList) {
