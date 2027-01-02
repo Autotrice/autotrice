@@ -253,7 +253,7 @@ static Server_Card *lastOffer(Server_Player *player)
     return found;
 }
 
-// webatrice#363: a landfall trigger (token below six lands, a copy of the source from six) with a token doubler that
+// A landfall trigger (token below six lands, a copy of the source from six) with a token doubler that
 // entered after the trigger source.
 TEST_F(CopyTokenTest, LandfallTokenBranchWithADoublerEnteredAfterTheSource)
 {

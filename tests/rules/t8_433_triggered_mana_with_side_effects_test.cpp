@@ -1,4 +1,4 @@
-// t8-433: triggered mana abilities with side effects. The mana path reads only the shapes it can add: a
+// Triggered mana abilities with side effects. The mana path reads only the shapes it can add: a
 // `TriggerZones$ Command` bonus (Sisay, a plane) is applied from the command zone, while a non-mana link, a chained
 // link, restricted mana and an optional bonus stay manual. Scripts are made-up cards.
 

@@ -1,4 +1,4 @@
-// Enters-with-counters (ETB-COUNTERS): see server_etb_counters.h.
+// Enters-with-counters: see server_etb_counters.h.
 
 #include "server_etb_counters.h"
 
@@ -275,7 +275,7 @@ void applyEtbCounters(Server_Game *game,
     if (!table || table->getCard(card->getId()) != card) {
         return;
     }
-    // KW-MAYFLASHSAC (CR 603.7): it was cast with flash only the keyword gave, so its controller sacrifices it at the
+    // CR 603.7: it was cast with flash only the keyword gave, so its controller sacrifices it at the
     // beginning of the next cleanup step. A delayed trigger kept by the game; it follows the permanent and goes with
     // it.
     if (card->isMayFlashSacrificed() && !card->isOfferedTrigger()) {
@@ -317,7 +317,7 @@ void applyEtbCounters(Server_Game *game,
             ges.enqueueGameEvent(notice, controller->getPlayerId());
         }
     }
-    // KW-CHORUS: the {1} paid per count for a Chorus permanent's extra cost comes after the face's own announced costs;
+    // The {1} paid per count for a Chorus permanent's extra cost comes after the face's own announced costs;
     // each count is one more +1/+1 counter as the creature enters (through the counter replacements).
     {
         const QList<int> &counts = card->getEnteredAnnouncedCounts();
@@ -392,7 +392,7 @@ void applyEtbCounters(Server_Game *game,
         if (amount <= 0) {
             continue;
         }
-        // COUNTER-REPLACE: addCounters applies the counters already on the battlefield (this card's own lines too).
+        // addCounters applies the counters already on the battlefield (this card's own lines too).
         effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, etb.type,
                                     amount, {});
     }
@@ -514,7 +514,7 @@ void applyEtbCounters(Server_Game *game,
             }
         }
     }
-    // PREPARED-2 (CR 614.12, 723.2): "enters prepared" is part of entering, so the designation is there before any
+    // CR 614.12, 723.2: "enters prepared" is part of entering, so the designation is there before any
     // enters trigger is offered. A permanent without a prepare spell, or one that already has it, is left alone.
     if (!card->isPrepared() && hasPrepareSpell(&library, card)) {
         for (const QString &keyword : face.keywords) {

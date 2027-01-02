@@ -1,5 +1,5 @@
 /** @file animate_test.cpp
- *  @brief Tests for Animate until end of turn (ANIM-S1b): support check, set P/T, added types and keywords, turn-end
+ *  @brief Tests for Animate until end of turn: support check, set P/T, added types and keywords, turn-end
  *         expiry, undo, a self animation, unsupported refusals. Made-up cards.
  *  @ingroup Tests
  */
@@ -299,7 +299,7 @@ TEST_F(AnimateTest, SupportCheck)
         reasons("AB$ Animate | Defined$ Self | Power$ 2 | Toughness$ 2 | Types$ Creature,Golem | Keywords$ Flying")
             .isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ Permanent").isEmpty());
-    // R1: UntilHostLeavesPlay is a source-tied duration now; an unknown duration is still refused
+    // UntilHostLeavesPlay is a source-tied duration now; an unknown duration is still refused
     EXPECT_TRUE(
         reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ UntilHostLeavesPlay").isEmpty());
     EXPECT_FALSE(reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ Perpetual").isEmpty());
@@ -316,7 +316,7 @@ TEST_F(AnimateTest, SupportCheck)
     EXPECT_FALSE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Abilities$ Foo").isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | RemoveCreatureTypes$ True").isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Types$ Artifact | RemoveCardTypes$ True").isEmpty());
-    // M5c: a Licid's animation into an Aura, with the ability it removes and the cost to end it.
+    // A Licid's animation into an Aura, with the ability it removes and the cost to end it.
     EXPECT_TRUE(reasons("AB$ Animate | Cost$ G T | Defined$ Self | RemoveThisAbility$ True | Duration$ Permanent | "
                         "RevertCost$ G | Keywords$ Enchant:Creature | Types$ Enchantment,Aura | "
                         "RemoveCardTypes$ True | RemoveEnchantmentTypes$ True")
@@ -540,7 +540,7 @@ TEST_F(AnimateTest, LicidBecomesAnAuraAttachesAndLosesItsAbility)
 
 } // namespace
 
-// CONT-GRANTS-4: RemoveLandTypes$, AddAllCreatureTypes$ and Types$ ChosenType ride the same EndOfTurnBuff as the other
+// RemoveLandTypes$, AddAllCreatureTypes$ and Types$ ChosenType ride the same EndOfTurnBuff as the other
 // type changes, so the turn end drops them and undo takes them back; the buffs are server state shown through
 // ServerInfo_Card.eot_buffs on reconnect.
 TEST_F(AnimateTest, RemoveLandTypesReplacesALandTypeUntilTheTurnEndsAndUndoTakesItBack)
@@ -633,7 +633,7 @@ TEST_F(AnimateTest, ALaterCreatureTypeRemovalWinsOverAddAllCreatureTypes)
     EXPECT_FALSE(serverrules::factsOf(server.library, forest, true).changeling);
 }
 
-// t8-766: `TokenTypes$ ChosenType | TokenColors$ ChosenColor` make a token of the type and colour the host chose.
+// `TokenTypes$ ChosenType | TokenColors$ ChosenColor` make a token of the type and colour the host chose.
 TEST_F(AnimateTest, TokenTakesTheHostsChosenTypeAndColorAndUndoRemovesIt)
 {
     startGame();
@@ -936,7 +936,7 @@ TEST_F(AnimateTest, StaticSetColorAppliesInFactsOf)
     Q_UNUSED(bleach);
 }
 
-// T8-761 / CR 113.6b: a non-defining `EffectZone$ All` SetColor on the card itself holds in every zone.
+// CR 113.6b: a non-defining `EffectZone$ All` SetColor on the card itself holds in every zone.
 TEST_F(AnimateTest, SelfSetColorHostedFromAllZonesAppliesOffTheBattlefield)
 {
     startGame();

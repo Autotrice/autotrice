@@ -1,4 +1,4 @@
-// t8-774: `Each$` on a Mana line. `Produced$ Combo G W | Each$ X` is "X {G} or X {W}": one colour picked, X of it.
+// `Each$` on a Mana line. `Produced$ Combo G W | Each$ X` is "X {G} or X {W}": one colour picked, X of it.
 // Made-up cards with real line shapes.
 
 #include <gtest/gtest.h>

@@ -65,7 +65,7 @@ struct AttackRestrict
                 result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         }
-        // ZONE-WORDS: an attack restriction from the battlefield or the command zone (an emblem or effect) is read.
+        // An attack restriction from the battlefield or the command zone (an emblem or effect) is read.
         staticZoneOk(ability, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, result.reasons);
         return result;
     }

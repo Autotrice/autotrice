@@ -1,4 +1,4 @@
-// Focused rules-level tests for the ChooseCard shapes of t6-api-choosecard: the chooser forms the shared player
+// Focused rules-level tests for the ChooseCard shapes: the chooser forms the shared player
 // resolver names, `ChoiceZone$` lists that pool several zones (hand, graveyard, exile, command, battlefield), the
 // graveyard of a chooser that is not the caster, and a secretly made choice. Scripts are made-up cards written in
 // Forge's syntax.

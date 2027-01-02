@@ -1,5 +1,5 @@
 /** @file skip_phase_spec_test.cpp
- *  @brief Support checks for `SkipPhase` (SKIP-PHASE): the steps, players and spans that are automated, and the reason
+ *  @brief Support checks for `SkipPhase`: the steps, players and spans that are automated, and the reason
  *         each other form keeps.
  *  @ingroup Tests
  */
@@ -20,7 +20,7 @@ TEST(SkipPhaseSpecTest, SupportedShapesPass)
 {
     for (const char *line : {
              "DB$ SkipPhase | Step$ Draw",
-             // Untap step and both main phases: automated by #1757.
+             // Untap step and both main phases: automated.
              "DB$ SkipPhase | Step$ Untap",
              "DB$ SkipPhase | Phase$ Main",
              "DB$ SkipPhase | Defined$ You | Step$ Draw | Duration$ EndOfTurn",

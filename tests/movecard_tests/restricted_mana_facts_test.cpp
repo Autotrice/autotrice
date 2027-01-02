@@ -1,5 +1,5 @@
 /** @file restricted_mana_facts_test.cpp
- *  @brief MANA-FACTS: restricted mana learns the kick, the X, and the zone a spell was cast from. A sure "No" refuses a
+ *  @brief Restricted mana learns the kick, the X, and the zone a spell was cast from. A sure "No" refuses a
  *         chosen payment (and is forced and undone like any other); anything doubtful stays Unknown and pays.
  *  @ingroup Tests
  */

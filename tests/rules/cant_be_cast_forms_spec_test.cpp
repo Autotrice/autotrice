@@ -1,4 +1,4 @@
-// I1: CantBeCast forms. Scripts are made-up cards.
+// CantBeCast forms. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

@@ -1,5 +1,5 @@
 /** @file cast_loyalty_flash_test.cpp
- *  @brief W23-1: NumLoyaltyAct (Twice/Additional) and the CantBeCast cmcGT form. Uses made-up scripts only.
+ *  @brief NumLoyaltyAct (Twice/Additional) and the CantBeCast cmcGT form. Uses made-up scripts only.
  *  @ingroup Tests
  */
 

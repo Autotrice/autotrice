@@ -1,5 +1,5 @@
 /** @file mayplay_anyspend_test.cpp
- *  @brief W24-2: MayPlay spend-as-any-color (MaySpendManaAsAnyColor$ True) pays a cost across colors;
+ *  @brief MayPlay spend-as-any-color (MaySpendManaAsAnyColor$ True) pays a cost across colors;
  * a plain MayPlay line does not. Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -29,23 +29,23 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     QSet<QString> allowed = base;
     const bool cloak = ability.api == QLatin1String("Cloak");
     const bool incubate = ability.api == QLatin1String("Incubate");
-    // CLOAK-REMEMBER: a Cloak remembers the cards it cloaked (`RememberCloaked$ True`) for a later link, like
+    // A Cloak remembers the cards it cloaked (`RememberCloaked$ True`) for a later link, like
     // RememberManifested.
     if (cloak) {
         allowed.insert(QStringLiteral("RememberCloaked"));
-        // CLOAK-TAPPED: the cloaked card enters the battlefield tapped (it is always a battlefield entry).
+        // The cloaked card enters the battlefield tapped (it is always a battlefield entry).
         allowed.insert(QStringLiteral("Tapped"));
     }
     if (incubate) {
-        // INCUBATE-TIMES: `Times$ N` repeats the incubate, making N Incubator tokens (the handler plans each).
+        // `Times$ N` repeats the incubate, making N Incubator tokens (the handler plans each).
         allowed.insert(QStringLiteral("Times"));
     }
-    // MANIFEST-DEFINED: `Defined$ Remembered` manifests (or cloaks) the cards an earlier link remembered instead of
+    // `Defined$ Remembered` manifests (or cloaks) the cards an earlier link remembered instead of
     // the top of the library (the chain check in script_support.cpp insists a Remembered read has a producer). Only
     // plain Manifest and Cloak read it: dread, Incubate, filtered rememberings and every other form stay manual.
     // Cloak also names its default source (`Defined$ TopOfLibrary`), which is the same as no Defined$.
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-    // ACTING-PLAYER: with `ValidLibrary Card.TopLibrary+ControlledBy P` (or OwnedBy) the caster manifests the top card
+    // With `ValidLibrary Card.TopLibrary+ControlledBy P` (or OwnedBy) the caster manifests the top card
     // of P's library. Only that one card, for the caster: another manifester, a target or an amount stays manual.
     if ((ability.api == QLatin1String("Manifest") || cloak) && !PlayerSpec::topOfLibraryPlayer(defined).isEmpty()) {
         if (!ability.has(QStringLiteral("ValidTgts")) &&
@@ -58,11 +58,11 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     } else if (cloak && defined == QLatin1String("TopOfLibrary")) {
         allowed.insert(QStringLiteral("Defined"));
     } else if (incubate && !ability.has(QStringLiteral("ValidTgts")) && PlayerSpec::parse(defined).namesOnePlayer()) {
-        // ACTING-PLAYER: Incubate's `Defined$` names the player who incubates (Excise the Imperfect: the exiled
+        // Incubate's `Defined$` names the player who incubates (Excise the Imperfect: the exiled
         // permanent's controller). Only a form naming one player is read; the server plans the Incubator for them.
         allowed.insert(QStringLiteral("Defined"));
     }
-    // CHOICE-ZONE: `Choices$ Card.YouCtrl (or Card.YouOwn) | ChoiceZone$ Hand` on a plain Manifest picks cards
+    // `Choices$ Card.YouCtrl (or Card.YouOwn) | ChoiceZone$ Hand` on a plain Manifest picks cards
     // of the caster's own hand (Scroll of Fate); the handler asks the hand's owner and manifests the picks. A
     // trailing filter narrows the pool; an unsupported term is reported as `valid:`.
     const QString choices = ability.param(QStringLiteral("Choices")).trimmed();
@@ -81,7 +81,7 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
         (choiceZone == QLatin1String("Hand") || (cloak && !ability.has(QStringLiteral("ChoiceZone")))) &&
         !ability.has(QStringLiteral("DefinedPlayer")) && !ability.has(QStringLiteral("ValidTgts")) &&
         !ability.has(QStringLiteral("Defined"));
-    // TARGETED-HAND: `Choices$ Card.TargetedPlayerOwn | ChoiceZone$ Hand` with `ValidTgts$ Player` and
+    // `Choices$ Card.TargetedPlayerOwn | ChoiceZone$ Hand` with `ValidTgts$ Player` and
     // `DefinedPlayer$ Targeted` (Kozilek, the Broken Reality): each target player picks Amount cards of their own
     // hand. Only plain Manifest and exactly that term (no further filter) are read; the pool is the whole hand.
     const bool targetedHandChoices =
@@ -105,13 +105,13 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
             reasons.append(QStringLiteral("valid:") + part);
         }
     }
-    // CLOAK-TAPPED: a flag (True taps the cloaked card); any other value is not read.
+    // A flag (True taps the cloaked card); any other value is not read.
     const QString tapped = ability.param(QStringLiteral("Tapped")).trimmed();
     if (cloak && ability.has(QStringLiteral("Tapped")) && tapped != QLatin1String("True") &&
         tapped != QLatin1String("False")) {
         reasons.append(QStringLiteral("param:Cloak.Tapped"));
     }
-    // PILE-SHUFFLE: `Shuffle$ True` on a remembered pile (Manifest or Cloak): the server shuffles the pile, so nobody
+    // `Shuffle$ True` on a remembered pile (Manifest or Cloak): the server shuffles the pile, so nobody
     // else can tell which face-down card is which. Shuffling a library after taking its top card would break the
     // effect's undo, so that form stays manual.
     const QString shuffle = ability.param(QStringLiteral("Shuffle")).trimmed();
@@ -123,19 +123,19 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     if (cloak && ability.has(QStringLiteral("RememberManifested"))) {
         reasons.append(QStringLiteral("param:Cloak.RememberManifested"));
     }
-    // MANIFEST-PLAYER: `DefinedPlayer$` is the caster (You), the opponents or every player, the controller of an
+    // `DefinedPlayer$` is the caster (You), the opponents or every player, the controller of an
     // earlier link's single target (TargetedController), or this link's own player targets (Targeted; the chain
     // check in script_support.cpp insists that target exists). Others stay manual.
     if (ability.has(QStringLiteral("DefinedPlayer"))) {
         const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
         const PlayerSpec spec = PlayerSpec::parse(who);
-        // t8-084: the owner or controller of the cards an earlier link remembered (Unexplained Absence: each exiled
+        // The owner or controller of the cards an earlier link remembered (Unexplained Absence: each exiled
         // permanent's controller cloaks); the chain check in script_support.cpp insists something was remembered.
         const bool ofRemembered =
             !ability.has(QStringLiteral("ValidTgts")) &&
             (spec.kind == PlayerSpec::Kind::RememberedController || spec.kind == PlayerSpec::Kind::RememberedOwner) &&
             !spec.negated;
-        // T8-815: "the exiled card's owner": the players with a card in exile that the source exiled.
+        // "the exiled card's owner": the players with a card in exile that the source exiled.
         const bool ofExiledWithSource = who == QLatin1String("Player.HasCardsInExile_Card.ExiledWithSource_GE1") &&
                                         !ability.has(QStringLiteral("ValidTgts"));
         const bool namedPlayers = who == QLatin1String("You") || who == QLatin1String("Player") ||
@@ -144,12 +144,12 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
             reasons.append(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
         }
     }
-    // MANIFEST-REMEMBER: the manifested cards are remembered for later links (`Defined$ Remembered`). Incubate has
+    // The manifested cards are remembered for later links (`Defined$ Remembered`). Incubate has
     // none.
     if (ability.has(QStringLiteral("RememberManifested")) && ability.api == QLatin1String("Incubate")) {
         reasons.append(QStringLiteral("param:Incubate.RememberManifested"));
     }
-    // MANIFEST-TARGETS: `ValidTgts$ Player` (or Opponent): each target player manifests from their own library.
+    // `ValidTgts$ Player` (or Opponent): each target player manifests from their own library.
     // Only Manifest, fixed bounds (TargetMin$ / TargetMax$ numbers, min not above max) and a DefinedPlayer$ that is
     // the targets themselves (Targeted) or absent. Dread, Incubate, card targets and computed bounds stay manual.
     bool targetsOk = true;

@@ -18,7 +18,7 @@ bool checkLandPlays(const CardFace &, const ScriptAbility &ability, QStringList 
         return false;
     }
     if (ability.api.contains(QLatin1Char(','))) {
-        // COMBINED-STATIC: a `Continuous`-led line (`Continuous,CantPlayLand,CantBeCast`) hosts one static per mode.
+        // A `Continuous`-led line (`Continuous,CantPlayLand,CantBeCast`) hosts one static per mode.
         // The land part is read here and the cast part by CastRestriction; either part's reasons keep the line manual.
         const CastRestrictionStatic cast = CastRestrictionStatic::parse(ability);
         for (const QString &reason : cast.reasons) {

@@ -1,5 +1,5 @@
 /** @file player_target_other_apis_test.cpp
- *  @brief M2-2: player targets on counters, Pump, Destroy, Counter, GainControl, CopyPermanent (25 cards): M2-2: player
+ *  @brief Player targets on counters, Pump, Destroy, Counter, GainControl, CopyPermanent (25 cards): player
  * targets on counters, Pump, Destroy, Counter, GainControl, CopyPermanent (25 cards) Uses made-up scripts only.
  *  @ingroup Tests
  */

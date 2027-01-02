@@ -1,5 +1,5 @@
 /** @file event_triggers_test.cpp
- *  @brief Drawn, Taps, LifeGained and BecomesTarget triggers offered for manual play (TRIG-S9).
+ *  @brief Drawn, Taps, LifeGained and BecomesTarget triggers offered for manual play.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -219,7 +219,7 @@ const char *kScripts[][2] = {
     {"mill_spell", "Name:Test Mill Spell\nManaCost:U\nTypes:Sorcery\nA:SP$ Mill | Defined$ Opponent | NumCards$ 2\n"},
 };
 
-/// TRIG-RECHECK: real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
+/// Real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
 const char *kRealCards[] = {"l/lagonna_band_elder.txt", "s/settlement_blacksmith.txt",
                             "s/saruli_gatekeepers.txt", "p/pacifism.txt",
                             "s/short_sword.txt",        "a/azorius_guildgate.txt",
@@ -456,7 +456,7 @@ protected:
         return result;
     }
 
-    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    /// How many triggers @p player's offers stand for (identical ones from one event share a token).
     static int memberCount(Server_Player *player)
     {
         int members = 0;
@@ -884,7 +884,7 @@ TEST_F(EventTriggersTest, LifeLostOffersOnManualAndResolvedLossMillsByAmountAndU
     const int offersBefore = offers(players[0]).size();
     Server_Card *hurt = place(players[0], "Test Hurt", ZoneNames::STACK);
     ASSERT_EQ(resolveCmd(players[0], hurt), Response::RespOk);
-    // G1a: one watcher's offers for the same trigger and event kind share a token, so the 2 opponents x 2 watchers
+    // One watcher's offers for the same trigger and event kind share a token, so the 2 opponents x 2 watchers
     // are 4 members in 2 new tokens, not 4 tokens.
     const QList<Server_Card *> hurtOffers = offers(players[0]);
     EXPECT_EQ(hurtOffers.size(), offersBefore + 2);
@@ -912,7 +912,7 @@ TEST_F(EventTriggersTest, SpellCastOrCopyOffersOnMatchingCast)
     EXPECT_EQ(offers(players[0])[0]->getName(), "Test Magecraft");
 }
 
-/// SPELLCAST-TARGETS-VALID: a TargetsValid$ trigger is judged when the spell's arrow is drawn, not when it is cast.
+/// A TargetsValid$ trigger is judged when the spell's arrow is drawn, not when it is cast.
 TEST_F(EventTriggersTest, SpellCastTargetsValidSelfOffersWhenTheSpellTargetsTheWatcher)
 {
     if (realScript("h/hero_of_iroas.txt").isEmpty()) {
@@ -1179,7 +1179,7 @@ TEST_F(EventTriggersTest, PanharmoniconDoublesNothingWithAutomationOff)
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
-/// EVENT-CARD-AMOUNTS: a Triggered* amount reads the event card's last-known facts, also after the card left.
+/// A Triggered* amount reads the event card's last-known facts, also after the card left.
 TEST_F(EventTriggersTest, TriggeredCardAmountReadsTheDiedCreatureLastKnownPowerAndUndoes)
 {
     startGame();
@@ -1247,7 +1247,7 @@ TEST_F(EventTriggersTest, RealTriggeredCardPowerScriptsNoLongerReportTheirAmount
     }
 }
 
-/// TRIGGERED-CARD-DEFINED: Defined$ TriggeredCard acts on the event card only while it is still the same object.
+/// Defined$ TriggeredCard acts on the event card only while it is still the same object.
 TEST_F(EventTriggersTest, TriggeredCardCounterLandsOnTheEnteredCreatureAndUndoes)
 {
     startGame();
@@ -1333,7 +1333,7 @@ TEST_F(EventTriggersTest, RealTriggeredCardDefinedScriptsNoLongerReportTheirCode
     }
 }
 
-/// LKI-TRIGGERED: Defined$ TriggeredNewCardLKICopy is the card as the object it became in the graveyard.
+/// Defined$ TriggeredNewCardLKICopy is the card as the object it became in the graveyard.
 static int namedIn(Server_CardZone *zone, const QString &name)
 {
     int count = 0;
@@ -1413,7 +1413,7 @@ TEST_F(EventTriggersTest, RealTriggeredNewCardScriptsNoLongerReportTheirCode)
 
 } // namespace
 
-// TRIGGER-PARAMS-2: Number$ N is the Nth card its drawer drew this turn.
+// Number$ N is the Nth card its drawer drew this turn.
 TEST_F(EventTriggersTest, DrawnNumberCountsPerPlayerThisTurnAndStartsOverNextTurn)
 {
     startGame();
@@ -1470,7 +1470,7 @@ TEST_F(EventTriggersTest, UndoDrawWithdrawsTheDrawTriggersOffer)
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "the offer goes with the undone draw";
 }
 
-// #2367: an undo after a multi-card draw never withdraws an earlier single-card draw's offer.
+// An undo after a multi-card draw never withdraws an earlier single-card draw's offer.
 TEST_F(EventTriggersTest, UndoAfterAMultiCardDrawKeepsTheEarlierDrawsOffer)
 {
     startGame();
@@ -1504,7 +1504,7 @@ TEST_F(EventTriggersTest, UndoAfterAMultiCardDrawKeepsTheEarlierDrawsOffer)
     }
 }
 
-// #2367: each undo withdraws the offer of the draw it undoes, however many undos follow one another.
+// Each undo withdraws the offer of the draw it undoes, however many undos follow one another.
 TEST_F(EventTriggersTest, RepeatedUndoDrawsWithdrawEachDrawsOffer)
 {
     startGame();
@@ -1568,7 +1568,7 @@ TEST_F(EventTriggersTest, AlandraOffersTheDrakeOnYourSecondDrawOnly)
     EXPECT_EQ(offers(players[0]).size(), 1) << "the third card is not the second";
 }
 
-// EFFECT-DRAW-EVENTS: cards a resolved Draw effect draws raise the same Drawn events a hand-made draw does.
+// Cards a resolved Draw effect draws raise the same Drawn events a hand-made draw does.
 TEST_F(EventTriggersTest, DrawSpellOffersDrawnWatchersPerCardAndUndoWithdrawsThem)
 {
     NEED_FORGE();
@@ -1581,7 +1581,7 @@ TEST_F(EventTriggersTest, DrawSpellOffersDrawnWatchersPerCardAndUndoWithdrawsThe
     auto count = [&](const char *name) {
         int n = 0;
         for (Server_Card *offer : offers(players[0])) {
-            // G1a: identical offers from one event share a token; count the triggers it stands for.
+            // Identical offers from one event share a token; count the triggers it stands for.
             n += offer->getName() == name ? offer->getOfferCount() : 0;
         }
         return n;
@@ -1648,7 +1648,7 @@ TEST_F(EventTriggersTest, EffectTriggerActivationLimitCapsOfferKeepsUseOnDecline
     ASSERT_EQ(triggerOffers(players[0]).size(), 1);
     ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
     EXPECT_EQ(triggerOffers(players[0]).size(), 1);
-    // #2131: the capped draw is an undo entry of its own; undoing it leaves the cantrip's offer.
+    // The capped draw is an undo entry of its own; undoing it leaves the cantrip's offer.
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(triggerOffers(players[0]).size(), 1);
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);

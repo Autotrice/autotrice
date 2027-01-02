@@ -32,7 +32,7 @@ TEST(StationAddStaticTest, KeywordPtAndLandPlayGrantsAreSupported)
 
 TEST(StationAddStaticTest, PlayPermissionGrantIsSupported)
 {
-    // automated by #1780: a Station MayPlay grant holds at its charge threshold.
+    // automated: a Station MayPlay grant holds at its charge threshold.
     const QStringList reasons =
         reasonsOf(QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Self | Station$ 8 | AddStaticAbility$ Cast\n"
                                  "SVar:Cast:Mode$ Continuous | Affected$ Permanent.nonLand+YouOwn | MayPlay$ True | "

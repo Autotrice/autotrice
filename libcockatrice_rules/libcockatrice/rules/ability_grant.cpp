@@ -51,14 +51,14 @@ bool grantsMore(const ScriptAbility &line)
            line.has(QStringLiteral("AddStaticAbility")) || hasReplacementGrant(line);
 }
 
-/// STATION-ADDSTATIC: the keys of a granted static whose readers expand the source's live statics (keyword walk,
+/// The keys of a granted static whose readers expand the source's live statics (keyword walk,
 /// P/T statics, land plays). Anything else (types, play permissions, control) is not expanded, so it stays manual.
 bool readAsLiveStatic(const ScriptAbility &line)
 {
     static const QSet<QString> read = {"Affected", "AffectedDefined", "AffectedZone", "AddKeyword", "AddPower",
                                        "AddToughness", "SetPower", "SetToughness", "Condition", "CheckSVar",
                                        "SVarCompare", "IsPresent", "PresentCompare", "PresentZone", "AdjustLandPlays",
-                                       // UNTAP-GRANT: the untap step reads a granted UntapOtherPlayer line from
+                                       // The untap step reads a granted UntapOtherPlayer line from
                                        // the walk (Server_Game::untapForOtherPlayerStatics).
                                        "ValidCard"};
     if (line.kind != QLatin1String("Mode") ||
@@ -73,7 +73,7 @@ bool readAsLiveStatic(const ScriptAbility &line)
     return true;
 }
 
-/// TOP-CARD-GATE: the one reader of `TopCardOfLibraryIs$` for AbilityGrant and GainedAbilities. Returns false when the
+/// The one reader of `TopCardOfLibraryIs$` for AbilityGrant and GainedAbilities. Returns false when the
 /// selector is unreadable (the caller refuses the line).
 bool readTopCardGate(const ScriptAbility &ability, bool &hasTopCard, ValidSelector &topCard)
 {
@@ -92,7 +92,7 @@ bool isGrantedCombatMode(const QString &mode)
     static const QSet<QString> modes = {"MustAttack", "CantBlockBy", "CantBlock", "CantAttack", "CantAttackUnless",
                                         "CantBlockUnless", "MinMaxBlocker", "CanAttackDefender",
                                         "AssignCombatDamageAsUnblocked",
-                                        // R6a: a granted AttackRestrict (Tomik: "no more than one creature can
+                                        // A granted AttackRestrict (Tomik: "no more than one creature can
                                         // attack this planeswalker") is read by the combat restriction holders.
                                         "AttackRestrict"};
     return modes.contains(mode);
@@ -116,18 +116,18 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         "AddReplacementEffects", "AddSVar", "AddKeyword", "AddPower", "AddToughness", "AddType", "AffectedZone",
         "EffectZone", "CheckSVar", "SVarCompare", "IsPresent", "PresentCompare", "PresentZone", "Condition", "Station",
         "SetPower", "SetToughness", "SetColor", "TopCardOfLibraryIs",
-        // PHASES-GATE: `Phases$` on a Continuous line is read by StaticCondition (measured against the current phase).
+        // `Phases$` on a Continuous line is read by StaticCondition (measured against the current phase).
         "Phases",
-        // STATIC-CONDITIONS: the rest of the gate StaticCondition reads (whose zone, a second count, a second
+        // The rest of the gate StaticCondition reads (whose zone, a second count, a second
         // presence).
         "PresentPlayer", "PresentDefined", "CheckSecondSVar", "SecondSVarCompare", "IsPresent2", "PresentCompare2",
         "PresentZone2", "PresentPlayer2",
-        // J2d: layers 4 to 6 of the same line (the grant is applied after its own line's removal): their readers judge
+        // Layers 4 to 6 of the same line (the grant is applied after its own line's removal): their readers judge
         // these
         "RemoveAllAbilities", "RemoveCardTypes", "RemoveArtifactTypes", "RemoveCreatureTypes", "RemoveLandTypes",
         "RemoveType"}; // the Add* / Set* of other grants are judged by theirs
     for (const auto &param : ability.params) {
-        // AG1: `Secondary$ True` on the outer line only says its text is printed elsewhere; `LockInText$ True` says
+        // `Secondary$ True` on the outer line only says its text is printed elsewhere; `LockInText$ True` says
         // the same about a modal line's text (Mirrodin Besieged).
         if ((param.first == QLatin1String("Secondary") || param.first == QLatin1String("LockInText")) &&
             param.second.trimmed() == QLatin1String("True")) {
@@ -185,7 +185,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         bool bad = !line.isValid();
         QStringList inner;
         if (!bad) {
-            // T5b-CONT-ADDABILITY: a granted mana ability is run by the mana path, so that reader judges it: the
+            // A granted mana ability is run by the mana path, so that reader judges it: the
             // generic chain check refuses forms only the mana path reads (and misses the ones it refuses).
             if (line.kind == QLatin1String("AB") && isManaAbility(grantorFace, line)) {
                 inner = parseGrantedMana(grantorFace, line, name).unsupported;
@@ -197,7 +197,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         if (bad) {
             abilityReasons.append(QStringLiteral("static-param:Continuous.AddAbility") +
                                   (line.isValid() ? QStringLiteral(".") + line.api : QString()));
-            // AG1: the reasons the granted line itself fails with, so coverage names the real blocker.
+            // The reasons the granted line itself fails with, so coverage names the real blocker.
             for (const QString &why : inner) {
                 abilityReasons.append(QStringLiteral("granted:") + why);
             }
@@ -207,7 +207,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     // AddTrigger$: each name is an SVar holding a `Mode$ ...` trigger line whose Execute$ is on the grantor's face.
     result.triggers = namesOf(ability, QStringLiteral("AddTrigger"));
     for (const QString &name : result.triggers) {
-        // R6b: the same marker strip and `#<n>` form as the other grants read.
+        // The same marker strip and `#<n>` form as the other grants read.
         const ScriptAbility line = grantedAbilityLine(grantorFace, name);
         const QStringList inner = line.isValid() ? checkTriggerLine(grantorFace, line) : QStringList();
         if (!line.isValid() || !inner.isEmpty()) {
@@ -222,19 +222,19 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     const bool hasStation = ability.has(QStringLiteral("Station"));
     result.stationStatics = !result.statics.isEmpty() && hasStation &&
                             ability.param(QStringLiteral("AffectedDefined")).trimmed() == QLatin1String("Self");
-    // GRANT-STATIC: no Station$, and only a zone the server walks (a static granted from another zone is not
+    // No Station$, and only a zone the server walks (a static granted from another zone is not
     // walked). The command zone is walked for vanguard, plane and commander statics.
     const QString grantorZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
     const bool grantorWalked = grantorZone == QLatin1String("Battlefield") || grantorZone == QLatin1String("Command");
     result.otherStatics = !result.statics.isEmpty() && !hasStation && grantorWalked;
     result.costStatics = result.otherStatics;
     result.combatStatics = result.otherStatics;
-    // R6a: the categories with their own server reader. Each line has to be one of them; a mixed grant stays manual.
+    // The categories with their own server reader. Each line has to be one of them; a mixed grant stays manual.
     result.playStatics = !result.statics.isEmpty() && !hasStation && grantorWalked;
     result.panharmoniconStatics =
         !result.statics.isEmpty() && !hasStation && grantorZone == QLatin1String("Battlefield");
     for (const QString &name : result.statics) {
-        // J2c: a `Secondary$ True` marker on the granted line only says its text is printed elsewhere.
+        // A `Secondary$ True` marker on the granted line only says its text is printed elsewhere.
         const ScriptAbility line = grantedAbilityLine(grantorFace, name);
         result.costStatics = result.costStatics && line.isValid() && CostModifier::isCostModifier(line);
         // CantSacrifice: the sacrifice check reads a granted line for the receiver alone (as an Animate's buff line),
@@ -258,7 +258,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
             const QStringList inner = checkStaticLine(grantorFace, line);
             if (!inner.isEmpty()) {
                 result.unsupported.append(QStringLiteral("static-param:Continuous.AddStaticAbility"));
-                // AG1 for statics: the granted line's own reasons, so coverage names the real blocker (its reader's
+                // For statics: the granted line's own reasons, so coverage names the real blocker (its reader's
                 // family) instead of only the grant.
                 for (const QString &why : inner) {
                     result.unsupported.append(QStringLiteral("granted:") + why);
@@ -274,7 +274,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     result.replacements = namesOf(ability, QStringLiteral("AddReplacementEffect")) +
                           namesOf(ability, QStringLiteral("AddReplacementEffects"));
     result.replacementStatics = !result.replacements.isEmpty() && !hasStation && grantorWalked;
-    // TOP-CARD-GATE: only AddAbility$ / AddTrigger$ are gated by the server; granted statics and replacements are read
+    // Only AddAbility$ / AddTrigger$ are gated by the server; granted statics and replacements are read
     // from the face's statics unconditionally, so the gate on such a line would be silently ignored.
     if (result.hasTopCard && (!result.statics.isEmpty() || !result.replacements.isEmpty())) {
         result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:TopCardOfLibraryIs")));
@@ -286,13 +286,13 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         result.replacementStatics = result.replacementStatics && applied;
         if (!applied) {
             result.unsupported.append(QStringLiteral("static-param:Continuous.AddReplacementEffect"));
-            // AG1 for replacements: the replacement reader's own label, so coverage names its family.
+            // For replacements: the replacement reader's own label, so coverage names its family.
             if (line.isValid()) {
                 result.unsupported.append(QStringLiteral("granted:") + spec.reason());
             }
         }
     }
-    // AG1: AddSVar$ never refuses on its own. A name the grantor face lacks, or one whose value is no ability or
+    // AddSVar$ never refuses on its own. A name the grantor face lacks, or one whose value is no ability or
     // trigger line, is an AI hint the server never reads.
     result.addSvars = namesOf(ability, QStringLiteral("AddSVar"));
     result.unsupported.removeDuplicates();
@@ -364,7 +364,7 @@ bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, b
     }
     if (isLoyaltyAbility(line)) {
         // A loyalty ability: only with a cost of exactly one loyalty part (nothing else to pay).
-        // LOYALTY-X: `SubCounter<X/LOYALTY>` (Kasmina's -X) too, with no mana X: CostPayer takes the announced X.
+        // `SubCounter<X/LOYALTY>` (Kasmina's -X) too, with no mana X: CostPayer takes the announced X.
         if (!allowLoyalty) {
             return false;
         }
@@ -380,12 +380,12 @@ bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, b
     if (gate.conditional && !gate.measurable(grantor.svars)) {
         return false;
     }
-    // D2: `PlayerTurn$` / `OpponentTurn$` are part of the activation gate, which the grant is offered under
+    // `PlayerTurn$` / `OpponentTurn$` are part of the activation gate, which the grant is offered under
     // (activationGateHolds), so a gate that parses and measures answers them. Every other reason stays a refusal.
     for (const QString &reason : restriction.reasons) {
         const bool turnGate =
             reason.endsWith(QLatin1String(".PlayerTurn")) || reason.endsWith(QLatin1String(".OpponentTurn"));
-        // ONCE-PER-GAME: a `GameActivationLimit$ 1` is counted on the receiving permanent by the activate path.
+        // A `GameActivationLimit$ 1` is counted on the receiving permanent by the activate path.
         if (reason.endsWith(QLatin1String(".GameActivationLimit")) && restriction.oncePerGame) {
             continue;
         }
@@ -393,7 +393,7 @@ bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, b
             return false;
         }
     }
-    // D2: a whole-number `ActivationLimit$ N` is counted on the receiving permanent per grant (server_abilities.cpp).
+    // A whole-number `ActivationLimit$ N` is counted on the receiving permanent per grant (server_abilities.cpp).
     return grantedCostPayable(line.param(QStringLiteral("Cost")));
 }
 
@@ -476,7 +476,7 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
             }
         }
     }
-    // TOP-CARD-GATE: "as long as the top card of your library is ..." is matched against the controller's live top
+    // "as long as the top card of your library is ..." is matched against the controller's live top
     // card, like KeywordGrant and PtStatic.
     if (!readTopCardGate(ability, result.hasTopCard, result.topCard)) {
         refuse(QStringLiteral("TopCardOfLibraryIs"),
@@ -574,10 +574,10 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         }
         // The links between the source and a card (exiled with it, imprinted, remembered, the top of a library) are
         // not recorded for these statics. Chosen* properties are: factsOf reads the source's chosen cards and state.
-        // MYR-WELDER: `Card.IsImprinted+ExiledWithSource` is the one link readFrom can answer, from the source's
+        // `Card.IsImprinted+ExiledWithSource` is the one link readFrom can answer, from the source's
         // imprint record for a card sitting in exile.
         const bool imprintLink = from == QLatin1String("Card.IsImprinted+ExiledWithSource");
-        // EXILED-WITH: a card in exile answers `ExiledWithSource` from the server's exile record, which is made
+        // A card in exile answers `ExiledWithSource` from the server's exile record, which is made
         // when the source's own script reads ExiledWith. Only the Exile zone holds those cards.
         const bool exileZones = ability.param(QStringLiteral("GainsAbilitiesOfZones"), QStringLiteral("Battlefield"))
                                     .split(QLatin1Char(','))
@@ -609,7 +609,7 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         for (const QString &part : result.triggersFrom.unsupported) {
             why.append(QStringLiteral("valid:") + part);
         }
-        // EXILED-WITH: a card in exile answers ExiledWithSource from the server's exile record, which is made when
+        // A card in exile answers ExiledWithSource from the server's exile record, which is made when
         // the source's own script reads ExiledWith (the same read GainsAbilitiesOf allows for the Exile zone).
         const bool exileZones = ability.param(QStringLiteral("GainsAbilitiesOfZones"), QStringLiteral("Battlefield"))
                                     .split(QLatin1Char(','))
@@ -657,7 +657,7 @@ int grantedActivationLimit(int lineLimit, int grantLimit)
 
 bool grantedCostPayable(const QString &costText)
 {
-    // GRANTED-COST: `Q` and `SubCounter<N/TYPE>` are paid on the receiver by the activation.
+    // `Q` and `SubCounter<N/TYPE>` are paid on the receiver by the activation.
     Cost cost = Cost::parse(costText).withoutGrantPaid();
     // An `X` in the cost is announced by the activator and charged through Cost::withX, so it is payable
     // whatever it stands for; the rest of the cost decides.
@@ -668,7 +668,7 @@ bool grantedCostPayable(const QString &costText)
     QList<CostPart> rest;
     int picks = 0;
     for (const CostPart &part : cost.parts) {
-        // UNATTACH-COST: the granting card comes off the permanent; the activation path pays it, asking nobody.
+        // The granting card comes off the permanent; the activation path pays it, asking nobody.
         if (part.kind == QLatin1String("Unattach") &&
             part.amountText.trimmed().startsWith(QLatin1String("OriginalHost"))) {
             ++picks;

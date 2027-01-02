@@ -199,7 +199,7 @@ TEST_F(TrigCombatParamsAttacksTest, FirstAttackIsOfferedOnlyOnTheFirstDeclaratio
     EXPECT_EQ(offeredNamed(offers(players[0]), "Test Aurelia"), 1) << "the first attack this turn";
 
     // Unconfirming and declaring it again only edits this combat's declaration (CR 508.1: attackers are declared once
-    // per combat). #1963's own follow-up stands the old entry down first, so it is still the first attack: the
+    // per combat). The follow-up offer stands the old entry down first, so it is still the first attack: the
     // offer is made again for the declaration that stands, and only once.
     ASSERT_EQ(confirm(players[0], true), Response::RespOk);
     ASSERT_EQ(declare(players[0], angel, 1), Response::RespOk);

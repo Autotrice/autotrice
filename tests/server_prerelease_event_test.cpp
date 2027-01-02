@@ -1,5 +1,5 @@
 /** @file server_prerelease_event_test.cpp
- *  @brief The prerelease event lobby: host pairs Swiss rounds, each table gets a match game (cockatrice-commander#720).
+ *  @brief The prerelease event lobby: host pairs Swiss rounds, each table gets a match game.
  *  @ingroup Tests
  */
 
@@ -434,7 +434,7 @@ TEST_F(PrereleaseEventTest, FivePlayersPlayThreeRoundsWithStubbedResults)
             }
             ++tables;
             EXPECT_EQ(event->matchGameId(round, static_cast<int>(table.table())), table.game_id());
-            // Stubbed match results until match games report their own (#721).
+            // Stubbed match results until match games report their own.
             ASSERT_TRUE(event->reportResult({QString::fromStdString(table.player_a()),
                                              QString::fromStdString(table.player_b()), 2, tables == 1 ? 0 : 1, 0}));
         }
@@ -566,7 +566,7 @@ TEST_F(PrereleaseEventTest, TheHostChoosesRoundsAndPodSize)
     }
 }
 
-// #4682: only somebody seated in the event's lobby files a pool for it.
+// Only somebody seated in the event's lobby files a pool for it.
 TEST_F(PrereleaseEventTest, AUserWithoutASeatCannotSubmitAPool)
 {
     const int lobby = createLobby(false);

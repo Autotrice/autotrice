@@ -346,7 +346,7 @@ void Server_Game::pingClockTimeout()
 
     GameEventStorage ges;
     ges.setGameEventContext(Context_PingChanged());
-    rewindvote::tick(this, ges); // UNDO-S4: a rewind request nobody answered in time is cancelled
+    rewindvote::tick(this, ges); // A rewind request nobody answered in time is cancelled
 
     if (rules->pendingResolve && secondsElapsed >= rules->pendingResolve->deadline) {
         closePrompt(Event_PromptClosed::TIMEOUT, QStringLiteral("nobody answered in time"), ges);
@@ -418,7 +418,7 @@ bool faceDownForResponder(const PendingResolve &pending, const Server_Card *card
 void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pending, bool withOptions) const
 {
     out->set_prompt_id(pending.promptId);
-    // KW-MIRACLE: the drawn card is hidden, so neither the kind nor the option count may tell the others that it is a
+    // The drawn card is hidden, so neither the kind nor the option count may tell the others that it is a
     // card with two halves to choose from.
     const bool hidesFaces = pending.miracle && !withOptions;
     out->set_kind(static_cast<ServerInfo_Prompt::Kind>(hidesFaces ? PromptSpec::UnlessPay : pending.spec.kind));
@@ -441,10 +441,10 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
                    option.zoneName == QLatin1String(ZoneNames::SIDEBOARD);
         });
     // Whole-hand choices (Balance, Connive) already hide the hand size through hidesAmounts. A choice from a hidden
-    // zone also hides how many cards match (#3131).
+    // zone also hides how many cards match.
     if ((pending.spec.hidesAmounts || hiddenChoice) && !withOptions) {
         // The text can name the amount too ("choose up to 3 cards"). A choice from a hidden zone also hides how
-        // many matching cards there are (#3131).
+        // many matching cards there are.
         out->set_text("Making a choice that depends on hidden cards");
     } else {
         out->set_text(rules::proseCostInWords(pending.spec.text, sourceName).toStdString());
@@ -499,7 +499,7 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
 
 void Server_Game::openPrompt(const PendingResolve &pending, GameEventStorage &ges)
 {
-    // OPTIONAL-UNTAP: another question replacing an open untap one must not drop that permanent; it is asked again
+    // Another question replacing an open untap one must not drop that permanent; it is asked again
     // later.
     if (rules->pendingResolve && rules->pendingResolve->optionalUntap && !pending.optionalUntap) {
         rules->optionalUntapAsk.prepend(rules->pendingResolve->cardId);
@@ -776,7 +776,7 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
     ges.enqueueGameEvent(closed, pending.casterId);
     if (!why.isEmpty()) {
         if (reason == Event_PromptClosed::STALE) {
-            // GAP-LOG-3: an answer the board no longer fits; the effect is left to the players
+            // An answer the board no longer fits; the effect is left to the players
             gaplog::noteResolveGap(this, QStringLiteral("refused:prompt-stale"), pending.cardName, {}, {}, why,
                                    QStringLiteral("prompt"));
         }
@@ -788,25 +788,25 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
             ges);
     }
     rules->enterPrompts.closed(this, pending, reason == Event_PromptClosed::ANSWERED, ges);
-    // OPTIONAL-UNTAP: no answer means the permanent untaps as usual; the next held one is asked about.
+    // No answer means the permanent untaps as usual; the next held one is asked about.
     if (pending.optionalUntap && reason != Event_PromptClosed::ANSWERED) {
         untapOptionalCard(pending, ges);
         askOptionalUntaps(ges);
     }
-    // KW-OPENING-HAND: no answer declines; the next player is asked.
+    // No answer declines; the next player is asked.
     if (pending.openingHand && reason != Event_PromptClosed::ANSWERED) {
         if (pending.openingHandExile && !pending.spec.options.isEmpty()) {
             exileFromOpeningHand(pending.casterId, pending.spec.options.first().key, ges); // it is not optional
         }
         askOpeningHand(ges);
     }
-    // KW-MADNESS: an unanswered question puts the card into the graveyard (an answer handles its own outcome).
+    // An unanswered question puts the card into the graveyard (an answer handles its own outcome).
     if (pending.madness && reason != Event_PromptClosed::ANSWERED) {
         if (auto *owner = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr))) {
             owner->madnessToGraveyard(pending.cardId, ges);
         }
     }
-    // KW-CREW-COST: the Crew cost was never paid, so the activation did not happen: the ability leaves the stack.
+    // The Crew cost was never paid, so the activation did not happen: the ability leaves the stack.
     if (pending.crewNeeded >= 0 && (reason == Event_PromptClosed::CANCELLED || reason == Event_PromptClosed::TIMEOUT ||
                                     reason == Event_PromptClosed::STALE)) {
         auto *activator = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr));
@@ -818,7 +818,7 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
             mutators::moveCard(activator, ges, stackZone, {&move}, graveZone, 0, 0);
         }
     }
-    // PROMPT-AFTER: a question that showed the cards about to be drawn is not simply forgotten.
+    // A question that showed the cards about to be drawn is not simply forgotten.
     if (pending.revealsDraw && (reason == Event_PromptClosed::CANCELLED || reason == Event_PromptClosed::TIMEOUT ||
                                 reason == Event_PromptClosed::STALE)) {
         auto *caster = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr));
@@ -1098,8 +1098,8 @@ QList<Server_AbstractParticipant *> Server_Game::getParticipantsInSeatOrder() co
     return ordered;
 }
 
-/// QOL-UNDO-TO-POINT: the undoable resolves, oldest first, the 50 most recent, labelled as viewer @p viewerId sees
-/// them. #2088: a face-down spell is named only for its controller and a judge (CR 708.6);
+/// The undoable resolves, oldest first, the 50 most recent, labelled as viewer @p viewerId sees
+/// them. A face-down spell is named only for its controller and a judge (CR 708.6);
 /// @p viewerSeesEverything is true for a judge, the replay and an omniscient spectator.
 static void fillResolveHistoryEntries(const QList<ResolveRecord> &history,
                                       google::protobuf::RepeatedPtrField<ServerInfo_ResolveHistoryEntry> *out,
@@ -1504,7 +1504,7 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
         rolledFirstPlayer = players.contains(keep->activatorId) ? keep->activatorId : -1;
     }
 
-    // Commander games and prerelease matches roll a d20 for the first turn (webatrice#291).
+    // Commander games and prerelease matches roll a d20 for the first turn.
     if (!keep && (commanderRules || prereleaseEventId >= 0) && players.size() > 1) {
         QList<int> seated;
         for (int id : seatOrder) {
@@ -1617,7 +1617,7 @@ void Server_Game::enterKeptCards(int activatorId, const QList<Server_Card *> &ke
             noteEntered(card); // the watchers' and the card's own enters triggers
         }
     }
-    // #3932: no command follows to do this. The enters triggers wait for the first turn, which offers them.
+    // No command follows to do this. The enters triggers wait for the first turn, which offers them.
     offerEnterCopies(this, ges);
     applyEnterReplacements(ges);
     offerSagaEntry(this, enteredCards(), ges);
@@ -2526,7 +2526,7 @@ void Server_Game::noteSpellCostPaid(Server_Card *spell, GameEventStorage *freeCa
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
     const Server_CardZone *stack = spell ? spell->getZone() : nullptr;
     auto *caster = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
-    // MANA-SPENT-TRIGGER (`Mode$ SpellAbilityCast`): the cost of an activated ability on the stack was paid. Only the
+    // `Mode$ SpellAbilityCast`: the cost of an activated ability on the stack was paid. Only the
     // spent-mana triggers read this event; never for a mana ability (CR 605.3b).
     if (spell && spell->isOfferedAbility()) {
         if (!automateCardEffects || !library || !caster || stack->getName() != ZoneNames::STACK ||
@@ -2596,7 +2596,7 @@ void Server_Game::noteSpellCostPaid(Server_Card *spell, GameEventStorage *freeCa
         }
     }
     event.spell.timesKicked = std::max(0, spell->getTimesKicked());
-    event.spell.spentFrom = spell->getSpentFrom(); // CS8: ManaFromTreasure and kin
+    event.spell.spentFrom = spell->getSpentFrom(); // ManaFromTreasure and kin
     event.eventCmc = event.spell.card.cmcKnown ? event.spell.card.cmc : -1;
     noteTriggerEvent(event);
 }
@@ -2684,7 +2684,7 @@ void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &
     if (!automateCardEffects || !c || c->isOfferedTrigger() || c->getFaceDown()) {
         return;
     }
-    // TAPPED-LAND-FOR-MANA: a land tapped for mana is recorded for `Player.TappedLandForManaThisTurn` (Desolation).
+    // A land tapped for mana is recorded for `Player.TappedLandForManaThisTurn` (Desolation).
     if (const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr) {
         if (const rules::CardFace *face = serverrules::printedFaceOf(*library, c);
             face && !nonManaAbility && face->types.split(QLatin1Char(' ')).contains(QStringLiteral("Land"))) {
@@ -2694,7 +2694,7 @@ void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &
     TriggerEvent event;
     event.kind = rules::TriggerSpec::Event::TapsForMana;
     event.subject = card;
-    event.subjectZoneChanges = c->getZoneChanges(); // DR2d: Defined$ TriggeredCard is this object while it stays put
+    event.subjectZoneChanges = c->getZoneChanges(); // Defined$ TriggeredCard is this object while it stays put
     serverrules::applyPublicIdentity(event, c);
     event.controllerId = playerId;
     event.produced = nonManaAbility ? produced + QLatin1Char('*') : produced;
@@ -2790,7 +2790,7 @@ void Server_Game::forgetEndStepDutiesOf(const Server_Card *card)
 
 void Server_Game::noteCardEntered(const QObject *card, const QString &from)
 {
-    // ATEOT-LEFT: a permanent that left the battlefield is a new object when it comes back (the card keeps its id and
+    // A permanent that left the battlefield is a new object when it comes back (the card keeps its id and
     // pointer within one player's zones), so the end-step duties made for it are dropped here, where every move to
     // another zone is noted. A move between two battlefields (a change of controller) is not noted, so its duty stays.
     if (from == ZoneNames::TABLE) {
@@ -2800,7 +2800,7 @@ void Server_Game::noteCardEntered(const QObject *card, const QString &from)
         const quintptr key = objectSerial(card);
         rules::TurnHistory &history = editTurnHistory();
         history.entered.insert(key, from);
-        history.drawnCards.remove(key); // J5d: a card that changed zone is no longer "drawn this turn"
+        history.drawnCards.remove(key); // A card that changed zone is no longer "drawn this turn"
     }
 }
 
@@ -2902,7 +2902,7 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
         case rules::TriggerSpec::Event::Discarded: {
             rules::TurnHistory &history = editTurnHistory();
             ++history.discarded[event.controllerId];
-            // KW-MAYHEM: remember which card it was, so it may be cast from a graveyard for its Mayhem cost this turn.
+            // Remember which card it was, so it may be cast from a graveyard for its Mayhem cost this turn.
             if (event.subject) {
                 history.discardedCards.insert(objectSerial(event.subject.data()));
             }
@@ -2918,7 +2918,7 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             rules::TurnCast cast;
             cast.casterId = event.controllerId;
             cast.spell = event.spell;
-            // Q1b: the cast card's identity, so `CastSaSource` can tell it from the resolving source in this turn's
+            // The cast card's identity, so `CastSaSource` can tell it from the resolving source in this turn's
             // cast history (the card keeps its identity across the stack).
             cast.card = objectSerial(event.subject.data());
             if (const auto *spell = qobject_cast<const Server_Card *>(event.subject.data())) {
@@ -2944,14 +2944,14 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             break;
         }
         case rules::TriggerSpec::Event::TurnFaceUp: {
-            // TURNED-FACE-UP-THIS-TURN: kept by identity and zone-change count, like the block record.
+            // Kept by identity and zone-change count, like the block record.
             if (const auto *turned = qobject_cast<const Server_Card *>(event.subject.data())) {
                 editTurnHistory().turnedFaceUp.insert(qMakePair(turned->getSerial(), turned->getZoneChanges()));
             }
             break;
         }
         case rules::TriggerSpec::Event::LandPlayed: {
-            // LANDS-PLAYED-LIST: the land play with the facts and origin zone it had before the move, for
+            // The land play with the facts and origin zone it had before the move, for
             // `PlayerCountPropertyYou$LandsPlayed <selector>` (Card.inRealZoneExile, Card.!inRealZoneHand, ...).
             rules::TurnLandPlay play;
             play.playerId = event.controllerId;
@@ -3289,7 +3289,7 @@ void Server_Game::openDeferredEnterPrompt(GameEventStorage &ges)
     if (rules->pendingResolve) {
         return;
     }
-    // KW-MADNESS: a madness card exiled during a resolve waits for its question until the resolve is done.
+    // A madness card exiled during a resolve waits for its question until the resolve is done.
     const QList<Server_Player *> live = serverrules::livePlayers(this);
     if (!live.isEmpty()) {
         live.first()->askNextMadness(ges); // askNextMadness orders every player itself
@@ -3387,7 +3387,7 @@ void Server_Game::offerTriggers(GameEventStorage &ges, QList<QPair<int, int>> *c
     QList<QPair<int, int>> *sink = created ? created : &madeHere;
     const int offersBefore = int(sink->size());
     ::offerTriggers(this, events, ges, sink);
-    // CAST-OTHERS: remember what each cast's command offered, for taking that cast back.
+    // Remember what each cast's command offered, for taking that cast back.
     const QList<QPair<int, int>> made = sink->mid(offersBefore);
     if (!made.isEmpty()) {
         for (const TriggerEvent &event : events) {
@@ -3396,7 +3396,7 @@ void Server_Game::offerTriggers(GameEventStorage &ges, QList<QPair<int, int>> *c
                 !event.spellPaidEvent && spell) {
                 rules->castOffers[{event.controllerId, spell->getId()}] = made;
             } else if (event.kind == rules::TriggerSpec::Event::SpellCast && event.spellPaidEvent && spell) {
-                // MANA-SPENT-TRIGGER: the offers the spent mana raised are taken back with the cast.
+                // The offers the spent mana raised are taken back with the cast.
                 QList<QPair<int, int>> &kept = rules->castOffers[{event.controllerId, spell->getId()}];
                 for (const QPair<int, int> &offer : made) {
                     if (!kept.contains(offer)) {
@@ -3551,9 +3551,9 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
     const rules::CardScriptLibrary *library =
         room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
     for (EffectStatic &entry : rules->effectStatics) {
-        serverrules::recordObjects(this, entry); // S5-1: at the end of the command that made it
+        serverrules::recordObjects(this, entry); // At the end of the command that made it
         if (entry.delayed && library) {
-            serverrules::refreshSourceLki(this, *library, entry); // DELAYED-LKI
+            serverrules::refreshSourceLki(this, *library, entry);
         }
     }
     for (int i = rules->effectStatics.size() - 1; i >= 0; --i) {
@@ -3567,7 +3567,7 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
                 }
                 continue;
             }
-            // CHANGEZONE-DURATION: kept while the exiled card sits in exile, even once its host (or a token's object)
+            // Kept while the exiled card sits in exile, even once its host (or a token's object)
             // is gone; exilelinks::returnOrphaned acts on it.
             if (rules->effectStatics[i].remembered.isEmpty() ||
                 !serverrules::rememberedObjectPresent(this, rules->effectStatics[i].remembered.first())) {
@@ -3576,7 +3576,7 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
             continue;
         }
         if (rules->effectStatics[i].hauntLink) {
-            // KW-HAUNT: the link ends with the exiled card (here) or, after the haunted creature's death trigger has
+            // The link ends with the exiled card (here) or, after the haunted creature's death trigger has
             // been offered, with the haunted creature (offerTriggers sweeps it). A state-based death prunes before it
             // offers, so the dead host must not end it here; a controller's concession does not either (CR 800.4a).
             if (rules->effectStatics[i].remembered.isEmpty() ||
@@ -3600,7 +3600,7 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
             rules->effectStatics.removeAt(i); // fired, and its offer has resolved or been moved away
             continue;
         }
-        // FX-S4: a remembered card that has left its zone ends the effect (ExileOnMoved) or is dropped (ForgetOnMoved).
+        // A remembered card that has left its zone ends the effect (ExileOnMoved) or is dropped (ForgetOnMoved).
         EffectStatic &entry = rules->effectStatics[i];
         bool ended = false;
         bool watchedLeft = false;
@@ -3690,7 +3690,7 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
                 continue;
             }
         }
-        // CE6: an imprinted card that left ends the effect as well (a returned card is a new object: its zone-change
+        // An imprinted card that left ends the effect as well (a returned card is a new object: its zone-change
         // count no longer matches).
         if (!ended && entry.exileOnImprintedMoved &&
             std::any_of(entry.imprinted.cbegin(), entry.imprinted.cend(), [&](const RememberedObject &object) {
@@ -3699,7 +3699,7 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
             rules->effectStatics.removeAt(i);
         }
     }
-    // T8-834: the command-zone card of an ended lasting Effect that carried abilities goes away with it (a token: it
+    // The command-zone card of an ended lasting Effect that carried abilities goes away with it (a token: it
     // just ceases to exist).
     for (int i = rules->abilityEmblems.size() - 1; i >= 0; --i) {
         const QPair<int, int> shown = rules->abilityEmblems.at(i);
@@ -3731,12 +3731,12 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
     followBuffTargets(rules->eotBuffs);
     serverrules::DurationMoment sourceCheck;
     sourceCheck.kind = serverrules::DurationMoment::SourceCheck;
-    sweepDurations(sourceCheck, ges); // T8-506: before the layers are computed
+    sweepDurations(sourceCheck, ges); // Before the layers are computed
     // Drop buffs whose card is no longer on a live player's battlefield (concede, leave).
     const int eotBefore1 = rules->eotBuffs.size();
     for (int i = rules->eotBuffs.size() - 1; i >= 0; --i) {
         if (rules->eotBuffs[i].keptOnZoneChanges >= 0) {
-            // KEPT-IN-EXILE (t8-507): a buff on a card kept outside the battlefield (exile, or a spell on the stack)
+            // A buff on a card kept outside the battlefield (exile, or a spell on the stack)
             // stays while it is the same object there, and ends as it next changes zones (CR 400.7). A spell that
             // goes to the battlefield takes its buffs with it in the move itself (settleStackBuffs).
             const EndOfTurnBuff &buff = rules->eotBuffs[i];
@@ -3771,7 +3771,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
     } else {
         evaluateLayer2(ges);
     }
-    // PUMP-DURATIONS: buffs that last only while their source stays (tapped, under the same controller).
+    // Buffs that last only while their source stays (tapped, under the same controller).
     const int eotBefore2 = rules->eotBuffs.size();
     for (int i = rules->eotBuffs.size() - 1; i >= 0; --i) {
         if (rules->eotBuffs[i].duration.tiedToSource() && !buffs().buffSourceHolds(rules->eotBuffs[i])) {
@@ -3793,7 +3793,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
         syncCardEffects(this, *library, &ges);
         syncHasteStatics(this, *library, ges);
         exileby::sync(this, ges);
-        // #1225: tell clients when the lasting effects in force (emblems, until-end-of-turn effects) change.
+        // Tell clients when the lasting effects in force (emblems, until-end-of-turn effects) change.
         const bool anyEffect =
             !rules->effectStatics.isEmpty() || !rules->endStepDuties.isEmpty() || !buffs().getEotBuffs().isEmpty();
         const QStringList lines = anyEffect ? serverrules::effectDescriptions(this, *library) : QStringList();
@@ -4085,7 +4085,7 @@ void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
                 if (!table || enduringStory.contains(player->getPlayerId())) {
                     continue;
                 }
-                // #3911: one view of the board per player.
+                // One view of the board per player.
                 const serverrules::BoardEvalScope evalScope(this, *library);
                 int story = 0;
                 bool unreadable = false;
@@ -4627,7 +4627,7 @@ QString Server_Game::endedForGoodWith(const ResolveRecord &deaths,
             return reason;
         }
     }
-    // An effect that went on without a card gets it back (#3541).
+    // An effect that went on without a card gets it back.
     for (const EffectStatic &effect : effects) {
         const bool running =
             std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(), [&](const EffectStatic &now) {
@@ -4651,7 +4651,7 @@ void Server_Game::offerStateTriggers(GameEventStorage &ges)
     // could carry a Mode$ Always line.
     bool possible = !serverrules::effectTriggerSources(this, *library).isEmpty() ||
                     hasAnyGrantedLines(this, GrantedLineKind::Triggers);
-    // #4649: look each permanent up by every name its trigger watchers use (offerTriggers): its own, the card it is a
+    // Look each permanent up by every name its trigger watchers use (offerTriggers): its own, the card it is a
     // copy of, the cards merged into it and a text box it reads by exchange. By its own name alone, a clone of a
     // card with a state trigger was never checked.
     const auto hasAlways = [](const rules::CardFace &face) {
@@ -4711,7 +4711,7 @@ void Server_Game::offerStateTriggers(GameEventStorage &ges)
 
 void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Event_Leave::LeaveReason reason)
 {
-    // #2325: the test players an admin controls leave with them; nobody else could act for them.
+    // The test players an admin controls leave with them; nobody else could act for them.
     if (!participant->isSpectator() && !participant->isTestPlayer()) {
         QList<Server_AbstractParticipant *> controlled;
         for (Server_AbstractParticipant *other : participants) {
@@ -4721,7 +4721,7 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         }
         ++testPlayerCascade;
         for (Server_AbstractParticipant *testPlayer : controlled) {
-            resolvepause::playerLeaving(this, testPlayer); // F1-6, as for any leaving seat
+            resolvepause::playerLeaving(this, testPlayer); // As for any leaving seat
             removeParticipant(testPlayer, Event_Leave::USER_LEFT);
         }
         --testPlayerCascade;
@@ -4733,7 +4733,7 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     const QString leavingAddress = participantAddress(participant);
     GameEventStorage ges;
     if (!participant->isSpectator()) {
-        // UNDO-S4: while they are still seated, so a rewind this settles (they were the last player asked) restores a
+        // While they are still seated, so a rewind this settles (they were the last player asked) restores a
         // state that includes them.
         rewindvote::playerLeft(this, participant->getPlayerId(), ges);
     }
@@ -4786,7 +4786,7 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     Event_Leave event;
     event.set_reason(reason);
     ges.enqueueGameEvent(event, participant->getPlayerId());
-    // UNDO-S5: a rewind that ran because the last asked player left (not through a command) resyncs the clients left
+    // A rewind that ran because the last asked player left (not through a command) resyncs the clients left
     // behind, after the leave event.
     flushRewindResync(ges);
     ges.sendToGame(this);
@@ -4806,7 +4806,7 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         // Pass host to the next player in seat order so the game always keeps
         // a host while players remain.
         int newHostId = -1;
-        // A test player (#2325) has no session to use host commands with, so it never becomes host.
+        // A test player has no session to use host commands with, so it never becomes host.
         for (int id : seatOrder) {
             if (participants.contains(id) && !participants.value(id)->isTestPlayer()) {
                 newHostId = id;
@@ -4847,7 +4847,7 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
             return;
         }
     }
-    // A test player leaving with its admin (#2325): the admin's own removal right after settles the game.
+    // A test player leaving with its admin: the admin's own removal right after settles the game.
     if (!spectator) {
         if (testPlayerCascade == 0) {
             stopGameIfFinished();
@@ -5187,10 +5187,10 @@ namespace
 void Server_Game::registerTurnHooks()
 {
     // Order matters: phase triggers are offered before phase stops are announced, as before the hook list existed.
-    // D4: an end step that never came (the turn went straight on) still does what it was due to do, once. Before
+    // An end step that never came (the turn went straight on) still does what it was due to do, once. Before
     // the sweep lets what was made during the end step wait for the next one.
     rules->turnHooks.addTurnEnded([](Server_Game &game) { game.runDuties(DutyMoment::TurnEnded); });
-    // D5: what lasted until the end of the turn that is over, then what lasted until the turn that begins.
+    // What lasted until the end of the turn that is over, then what lasted until the turn that begins.
     rules->turnHooks.addTurnEnded([](Server_Game &game) {
         GameEventStorage ges;
         game.sweepDurations({serverrules::DurationMoment::TurnEnd, game.rules->turnChange.outgoingPlayer,
@@ -5236,7 +5236,7 @@ void Server_Game::runDuties(DutyMoment moment, bool begins, bool again)
     if (rules->endStepDuties.isEmpty()) {
         return;
     }
-    // ALT-S2: the exile of an unearthed permanent is announced as such. Who was waiting for one is noted first, because
+    // The exile of an unearthed permanent is announced as such. Who was waiting for one is noted first, because
     // the card has a new id, and perhaps another player's zone, once it is exiled.
     struct Unearthed
     {
@@ -5275,7 +5275,7 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
         return std::any_of(moments.begin(), moments.end(),
                            [&duration](const DurationMoment &when) { return serverrules::expiredAt(duration, when); });
     };
-    // ANIM-S2: a permanent animation stays until its permanent leaves the battlefield.
+    // A permanent animation stays until its permanent leaves the battlefield.
     const auto dropBuffs = [&](const QList<DurationMoment> &moments) {
         followBuffTargets(rules->eotBuffs); // what left is not counted as ending now
         const int before = int(rules->eotBuffs.size());
@@ -5396,7 +5396,7 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
                 EffectStatic &entry = rules->effectStatics[i];
                 const bool lapses = lapsesAt(entry.duration, ends);
                 if (entry.delayed) {
-                    // DELAY-S1: a delayed trigger outlives the turn unless it was for this turn only or has fired and
+                    // A delayed trigger outlives the turn unless it was for this turn only or has fired and
                     // been dealt with.
                     if ((entry.fired && !delayedOfferPending(entry.id)) || (lapses && entry.armed)) {
                         rules->effectStatics.removeAt(i);
@@ -5441,7 +5441,7 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
         }
         case DurationMoment::UpkeepStart:
         case DurationMoment::UpkeepEnd: {
-            // R1: `UntilYourNextUpkeep` ends as its owner's upkeep begins. That hop (untap to upkeep) has no undo of
+            // `UntilYourNextUpkeep` ends as its owner's upkeep begins. That hop (untap to upkeep) has no undo of
             // its own, like the turn change before it.
             if (sweepTempCopies({moment}) > 0) {
                 recomputeStatics(ges);
@@ -5479,7 +5479,7 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
                 }
             }
             rules->effectsNextMoment = nextMomentId();
-            QList<EndOfTurnBuff> buffs; // PUMP-DURATIONS
+            QList<EndOfTurnBuff> buffs;
             for (const EndOfTurnBuff &buff : rules->eotBuffs) {
                 if (lapsesAt(buff.duration, {moment})) {
                     buffs.append(buff);
@@ -5489,7 +5489,7 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
                 return;
             }
             if (CombatAdvance *advance = activeCombatAdvance()) {
-                combatadvance::noteExpired(this, *advance, ids, buffs); // COMBAT-UNDO: the hop can be taken back
+                combatadvance::noteExpired(this, *advance, ids, buffs); // The hop can be taken back
             }
             for (int id : ids) {
                 removeEffectStaticById(id);
@@ -5540,7 +5540,7 @@ void Server_Game::forgetServerUntapKeep(int playerId)
     }
 }
 
-/// REPL-STUN: whether a face-up permanent's `Event$ RemoveCounter | ValidCounterType$ STUN | Layer$ CantHappen` line
+/// Whether a face-up permanent's `Event$ RemoveCounter | ValidCounterType$ STUN | Layer$ CantHappen` line
 /// (rules::ReplacementSpec::StunRemovalPrevention) keeps @p card, controlled by @p cardController, from losing a stun
 /// counter.
 static bool stunRemovalBlocked(Server_Game *game,
@@ -5608,7 +5608,7 @@ void Server_Game::holdUntapRestricted()
             }
         }
     }
-    // OPT-ATTACK-COST: an exerted permanent skips its controller's next untap step; the mark is spent here.
+    // An exerted permanent skips its controller's next untap step; the mark is spent here.
     if (auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr))) {
         Server_CardZone *activeTable = active->getZones().value(ZoneNames::TABLE);
         for (Server_Card *card : activeTable ? activeTable->getCards() : QList<Server_Card *>()) {
@@ -5652,7 +5652,7 @@ void Server_Game::holdUntapRestricted()
         owner->setCardAttrHelper(ges, ownerId, ZoneNames::TABLE, cardId, AttrDoesntUntap, QStringLiteral("1"));
         rules->untapHolds.append({ownerId, cardId});
     }
-    // UNTAP-HOLD: `AddHiddenKeyword$ This card doesn't untap during your next untap step.` (printed, or hosted by an
+    // `AddHiddenKeyword$ This card doesn't untap during your next untap step.` (printed, or hosted by an
     // Effect: Exhaustion, Imaginary Threats, Icebreaker Kraken) holds the active player's matching permanents for this
     // untap step. The hold is released after the step like the replacement holds above, so it lasts exactly one step
     // and expires with the Effect's own duration.
@@ -5712,7 +5712,7 @@ void Server_Game::holdUntapRestricted()
             rules->untapHolds.append({activePlayer, card->getId()});
         }
     }
-    // REPL-UNTAP-COUNTER: a permanent whose untap a line replaces with taking counters off stays tapped and loses
+    // A permanent whose untap a line replaces with taking counters off stays tapped and loses
     // them; with the untap-if-removed tail it untaps when at least one came off.
     if (auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr))) {
         Server_CardZone *activeTable = active->getZones().value(ZoneNames::TABLE);
@@ -5736,7 +5736,7 @@ void Server_Game::holdUntapRestricted()
             rules->untapHolds.append({activePlayer, card->getId()});
         }
     }
-    // PLAYER-UNTAP-ADJUST: `AddKeyword$ UntapAdjust:<sel>:<n>` on a player. When more than <n> matching permanents
+    // `AddKeyword$ UntapAdjust:<sel>:<n>` on a player. When more than <n> matching permanents
     // of the active player are tapped, all of them are held through the step; that player untaps the <n> they
     // choose by hand (the choice is theirs, so the server does not pick).
     {
@@ -5801,7 +5801,7 @@ void Server_Game::holdUntapRestricted()
             }
         }
     }
-    // OPTIONAL-UNTAP: a tapped permanent that "may choose not to untap" is held through the step like the ones above
+    // A tapped permanent that "may choose not to untap" is held through the step like the ones above
     // and its controller is asked afterwards; one already held (Time Vault style, exert, stun) is left alone.
     rules->optionalUntapAsk.clear();
     if (auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr))) {
@@ -5832,7 +5832,7 @@ void Server_Game::holdUntapRestricted()
 
 namespace
 {
-/// KW-OPENING-HAND: what a MayEffectFromOpeningHand keyword line asks of the owner.
+/// What a MayEffectFromOpeningHand keyword line asks of the owner.
 struct OpeningHandForm
 {
     enum Kind
@@ -6248,7 +6248,7 @@ void Server_Game::releaseUntapHolds()
         return;
     }
     GameEventStorage ges;
-    // OPTIONAL-UNTAP: the step is over with questions still open; no answer means the permanent untaps as usual, so
+    // The step is over with questions still open; no answer means the permanent untaps as usual, so
     // settle the open one and the queued ones before the holds are cleared (untapOptionalCard needs the hold).
     const QList<int> queued = rules->optionalUntapAsk;
     rules->optionalUntapAsk.clear();
@@ -6287,7 +6287,7 @@ void Server_Game::untapForOtherPlayerStatics()
     QList<std::pair<Server_Player *, Server_Card *>> toUntap;
     {
         serverrules::BoardEvalScope evalScope(this, *library);
-        // GRANT-STATIC: a granted UntapOtherPlayer line (an Aura's "enchanted land has ...") is the holder's own.
+        // A granted UntapOtherPlayer line (an Aura's "enchanted land has ...") is the holder's own.
         const StaticGrants grants(this, *library);
         for (Server_Player *source : players) {
             if (source->getPlayerId() == activePlayer) {
@@ -6299,7 +6299,7 @@ void Server_Game::untapForOtherPlayerStatics()
             }
             const auto untapMatching = [&](const rules::UntapOtherStatic &spec, const Server_Card *holder,
                                            const Server_Player *controller, const rules::CardFace *face) {
-                // UNTAP-OTHER-GATE: an `IsPresent$` gate ("as long as CARDNAME has four quest counters") is judged on
+                // An `IsPresent$` gate ("as long as CARDNAME has four quest counters") is judged on
                 // the board now; a gate that doesn't provably hold untaps nothing.
                 if (spec.condition.conditional &&
                     (!face || serverrules::gateConditionHolds(this, *library, spec.condition, *face, controller,
@@ -6396,7 +6396,7 @@ void Server_Game::untapForOtherPlayerStatics()
         mutators::setCardTapped(owner, ges, card, false, false);
         noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
     }
-    offerTriggers(ges); // #2013: as untapActivePlayer; the turn's command would clear them unoffered
+    offerTriggers(ges); // As untapActivePlayer; the turn's command would clear them unoffered
     flushRulesState(ges);
     ges.sendToGame(this);
 }
@@ -6473,7 +6473,7 @@ QString Server_Game::stepBookkeepingDigest() const
     return parts.join(QLatin1Char('|'));
 }
 
-/// BEGINPHASE-SKIP: the gate for steps and phases that begin by themselves. Like effectsupport::eventGate for
+/// The gate for steps and phases that begin by themselves. Like effectsupport::eventGate for
 /// BeginPhaseEvent, except a permanent's "skip your draw step" line (rules::BeginPhaseSkip) is applied by
 /// TurnService::takePhaseSkip and so never blocks. Any other BeginPhase line still refuses and records a gap.
 bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &library, const QString &site)
@@ -6578,7 +6578,7 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         }
         ges.flushToGame(this);
         undoentries::sealRecordCapture(this);
-        beginCombatAdvance(); // COMBAT-UNDO: remember what the hops change
+        beginCombatAdvance(); // Remember what the hops change
         const int leaving = activePhase;
         turn().setActivePhase(phase);
         undoentries::closeStep(this, stepLabel(leaving)); // every step the server passes is a rewind point
@@ -6687,7 +6687,7 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
     if (activePhase == combat::DECLARE_ATTACKERS_PHASE && state.getAttackersConfirmed() &&
         !state.getAttacks().isEmpty() && !state.getBlockersConfirmed() && state.getBlockConfirmedBy().isEmpty() &&
         state.getDamageStep() == 0) {
-        // ATTACK-REQ: an unmet goad / must-attack requirement holds the step so the player sees it and confirms.
+        // An unmet goad / must-attack requirement holds the step so the player sees it and confirms.
         const rules::CardScriptLibrary *library =
             room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
         if (!library ||
@@ -7582,7 +7582,7 @@ void Server_Game::runEndStepHooks()
         return;
     }
     GameEventStorage ges;
-    // F2-8 / CR 121.6, 614.11, 726: the monarch's end-step draw goes through the shared draw replacement check.
+    // CR 121.6, 614.11, 726: the monarch's end-step draw goes through the shared draw replacement check.
     int draws = 1;
     int loseLife = 0;
     if (automateCardEffects) {
@@ -7598,7 +7598,7 @@ void Server_Game::runEndStepHooks()
                 return;
             }
             if (plan.kind == effectsupport::OutsideDraw::OnStack) {
-                // CY2: a replacement body changes the draw, so it waits on the stack and resolves through the Draw arm.
+                // A replacement body changes the draw, so it waits on the stack and resolves through the Draw arm.
                 effecthandlers::offerMonarchEndStepDraw(this, monarch, ges);
                 ges.sendToGame(this);
                 return;
@@ -7636,8 +7636,8 @@ bool Server_Game::runCleanupHooks(GameEventStorage &ges)
     if (!player || player->getConceded()) {
         return false;
     }
-    // M1-3: the cleanup step began; `Static$ True` lines of Phase$ Cleanup run (their own undo record) before it acts.
-    // CLEANUP-WAIT (CR 514.3a): an ordinary cleanup trigger is offered too, and nextTurn holds the turn for it.
+    // The cleanup step began; `Static$ True` lines of Phase$ Cleanup run (their own undo record) before it acts.
+    // CR 514.3a: an ordinary cleanup trigger is offered too, and nextTurn holds the turn for it.
     // An offered trigger waits on its controller's stack for an answer; a `Static$ True` line has already run (its
     // token is gone), and an offer from another step was not made here and does not hold the cleanup.
     const auto offeredTriggers = [this]() {
@@ -7912,7 +7912,7 @@ bool Server_Game::passTurn(bool force)
             }
             return false;
         };
-        // G3: a phase trigger due in a phase the pass would skip stops it there too, so the offer is dealt with in that
+        // A phase trigger due in a phase the pass would skip stops it there too, so the offer is dealt with in that
         // phase. Only phases a Forge Phase$ can name, and only while automation offers them.
         const auto offeredTriggers = [&players]() {
             int count = 0;
@@ -7967,7 +7967,7 @@ bool Server_Game::passTurn(bool force)
                             }
                         }
                     }
-                    // CONT-ADDTRIGGER: a Phase trigger a static grants this permanent (the index short-circuits a
+                    // A Phase trigger a static grants this permanent (the index short-circuits a
                     // board with no grant).
                     for (const GrantedTriggerSet::Line &grant : grantedTriggersOf(this, *library, card).lines) {
                         for (const QString &name : grant.svars) {
@@ -8013,7 +8013,7 @@ bool Server_Game::passTurn(bool force)
                     return true;
                 }
                 if (redirected) {
-                    phase = activePhase; // SKIP-PHASE: the phase with the stop is skipped, so the pass goes on
+                    phase = activePhase; // The phase with the stop is skipped, so the pass goes on
                 }
             }
         }
@@ -8254,7 +8254,7 @@ bool Server_Game::releaseHandSizeHoldIfMet(GameEventStorage &ges)
         return false; // still over (the limit may have changed: the next notice names it)
     }
     if (!waitingTriggers().isEmpty()) {
-        return false; // #3313: a trigger of the discard is dealt with first; the command that clears it comes back here
+        return false; // A trigger of the discard is dealt with first; the command that clears it comes back here
     }
     ges.flushToGame(this);
     turn().nextTurn();
@@ -8281,7 +8281,7 @@ bool Server_Game::releaseCleanupTriggerHoldIfMet(GameEventStorage &ges)
     return true;
 }
 
-/// BEGIN-TURN-SKIP: whether a permanent on the board skips @p turnPlayerId's extra turn
+/// Whether a permanent on the board skips @p turnPlayerId's extra turn
 /// (rules::ReplacementSpec::ExtraTurnSkip: "if a player would begin an extra turn, that player skips that turn
 /// instead"). The line's controller may be that player, an opponent, or (unnamed) every player.
 bool standingSkipsExtraTurn(const Server_Game &game, const rules::CardScriptLibrary *library, int turnPlayerId)
@@ -8587,7 +8587,7 @@ int Server_Game::getPhaseSkipCount(int playerId) const
     return count;
 }
 
-/// BEGINPHASE-SKIP: whether a permanent on the board skips @p phase of the active player's turn
+/// Whether a permanent on the board skips @p phase of the active player's turn
 /// (rules::BeginPhaseSkip): the line's controller may be that player, an opponent, or (unnamed) every player.
 bool standingSkipsPhase(const Server_Game &game, const rules::CardScriptLibrary *library, int phase)
 {
@@ -8741,7 +8741,7 @@ void Server_Game::flushRulesState(GameEventStorage &ges)
         for (const ResolveRecord &record : rules->resolveHistory) {
             rules->publishedResolveIds.append(record.id);
         }
-        // #2088: a face-down spell is named only for its controller and a judge (CR 708.6), so each viewer gets an
+        // A face-down spell is named only for its controller and a judge (CR 708.6), so each viewer gets an
         // event with their own label. Without a hidden record one event serves everyone.
         const bool anyHidden = std::any_of(rules->resolveHistory.cbegin(), rules->resolveHistory.cend(),
                                            [](const ResolveRecord &record) { return record.spellNameHidden; });
@@ -8760,7 +8760,7 @@ void Server_Game::flushRulesState(GameEventStorage &ges)
                     continue;
                 }
                 if (participant->isTestPlayer()) {
-                    continue; // #2325: no session to send to, and its controller keeps their own view
+                    continue; // No session to send to, and its controller keeps their own view
                 }
                 Event_ResolveHistoryChanged event;
                 fillResolveHistoryEntries(rules->resolveHistory, event.mutable_entries(), participant->getPlayerId(),
@@ -8944,7 +8944,7 @@ bool Server_Game::canSeePrivateEventsFor(const Server_AbstractParticipant *parti
            || (participant->isSpectator() && spectatorsSeeEverything) // spectators see everything
            || turn().controlsTurnOf(participant, privatePlayerId)     // CR 722
            || controlsSearchOf(participant, privatePlayerId)          // CR 722.2: controller of a search
-           || controlsTestPlayer(participant, privatePlayerId);       // #2325: the admin controlling a test player
+           || controlsTestPlayer(participant, privatePlayerId);       // The admin controlling a test player
 }
 
 void Server_Game::sendGameEventContainer(GameEventContainer *cont,
@@ -9875,7 +9875,7 @@ ResolveRecord Server_Game::takeResolveRecord()
 {
     // Undoing a resolve takes back what it did to this turn's history, when the turn is still the same.
     const ResolveRecord last = rules->resolveHistory.takeLast();
-    // A record with its own delta already had the turn history put back by reconciling against it (#4364).
+    // A record with its own delta already had the turn history put back by reconciling against it.
     if (!last.delta && last.turnHistoryBefore && last.turnHistoryEpoch == rules->turnHistoryEpoch) {
         auto restored = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
         restored->keepAttackersOf(*rules->turnHistory);
@@ -10039,7 +10039,7 @@ void Server_Game::noteDamageTally(const TriggerEvent &event)
     if (const QObject *source = event.subject.data()) {
         const auto key = qMakePair(objectSerial(source), event.damageSourceZoneChanges);
         history.damageDoneBy[key] += event.eventAmount;
-        // COMPAT-DAMAGE: the combat part, and whether it hit a creature (Thirsting Axe, Ruric Thar).
+        // The combat part, and whether it hit a creature (Thirsting Axe, Ruric Thar).
         if (event.combatDamage && event.eventAmount > 0) {
             history.combatDamageDoneBy[key] += event.eventAmount;
             if (event.damageToPlayer) {
@@ -10054,7 +10054,7 @@ void Server_Game::noteDamageTally(const TriggerEvent &event)
     if (event.damageToPlayer) {
         notePlayerDamage(event.damagedPlayerId, event.eventAmount, event.combatDamage);
         if (event.combatDamage && event.eventAmount > 0) {
-            // KW-PROWL: remember which creature types dealt combat damage to this player.
+            // Remember which creature types dealt combat damage to this player.
             rules::TurnCombatHit hit;
             hit.controllerId = event.controllerId;
             hit.playerId = event.damagedPlayerId;
@@ -10238,7 +10238,7 @@ void Server_Game::noteBlocksLocked(bool locked)
         Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
         return table ? table->getCard(cardId) : nullptr;
     };
-    // BLOCKED-SINCE-UPKEEP: both parties of a block, each under its own controller.
+    // Both parties of a block, each under its own controller.
     auto eachBlocked = [&](auto &&visit) {
         for (const CombatAttack &attack : getCombat().getAttacks()) {
             if (attack.blockers.isEmpty()) {
@@ -11033,7 +11033,7 @@ void Server_Game::restoreEndedEffects(const ResolveRecord &record, Server_Card *
         const bool running = std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(),
                                          [&entry](const EffectStatic &other) { return other.id == entry.id; });
         if (whole && !running) {
-            // T8-834: pruneEffectStatics took the command-zone card of an ability-carrying effect away when it ended;
+            // pruneEffectStatics took the command-zone card of an ability-carrying effect away when it ended;
             // make it again (with the id it had when that is free) so the carried abilities are offered once more.
             if (entry.emblemCardId >= 0 && !entry.isPermanent() && !entry.emblemName.isEmpty()) {
                 auto *owner = qobject_cast<Server_Player *>(getPlayers().value(entry.controllerId, nullptr));

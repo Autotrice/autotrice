@@ -1,5 +1,5 @@
 /** @file tokens_enter_batch_test.cpp
- *  @brief #4303, #4304: tokens the server or a player makes raise one "one or more ... enter" batch per command, so
+ *  @brief Tokens the server or a player makes raise one "one or more ... enter" batch per command, so
  *         Kambal, Profiteering Mayor's two abilities see them: copies of an opponent's tokens (once each turn) and the
  *         drain for its own. Made-up cards with Kambal's and Tribute to Horobi's lines.
  *  @ingroup Tests
@@ -187,7 +187,7 @@ protected:
     }
 };
 
-// #4303: each opponent of the caster gets a Rat. The Mayor's controller is one of them, so three Rats are their
+// Each opponent of the caster gets a Rat. The Mayor's controller is one of them, so three Rats are their
 // opponents' (copied, tapped) and one is their own (the drain), all of one batch.
 TEST_F(TokensEnterBatchTest, TributeWithAnOpponentsMayorMakesThreeTappedCopies)
 {
@@ -230,7 +230,7 @@ TEST_F(TokensEnterBatchTest, TwoMayorsDoNotLoop)
     EXPECT_TRUE(offers(players[0], kCopyTrigger).isEmpty());
 }
 
-// #4304: its controller's own tokens drain once for the batch, however many there are.
+// Its controller's own tokens drain once for the batch, however many there are.
 TEST_F(TokensEnterBatchTest, OwnTokensDrainOncePerBatch)
 {
     Server_Player *mayor = players[0];

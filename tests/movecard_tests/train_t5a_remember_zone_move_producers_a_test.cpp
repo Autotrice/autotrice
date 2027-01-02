@@ -1,5 +1,5 @@
 /** @file train_t5a_remember_zone_move_producers_a_test.cpp
- *  @brief t5a-remember-zone-move-producers-a: link-memory producers on ChangeZone(All) and Play
+ *  @brief Link-memory producers on ChangeZone(All) and Play
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

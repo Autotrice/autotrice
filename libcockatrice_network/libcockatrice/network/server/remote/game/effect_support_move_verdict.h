@@ -21,25 +21,25 @@ struct CardFace;
 /**
  * The replacement verdict for an automated move (moveVerdict) and the one step every automated move goes through
  * (automatedMove).
- * Part of effect_support.h (#4657); include this header for these helpers alone.
+ * Part of effect_support.h; include this header for these helpers alone.
  */
 namespace effectsupport
 {
 
-/// S2a1: the links a Moved replacement's body runs after it sends the card elsewhere (its `SubAbility$` chain).
+/// The links a Moved replacement's body runs after it sends the card elsewhere (its `SubAbility$` chain).
 struct MoveFollowUp
 {
     const rules::CardFace *face = nullptr; ///< the replacing face, whose SVars name the links
     QString svar;                          ///< the first link after the move (an SVar of @c face)
     const Server_Card *source = nullptr;   ///< the permanent or effect card holding the line
     const Server_Card *moved = nullptr;    ///< the card that moved; the links read it as `Remembered`
-    /// T8-003: counters the body puts on the card where it lands (`WithCountersType$` on its ChangeZone), run before
+    /// counters the body puts on the card where it lands (`WithCountersType$` on its ChangeZone), run before
     /// the links. Empty when the body puts none.
     QString counterType;
     int counterAmount = 0;
 };
 
-/// F2-5: one result of a move that several replacement lines can change in different ways.
+/// One result of a move that several replacement lines can change in different ways.
 struct MoveChoice
 {
     const Server_Card *redirector =
@@ -87,10 +87,10 @@ struct MoveVerdict
     bool madness = false;
     /// The redirect reveals the card (Nephalia Academy shape).
     bool reveal = false;
-    /// F2-5: two or more different results (CR 616.1: the affected player picks). Then `blocker` is also set, so a
+    /// Two or more different results (CR 616.1: the affected player picks). Then `blocker` is also set, so a
     /// caller that can't ask refuses as before; a planner that can ask calls askMoveChoice().
     QList<MoveChoice> choices;
-    /// S2a1: the links to run after the move (only when the applied redirect's body has a follow-up). A caller that
+    /// The links to run after the move (only when the applied redirect's body has a follow-up). A caller that
     /// cannot run them gets a `blocker` instead.
     MoveFollowUp followUp;
     /// The applied line is an Effect's: see MoveChoice::effectId / retiresEffect / exiledWithEffect.
@@ -99,15 +99,15 @@ struct MoveVerdict
     bool exiledWithEffect = false;
 };
 
-/// S2a1: plans the follow-up links of a Moved replacement body. Returns the refusal, or an empty string with the
+/// Plans the follow-up links of a Moved replacement body. Returns the refusal, or an empty string with the
 /// effects appended to the caller's list. A caller with no way to run them passes no planner, and such a line refuses.
 using MoveFollowUpPlanner = std::function<QString(const MoveFollowUp &)>;
 
-/// S2a1: plans a settled verdict's follow-up (if any) with @p planFollowUp and sets the blocker when it fails.
+/// Plans a settled verdict's follow-up (if any) with @p planFollowUp and sets the blocker when it fails.
 /// A caller that asked with askMoveChoice() calls this afterwards; moveVerdict() does it for a single result.
 QString planMoveFollowUp(MoveVerdict &verdict, const MoveFollowUpPlanner &planFollowUp);
 
-/// F2-5: asks the player who orders the replacements (@p chooser: the controller of a permanent, the owner of a card
+/// Asks the player who orders the replacements (@p chooser: the controller of a permanent, the owner of a card
 /// elsewhere) which result @p verdict takes and settles it (no blocker, no choices left). @p hidden: the card is in a
 /// hand or library, so only the chooser gets the question and nobody else sees the card's name. Returns false when the
 /// question is not answered yet (the planner then stops, as for any `ask`); @p verdict is then unchanged.
@@ -140,7 +140,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         int causeControllerId = -1,
                         bool foundSearching = false);
 
-/// #4353: the CantExile / CantSacrifice refusal for an automated move of @p card to @p destination (a Forge zone
+/// The CantExile / CantSacrifice refusal for an automated move of @p card to @p destination (a Forge zone
 /// name): a sacrifice (@p sacrifice) or a move that would end in exile. Effect moves pass @p forCost false; a move
 /// paid as a cost stays exempt. @p causePlayer is the player whose spell or ability causes it (null when unknown);
 /// @p causeTriggered is true when a triggered ability causes it. Empty when the move is allowed.
@@ -151,7 +151,7 @@ QString moveProhibitedRefusal(const Server_Card *card,
                               bool causeTriggered,
                               bool forCost = false);
 
-/// #4353: what an automated move needs beyond the card and zones.
+/// What an automated move needs beyond the card and zones.
 struct AutomatedMoveOptions
 {
     DiscardCause cause = DiscardCause::Unknown;
@@ -179,7 +179,7 @@ struct AutomatedMoveOptions
     std::function<bool(const MoveVerdict &)> mayAskChoice;
 };
 
-/// #4353: the result of the shared automated move step.
+/// The result of the shared automated move step.
 struct AutomatedMoveResult
 {
     MoveVerdict verdict;
@@ -193,7 +193,7 @@ struct AutomatedMoveResult
     bool hadChoices = false;
 };
 
-/// #4353: the one step every automated move goes through. Calls moveVerdict(), then checks CantExile / CantSacrifice
+/// The one step every automated move goes through. Calls moveVerdict(), then checks CantExile / CantSacrifice
 /// for the cause (except for a cost), asks the affected player to order replacements when the caller can ask (choices
 /// that all send the card to the same zone with no conflicting consequence are settled without asking), and plans the
 /// settled verdict's follow-up. A caller that cannot ask keeps the blocker and refuses.
@@ -206,18 +206,18 @@ AutomatedMoveResult automatedMove(const rules::CardScriptLibrary &library,
                                   const QString &destination,
                                   const AutomatedMoveOptions &options = {});
 
-/// R5: the verdict sends the card to exile instead (a replacement the server applied, nothing blocking).
+/// The verdict sends the card to exile instead (a replacement the server applied, nothing blocking).
 bool exileRedirect(const MoveVerdict &verdict);
 
-/// #4353: the verdict is @p card's own self-replacement to exile (unearthed or exiledIfLeaves) with no extra
+/// The verdict is @p card's own self-replacement to exile (unearthed or exiledIfLeaves) with no extra
 /// follow-up, shuffle or madness flag.
 bool selfExileRedirect(const MoveVerdict &verdict, const Server_Card *card, const Server_Player *controller);
 
-/// R5: the verdict is @p card's own madness exile (CR 702.35a): the card redirects itself to exile. @p
+/// The verdict is @p card's own madness exile (CR 702.35a): the card redirects itself to exile. @p
 /// requireMadnessFlag also asks that the redirect is flagged as madness (a cycled card's discard is read without it).
 bool madnessExile(const MoveVerdict &verdict, const Server_Card *card, bool requireMadnessFlag = true);
 
-/// R4: what judging a cost's move of one card found.
+/// What judging a cost's move of one card found.
 struct CostMoveJudgement
 {
     /// findOwner's reason the card can't be moved by the server; empty when it can.
@@ -228,8 +228,8 @@ struct CostMoveJudgement
     MoveVerdict verdict;
 };
 
-/// R4: paying a cost moves @p card from @p origin to @p destination. Finds its owner (@p lookUpOwner; else @p payer is
-/// the owner) and judges the move. @p allowExile: a redirect to exile is applied (COST-LEAVE-EXILE, CR 118.11) and
+/// Paying a cost moves @p card from @p origin to @p destination. Finds its owner (@p lookUpOwner; else @p payer is
+/// the owner) and judges the move. @p allowExile: a redirect to exile is applied (CR 118.11) and
 /// is no culprit; every other redirect and any blocker is. The caller words its own refusal.
 CostMoveJudgement costMoveRefusal(Server_Game *game,
                                   const rules::CardScriptLibrary &library,

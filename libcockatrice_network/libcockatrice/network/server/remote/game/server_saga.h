@@ -18,7 +18,7 @@ struct CardFace;
 }
 
 /**
- * Saga chapters as offers (SAGA-S2). Everything is generic: a face is a Saga when its script has a supported
+ * Saga chapters as offers. Everything is generic: a face is a Saga when its script has a supported
  * `K:Chapter` line, and each chapter runs the SVar that line names. Offers are tokens on the Saga controller's stack
  * (resolve to run, move away to decline), with the Saga as their source, and follow the trigger flood caps.
  *
@@ -36,7 +36,7 @@ struct CardFace;
  * Nothing here runs in a game with automation off.
  */
 
-/// F1-6: what Sagas did in the first part of a resolve that paused, offered once it has finished.
+/// What Sagas did in the first part of a resolve that paused, offered once it has finished.
 struct HeldSagas
 {
     /// A Saga whose lore counters went up. Held with its name: a token may be gone by the time it is offered.
@@ -64,7 +64,7 @@ public:
     /// Offers every chapter a lore counter reached since the snapshot. Does nothing if nothing went up. @p made
     /// collects the offers' (player id, stack card id), as for offerSagaEntry.
     void offerChapters(GameEventStorage &ges, QList<QPair<int, int>> *made = nullptr);
-    /// F1-6: keeps those chapters in @p held instead of offering them.
+    /// Keeps those chapters in @p held instead of offering them.
     void holdChapters(HeldSagas &held);
 
 private:
@@ -86,7 +86,7 @@ void offerSagaEntry(Server_Game *game,
                     QList<QPair<int, int>> *made = nullptr,
                     HeldSagas *held = nullptr);
 
-/// F1-6: offers what @p held kept, to the players still in the game. @p made as for offerSagaEntry.
+/// Offers what @p held kept, to the players still in the game. @p made as for offerSagaEntry.
 void offerHeldSagas(Server_Game *game, const HeldSagas &held, GameEventStorage &ges, QList<QPair<int, int>> *made);
 
 /// Puts a lore counter on each Saga @p turnPlayerId controls, as their precombat main phase begins (rule 714.3c: a

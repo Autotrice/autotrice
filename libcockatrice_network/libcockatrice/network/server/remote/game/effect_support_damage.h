@@ -20,16 +20,16 @@ class CardScriptLibrary;
 /**
  * Damage prevention and replacement: prevention shields, Effect prevention, damage amount lines, redirects and
  * damage bodies.
- * Part of effect_support.h (#4657); include this header for these helpers alone.
+ * Part of effect_support.h; include this header for these helpers alone.
  */
 namespace effectsupport
 {
 
-/// REPL-S4: damage of @p amount is about to be dealt to @p card on @p controller's battlefield. Uses up the card's
+/// Damage of @p amount is about to be dealt to @p card on @p controller's battlefield. Uses up the card's
 /// prevention shields (PreventDamage) against it, records one undo step per shield touched in @p record, tells the
 /// players (DAMAGE_PREVENTED, sent to @p noticePlayerId's view) and returns how much is prevented. Manual damage
 /// never calls this. A null @p card is the shield on the player himself (card id -1).
-/// S5a: a shield with a `PreventionSubAbility$` runs it after preventing damage; @p library (when given) lets the
+/// A shield with a `PreventionSubAbility$` runs it after preventing damage; @p library (when given) lets the
 /// counters it puts go through the counter replacement lines too.
 int usePreventShields(Server_Game *game,
                       Server_Player *controller,
@@ -47,7 +47,7 @@ int usePreventShields(Server_Game *game,
 /// Called when the event is over: removes every spent shield and records one undo step each in @p record.
 void retireSpentPreventShields(Server_Game *game, ResolveRecord &record);
 
-/// CANT-PREVENT: whether a `Mode$ CantPreventDamage` static (a face-up permanent's or a resolved Effect's) applies to
+/// Whether a `Mode$ CantPreventDamage` static (a face-up permanent's or a resolved Effect's) applies to
 /// the damage @p source (controlled by @p sourceControllerId; null for unknown) deals now (CR 615.12). A spell whose
 /// own Effect says so before it deals the damage counts too: its damage is planned before that Effect exists. The
 /// prevention functions below ask this themselves; only Fog and the combat plan need to call it. @p victimCard is the
@@ -67,7 +67,7 @@ bool shieldCounterPrevents(Server_Game *game,
                            int sourceControllerId,
                            const Server_Card *victimCard);
 
-/// CANT-PREVENT: the card whose "prevent that damage and make tokens" line applies to this combat damage although it
+/// The card whose "prevent that damage and make tokens" line applies to this combat damage although it
 /// can't be prevented, or null. What the tokens line still does isn't read, so the damage is left to the players.
 /// ("Prevent that damage and put counters" lines are read: replacedDamageAmount puts them without preventing.)
 const Server_Card *unreadPreventionExtra(Server_Game *game,
@@ -78,14 +78,14 @@ const Server_Card *unreadPreventionExtra(Server_Game *game,
                                          const Server_Card *victimCard,
                                          int amount);
 
-/// FX-PREVENT: true when a resolved Effect's `Prevent$ True` DamageDone line stops the damage of @p amount that
+/// True when a resolved Effect's `Prevent$ True` DamageDone line stops the damage of @p amount that
 /// @p source (controlled by @p sourceControllerId; null for unknown) would deal to @p victim, or to @p victimCard on
 /// its battlefield; @p effectName gets the name of the card whose effect did it. Nothing is changed on the board, so
 /// there is no undo step. Manual damage never calls this. Also reads the face-up permanents' own supported `Prevent$
 /// True` lines (rules::ReplacementSpec::DamagePrevention), with the permanent carrying the line as `Self` and
 /// `EnchantedBy`'s host.
 /// @p nonCombatOnly lines (`IsCombat$ False`) skip combat damage.
-/// RX1: the query step. A once-only Effect line (`retiresEffect`) that prevents the damage is reported through @p by
+/// The query step. A once-only Effect line (`retiresEffect`) that prevents the damage is reported through @p by
 /// when it is given: the Effect it belongs to (effectId) is then used up by the caller, with retireEffectStatic, only
 /// when the damage really is prevented (CR 609.7b, 615.8). A caller that passes no @p by only asks whether the damage
 /// is prevented and must not apply the answer. Another prevention that would also apply (a shield on the victim, a
@@ -95,7 +95,7 @@ struct PreventingEffect
 {
     int effectId = -1;         ///< out: the Effect whose once-only line prevented the damage, -1 when nothing retires
     bool contested = false;    ///< out: another prevention competes with the once-only line
-    int gainLifePlayerId = -1; ///< out (RX2): the player who gains life equal to the damage prevented, -1 for nobody
+    int gainLifePlayerId = -1; ///< out: the player who gains life equal to the damage prevented, -1 for nobody
     QList<int> spent;          ///< in: Effects already used up earlier in this resolve or combat step
 };
 
@@ -110,11 +110,11 @@ bool effectPreventsDamage(Server_Game *game,
                           QString *effectName,
                           PreventingEffect *by = nullptr);
 
-/// RX1: the use step. Takes the Effect @p effectId off the game in this command and fills @p step, the undo step that
+/// The use step. Takes the Effect @p effectId off the game in this command and fills @p step, the undo step that
 /// puts it back at the same index with the same id. False: no such Effect (nothing changed).
 bool retireEffectStatic(Server_Game *game, int effectId, ResolveUndoStep &step);
 
-/// DAMAGE-AMOUNT: the damage that really lands when @p amount from @p source (controlled by @p sourceControllerId) is
+/// The damage that really lands when @p amount from @p source (controlled by @p sourceControllerId) is
 /// dealt to @p victim, or to @p victimCard on its battlefield, after every face-up permanent's and resolved Effect's
 /// DamageAmountLine (doubling, tripling, "prevent N", "prevent half", "prevent all but N", "minus N", "plus N", raise
 /// to power, "put that many counters on it instead"). CR 616.1: the affected player orders every replacement line on
@@ -129,17 +129,17 @@ bool retireEffectStatic(Server_Game *game, int effectId, ResolveUndoStep &step);
 /// automation. Call after effectPreventsDamage said no.
 /// A victim's own "put that many counters on it instead" line (ToCounters) is read only when @p counters is given: all
 /// the damage then counts as prevented, and @p counters / @p counterType say what to put on @p victimCard.
-/// UNPREVENTABLE-EFFECTS: when the damage can't be prevented (CR 615.12) that line prevents nothing: with
+/// When the damage can't be prevented (CR 615.12) that line prevents nothing: with
 /// `AlwaysReplace$ True` ("that many") the damage is dealt in full and @p counters gets the same number, once per
 /// event; without it ("for each 1 damage prevented this way") the damage is dealt and no counters come. A duplicate
 /// line on the same card is one replacement effect and applies once; several lines that put the same counters once
 /// they have replaced the damage put them once.
-/// F2-2: @p shield is what the victim's prevention shields can still stop. It is one more prevention line in the same
+/// @p shield is what the victim's prevention shields can still stop. It is one more prevention line in the same
 /// ordering (CR 616.1: the damaged side picks the order; for example a shield can stop damage before a -1/-1 counter
 /// line, or stay unused after a +1/+1 counter line has replaced the damage). @p shieldUsed gets how much of it the
 /// damage uses; the caller takes that much from the shields (usePreventShields) or plans a Prevent step, and the
 /// return value already has it off. With card effects off nothing else applies and only the shield comes off.
-/// t8-588: @p retire is the Effects already used up by this resolve. An Effect's once-only amount line ("the next time
+/// @p retire is the Effects already used up by this resolve. An Effect's once-only amount line ("the next time
 /// that source would deal damage, it deals double instead") that applies is added to it, and one already listed is
 /// skipped; the caller retires the added Effects (retireEffectStatic) as part of the same undo unit. Without it the
 /// line applies and nothing retires (a preview).
@@ -161,23 +161,23 @@ int replacedDamageAmount(Server_Game *game,
                          QString *refusal = nullptr,
                          QList<int> *retire = nullptr);
 
-/// C3a: the permanent whose supported `DamageDone | DamageTarget$ Self` line (rules::ReplacementSpec::
+/// The permanent whose supported `DamageDone | DamageTarget$ Self` line (rules::ReplacementSpec::
 /// DamageRedirectLine) takes this damage instead of @p victim / @p victimCard ("all damage that would be dealt to you
 /// is dealt to CARDNAME instead"). `holder` is null when nothing redirects it. `refusal` (already in the gap log) is
 /// set when the server can't tell what happens: several permanents redirect it, the holder is not a creature, or
 /// another effect (prevention, protection, a shield, an amount line) also changes the original damage, which the
 /// damaged player would order. The caller then deals the damage to `holder` as a fresh event, so the redirect is not
 /// applied twice. Nothing changes.
-/// RX3: a resolved Effect's once-only line can send the damage to a player instead (@ref player, with @ref holder
+/// A resolved Effect's once-only line can send the damage to a player instead (@ref player, with @ref holder
 /// null): the Effect @ref effectId is then used up by the caller (retireEffectStatic) when it deals the damage there.
 /// @p spent are the Effects the caller used up already in this resolve.
 struct DamageRedirect
 {
     Server_Card *holder = nullptr;
     Server_Player *holderController = nullptr;
-    Server_Player *player = nullptr; ///< RX3: the player the damage goes to, instead of a card
-    int effectId = -1;               ///< RX3: the Effect a once-only line used up, -1 for a permanent's own line
-    QString name;                    ///< RX3: the name of that Effect's card
+    Server_Player *player = nullptr; ///< The player the damage goes to, instead of a card
+    int effectId = -1;               ///< The Effect a once-only line used up, -1 for a permanent's own line
+    QString name;                    ///< The name of that Effect's card
     QString refusal;
     [[nodiscard]] bool applies() const
     {
@@ -194,9 +194,9 @@ DamageRedirect damageRedirect(Server_Game *game,
                               bool combat,
                               const QList<int> &spent = {});
 
-/// C3b: the permanent whose supported `DamageDone | ReplaceWith$ Mill/GainLife` line (rules::ReplacementSpec::
+/// The permanent whose supported `DamageDone | ReplaceWith$ Mill/GainLife` line (rules::ReplacementSpec::
 /// DamageBodyLine) replaces this damage to a player: the damage is not dealt and the body runs with its amount.
-/// S5b: a resolved Effect's DamageBodyLine is read too when its source / target selector reads what the Effect
+/// A resolved Effect's DamageBodyLine is read too when its source / target selector reads what the Effect
 /// remembers; @ref rememberedCards / @ref rememberedPlayers then hold that set for the body.
 /// `holder` is null when no line applies. `refusal` (already in the gap log) is set when the server can't tell what
 /// happens: several lines, a permanent victim, a preventing line while the damage can't be prevented, or another effect
@@ -207,12 +207,12 @@ struct DamageBodyHit
     Server_Card *holder = nullptr;
     Server_Player *holderController = nullptr;
     rules::ReplacementSpec::DamageBody body;
-    /// S5b: the line that matched, so a redirect body can be planned from it (a permanent's own line or an Effect's).
+    /// The line that matched, so a redirect body can be planned from it (a permanent's own line or an Effect's).
     rules::ReplacementSpec spec;
-    /// S5b: what the replacing Effect remembers (empty for a permanent's own line, whose memory is on the card).
+    /// What the replacing Effect remembers (empty for a permanent's own line, whose memory is on the card).
     QList<Server_Card *> rememberedCards;
     QList<int> rememberedPlayers;
-    int effectId = -1;          ///< S5b: the EffectStatic that holds the line, -1 for a permanent's own line
+    int effectId = -1;          ///< The EffectStatic that holds the line, -1 for a permanent's own line
     bool retiresEffect = false; ///< a "the next time" line: its Effect is used up by the damage it replaces
     bool dealsToo = false;      ///< the damage can't be prevented: it is dealt, and the body still runs (CR 615.12)
     QString refusal;
@@ -227,13 +227,13 @@ DamageBodyHit damageBody(Server_Game *game,
                          bool combat,
                          const QList<int> &spent = {});
 
-/// PREVENT-TOKEN: an Effect's line that prevents this combat damage and makes that many tokens.
+/// An Effect's line that prevents this combat damage and makes that many tokens.
 struct DamageTokenPrevention
 {
     Server_Player *controller = nullptr; ///< who gets the tokens; null when no such line applies
     QString tokenScript;
     QString effectName;
-    /// t8-487: the EffectStatic the line belongs to when the line retires it after the tokens are made, else -1.
+    /// The EffectStatic the line belongs to when the line retires it after the tokens are made, else -1.
     int effectId = -1;
 };
 DamageTokenPrevention effectTokenPrevention(Server_Game *game,

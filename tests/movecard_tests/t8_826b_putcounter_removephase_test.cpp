@@ -1,6 +1,6 @@
-// Picked up by the tests/movecard_tests *_test.cpp glob (develop removed test-list.cmake in #3694).
+// Picked up by the tests/movecard_tests *_test.cpp glob.
 /** @file t8_826b_putcounter_removephase_test.cpp
- *  @brief t8-826b PutCounter `RemovePhase$ End of Turn`: counters put now come off again at the next end step
+ *  @brief PutCounter `RemovePhase$ End of Turn`: counters put now come off again at the next end step
  *         (end-step duty), with undo. Made-up cards.
  *  @ingroup Tests
  */

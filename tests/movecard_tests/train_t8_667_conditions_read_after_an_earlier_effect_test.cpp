@@ -1,5 +1,5 @@
 /** @file train_t8_667_conditions_read_after_an_earlier_effect_test.cpp
- *  @brief t8-667: a gate on a count the earlier links change is read when its step runs, and a later link that
+ *  @brief A gate on a count the earlier links change is read when its step runs, and a later link that
  *         moves only what the gated link remembered does nothing when the gate fails. Made-up scripts.
  *  @ingroup Tests
  */

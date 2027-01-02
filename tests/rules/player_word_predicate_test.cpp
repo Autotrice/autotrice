@@ -1,5 +1,5 @@
 /** @file player_word_predicate_test.cpp
- *  @brief review-G1: the player-word questions readers used to answer by hand-matching strings are asked of
+ *  @brief The player-word questions readers used to answer by hand-matching strings are asked of
  *         rules::PlayerSpec instead: "every opponent" (isOpponentsOnly) and Forge's `A & B` joiner (joinedParts).
  *  @ingroup Tests
  */

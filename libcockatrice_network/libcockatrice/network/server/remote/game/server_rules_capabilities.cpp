@@ -35,7 +35,7 @@ quint64 rulesCapabilities(const rules::CardScriptLibrary *library, bool automate
     quint64 mask = capabilityBit(CapActiveFace) | capabilityBit(CapCombatModel) | capabilityBit(CapStackOrder) |
                    capabilityBit(CapNamedCounters);
     if (automateCardEffects) {
-        mask |= capabilityBit(CapTurnStartSteps); // #2013: untap and the turn's draw need no scripts
+        mask |= capabilityBit(CapTurnStartSteps); // Untap and the turn's draw need no scripts
     }
     const bool scripts = library && library->size() > 0;
     if (scripts) {
@@ -243,7 +243,7 @@ void listCycling(const rules::CardFace &face, Response_CardSupport &out)
     }
 }
 
-/// ALT-COST-ADVERTISE: the face's spell alternative costs (the statics AlternativeCostStatic::forSpell reads, in the
+/// The face's spell alternative costs (the statics AlternativeCostStatic::forSpell reads, in the
 /// same order), so a client offers "pay the alternative cost" from this list instead of guessing from rules text.
 void listAltCosts(const rules::CardFace &face, Response_CardSupport &out)
 {
@@ -387,7 +387,7 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
     if (faces.size() == 1) {
         listAbilities(script.faces[faces.first()], out);
     }
-    // TOKEN-IDENTITY: the tokens the queried face(s) can make, from every TokenScript$ in first-seen order.
+    // The tokens the queried face(s) can make, from every TokenScript$ in first-seen order.
     {
         QSet<QString> seenTokens;
         const auto addScripts = [&](const rules::ScriptAbility &ability) {
@@ -496,7 +496,7 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
     return true;
 }
 
-/// CAST-OPTION: appends the card's runtime cast options in the zone it is in (normal cost, printed and granted
+/// Appends the card's runtime cast options in the zone it is in (normal cost, printed and granted
 /// alternative costs, graveyard keyword costs and permission statics), each with the key Command_PayCost accepts.
 void appendCastOptions(Server_Game *game,
                        int askerId,

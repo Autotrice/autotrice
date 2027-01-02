@@ -1,5 +1,5 @@
 /** @file grant_static_server_test.cpp
- *  @brief GRANT-STATIC: a static another permanent grants (`AddStaticAbility$`, keywords and P/T) is read as the
+ *  @brief A static another permanent grants (`AddStaticAbility$`, keywords and P/T) is read as the
  *         receiver's own. Names and SVars come from the grantor's face; "Self", "You" and "Equipped" in the granted
  *         line mean the receiver's, while the outer gate and selector are judged with the grantor as the source.
  *  @ingroup Tests
@@ -106,7 +106,7 @@ Types:Enchantment
 S:Mode$ Continuous | Affected$ Creature.Sliver | AddStaticAbility$ FlyST
 SVar:FlyST:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying
 )";
-// J2c: the max-speed shape: a gated self grant whose inner line carries `Secondary$ True` (a repeated text line).
+// The max-speed shape: a gated self grant whose inner line carries `Secondary$ True` (a repeated text line).
 const char *kMarkedHive =
     R"(Name:Test Marked Hive
 ManaCost:2
@@ -115,7 +115,7 @@ S:Mode$ Continuous | Affected$ Creature.Sliver | IsPresent$ Creature.YouCtrl | P
 SVar:MarkedST:Mode$ Continuous | Secondary$ True | AffectedDefined$ Self | AddPower$ 1 | AddToughness$ 2
 SVar:MarkedKW:Mode$ Continuous | Secondary$ True | AffectedDefined$ Self | AddKeyword$ Deathtouch
 )";
-// AG1: `Secondary$ True` on the outer line and an AI-hint AddSVar$ beside the grant: both are inert, the grant runs.
+// `Secondary$ True` on the outer line and an AI-hint AddSVar$ beside the grant: both are inert, the grant runs.
 const char *kOuterMarkedHive =
     R"(Name:Test Outer Marked Hive
 ManaCost:2
@@ -208,14 +208,17 @@ protected:
     /// Both P/T statics and the keyword walk, as the server runs them after a change.
     QSet<const Server_Card *> recompute()
     {
-        QSet<const Server_Card *> uncertain;
+        QSet<quintptr> uncertain;
         GameEventStorage ges;
         recomputePtStatics(game, server.library, ges, &uncertain);
         QSet<const Server_Card *> creatures; // a land has no P/T, which the server also counts as unknown
-        for (const Server_Card *card : uncertain) {
-            if (card->getName().startsWith(QLatin1String("Test Bear")) ||
-                card->getName().startsWith(QLatin1String("Test Sliver"))) {
-                creatures.insert(card);
+        for (Server_Player *player : players) {
+            for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+                if (uncertain.contains(card->getSerial()) &&
+                    (card->getName().startsWith(QLatin1String("Test Bear")) ||
+                     card->getName().startsWith(QLatin1String("Test Sliver")))) {
+                    creatures.insert(card);
+                }
             }
         }
         return creatures;

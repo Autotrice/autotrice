@@ -71,7 +71,7 @@ struct AttackRequirement
 /**
  * What one combat `S:` line restricts (Mode$ CantBlockBy, CantAttack, CantBlock, MustAttack,
  * CantAttackUnless, CantBlockUnless, MinMaxBlocker, CanAttackDefender, CombatDamageToughness). Parser only: the server
- * reports these as advisory combat issues in a later slice.
+ * reports these as advisory combat issues.
  *
  * Statics with a condition (IsPresent$, CheckSVar$, Condition$ ...), a defender filter the server can't
  * evaluate (Target$, UnlessDefender$), or any parameter this parser doesn't know keep their kind but are
@@ -89,7 +89,7 @@ struct CombatRestriction
         AttackCost,      ///< CantAttackUnless: `attacker` can't attack unless `cost` is paid
         BlockerCount,    ///< MinMaxBlocker: `attacker` needs minBlockers..maxBlockers blockers
         IgnoreDefender,  ///< CanAttackDefender: `attacker` can attack despite defender
-        MustBlock,       ///< MustBlock (COMBAT-REQS): `blocker` blocks each combat if able
+        MustBlock,       ///< MustBlock: `blocker` blocks each combat if able
         ToughnessDamage, ///< CombatDamageToughness: `attacker` (attacking or blocking) assigns by toughness
         /// CombatDamageNegatePower: `attacker` with negative power assigns combat damage as though its power were
         /// positive
@@ -193,7 +193,7 @@ struct CombatRestriction
     /// CanAttackDefender `ValidAttacked$ Player.attackedYouTheirLastTurn`: applies only against a player who attacked
     /// the static's controller during their own last turn.
     bool defenderAttackedYouLastTurn = false;
-    /// DECLARES-COMBAT: who declares the affected players' attackers / blockers (kind Declares).
+    /// Who declares the affected players' attackers / blockers (kind Declares).
     DeclaresCombat declares;
     /// The gate (IsPresent$/PresentCompare$/PresentZone$, CheckSVar$/SVarCompare$, Condition$): the restriction
     /// applies only while it holds. The server evaluates it at declare time; unsupported ones are in `reasons`.
@@ -273,21 +273,21 @@ struct CombatRestriction
         return kind != None && reasons.isEmpty();
     }
 
-    /// CANT-BLOCK-BY: reasons for a `powerLTX` style selector (or a ValidAttackerRelative$ variable) whose SVar in
+    /// Reasons for a `powerLTX` style selector (or a ValidAttackerRelative$ variable) whose SVar in
     /// @p svars the server can't read: `Count$CardPower` (the source's own power), the hand size on CantAttack /
     /// CantBlock, any supported `Count$Valid` on CantBlockBy. Empty when there is none or it is fine.
     [[nodiscard]] QStringList unreadableX(const QMap<QString, QString> &svars) const;
 
     /// Parses a `Mode$` static; None for any other line. A `Mode$ Continuous` static whose only effect is
     /// `AddHiddenKeyword$ CARDNAME can't block.` (also `can't attack.` / `can't attack or block.`) reads as the
-    /// matching CantBlock / CantAttack restriction on its `Affected$` creatures (HIDDEN-KW).
+    /// matching CantBlock / CantAttack restriction on its `Affected$` creatures.
     static CombatRestriction parse(const ScriptAbility &ability);
 
     /// The same for a static printed on a card with @p svars, which also reads a counted cost (see costVar). An
     /// Effect's static has no such SVars to count from (its X was announced), so it uses the parse above.
     static CombatRestriction parse(const ScriptAbility &ability, const QMap<QString, QString> &svars);
 
-    /// HIDDEN-KW: the restriction a hidden keyword text implies for the cards @p affected selects: `CARDNAME can't
+    /// The restriction a hidden keyword text implies for the cards @p affected selects: `CARDNAME can't
     /// block.` is CantBlock, `CARDNAME can't attack.` CantAttack, `CARDNAME can't attack or block.` CantAttack with
     /// alsoCantBlock, `CARDNAME must be blocked if able.` MustBeBlocked and `All creatures able to block
     /// CARDNAME do so.` AllMustBlock and `CARDNAME can only attack alone.` OnlyAttackAlone. None for any other text
@@ -299,7 +299,7 @@ struct CombatRestriction
     static CombatRestriction fromHiddenKeyword(const QString &keywordText, const ValidSelector &affected);
 };
 
-/// LANDWALK-FORMS: the land selector of a `Landwalk:<ValidLand>[:reminder text]` keyword (`Landwalk:Forest`,
+/// The land selector of a `Landwalk:<ValidLand>[:reminder text]` keyword (`Landwalk:Forest`,
 /// `Landwalk:Land.Snow`, `Landwalk:Land.nonBasic:Nonbasic land`) or of a basic `<Type>walk` keyword; empty when
 /// @p keyword is neither (or names no land), and for `Landwalk:ChosenType` / `Landwalk:YourBasic`, which are
 /// resolved from the board (the chosen type, the basics of the controller).

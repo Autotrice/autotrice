@@ -1,5 +1,5 @@
 /** @file counter_abilities_test.cpp
- *  @brief Counter | TargetType$ Activated / Triggered (W21-7): a counterspell that targets an ability token on the
+ *  @brief Counter | TargetType$ Activated / Triggered: a counterspell that targets an ability token on the
  *         stack. The ability just ceases to exist (CR 701.6a); the spell kinds still work. Made-up scripts.
  *  @ingroup Tests
  */
@@ -337,7 +337,7 @@ TEST(CounterAbilities, SupportCheckReadsTheTargetTypeWords)
     const auto reasons = [](const char *text) {
         return rules::checkAbilityLink(rules::ScriptAbility::parse(text), false);
     };
-    // The controller limits (#1405) and card words naming a spell's kind (#2170) are read too.
+    // The controller limits and card words naming a spell's kind are read too.
     for (const char *type : {"Spell", "Activated", "Triggered", "Activated,Triggered", "Spell,Activated,Triggered",
                              "Activated,Triggered,Spell", "Activated.YouDontCtrl,Triggered.YouDontCtrl",
                              "Spell.nonCreature", "Instant,Sorcery"}) {

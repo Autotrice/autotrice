@@ -1,5 +1,5 @@
 /** @file statics_set_pt_color_test.cpp
- *  @brief W21-3: Set P/T and color statics with timestamp ordering.
+ *  @brief Set P/T and color statics with timestamp ordering.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -98,7 +98,7 @@ const char *kScripts[][2] = {
                     "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 2 | "
                     "AddToughness$ 2 | AddKeyword$ Intimidate | AddType$ Zombie | RemoveCreatureTypes$ True | "
                     "SetColor$ Black\n"},
-    // Fallaji Wayfarer's shape: its own colour, on the battlefield and (since #3484) in every other zone.
+    // Fallaji Wayfarer's shape: its own colour, on the battlefield and in every other zone.
     {"every_color", "Name:Test Every Color\nManaCost:G\nTypes:Creature Scout\nPT:1/1\n"
                     "S:Mode$ Continuous | EffectZone$ All | Affected$ Card.Self | CharacteristicDefining$ False | "
                     "SetColor$ All\n"},
@@ -251,10 +251,10 @@ protected:
         return serverrules::factsOf(server.library, card, youControl);
     }
 
-    QSet<const Server_Card *> recompute()
+    QSet<quintptr> recompute()
     {
         GameEventStorage ges;
-        QSet<const Server_Card *> unsure;
+        QSet<quintptr> unsure;
         recomputePtStatics(game, server.library, ges, &unsure);
         return unsure;
     }
@@ -343,7 +343,8 @@ TEST_F(StaticsSetPtColorTest, TiedSetColorStaticsStayManualOnlyWhenResultsDiffer
     ASSERT_EQ(players[0]->moveCard(ges, deck, {&m1, &m2}, table, 0, 0), Response::RespOk);
 
     EXPECT_FALSE(facts(bear).colorsKnown);
-    EXPECT_TRUE(recompute().contains(bear)) << "color-gated P/T static must stay manual when color is tied";
+    EXPECT_TRUE(recompute().contains(bear->getSerial()))
+        << "color-gated P/T static must stay manual when color is tied";
 
     // A later Animate that overwrites color resolves the tie; undoing Animate restores the tie.
     Server_Card *anim = put(players[0], "Test Color Anim", ZoneNames::STACK);
@@ -354,7 +355,7 @@ TEST_F(StaticsSetPtColorTest, TiedSetColorStaticsStayManualOnlyWhenResultsDiffer
     const rules::CardFacts resolved = facts(bear);
     EXPECT_TRUE(resolved.colorsKnown);
     EXPECT_EQ(resolved.colors, QStringList{"Red"});
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
 
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
@@ -522,7 +523,7 @@ TEST_F(StaticsSetPtColorTest, CdaCounterAndPartialSetPtAndAutomationOff)
 
 } // namespace
 
-// J2d: one line removes creature types, sets a color, adds a type and grants a keyword and P/T.
+// One line removes creature types, sets a color, adds a type and grants a keyword and P/T.
 TEST_F(StaticsSetPtColorTest, TypeRemovingLineWithSetColorKeywordAndPtRunsAndUndoes)
 {
     startGame();
@@ -530,7 +531,7 @@ TEST_F(StaticsSetPtColorTest, TypeRemovingLineWithSetColorKeywordAndPtRunsAndUnd
     Server_Card *mantle = put(players[0], "Test Dark Mantle");
     ASSERT_TRUE(bear && mantle);
     attach(players[0], mantle, bear);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), QString("4/4"));
     const rules::CardFacts on = facts(bear);
     EXPECT_EQ(on.types, (QStringList{"Creature", "Zombie"}));
@@ -544,7 +545,7 @@ TEST_F(StaticsSetPtColorTest, TypeRemovingLineWithSetColorKeywordAndPtRunsAndUnd
     EXPECT_TRUE(grantedKeywordsOf(game, server.library, bear).keywords.isEmpty());
 }
 
-// J2d: a grant on a `RemoveAllAbilities$` line survives its own line's removal (Toxicrene), but not a later removal.
+// A grant on a `RemoveAllAbilities$` line survives its own line's removal (Toxicrene), but not a later removal.
 TEST_F(StaticsSetPtColorTest, SameLineAddAbilitySurvivesOwnRemovalAndNotALaterOne)
 {
     startGame();

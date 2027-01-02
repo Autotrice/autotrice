@@ -1,5 +1,5 @@
 /** @file mana_effect_rider_test.cpp
- *  @brief Magus Lucea Kane: AB$ Mana SubAbility copy rider: Magus Lucea Kane: AB$ Mana SubAbility copy rider
+ *  @brief Magus Lucea Kane: AB$ Mana SubAbility copy rider
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

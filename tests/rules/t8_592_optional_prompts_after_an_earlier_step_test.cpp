@@ -1,4 +1,4 @@
-// T8-592: optional prompts after an earlier step. Made-up scripts only.
+// Optional prompts after an earlier step. Made-up scripts only.
 
 #include <QMap>
 #include <gtest/gtest.h>

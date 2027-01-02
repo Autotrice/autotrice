@@ -1,4 +1,4 @@
-// T6U-TOKEN: the Token parameters the long tail still blocked. A `ValidTgts$` is read when the token's computed
+// Token parameters. A `ValidTgts$` is read when the token's computed
 // `TokenAmount$` / `TokenPower$` / `TokenToughness$` counts the target (Ferrafor, Wreck Hunter, Call the Coppercoats),
 // and a `RememberTokens$` chain may hand the new tokens to a later `Goad$` or `AlterAttribute$` link. Scripts are
 // made-up cards.

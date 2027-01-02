@@ -1,4 +1,4 @@
-// T5-DEFPLAYER-TRIGGERED: the Triggered* player words a trigger's event record supplies
+// The Triggered* player words a trigger's event record supplies
 // (TriggeredTargetController, TriggeredCardOpponent, NonTriggeredCardController/Owner, TriggeredAttackerOwner,
 // TriggeredDefender, AttackingPlayer, TriggeredSourcesController/TriggeredSourceSAController) and the
 // `X & You` combinations of them, parsed once by PlayerSpec and judged against the trigger's TriggerScope.
@@ -55,7 +55,7 @@ TEST(DefPlayerTriggered, PlayerSpecReadsTheTriggeredForms)
     EXPECT_EQ(PlayerSpec::parse("NonTriggeredCardController").kind, Kind::NonTriggeredCardController);
     EXPECT_EQ(PlayerSpec::parse("NonTriggeredCardOwner").kind, Kind::NonTriggeredCardOwner);
     EXPECT_EQ(PlayerSpec::parse("TriggeredAttackerOwner").kind, Kind::TriggeredAttackerOwner);
-    // Spellings of forms an earlier slice already read.
+    // Spellings of forms that are already read.
     EXPECT_EQ(PlayerSpec::parse("TriggeredDefender").kind, Kind::TriggeredDefendingPlayer);
     EXPECT_EQ(PlayerSpec::parse("AttackingPlayer").kind, Kind::TriggeredAttackerController);
     EXPECT_EQ(PlayerSpec::parse("TriggeredAttackingPlayer").kind, Kind::TriggeredAttackerController);

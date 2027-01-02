@@ -1,4 +1,4 @@
-// T8-331 (part 2 of 3): Effect memory, Remembered and Imprinted, RememberObjects.
+// Effect memory, Remembered and Imprinted, RememberObjects.
 // The player-valued RememberObjects$ forms (You, TargetedController, Player.IsRemembered, ChosenPlayer,
 // ChosenCardController), a mixed card+player set, the TargetedSource spelling for a targeted spell, the
 // ImmediateTrigger carried-object reads and TargetOnly's remembered players. Scripts are made-up cards; the

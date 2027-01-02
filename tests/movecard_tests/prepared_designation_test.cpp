@@ -1,8 +1,8 @@
 /** @file prepared_designation_test.cpp
- *  @brief Tests for PREPARED-1 (CR 723): `AlterAttribute | Attributes$ Prepared` gives a permanent with a prepare spell
- *         the prepared designation (never one without a prepare spell, never twice), `Activate$ False` removes it,
- *         it ends when the permanent leaves the battlefield, survives a change of control and one undo restores it.
- *         Casting the copy stays manual. Three players. Made-up cards.
+ *  @brief Tests for the prepared designation (CR 723): `AlterAttribute | Attributes$ Prepared` gives a permanent with a
+ *         prepare spell the prepared designation (never one without a prepare spell, never twice), `Activate$ False`
+ *         removes it, it ends when the permanent leaves the battlefield, survives a change of control and one undo
+ *         restores it. Casting the copy stays manual. Three players. Made-up cards.
  *  @ingroup Tests
  */
 

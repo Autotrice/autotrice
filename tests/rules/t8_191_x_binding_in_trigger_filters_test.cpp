@@ -1,4 +1,4 @@
-// t8-191: X binding in trigger filters. A SpellCast `ValidCard$` that tests a stat against an SVar
+// X binding in trigger filters. A SpellCast `ValidCard$` that tests a stat against an SVar
 // (`Card.cmcEQX`, `Card.cmcEQY`) is automated when the watcher's SVars hold a value the count parser reads;
 // the spell's facts carry that value when the cast is judged. Scripts are made-up cards.
 

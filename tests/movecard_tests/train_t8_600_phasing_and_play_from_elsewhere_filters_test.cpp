@@ -1,5 +1,5 @@
 /** @file train_t8_600_phasing_and_play_from_elsewhere_filters_test.cpp
- *  @brief T8-600: Press the Enemy's `ValidSA$ Instant.cmcLEZ,Sorcery.cmcLEZ` (Z = SVar$X/Plus.Y over
+ *  @brief Press the Enemy's `ValidSA$ Instant.cmcLEZ,Sorcery.cmcLEZ` (Z = SVar$X/Plus.Y over
  *         SpellTargeted$CardManaCostLKI and Targeted$CardManaCostLKI), run through a Play link after a bounce.
  *         Twinning Glass is covered by train_t8_496 (its Play.Valid line is accepted and cast).
  *  @ingroup Tests

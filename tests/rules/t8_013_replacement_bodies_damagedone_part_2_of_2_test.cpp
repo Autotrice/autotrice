@@ -1,4 +1,4 @@
-// T8-013-REPLACEMENT-BODIES-DAMAGEDONE-PART-2: the replacement body allowlist is one event-keyed table, and a
+// The replacement body allowlist is one event-keyed table, and a
 // refused body is labelled by the first body API the event's reader does not plan. Made-up cards only (Forge's
 // syntax, no real card scripts).
 
@@ -41,7 +41,7 @@ TEST(T8_013ReplacementBodiesDamageDone, ADrawKeepsTheLinksItsGatePlans)
 
 TEST(T8_013ReplacementBodiesDamageDone, AnotherEventDoesNotGetTheDrawLinks)
 {
-    // The same body on a Moved line: the server runs no body for it (#2391), so it is refused and named by its API.
+    // The same body on a Moved line: the server runs no body for it, so it is refused and named by its API.
     const Parsed p =
         parseCard(QStringLiteral("Event$ Moved | ActiveZones$ Battlefield | ReplaceWith$ Body"),
                   {{QStringLiteral("Body"), QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ 1")}});

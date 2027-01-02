@@ -1,4 +1,4 @@
-// t6-defplayer-selector-forms: the second pass over Player.<property> player words. The first pass read the plain
+// The second pass over Player.<property> player words. The first pass read the plain
 // property forms; these are the shapes it still refused: a chosen player inside an effect's own Defined$ reader, a
 // count or type filter on a player property, and the property words ValidSelector reads inside them.
 // Fixtures are made-up cards written in Forge's script syntax (the shapes are copied from the real cards named in

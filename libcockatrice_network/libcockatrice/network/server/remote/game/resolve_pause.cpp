@@ -248,7 +248,7 @@ void finishPausedResolve(Server_Game *game,
                          GameEventStorage &ges)
 {
     PausedResolve &paused = *pending.paused;
-    if (paused.finished || paused.combatDeal) { // F2-7: combat damage that waits for a choice has changed nothing
+    if (paused.finished || paused.combatDeal) { // Combat damage that waits for a choice has changed nothing
         return;
     }
     paused.finished = true;

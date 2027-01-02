@@ -1,5 +1,5 @@
 /** @file t8_679_s3_after_dealdamage_test.cpp
- *  @brief T8-679-s3: a later link's gate after an earlier DealDamage (Chandra, Fire of Kaladesh; Impossible Inferno).
+ *  @brief A later link's gate after an earlier DealDamage (Chandra, Fire of Kaladesh; Impossible Inferno).
  *  @ingroup Tests
  */
 

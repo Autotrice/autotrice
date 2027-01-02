@@ -1,5 +1,5 @@
 /** @file assimilate_test.cpp
- *  @brief Assimilate effect: Assimilate effect
+ *  @brief Assimilate effect
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

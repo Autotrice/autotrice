@@ -1,5 +1,5 @@
 /** @file choosesource_prevention_spec_test.cpp
- *  @brief CHOOSESOURCE-PREVENT: `PreventionEffect$ True | ReplaceWith$ <exile the Effect>` lines naming the chosen
+ *  @brief `PreventionEffect$ True | ReplaceWith$ <exile the Effect>` lines naming the chosen
  *         source are read into ReplacementSpec::prevention (chosenSource / nextOnly). A plain line (target You, no
  * narrowing) is supported: the server keeps it as a once-only shield tied to the ChooseSource pick. A narrowed source
  * or another target stays manual. Made-up scripts only.
@@ -68,7 +68,7 @@ TEST(ChoosesourcePreventionSpec, TypeAndColorWordsAndNonStrictChosenCard)
 TEST(ChoosesourcePreventionSpec, UnreadNarrowingStaysManual)
 {
     // The facts carry no colours for a remembered (or exiled, discarded) set, so the shield could never judge the
-    // source (#2288). They carry those of a sacrificed card only for an ability whose cost recorded it.
+    // source. They carry those of a sacrificed card only for an ability whose cost recorded it.
     for (const char *ref : {"Remembered", "Sacrificed", "Exiled", "Discarded", "TriggeredCards", "TriggeredAttacker"}) {
         const QString source = QStringLiteral("Card.ChosenCardStrict+SharesColorWith ") + QLatin1String(ref);
         EXPECT_FALSE(parse(line(source), kBody).prevention.supported()) << ref;
@@ -85,7 +85,7 @@ TEST(ChoosesourcePreventionSpec, PlainPreventAllThisTurn)
     EXPECT_TRUE(spec.prevention.chosenSource);
     EXPECT_FALSE(spec.prevention.nextOnly);
     EXPECT_TRUE(spec.prevention.supported());
-    // No ValidTarget$: the shield is keyed on the source alone and covers any victim (t8-407).
+    // No ValidTarget$: the shield is keyed on the source alone and covers any victim.
     const QString anyTarget =
         QStringLiteral("Event$ DamageDone | ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard | Prevent$ True");
     EXPECT_TRUE(parse(anyTarget, QString()).prevention.supported());
@@ -140,7 +140,7 @@ TEST(ChoosesourcePreventionSpec, ChoicesReadColourTypeAndChosenColorWords)
     EXPECT_TRUE(chooseReasons(QStringLiteral("Player")).contains(QStringLiteral("choosesource:choices")));
 }
 
-// ---- RX1: once-only Effect prevention shields (the Effect path: EffectStaticSpec::parse) ----
+// ---- Once-only Effect prevention shields (the Effect path: EffectStaticSpec::parse) ----
 
 #include <libcockatrice/rules/effects/effect_static.h>
 
@@ -166,7 +166,7 @@ const QString kChosen = QStringLiteral("Card.ChosenCardStrict,Emblem.ChosenCard"
 TEST(EffectOnceShieldSpec, ChosenSourceNoVictimIsRead)
 {
     // Penance / Pilgrim of Justice: no ValidTarget (any victim). One event can hit several victims at once and the
-    // once-only shield covers all of them and is used up after the event (#3290).
+    // once-only shield covers all of them and is used up after the event.
     const EffectStaticSpec spec =
         effectSpec("", onceLine("Card.ChosenCardStrict+BlackSource,Card.ChosenCardStrict+RedSource"));
     EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
@@ -241,7 +241,7 @@ TEST(EffectOnceShieldSpec, ChosenTypeSourceStaysRefused)
 
 TEST(EffectOnceShieldSpec, PlainOnceLineWithoutTailIsNotRetiring)
 {
-    // A `PreventionEffect$ True` line with some other body is RX2, not this slice.
+    // A `PreventionEffect$ True` line with some other body is covered elsewhere.
     const EffectStaticSpec spec = effectSpec("", onceLine("Card.IsRemembered", "You"), "DB$ GainLife | LifeAmount$ 1");
     EXPECT_FALSE(spec.supported());
 }
@@ -271,7 +271,7 @@ TEST(ChoosesourcePreventionSpec, SelfExileOnlyChainIsRefusedAndSingleStepBodyIsA
     const ReplacementSpec purity = ReplacementSpec::parse(purityFace, purityFace.replacements[0]);
     EXPECT_TRUE(purity.bodySupported(purityFace));
 
-    // `Prevent$ True` with a body prevents the damage and runs the body in its place (Sokrates, #4249).
+    // `Prevent$ True` with a body prevents the damage and runs the body in its place (Sokrates).
     const auto [mixedFace, mixed] = parseWithFace(
         QStringLiteral("Event$ DamageDone | ValidTarget$ You | Prevent$ True | ReplaceWith$ Body | Description$ x"),
         QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ 1"));

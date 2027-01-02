@@ -1,4 +1,4 @@
-// T8-724b: ControlPlayer `Defined$` / `Controller$` player forms (Cruel Entertainment's two links). Made-up scripts in
+// ControlPlayer `Defined$` / `Controller$` player forms (Cruel Entertainment's two links). Made-up scripts in
 // Forge's syntax; no card names are branched on. The deliberate no-client hold stays.
 
 #include <gtest/gtest.h>

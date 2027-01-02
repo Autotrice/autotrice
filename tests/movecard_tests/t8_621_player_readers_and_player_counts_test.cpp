@@ -1,5 +1,5 @@
 /** @file t8_621_player_readers_and_player_counts_test.cpp
- *  @brief T8-621: player targets the readers refused: radiation as `RAD`, a single `ExistingCounter` pick on a
+ *  @brief Player targets the readers refused: radiation as `RAD`, a single `ExistingCounter` pick on a
  *         permanent or player, and a card-or-player prevention Effect with `ForgetOnMoved$`. Made-up scripts only.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file train_t8_588_damage_replacement_bodies_test.cpp
- *  @brief TRAIN-T8-588-DAMAGE-REPLACEMENT-BODIES: Focused slice tests
+ *  @brief Focused tests
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -75,15 +75,15 @@ const char *kScripts[][2] = {
      "SVar:RStop:Event$ DamageDone | ValidSource$ Instant | ReplaceWith$ ExileEffect | PreventionEffect$ True | "
      "Description$ Prevent it.\n"
      "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
-    // Excess damage to a creature spills to its controller (#3166).
+    // Excess damage to a creature spills to its controller.
     {"spill", "Name:Test Spill\nManaCost:R\nTypes:Instant\n"
               "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 3 | ExcessDamage$ TargetedController\n"},
-    // Multi-victim instant: hits every opponent in one damage step (#3166).
+    // Multi-victim instant: hits every opponent in one damage step.
     {"quake", "Name:Test Quake\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ 3\n"},
-    // Mixed sweep: every creature and every player (#3166, Rancid Earth shape).
+    // Mixed sweep: every creature and every player (Rancid Earth shape).
     {"sweep", "Name:Test Sweep\nManaCost:R\nTypes:Instant\n"
               "A:SP$ DamageAll | NumDmg$ 1 | ValidCards$ Creature | ValidPlayers$ Player\n"},
-    // Two-link instant: deals damage twice in separate steps of one resolve (#3166).
+    // Two-link instant: deals damage twice in separate steps of one resolve.
     {"doubletap", "Name:Test Double Tap\nManaCost:R\nTypes:Instant\n"
                   "A:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 3 | SubAbility$ Again\n"
                   "SVar:Again:DB$ DealDamage | Defined$ Targeted | NumDmg$ 3\n"},
@@ -308,7 +308,7 @@ TEST_F(T8588DamageReplacementBodiesTest, OnceOnlyDoubleDoublesTheNextDamageOnlyA
     EXPECT_EQ(life(players[1]), 40 - 6);
 }
 
-// #3166: one once-only doubler doubles damage to every victim of a single damage event.
+// One once-only doubler doubles damage to every victim of a single damage event.
 TEST_F(T8588DamageReplacementBodiesTest, OnceOnlyDoubleDoublesEveryVictimOfOneDamageEvent)
 {
     startGame();
@@ -325,7 +325,7 @@ TEST_F(T8588DamageReplacementBodiesTest, OnceOnlyDoubleDoublesEveryVictimOfOneDa
     EXPECT_EQ(life(players[2]), 40 - 6);
 }
 
-// #3166: with two damage links in one resolve, only the first link is doubled by a once-only doubler.
+// With two damage links in one resolve, only the first link is doubled by a once-only doubler.
 TEST_F(T8588DamageReplacementBodiesTest, OnceOnlyDoubleOnlyDoublesFirstDamageLinkInOneResolve)
 {
     startGame();
@@ -339,7 +339,7 @@ TEST_F(T8588DamageReplacementBodiesTest, OnceOnlyDoubleOnlyDoublesFirstDamageLin
     EXPECT_EQ(life(players[1]), 40 - 6 - 3);
 }
 
-// #3166: one doubler doubles every creature and every player a single DamageAll link hits.
+// One doubler doubles every creature and every player a single DamageAll link hits.
 TEST_F(T8588DamageReplacementBodiesTest, OnceOnlyDoubleDoublesEveryCreatureAndPlayerOfOneDamageAll)
 {
     startGame();
@@ -362,7 +362,7 @@ TEST_F(T8588DamageReplacementBodiesTest, OnceOnlyDoubleDoublesEveryCreatureAndPl
     EXPECT_EQ(life(players[1]), 40 - 2);
 }
 
-// #3166: a once-only prevention stops the damage to every victim of a single damage event, not just the first.
+// A once-only prevention stops the damage to every victim of a single damage event, not just the first.
 TEST_F(T8588DamageReplacementBodiesTest, OnceOnlyPreventionStopsEveryVictimOfOneDamageEvent)
 {
     startGame();
@@ -383,7 +383,7 @@ TEST_F(T8588DamageReplacementBodiesTest, OnceOnlyPreventionStopsEveryVictimOfOne
     EXPECT_EQ(life(players[1]), 40 - 3);
 }
 
-// #3166: the excess a doubled hit spills to the creature's controller is not doubled a second time.
+// The excess a doubled hit spills to the creature's controller is not doubled a second time.
 TEST_F(T8588DamageReplacementBodiesTest, OnceOnlyDoubleDoesNotDoubleTheExcessSpilledToTheController)
 {
     startGame();

@@ -1,5 +1,5 @@
 /** @file pass_while_trigger_waits_test.cpp
- *  @brief #3313: a step or a turn is not passed while a trigger waits on a stack, whichever command asks for it. The
+ *  @brief A step or a turn is not passed while a trigger waits on a stack, whichever command asks for it. The
  *         refusal says which trigger waits, whose it is and how to clear it, and a judge can pass anyway. Made-up
  *         cards.
  *  @ingroup Tests

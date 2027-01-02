@@ -1,4 +1,4 @@
-// t5a-sel-cast-state: cast-record flags in Valid$ selectors (kicked, madness, PromisedGift, IsUnearthed,
+// Cast-record flags in Valid$ selectors (kicked, madness, PromisedGift, IsUnearthed,
 // ThisTurnCast, activated) plus the wasCast forms that already read the cast zone.
 // Scripts are made-up cards.
 

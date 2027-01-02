@@ -47,7 +47,7 @@ namespace
 {
 
 using movecard_test::LowestRng;
-/// Rolls 4 (or the top of a smaller range). Since #2083 a random colour is a 0..1000000 roll taken modulo the five
+/// Rolls 4 (or the top of a smaller range). A random colour is a 0..1000000 roll taken modulo the five
 /// colours (kept on the spell so a replan picks the same one), so 4 picks the last colour, Green.
 class FourRng : public RNG_Abstract
 {
@@ -311,7 +311,7 @@ TEST_F(ChooseAnyColorTest, SupportCheckAcceptsOnlyAnAnimateReader)
     EXPECT_FALSE(rules::checkAbilityLink(any).isEmpty());
     EXPECT_FALSE(rules::checkChooseLink(any).isEmpty()); // a check without SVars
     // A colour the game rolls alone is one stored colour, like a player's single pick, so it needs no Animate reader
-    // (#3408). An as-it-enters random choice is refused by EtbChooseSpec, which does not roll.
+    //. An as-it-enters random choice is refused by EtbChooseSpec, which does not roll.
     EXPECT_TRUE(rules::checkAbilityLink(random).isEmpty());
     EXPECT_TRUE(rules::checkChooseLink(random).isEmpty());
     const rules::CardScript entering = rules::CardScript::parse(

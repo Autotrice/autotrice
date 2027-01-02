@@ -1,4 +1,4 @@
-// t6u-count-expr-a: count and amount expressions. Hand sizes of players the server
+// Count and amount expressions. Hand sizes of players the server
 // names (`ValidHand`), and per-affected-card counts (`AffectedX`) read from the affected card.
 // Scripts are made-up cards.
 

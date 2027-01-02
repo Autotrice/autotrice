@@ -1,4 +1,4 @@
-// F1-7 pause multi-pick & scry/surveil: Level 3 pause for several picks, scry/surveil, and trailing chain links
+// Pause multi-pick & scry/surveil: Level 3 pause for several picks, scry/surveil, and trailing chain links
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -97,7 +97,7 @@ TEST(F17PauseMultiSpecTest, TrailingLinksAfterPausedPicksAreSupported)
 
 TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
 {
-    // Optional / AnyNumber after an earlier hand change stay refused; RememberDiscarded asks nothing more (#3294)
+    // Optional / AnyNumber after an earlier hand change stay refused; RememberDiscarded asks nothing more
     EXPECT_TRUE(reasonsOf("ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ Self | SubAbility$ DB",
                           "SVar:DB:DB$ Discard | Defined$ You | Mode$ TgtChoose | AnyNumber$ True\n")
                     .contains(QStringLiteral("prompt:after-changezone")));
@@ -106,7 +106,7 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
     EXPECT_TRUE(reasonsOf("Token | TokenAmount$ 1 | TokenScript$ w_1_1 | SubAbility$ DB",
                           "SVar:DB:DB$ Sacrifice | SacValid$ Creature | Optional$ True\n")
                     .contains(QStringLiteral("prompt:after-token")));
-    // A pick inside a mode of a Charm that opens the chain is asked once the mode's token exists (#3421), and so is one
+    // A pick inside a mode of a Charm that opens the chain is asked once the mode's token exists, and so is one
     // on a link after the Charm.
     EXPECT_TRUE(supported("Charm | CharmNum$ 1 | Choices$ T",
                           "SVar:T:DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1 | SubAbility$ S\n"
@@ -114,7 +114,7 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
     EXPECT_TRUE(supported("Charm | CharmNum$ 1 | Choices$ T | SubAbility$ S",
                           "SVar:T:DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1\n"
                           "SVar:S:DB$ Sacrifice | SacValid$ Creature\n"));
-    // P1a: a gate on the target that moved off the battlefield is measured when the pause is planned, before the
+    // A gate on the target that moved off the battlefield is measured when the pause is planned, before the
     // earlier links run, so the target is as it was (CR 608.2h). That is supported whatever the selector reads, as long
     // as the earlier links can't change it first (the Destroy below may regenerate the creature: it stays, out of
     // combat).
@@ -125,7 +125,7 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
         supported("ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | SubAbility$ DB",
                   "SVar:DB:DB$ Surveil | Amount$ 2 | ConditionDefined$ Targeted | ConditionPresent$ "
                   "Card.cmcLE3\n"));
-    // T8-643: a Destroy of the chain's target is the one write the plan-time read passes over, so this is supported.
+    // A Destroy of the chain's target is the one write the plan-time read passes over, so this is supported.
     EXPECT_FALSE(reasonsOf("Destroy | ValidTgts$ Creature | SubAbility$ DB",
                            "SVar:DB:DB$ Scry | ScryNum$ 2 | ConditionDefined$ Targeted | ConditionPresent$ "
                            "Card.attacking\n")
@@ -139,7 +139,7 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
                           "Card.tapped\n")
                     .contains(QStringLiteral("condition:after-changezone")));
     // ConditionDefined$ Targeted on a pausing link after Draw/GainLife/LoseLife/Mill reads the target when the pause
-    // is planned too (#2239 gave Mill write facts: library and graveyard only). A Destroy may change the tapped test
+    // is planned too (Mill writes only the library and graveyard). A Destroy may change the tapped test
     // (a regenerated creature taps), so it stays manual.
     for (const char *earlier : {"Draw | Defined$ You | NumCards$ 1", "GainLife | Defined$ You | LifeAmount$ 1",
                                 "LoseLife | Defined$ You | LifeAmount$ 1", "Mill | Defined$ You | NumCards$ 1",

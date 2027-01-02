@@ -1,5 +1,5 @@
 /** @file t8_474_several_targets_for_face_down_and_reveal_test.cpp
- *  @brief t8-474: several targets for face-down and reveal. A SetState turns every arrowed permanent over and skips
+ *  @brief Several targets for face-down and reveal. A SetState turns every arrowed permanent over and skips
  *         one it can't (a double-faced card) instead of cancelling the rest; a PeekAndReveal reveals from every
  *         arrowed player's library and remembers each card. Made-up scripts, plus the real ones when
  *         FORGE_CARDSFOLDER is set.

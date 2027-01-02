@@ -1,5 +1,5 @@
 /** @file cant_target_test.cpp
- *  @brief CANT-TARGET: `Mode$ CantTarget` statics refuse a target.
+ *  @brief `Mode$ CantTarget` statics refuse a target.
  *         Real Forge scripts when FORGE_CARDSFOLDER is set, plus one made-up player-target card.
  *  @ingroup Tests
  */

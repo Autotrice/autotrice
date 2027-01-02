@@ -1,4 +1,4 @@
-// t8-797: an Animate whose `Defined$ TriggeredCard[LKICopy]` names the spell a SpellCast trigger is about. The spell
+// An Animate whose `Defined$ TriggeredCard[LKICopy]` names the spell a SpellCast trigger is about. The spell
 // is on the stack; the buff is kept on it and follows it onto the battlefield. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

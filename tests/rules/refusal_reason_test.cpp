@@ -1,4 +1,4 @@
-// #4656: a refusal is `RefusalReason{Category, api, key, detail}`, and its text is the reason string the coverage dump
+// A refusal is `RefusalReason{Category, api, key, detail}`, and its text is the reason string the coverage dump
 // and the gap log have always read.
 
 #include <gtest/gtest.h>

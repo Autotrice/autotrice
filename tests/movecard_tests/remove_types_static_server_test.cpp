@@ -123,7 +123,7 @@ const char *kScripts[][2] = {
     {"walker", "Name:Test Walker\nManaCost:2 U B\nTypes:Legendary Planeswalker Kaito\nLoyalty:4\n"
                "S:Mode$ Continuous | AffectedDefined$ Self | Condition$ PlayerTurn | AddType$ Creature & Ninja | "
                "RemoveCardTypes$ True | SetPower$ 3 | SetToughness$ 4 | AddKeyword$ Hexproof\n"},
-    // A SetName$ read from a choice other than ChosenName is not read by any layer (a written one is since #3766), so
+    // A SetName$ read from a choice other than ChosenName is not read by any layer (a written one is), so
     // the line stays manual and the refusal test below sees no type change. (Without it the line is automated now that
     // RemoveAllAbilities$ shares a line with a type removal.)
     {"merchant", "Name:Test Merchant\nManaCost:U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
@@ -281,10 +281,10 @@ protected:
         return serverrules::anyTypeChangingStatic({players[0], players[1]}, server.library);
     }
 
-    QSet<const Server_Card *> recompute()
+    QSet<quintptr> recompute()
     {
         GameEventStorage ges;
-        QSet<const Server_Card *> uncertain;
+        QSet<quintptr> uncertain;
         recomputePtStatics(game, server.library, ges, &uncertain);
         return uncertain;
     }
@@ -311,7 +311,7 @@ TEST_F(RemoveTypesStaticTest, GodIsACreatureOnlyWithEnoughDevotion)
     EXPECT_FALSE(typesOf(god).contains("Creature"));
 }
 
-// #3955: the server counts the devotion itself, so a God leaves no type in doubt, neither its own nor another card's.
+// The server counts the devotion itself, so a God leaves no type in doubt, neither its own nor another card's.
 TEST_F(RemoveTypesStaticTest, AGodLeavesTheOtherCreaturesTheirAnthem)
 {
     startGame();
@@ -319,7 +319,7 @@ TEST_F(RemoveTypesStaticTest, AGodLeavesTheOtherCreaturesTheirAnthem)
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     put(players[0], "Test Anthem", ZoneNames::TABLE);
     EXPECT_FALSE(anyTypeChange());
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), QString("3/3"));
     EXPECT_NE(god->getPT(), QString("6/8")); // no creature at devotion 1, so no anthem
     put(players[0], "Test Shrine", ZoneNames::TABLE);
@@ -448,7 +448,7 @@ TEST_F(RemoveTypesStaticTest, TypeTestsStayGuardedWhileATypeIsInDoubt)
     EXPECT_TRUE(anyTypeChange());
     move(players[0], unread, ZoneNames::GRAVE);
     EXPECT_FALSE(anyTypeChange());
-    // J2d: an ungated creature-type removal whose selector reads no type is applied in layer order by factsOf, so it
+    // An ungated creature-type removal whose selector reads no type is applied in layer order by factsOf, so it
     // no longer blocks type tests (it did before: a Zombie-making equipment left every creature count unknown).
     put(players[0], "Test Mantle", ZoneNames::TABLE);
     EXPECT_FALSE(anyTypeChange());
@@ -539,7 +539,7 @@ TEST_F(RemoveTypesStaticTest, PlaneswalkerIsANinjaCreatureOnItsControllersTurn)
     Server_Card *walker = put(players[0], "Test Walker", ZoneNames::TABLE);
     game->turn().setActivePlayer(players[0]->getPlayerId());
     EXPECT_EQ(typesOf(walker), (QStringList{"Legendary", "Creature", "Ninja"})); // Kaito is no creature type
-    EXPECT_FALSE(recompute().contains(walker));
+    EXPECT_FALSE(recompute().contains(walker->getSerial()));
     EXPECT_EQ(walker->getPT(), QString("3/4"));
     EXPECT_EQ(kw(walker).keywords, (QStringList{"Hexproof"}));
     game->turn().setActivePlayer(players[1]->getPlayerId());
@@ -559,7 +559,7 @@ TEST_F(RemoveTypesStaticTest, ARefusedLineChangesNothing)
     EXPECT_TRUE(anyTypeChange());
 }
 
-// CONT-GRANTS-4: AddAllCreatureTypes$ is the changeling grant, for the creatures the static affects.
+// AddAllCreatureTypes$ is the changeling grant, for the creatures the static affects.
 TEST_F(RemoveTypesStaticTest, AddAllCreatureTypesGivesYourCreaturesEveryCreatureType)
 {
     startGame();

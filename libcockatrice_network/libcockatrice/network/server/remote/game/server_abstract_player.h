@@ -23,7 +23,7 @@ struct AbilityTokenMark
     Server_Card *source = nullptr;
     int abilityIndex = -1;
     int triggerIndex = -1;
-    /// R6a: the card that granted the ability, for a token made from a Continuous `AddAbility$` (`OriginalHost`).
+    /// The card that granted the ability, for a token made from a Continuous `AddAbility$` (`OriginalHost`).
     Server_Card *originalHost = nullptr;
     /// A copy of an ability on the stack: the original's offeredSourceZoneChanges (LKI, CR 400.7 / 707.10), kept
     /// instead of the source's count now. -2 = read the source's current count.
@@ -82,9 +82,9 @@ private:
     class MoveCardCompareFunctor;
 
     QMap<int, Server_Arrow *> arrows;
-    /// T8-412: the counters the last turn-face-up put on the permanent (getLastFlipCounters), for the undo record.
+    /// The counters the last turn-face-up put on the permanent (getLastFlipCounters), for the undo record.
     QList<std::pair<QString, int>> lastFlipCounters;
-    QList<QSharedPointer<BorrowedCast>> borrowedCasts; ///< CAST-OTHERS: what taking such a cast back restores
+    QList<QSharedPointer<BorrowedCast>> borrowedCasts; ///< What taking such a cast back restores
 
     /// Names the owner in the annotation of @p card, which just moved to another player: @p recordedOwner if the card
     /// already had one, else the player it came from. A card back with its owner needs none.
@@ -93,21 +93,21 @@ private:
                    const QString &recordedOwner,
                    const Server_CardZone *startzone,
                    const Server_CardZone *targetzone);
-    /// CAST-OTHERS: whether @p cmd plays exactly one face-up card from @p startZone, another player's graveyard or
+    /// Whether @p cmd plays exactly one face-up card from @p startZone, another player's graveyard or
     /// exile, that this player has a play permission for now: a land onto their own battlefield, any other card onto
     /// their own stack. Never with automation off.
     bool isPermittedPlay(const Command_MoveCard &cmd, Server_CardZone *startZone, Server_CardZone *targetZone) const;
-    /// CAST-OTHERS: makes the move isPermittedPlay() allowed.
+    /// Makes the move isPermittedPlay() allowed.
     Response::ResponseCode playBorrowedCard(const Command_MoveCard &cmd,
                                             Server_CardZone *startZone,
                                             Server_CardZone *targetZone,
                                             GameEventStorage &ges);
-    /// CAST-OTHERS: the play that @p cmd takes back (the same spell from this player's stack, or the same land from
+    /// The play that @p cmd takes back (the same spell from this player's stack, or the same land from
     /// their battlefield, to the very zone it was played from), this turn, or null.
     QSharedPointer<BorrowedCast> borrowedCastTakenBackBy(const Command_MoveCard &cmd,
                                                          Server_CardZone *startZone,
                                                          const Server_CardZone *targetZone) const;
-    /// CAST-OTHERS: returns the card, its payment, the permissions and the effects that remember it, as one unit; a
+    /// Returns the card, its payment, the permissions and the effects that remember it, as one unit; a
     /// land play gives the land play back too. Refused, changing nothing, while a later payment, cast or land play has
     /// to be undone first, or once something came of a land play (tapped, changed, a trigger it offered taken up).
     Response::ResponseCode takeBackBorrowedCast(const QSharedPointer<BorrowedCast> &cast,
@@ -395,7 +395,7 @@ public:
     cmdMoveCard(const Command_MoveCard &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     virtual Response::ResponseCode
     cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
-    /// T8-412: the counters the last successful turn-face-up put on the permanent; a caller that records an undo
+    /// The counters the last successful turn-face-up put on the permanent; a caller that records an undo
     /// takes them off again with it.
     [[nodiscard]] QList<std::pair<QString, int>> getLastFlipCounters() const
     {

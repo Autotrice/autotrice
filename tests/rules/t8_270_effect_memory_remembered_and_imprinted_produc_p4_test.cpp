@@ -1,5 +1,5 @@
 /** @file t8_270_effect_memory_remembered_and_imprinted_produc_p4_test.cpp
- *  @brief T8-270 (part 4): effect memory - the Remembered forms ExchangeControl and
+ *  @brief Effect memory - the Remembered forms ExchangeControl and
  *         SacrificeAll read, and the target an ImmediateTrigger carries into its reflexive chain.
  *         Made-up Forge scripts only.
  *  @ingroup Tests
@@ -33,7 +33,7 @@ QStringList faceReasons(const QString &text)
 
 } // namespace
 
-// EXCHANGE-CONTROL: two ChooseCard links remember the pair they chose, and ExchangeControl swaps
+// Two ChooseCard links remember the pair they chose, and ExchangeControl swaps
 // them. `Defined$ Remembered` names that pair, which the handler resolves through the shared
 // Defined reader (Juxtapose, Karona, False God Avatar).
 TEST(T8_270Memory, ExchangeControlReadsTheRememberedPair)
@@ -55,7 +55,7 @@ TEST(T8_270Memory, ExchangeControlReadsTheRememberedPair)
         << reasons.join(QLatin1Char(',')).toStdString();
 }
 
-// REMEMBERED-PARTS: a DelayedTrigger carries the cards its RememberObjects$ names; its Execute chain
+// A DelayedTrigger carries the cards its RememberObjects$ names; its Execute chain
 // reads them as the remembered set, and SacrificeAll takes the direct set (Dance of the Dead).
 TEST(T8_270Memory, SacrificeAllReadsTheDelayedTriggersRememberedCards)
 {
@@ -82,7 +82,7 @@ TEST(T8_270Memory, SacrificeAllDirectRememberedWithoutAProducerStaysManual)
         << reasons.join(QLatin1Char(',')).toStdString();
 }
 
-// IMMEDIATE-TRIGGER-TARGET: RememberObjects$ Targeted carries the reflexive link's own target, so the
+// RememberObjects$ Targeted carries the reflexive link's own target, so the
 // target keys belong to the ability (Behemoth of Vault 0) and the Execute chain reads it.
 TEST(T8_270Memory, ImmediateTriggerCarriesItsOwnTarget)
 {

@@ -1,4 +1,4 @@
-// T6-DEFINED-KEY-ON-APIS-A: APIs whose allow set lacks `Defined$` / `DefinedCards$`, or still refuses some of its
+// APIs whose allow set lacks `Defined$` / `DefinedCards$`, or still refuses some of its
 // forms, while the shared Defined machinery reads the value. This pass covers the remaining target player forms of
 // ChangeZoneAll and Branch's restatement, and pins the APIs whose resolver does not read Defined$ at all (they need
 // their handler, not the support check). Scripts are made-up cards.
@@ -72,7 +72,7 @@ TEST(DefinedKeyOnApisA, BranchReadsDefinedAsARestatementForItsArms)
 
 TEST(DefinedKeyOnApisA, DefinedNamingOnePlayerIsRead)
 {
-    // #2924 and #2977: these APIs act for the one player Defined$ names.
+    // These APIs act for the one player Defined$ names.
     for (const char *link : {"SVar:DBNext:DB$ Amass | Type$ Goblin | Num$ 2 | Defined$ TargetedController",
                              "SVar:DBNext:DB$ Incubate | Defined$ TargetedController | Amount$ 2"}) {
         const QStringList reasons = reasonsFor(
@@ -89,7 +89,7 @@ TEST(DefinedKeyOnApisA, DefinedNamingOnePlayerIsRead)
 TEST(DefinedKeyOnApisA, HandlerLimitedDefinedFormsStayManual)
 {
     // Forms that stay refused: a word that names several players, a chosen card for Assimilate, or `Targeted` on a
-    // PumpAll with no target (read since #2977 when an earlier link has one).
+    // PumpAll with no target (read when an earlier link has one).
     const auto refused = [](const QStringList &reasons, const QString &want) { return reasons.contains(want); };
     EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ Amass | Type$ Goblin | Num$ 2 | "
                                                   "Defined$ Player")),

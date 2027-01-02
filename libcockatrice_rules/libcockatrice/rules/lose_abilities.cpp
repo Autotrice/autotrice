@@ -82,16 +82,16 @@ LoseAbilitiesStatic::parse(const ScriptAbility &ability, const QMap<QString, QSt
     static const QSet<QString> allowed = {
         "Affected", "AffectedDefined", "RemoveAllAbilities", "AffectedZone", "EffectZone", "AddPower", "AddToughness",
         "SetPower", "SetToughness", "Secondary",
-        // J2d: a grant on the same line outlives the line's own removal; AbilityGrant judges it
+        // A grant on the same line outlives the line's own removal; AbilityGrant judges it
         "AddAbility", "AddSVar",
-        // R2c2: a keyword on the same line is granted after the removal ("loses all other abilities and has defender")
+        // A keyword on the same line is granted after the removal ("loses all other abilities and has defender")
         "AddKeyword",
         // layers 4/5 of the same line: TypeGrant and ColorStatic judge these
         "AddType", "SetColor", "AddColor", "RemoveType", "RemoveCardTypes", "RemoveCreatureTypes",
         "RemoveArtifactTypes",
-        // CONT-BECOMES: a land-type removal rides on the same line (Alpine Moon); TypeGrant applies it first.
+        // A land-type removal rides on the same line (Alpine Moon); TypeGrant applies it first.
         "RemoveLandTypes"};
-    // HIDDEN-KW: "loses all abilities and can't attack or block" - the combat restriction beside the removal is
+    // "loses all abilities and can't attack or block" - the combat restriction beside the removal is
     // CombatRestriction's, judged from the same line (without the removal, which is this parser's).
     ScriptAbility combatLine = ability;
     combatLine.params.removeIf([](const auto &param) { return param.first == QLatin1String("RemoveAllAbilities"); });
@@ -112,7 +112,7 @@ LoseAbilitiesStatic::parse(const ScriptAbility &ability, const QMap<QString, QSt
             break;
         }
         if (param.first == QLatin1String("SetName") && NameStatic::parse(ability).supported) {
-            continue; // NAME-STATIC: the layer 3 name, read by nameInEffect
+            continue; // The layer 3 name, read by nameInEffect
         }
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first, ability)) {

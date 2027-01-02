@@ -1,4 +1,4 @@
-// t6-static-mayplay: the remaining MayPlay sub-reasons, second pass. Scripts are made-up cards; the shapes are the
+// The remaining MayPlay sub-reasons, second pass. Scripts are made-up cards; the shapes are the
 // ones Forge cards use (a Duration on an effect's static, an ActivationZone repeating EffectZone, a self permission
 // with no Affected$, third SVar checks, MayPlayPlayer$ Player, and exile references judged from the effect source).
 

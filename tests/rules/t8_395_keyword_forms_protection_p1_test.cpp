@@ -1,4 +1,4 @@
-// T8-395: Protection keyword forms (part 1). A static or Animate grant of a Protection quality that ProtectionSpec
+// Protection keyword forms (part 1). A static or Animate grant of a Protection quality that ProtectionSpec
 // already reads (the controlling player, the player the granting permanent chose, a chosen name on its controller) is
 // understood; qualities with no reader, or whose choice the server doesn't keep (number, parity), stay manual. Scripts
 // are the real card shapes, not card names.

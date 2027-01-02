@@ -1,5 +1,5 @@
 /** @file suspend_removed_test.cpp
- *  @brief KW-SUSPEND (CR 702.62a): the free cast is offered whenever the last time counter comes off a suspended card,
+ *  @brief CR 702.62a: the free cast is offered whenever the last time counter comes off a suspended card,
  *         in the upkeep or by any other removal on any turn, to the card's owner only. Made-up cards, three players.
  *  @ingroup Tests
  */

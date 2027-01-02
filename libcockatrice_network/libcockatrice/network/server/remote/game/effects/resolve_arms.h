@@ -1,7 +1,7 @@
 #ifndef SERVER_RESOLVE_ARMS_H
 #define SERVER_RESOLVE_ARMS_H
 
-// RESOLVER-SPLIT: the pieces of CardEffectResolver::resolve() that the Pump/PumpAll and Discard/Sacrifice arms share
+// The pieces of CardEffectResolver::resolve() that the Pump/PumpAll and Discard/Sacrifice arms share
 // with it. The plan arms are the resolver's own code moved out as is; they are free functions over references to the
 // resolver's locals, not registered EffectHandlers.
 
@@ -73,21 +73,20 @@ struct PlanArmContext
     QList<Step> &steps;
     int &supportedEffects;
     QStringList &skippedWarnings;
-    QSet<const Server_Card *>
-        dyingExile{}; ///< DAMAGE-PARAMS: creatures planDyingExile marked (not in the aggregate init)
+    QSet<const Server_Card *> dyingExile{}; ///< Creatures planDyingExile marked (not in the aggregate init)
 };
 
-/// KW-EXPLOIT (effects/discard_sacrifice_arm.cpp): notes that @p exploiter is about to exploit @p sacrificed, both
+/// effects/discard_sacrifice_arm.cpp: notes that @p exploiter is about to exploit @p sacrificed, both
 /// still on the battlefield.
 void noteExploited(Server_Game *game,
                    const rules::CardScriptLibrary &library,
                    Server_Card *sacrificed,
                    int controllerId,
                    Server_Card *exploiter);
-/// DAMAGE-PARAMS (effects/deal_damage_handler.cpp): reads `ReplaceDyingDefined$` of a DealDamage / DamageAll link after
+/// effects/deal_damage_handler.cpp: reads `ReplaceDyingDefined$` of a DealDamage / DamageAll link after
 /// its damage is planned and plans the "exile instead of dying this turn" marks. Returns the refusal, or empty.
 QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link);
-/// DAMAGE-SOURCE input: the resolver's per-link state the source choice reads.
+/// Damage source input: the resolver's per-link state the source choice reads.
 struct DamageSourceInput
 {
     Server_Card *defaultSource; ///< the ability's own source
@@ -97,7 +96,7 @@ struct DamageSourceInput
     bool skippedBefore; ///< an earlier targeted link was skipped
     const QSet<const Server_Card *> &leaving;
 };
-/// DAMAGE-SOURCE result: who deals the damage and how it is named.
+/// Damage source result: who deals the damage and how it is named.
 struct DamageSourcePlan
 {
     Server_Card *source = nullptr;
@@ -108,13 +107,13 @@ struct DamageSourcePlan
     const rules::CardFacts *namedLastKnown = nullptr;
     bool namedSourceMine = true;
 };
-/// DAMAGE-SOURCE (effects/deal_damage_handler.cpp): reads `DamageSource$` of a DealDamage / DamageAll link. Returns
+/// effects/deal_damage_handler.cpp: reads `DamageSource$` of a DealDamage / DamageAll link. Returns
 /// the refusal, or empty.
 QString planDamageSource(PlanArmContext &arm,
                          const DamageSourceInput &in,
                          const rules::ScriptAbility &link,
                          DamageSourcePlan &plan);
-/// DR2g (effects/deal_damage_handler.cpp): `RememberDamaged$ True` on a DealDamage / DamageAll link appends the
+/// effects/deal_damage_handler.cpp: `RememberDamaged$ True` on a DealDamage / DamageAll link appends the
 /// permanents the link damaged (@p damaged, in damage order) and the players it damaged (@p damagedPlayers) to the
 /// chain's Remembered list.
 void rememberDamaged(PlanArmContext &arm,

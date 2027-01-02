@@ -1,4 +1,4 @@
-// T6-ZONE-ORIGIN-DESTINATION-A: ChangeZone/ChangeZoneAll origin combos (Exile, Graveyard, (none), multi-zone).
+// ChangeZone/ChangeZoneAll origin combos (Exile, Graveyard, (none), multi-zone).
 // Scripts are made-up cards; the support check (checkSupport) is what the coverage report ranks.
 
 #include <gtest/gtest.h>
@@ -111,7 +111,7 @@ TEST(T6ZoneOriginDestinationA, MultiZoneOriginsAreReadOnlyInTheListedForms)
         "DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand | ChangeType$ Land.YouOwn+IsImprinted"));
     EXPECT_FALSE(
         supported("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Exile | ChangeType$ Card.IsRemembered"));
-    // A remembered card is returned from whichever of the two zones holds it, with its counters, since #4170.
+    // A remembered card is returned from whichever of the two zones holds it, with its counters,.
     EXPECT_TRUE(supported("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Battlefield | Defined$ Remembered | "
                           "WithCountersType$ P1P1 | WithCountersAmount$ 3"));
     // Another pair of zones is not looked through.
@@ -134,7 +134,7 @@ TEST(T6ZoneOriginDestinationA, ChangeZoneAllMultiOriginNeedsUseAllOriginZones)
     EXPECT_TRUE(
         supported("SP$ ChangeZoneAll | Origin$ Graveyard,Hand | Destination$ Library | ChangeType$ Card.YouOwn | "
                   "Shuffle$ True | UseAllOriginZones$ True"));
-    // Two origin zones moved one after the other (t8-216): resolved as one move per origin.
+    // Two origin zones moved one after the other: resolved as one move per origin.
     EXPECT_TRUE(
         supported("SP$ ChangeZoneAll | Origin$ Graveyard,Exile | Destination$ Hand | ChangeType$ Elf.IsRemembered"));
     // A single origin keeps working.

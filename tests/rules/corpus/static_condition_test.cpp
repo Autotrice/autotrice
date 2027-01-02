@@ -213,7 +213,7 @@ TEST(StaticCondition, CompareHelper)
     EXPECT_FALSE(c.test(2, 2));
 }
 
-// R6b: Forge writes the operand of SVarCompare$ / PresentCompare$ as an inline count expression too
+// Forge writes the operand of SVarCompare$ / PresentCompare$ as an inline count expression too
 // (`GECount$OppGreatestLifeTotal`), not only as a literal or a plain SVar name.
 TEST(StaticCondition, CompareOperandMayBeACountExpression)
 {
@@ -233,7 +233,7 @@ TEST(StaticCondition, CompareOperandMayBeACountExpression)
     EXPECT_EQ(c.evaluate(counts), Match::Unknown);
 }
 
-// R6b: Count$OppGreatestLifeTotal is the biggest life total among your opponents, read in a condition.
+// Count$OppGreatestLifeTotal is the biggest life total among your opponents, read in a condition.
 TEST(StaticCondition, OppGreatestLifeTotalOperand)
 {
     const StaticCondition c =
@@ -249,7 +249,7 @@ TEST(StaticCondition, OppGreatestLifeTotalOperand)
     EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::Unknown);
 }
 
-// R6b: Count$MaxSpeed.A.B is A at max speed (4) and B below it.
+// Count$MaxSpeed.A.B is A at max speed (4) and B below it.
 TEST(StaticCondition, MaxSpeedCount)
 {
     const StaticCondition c = parse("Mode$ Continuous | CheckSVar$ Count$MaxSpeed.2.1 | SVarCompare$ GE2");
@@ -263,7 +263,7 @@ TEST(StaticCondition, MaxSpeedCount)
     EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::Unknown);
 }
 
-// R6b: PlayerCountOpponents$LowestValid is the fewest matching permanents one opponent controls.
+// PlayerCountOpponents$LowestValid is the fewest matching permanents one opponent controls.
 TEST(StaticCondition, LowestOpponentControlledCount)
 {
     const StaticCondition c = parse("Mode$ Continuous | CheckSVar$ X | SVarCompare$ EQ0");

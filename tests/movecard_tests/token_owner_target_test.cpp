@@ -1,5 +1,5 @@
 /** @file token_owner_target_test.cpp
- *  @brief S4b2: targeted token creation and token-owner forms (a targeted player, the targeted player and you, a chosen
+ *  @brief Targeted token creation and token-owner forms (a targeted player, the targeted player and you, a chosen
  *         player and you, the parent link's target)
  *         Uses made-up scripts only.
  *  @ingroup Tests

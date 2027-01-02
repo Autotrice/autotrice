@@ -43,7 +43,8 @@ Server_CardState Server_Card::captureAll() const
     return state;
 }
 
-void Server_Card::restoreAll(const Server_CardState &state){
+void Server_Card::restoreAll(const Server_CardState &state)
+{
 #define SERVER_CARD_STATE_RESTORE(type, name) restoreField(name, state.name);
     SERVER_CARD_STATE_FIELDS(SERVER_CARD_STATE_RESTORE)
 #undef SERVER_CARD_STATE_RESTORE
@@ -694,7 +695,7 @@ private:
 ///
 /// A mana action makes no entry, so cards can have moved since the newest entry was made. Writing its values then would
 /// leave a card in two zones or in none, or attached on one side only. Such a card is deleted twice or never, or hangs
-/// its destructor (#3683, #3686, #3688). So an entry is undone only while every card it names is where it left it.
+/// its destructor. So an entry is undone only while every card it names is where it left it.
 class Places
 {
 public:
@@ -875,7 +876,7 @@ bool writeBack(Server_Game *game,
                QString *why,
                bool checkMoved = true)
 {
-    // #4651: a BoardEvalScope open around the restore holds facts of the state being undone. Dropped on every way out
+    // A BoardEvalScope open around the restore holds facts of the state being undone. Dropped on every way out
     // (a refused write changed nothing, so that costs only a rebuild); restoreGameScalars and restoreRules, which run
     // after this, read no facts.
     struct DropEvalCache
@@ -983,7 +984,7 @@ bool writeBack(Server_Game *game,
 
     QHash<Server_Card *, Server_CardState> cards;
     for (auto it = changed.constBegin(); it != changed.constEnd(); ++it) {
-        // #3671: what a token was before goes to the one in its place now; one that never came back is gone.
+        // What a token was before goes to the one in its place now; one that never came back is gone.
         Server_Card *again =
             it.key()->getDestroyOnZoneChange() ? madeAgain.current(it.key(), it.value().zone) : nullptr;
         if (entry && it.key()->getDestroyOnZoneChange() && !live.contains(it.key()) && !again &&
@@ -996,7 +997,7 @@ bool writeBack(Server_Game *game,
         }
         Server_CardState state = it.value();
         if (again) {
-            // Its id is the one it was made again with: the old one may belong to another card by now (#4244).
+            // Its id is the one it was made again with: the old one may belong to another card by now.
             state.id = again->getId();
         }
         cards.insert(card, state);
@@ -1021,7 +1022,7 @@ bool writeBack(Server_Game *game,
             return refuse(QStringLiteral("a zone of the entry is gone"));
         }
     }
-    // #3674: the zones, attachments and arrows name cards too, and those may be gone.
+    // The zones, attachments and arrows name cards too, and those may be gone.
     const auto nowOf = [&](Server_Card *card, const Server_CardZone *zone) {
         return cards.contains(card) ? card : madeAgain.current(card, zone);
     };
@@ -1397,7 +1398,7 @@ bool writeBack(Server_Game *game,
     }
     // A card being retired may still hold a card stashed behind it. That stash is either back in play now (it is
     // in the state just written) or itself in toRetire (liveCards follows the stash chain), so it is never the
-    // retired card's to delete: let go of it first, or ~Server_Card would free it (#2143).
+    // retired card's to delete: let go of it first, or ~Server_Card would free it.
     for (Server_Card *card : toRetire) {
         card->takeStashedCard();
         card->takeMergedCards();
@@ -1769,7 +1770,7 @@ GameStateDelta GameStateDelta::diff(const GameStateSnapshot &before, const GameS
             delta.players.insert(it.key(), pd);
         }
     }
-    // Where the cards it names were: undoing it is only right while they are still there (#3674, #3683).
+    // Where the cards it names were: undoing it is only right while they are still there.
     const auto placesIn = [](const GameStateSnapshot &snapshot) {
         QHash<const Server_Card *, ZoneKey> places;
         for (auto it = snapshot.zones.constBegin(); it != snapshot.zones.constEnd(); ++it) {
@@ -1847,7 +1848,7 @@ QSet<const Server_Card *> GameStateDelta::referencedCards() const
     for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
         out.insert(it.key());
         // apply() points the card back at its stash, so the stash must be kept alive too, even when it is unchanged
-        // and so not a key here (#2143).
+        // and so not a key here.
         if (it.value().stashedCard) {
             out.insert(it.value().stashedCard);
         }
@@ -1862,7 +1863,7 @@ QSet<const Server_Card *> GameStateDelta::referencedCards() const
         }
     }
     // The zones and arrows name cards that did not change themselves. A token among them can be destroyed, and made
-    // again by a later undo, before this delta is applied (#3674).
+    // again by a later undo, before this delta is applied.
     for (const CardZoneState &zone : zones) {
         for (Server_Card *card : zone.cards) {
             out.insert(card);
@@ -2088,7 +2089,7 @@ GameStateDelta GameStateDelta::withoutGone(const Server_Game *game) const
 bool GameStateDelta::apply(Server_Game *game, QString *why) const
 {
     const QSet<Server_Card *> live = liveCards(game);
-    // #3668: a token that is gone may have been made again by an earlier undo.
+    // A token that is gone may have been made again by an earlier undo.
     const QList<Server_Card *> none;
     const CardsMadeAgain madeAgain(game, live, none);
     QList<Server_Card *> toRetire;
@@ -2716,7 +2717,7 @@ bool GameStateDelta::reconcile(Server_Game *game,
                 continue;
             }
             const auto curState = now.cards.constFind(card);
-            // The serial finds a token made again for one of them whatever its owner or id is now (#4244).
+            // The serial finds a token made again for one of them whatever its owner or id is now.
             const bool replaced =
                 (card->getDestroyOnZoneChange() && missingTokenSerials.contains(card->getSerial())) ||
                 (curState != now.cards.constEnd() &&
@@ -2792,7 +2793,7 @@ bool GameStateDelta::reconcile(Server_Game *game,
             bool stale = false;
             QList<ArrowValue> arrows = *before.arrows;
             for (ArrowValue &arrow : arrows) {
-                // #4615: a token (a spell copy too) that a hand-written step made again is another object now. Its
+                // A token (a spell copy too) that a hand-written step made again is another object now. Its
                 // arrow goes to or from that one; taking it for gone would leave the player's whole list as it is.
                 Server_Card *start = arrow.startCard ? resolveMadeAgain(arrow.startCard) : nullptr;
                 Server_Card *target = arrow.targetCard ? resolveMadeAgain(arrow.targetCard) : nullptr;
@@ -3043,7 +3044,7 @@ void SnapshotRegistry::retire(Server_Card *card, bool neighboursLive)
 {
     // ~Server_Card deletes the card stashed behind it, bypassing the holds. Take the stash out and retire it on its
     // own, so a stash a held snapshot names is parked rather than freed, and a parked card never owns a stash that
-    // release() would free with it (#2143). Restoring the parked card puts the stash pointer back (restoreAll).
+    // release() would free with it. Restoring the parked card puts the stash pointer back (restoreAll).
     if (Server_Card *stash = card->takeStashedCard()) {
         retire(stash, false);
     }

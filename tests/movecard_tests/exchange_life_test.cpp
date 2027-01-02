@@ -217,7 +217,7 @@ TEST_F(ExchangeLifeTest, SupportCheck)
     EXPECT_FALSE(link("DB$ ExchangeLife").isEmpty());
     EXPECT_FALSE(link("DB$ ExchangeLife | ValidTgts$ Player | TargetMin$ 1 | TargetMax$ 2").isEmpty());
     EXPECT_FALSE(link("DB$ ExchangeLife | ValidTgts$ Player | TargetMin$ 2 | TargetMax$ 3").isEmpty());
-    // The remembered numbers are flags the handler fills (REMEMBER-LIFE).
+    // The remembered numbers are flags the handler fills.
     EXPECT_EQ(link("DB$ ExchangeLife | ValidTgts$ Player | RememberOwnLoss$ True"), QStringList{});
     // The variant exchanges one of the source permanent's stats with a player's life total.
     EXPECT_TRUE(link("DB$ ExchangeLifeVariant | Defined$ You | Mode$ Power").isEmpty());

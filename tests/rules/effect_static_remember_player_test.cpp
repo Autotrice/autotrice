@@ -1,5 +1,5 @@
 /** @file effect_static_remember_player_test.cpp
- *  @brief `RememberObjects$ TriggeredPlayer` on an Effect (FX-S4-PLAYER): the link remembers a player instead of a
+ *  @brief `RememberObjects$ TriggeredPlayer` on an Effect: the link remembers a player instead of a
  *         card, read by its own static as `ControlledBy Remembered`. Made-up SVars.
  *  @ingroup Tests
  */

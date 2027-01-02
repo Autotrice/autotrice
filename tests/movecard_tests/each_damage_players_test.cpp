@@ -1,5 +1,5 @@
 /** @file each_damage_players_test.cpp
- *  @brief EachDamage with player recipients: EachDamage with player recipients
+ *  @brief EachDamage with player recipients
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -359,7 +359,7 @@ TEST_F(EachDamagePlayersTest, TwoTargetedCreaturesDamageEachOtherByToughness)
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
 }
 
-// #2454: `Defined$ Targeted` beside `ValidTgts$ Creature` restates the arrow (Case of the Gateway Express): the
+// `Defined$ Targeted` beside `ValidTgts$ Creature` restates the arrow (Case of the Gateway Express): the
 // targeted creature is damaged, not refused as "a player".
 TEST_F(EachDamagePlayersTest, DefinedTargetedBesideACreatureTargetDamagesThatCreatureAndUndoes)
 {
@@ -400,7 +400,7 @@ TEST_F(EachDamagePlayersTest, PlaneswalkerRecipientLosesLoyaltyAndUndoes)
     EXPECT_EQ(counterOf(walker, "loyalty"), 6);
 }
 
-// t8-844 (Sarkhan the Mad): "target player or planeswalker" takes the damage whichever of the two was chosen.
+// Sarkhan the Mad: "target player or planeswalker" takes the damage whichever of the two was chosen.
 TEST_F(EachDamagePlayersTest, PlayerOrPlaneswalkerTargetTakesDamageAndUndoes)
 {
     startGame();
@@ -484,7 +484,7 @@ TEST_F(EachDamagePlayersTest, PlaneswalkerRecipientWithADamageDoublerTakesDouble
     EXPECT_EQ(counterOf(walker, "loyalty"), 0);
 }
 
-// #4840: a player takes the damage of a batch through the same steps as a permanent: doubling, shields, redirects.
+// A player takes the damage of a batch through the same steps as a permanent: doubling, shields, redirects.
 TEST_F(EachDamagePlayersTest, ADoublerDoublesTheDamageToAPlayerAndLifelinkGainsWhatIsDealt)
 {
     startGame();

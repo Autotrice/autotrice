@@ -1,5 +1,5 @@
 /** @file statics_index_scan_test.cpp
- *  @brief The static index (#4654): cant-action and life-lock scans see a permanent that entered after the index was
+ *  @brief The static index: cant-action and life-lock scans see a permanent that entered after the index was
  * built.
  *  @ingroup Tests
  */

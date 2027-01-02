@@ -1,5 +1,5 @@
 /** @file t8_738_geths_summons_test.cpp
- *  @brief T8-738: Geth's Summons counts its corrupted opponents as it is cast (CR 601.2c): `TargetMax$ OneEach` reads
+ *  @brief Geth's Summons counts its corrupted opponents as it is cast (CR 601.2c): `TargetMax$ OneEach` reads
  * that cast-time snapshot, and each target is judged again as the spell resolves (CR 608.2b). Real Forge script
  * (FORGE_CARDSFOLDER; skipped when unset).
  *  @ingroup Tests

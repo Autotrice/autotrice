@@ -50,7 +50,7 @@ TEST(SwflashSpecTest, EffectHostedCommandZoneFlashIsSupported)
 
 TEST(SwflashSpecTest, CommandZoneOnACardsOwnStaticIsRead)
 {
-    // The server reads it while the card is in the command zone (a vanguard or scheme card, #3157).
+    // The server reads it while the card is in the command zone (a vanguard or scheme card).
     EXPECT_TRUE(
         staticReasons("Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Spell | Caster$ You | EffectZone$ Command")
             .isEmpty());

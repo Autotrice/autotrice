@@ -1,5 +1,5 @@
 /** @file cost_paid_x_test.cpp
- *  @brief COST-PAID-LKI / X-PAID: every X-sized cost part records its X, and every card moved, tapped or exiled to
+ *  @brief Every X-sized cost part records its X, and every card moved, tapped or exiled to
  *         pay a cost has its last-known facts recorded at the one payment point, so the resolve can read them.
  *         Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

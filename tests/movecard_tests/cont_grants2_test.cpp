@@ -1,5 +1,5 @@
 /** @file cont_grants2_test.cpp
- *  @brief CONT-GRANTS-2: granted activated abilities with a sacrifice or discard cost, and AddSVar$ grants, on real
+ *  @brief Granted activated abilities with a sacrifice or discard cost, and AddSVar$ grants, on real
  *         Forge cards (FORGE_CARDSFOLDER).
  *  @ingroup Tests
  */
@@ -421,8 +421,8 @@ TEST_F(ContGrants2ActivateTest, AutomationOffChangesNothing)
 }
 
 // ---------------------------------------------------------------------------
-// ZONE-SET: Continuous AddType / AddColor / AddKeyword with AffectedZone$ All
-// (Pillar 03 / R5b). The grant is worked out from the live battlefield for a
+// Continuous AddType / AddColor / AddKeyword with AffectedZone$ All
+// The grant is worked out from the live battlefield for a
 // card in any zone, and ends the moment its host leaves.
 // ---------------------------------------------------------------------------
 

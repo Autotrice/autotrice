@@ -1,5 +1,5 @@
 /** @file changezone_defined_player_rest_test.cpp
- *  @brief Q2a: ChangeZone other players' picks and ChangeZoneAll player Defined (45 cards): the resolve side.
+ *  @brief ChangeZone other players' picks and ChangeZoneAll player Defined (45 cards): the resolve side.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -69,7 +69,7 @@ const char *kScripts[][2] = {
                      "A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ DBMove\n"
                      "SVar:DBMove:DB$ ChangeZoneAll | Defined$ ParentTarget | Origin$ Graveyard | "
                      "Destination$ Exile | ChangeType$ Card\n"},
-    // #2217 made ChangeZoneAll read Defined$ TargetedOwner; Player.NotedForExileDraw is still not read.
+    // ChangeZoneAll reads Defined$ TargetedOwner; Player.NotedForExileDraw is still not read.
     {"sweep_noted", "Name:Test Sweep Noted\nManaCost:1 B\nTypes:Sorcery\n"
                     "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBMove\n"
                     "SVar:DBMove:DB$ ChangeZoneAll | Defined$ Player.NotedForExileDraw | Origin$ Graveyard | "
@@ -278,7 +278,7 @@ protected:
     }
 };
 
-// Q2a 1): ChangeZoneAll `Defined$ TargetedController` acts on the targeted permanent's controller's graveyard only.
+// ChangeZoneAll `Defined$ TargetedController` acts on the targeted permanent's controller's graveyard only.
 TEST_F(ChangezoneDefinedPlayerRestTest, ChangeZoneAllTargetedControllerExilesOnlyThatPlayersGraveyardAndUndoes)
 {
     startGame();
@@ -301,7 +301,7 @@ TEST_F(ChangezoneDefinedPlayerRestTest, ChangeZoneAllTargetedControllerExilesOnl
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 1);
 }
 
-// Q2a 1): `Defined$ Targeted` / `ParentTarget` name the player an earlier link targeted.
+// `Defined$ Targeted` / `ParentTarget` name the player an earlier link targeted.
 TEST_F(ChangezoneDefinedPlayerRestTest, ChangeZoneAllTargetedAndParentTargetNameTheTargetedPlayer)
 {
     for (const char *cardName : {"Test Sweep Target", "Test Sweep Both", "Test Sweep Parent"}) {
@@ -329,7 +329,7 @@ TEST_F(ChangezoneDefinedPlayerRestTest, ChangeZoneAllTargetedAndParentTargetName
     }
 }
 
-// Q2a 1): `Defined$ TriggeredCardOwner` is the owner of the card that set the trigger off.
+// `Defined$ TriggeredCardOwner` is the owner of the card that set the trigger off.
 TEST_F(ChangezoneDefinedPlayerRestTest, ChangeZoneAllTriggeredCardOwnerExilesTheTriggeringCardsOwnersGraveyard)
 {
     startGame();
@@ -348,7 +348,7 @@ TEST_F(ChangezoneDefinedPlayerRestTest, ChangeZoneAllTriggeredCardOwnerExilesThe
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 1);
 }
 
-// Q2a 1): a form the slice does not read stays manual and moves nothing.
+// A form that is not read stays manual and moves nothing.
 TEST_F(ChangezoneDefinedPlayerRestTest, ChangeZoneAllUnsupportedPlayerFormMovesNothing)
 {
     startGame();
@@ -363,7 +363,7 @@ TEST_F(ChangezoneDefinedPlayerRestTest, ChangeZoneAllUnsupportedPlayerFormMovesN
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 1) << "Player.NotedForExileDraw is not read on ChangeZoneAll";
 }
 
-// Q2a 2): another player's hand pick is exiled and imprinted on the source permanent, and one undo takes it back.
+// Another player's hand pick is exiled and imprinted on the source permanent, and one undo takes it back.
 TEST_F(ChangezoneDefinedPlayerRestTest, ImprintKeepsAnotherPlayersHandPickOnTheSourceAndUndoes)
 {
     startGame();
@@ -408,7 +408,7 @@ TEST_F(ChangezoneDefinedPlayerRestTest, ImprintKeepsAnotherPlayersHandPickOnTheS
     EXPECT_TRUE(imprinter->getImprintedCards().isEmpty());
 }
 
-// Q2a 3): one pick across a target player's graveyard, hand and library, and one undo for the whole resolve.
+// One pick across a target player's graveyard, hand and library, and one undo for the whole resolve.
 TEST_F(ChangezoneDefinedPlayerRestTest, ThreeZoneTargetedPickExilesTwoCardsAndUndoes)
 {
     startGame();
@@ -445,7 +445,7 @@ TEST_F(ChangezoneDefinedPlayerRestTest, ThreeZoneTargetedPickExilesTwoCardsAndUn
     EXPECT_EQ(count(players[1], ZoneNames::DECK), deck);
 }
 
-// Q2a 2): the caster searches a target opponent's library and remembers a card that stays there.
+// The caster searches a target opponent's library and remembers a card that stays there.
 TEST_F(ChangezoneDefinedPlayerRestTest, CasterRemembersATargetOpponentsLibraryCardWithoutMovingIt)
 {
     startGame();
@@ -468,7 +468,7 @@ TEST_F(ChangezoneDefinedPlayerRestTest, CasterRemembersATargetOpponentsLibraryCa
     EXPECT_EQ(count(players[1], ZoneNames::DECK), deckB) << "a remembered library card stays in the library";
 }
 
-// Q2a 1): `TargetedCard.sameName` compares with the targeted card's name, not the source's.
+// `TargetedCard.sameName` compares with the targeted card's name, not the source's.
 TEST_F(ChangezoneDefinedPlayerRestTest, ChangeZoneAllExilesOnlyTheTargetedCardsNamesakes)
 {
     startGame();

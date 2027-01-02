@@ -1,5 +1,5 @@
 /** @file emblem_card_test.cpp
- *  @brief K3: show emblems in the command zone (#1225): K3: show emblems in the command zone (#1225)
+ *  @brief Show emblems in the command zone.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

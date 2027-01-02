@@ -1,4 +1,4 @@
-// H2: SpellCast ValidSA and Static triggers (75 and 56 cards): H2: SpellCast ValidSA and Static triggers (75 and 56
+// SpellCast ValidSA and Static triggers (75 and 56
 // cards) Scripts are made-up cards.
 
 #include <gtest/gtest.h>

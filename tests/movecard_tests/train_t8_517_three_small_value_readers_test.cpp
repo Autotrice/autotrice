@@ -1,5 +1,5 @@
 /** @file train_t8_517_three_small_value_readers_test.cpp
- *  @brief t8-517: three small value readers. A hand's greatest mana value (Citystalker Connoisseur, Draconic
+ *  @brief Three small value readers. A hand's greatest mana value (Citystalker Connoisseur, Draconic
  *         Fealty, Intruder's Inquisition), a plain `Count$Valid` stat test against a named SVar (Evil's Thrall's
  *         `cmcGTY`), and `Count$ValidAll` for a static that reads your commanders wherever they are (Tangleweave
  *         Armor). Made-up cards in Forge syntax; the real cards' effect lines are checked through checkSupport.
@@ -319,7 +319,7 @@ QStringList scriptReasons(const QString &text)
     return reasons;
 }
 
-// VALID-X: the discard filter `Card.nonLand+cmcEQX` is read when the X SVar is a greatest-mana-value count of the
+// The discard filter `Card.nonLand+cmcEQX` is read when the X SVar is a greatest-mana-value count of the
 // targeted player's hand.
 TEST_F(T8517ThreeSmallValueReadersTest, SupportReadsTheGreatestManaValueOfAHand)
 {
@@ -342,7 +342,7 @@ TEST_F(T8517ThreeSmallValueReadersTest, SupportReadsTheGreatestManaValueOfAHand)
     }
 }
 
-// COUNT-SVAR: a plain `Count$Valid <selector>` reads a stat test that names an SVar (`cmcGTY` reads Y).
+// A plain `Count$Valid <selector>` reads a stat test that names an SVar (`cmcGTY` reads Y).
 TEST_F(T8517ThreeSmallValueReadersTest, SupportReadsThePlainCountAgainstANamedSVar)
 {
     const QStringList reasons = scriptReasons(
@@ -357,7 +357,7 @@ TEST_F(T8517ThreeSmallValueReadersTest, SupportReadsThePlainCountAgainstANamedSV
     EXPECT_FALSE(reasons.contains(QStringLiteral("valid:cmcGTY"))) << reasons.join(QLatin1Char(',')).toStdString();
 }
 
-// VALID-ALL: a static reading the greatest mana value among your commanders reads ValidAll.
+// A static reading the greatest mana value among your commanders reads ValidAll.
 TEST_F(T8517ThreeSmallValueReadersTest, SupportReadsValidAllForAStatic)
 {
     const QStringList reasons = scriptReasons(
@@ -539,7 +539,7 @@ TEST_F(T8517ThreeSmallValueReadersTest, EvilsThrallTakesControl)
     EXPECT_TRUE(zone(them, ZoneNames::TABLE)->getCards().contains(prey)) << "undo gives it back";
 }
 
-// VALID-ALL: a commanders list stands in for an unlisted hand or library when the selector matches only commanders
+// A commanders list stands in for an unlisted hand or library when the selector matches only commanders
 // you own; without one the count stays unknown, never a low count.
 TEST_F(T8517ThreeSmallValueReadersTest, ValidAllReadsTheCommandersList)
 {

@@ -1,4 +1,4 @@
-// W23-6: RememberDiscardingPlayers, Draw.Remembered, and Destroy.RememberDestroyed
+// RememberDiscardingPlayers, Draw.Remembered, and Destroy.RememberDestroyed
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -74,7 +74,7 @@ TEST(RememberDiscardDrawSpecTest, DestroyRememberDestroyedOnlyTrueIsRead)
     EXPECT_FALSE(supported("A:SP$ Destroy | ValidTgts$ Creature | TgtPrompt$ x | RememberDestroyed$ Bananas\n"));
 }
 
-// S4c2: Draw RememberDrawn$ followed by a Discard of the drawn cards.
+// Draw RememberDrawn$ followed by a Discard of the drawn cards.
 namespace
 {
 QStringList reasonsOf(const char *abilities)
@@ -115,7 +115,7 @@ TEST(RememberDiscardDrawSpecTest, IsRememberedDiscardWithoutProducerStaysManual)
 
 TEST(RememberDiscardDrawSpecTest, OtherDiscardModesAfterRememberedDrawStayManual)
 {
-    // #2470 resolves a Defined discard of exactly the remembered drawn cards (Fa'adiyah Seer); with a count it stays
+    // A Defined discard of exactly the remembered drawn cards resolves (Fa'adiyah Seer); with a count it stays
     // manual.
     EXPECT_TRUE(supported("A:SP$ Draw | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBD\n"
                           "SVar:DBD:DB$ Discard | Defined$ You | Mode$ Defined | DefinedCards$ Remembered\n"));

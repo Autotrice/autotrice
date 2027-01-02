@@ -61,7 +61,7 @@ CantDrawStatic CantDrawStatic::parse(const ScriptAbility &ability)
     static const QSet<QString> allowed = {"ValidPlayer", "DrawLimit", "EffectZone"};
     noteUnknownParams(ability, allowed, out.reasons);
 
-    // ZONE-WORDS: the battlefield and the command zone (an emblem or effect) are read; any other zone is refused.
+    // The battlefield and the command zone (an emblem or effect) are read; any other zone is refused.
     staticZoneOk(ability, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, out.reasons,
                  QStringLiteral("EffectZone"), nullptr, &out.commandZone);
 

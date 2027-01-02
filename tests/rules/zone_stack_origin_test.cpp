@@ -29,7 +29,7 @@ TEST(ZoneStackOrigin, ExplicitSelfExileWithCounters)
 
 TEST(ZoneStackOrigin, ParentFromTheStackIsSupported)
 {
-    // B4: the resolving spell moves itself.
+    // The resolving spell moves itself.
     EXPECT_TRUE(reasonsOf("DB$ ChangeZone | Defined$ Parent | Origin$ Stack | Destination$ Hand").isEmpty());
 }
 
@@ -42,7 +42,7 @@ TEST(ZoneStackOrigin, SelfExileCanRememberTheSpell)
 
 TEST(ZoneStackOrigin, NamedSpellsFromTheStackAreSupported)
 {
-    // L474: an earlier target or the spell a SpellCast trigger is about.
+    // An earlier target or the spell a SpellCast trigger is about.
     const char *targetedParent = "SP$ TargetOnly | ValidTgts$ Card | SubAbility$ DBX";
     EXPECT_TRUE(
         reasonsOf("DB$ ChangeZone | Defined$ Targeted | Origin$ Stack | Destination$ Hand", targetedParent).isEmpty())

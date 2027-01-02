@@ -1,5 +1,5 @@
 /** @file sac_discard_mode_test.cpp
- *  @brief LKI-PAID: RememberSacrificed$ / RememberDiscarded$ keep the cards and their last-known values for later
+ *  @brief RememberSacrificed$ / RememberDiscarded$ keep the cards and their last-known values for later
  * links. Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -317,7 +317,7 @@ TEST(LkiPaidSupportTest, RememberLKIOnTargetedChangeZoneIsSupported)
 
 TEST(LkiPaidSupportTest, RememberLkiIsNotRememberTargets)
 {
-    // #1946.6: RememberLKI$ is its own flag, so the RememberTargets$ gate (targeted moves only) doesn't hide it.
+    // RememberLKI$ is its own flag, so the RememberTargets$ gate (targeted moves only) doesn't hide it.
     const rules::ZoneMoveSpec lki = rules::ZoneMoveSpec::parse(
         rules::ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | RememberLKI$ True"));
     EXPECT_TRUE(lki.rememberLki);
@@ -406,7 +406,7 @@ TEST_F(LkiPaidTest, OptionalSacrificeIsUpToAmountAndRemembersTheCount)
     EXPECT_EQ(handSize(players[0]), hand + 1) << "Remembered$Amount is the one card sacrificed";
 }
 
-// EXPR-AMOUNTS-3: Amount$ is a count worked out when the spell resolves (Landslide, Last-Ditch Effort).
+// Amount$ is a count worked out when the spell resolves (Landslide, Last-Ditch Effort).
 TEST_F(LkiPaidTest, SacrificeAmountCountsTheCreaturesYouControl)
 {
     startGame();
@@ -476,7 +476,7 @@ TEST_F(LkiPaidTest, DiscardedCardKeepsItsManaValueForTheDraw)
     EXPECT_EQ(handSize(players[0]), hand - 1 + 2) << "mana value 2 of the discarded bear";
 }
 
-// fix-1946 #1946.1: ForgetRemembered$ clears the whole remembered list, not only the card it cast.
+// ForgetRemembered$ clears the whole remembered list, not only the card it cast.
 TEST_F(LkiPaidTest, PlayForgetRememberedClearsTheWholeList)
 {
     startGame();
@@ -496,7 +496,7 @@ TEST_F(LkiPaidTest, PlayForgetRememberedClearsTheWholeList)
     EXPECT_EQ(handSize(players[0]), hand) << "nothing came back to hand";
 }
 
-// fix-1946 #1946.2: ImprintPlayed$ is kept only when the Play really cast the card. The earlier link moves the card
+// ImprintPlayed$ is kept only when the Play really cast the card. The earlier link moves the card
 // out of the Play's ValidZone$, so the cast is skipped and nothing is imprinted.
 TEST_F(LkiPaidTest, SkippedCastIsNotImprintedPlayed)
 {
@@ -513,7 +513,7 @@ TEST_F(LkiPaidTest, SkippedCastIsNotImprintedPlayed)
     EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::TABLE));
 }
 
-// fix-1946 #1946.4: ChangeZoneAll ForgetChanged$ drops remembered cards but leaves the imprinted set alone.
+// ChangeZoneAll ForgetChanged$ drops remembered cards but leaves the imprinted set alone.
 TEST_F(LkiPaidTest, ChangeZoneAllForgetChangedKeepsImprintedCards)
 {
     startGame();

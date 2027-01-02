@@ -104,7 +104,7 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
     } else if (name == QLatin1String("Multikicker")) {
         spec.kind = Multikicker;
     } else if (name == QLatin1String("RepeatedCost")) {
-        spec.kind = RepeatedCost; // PSEUDO-KICKER: not a kick
+        spec.kind = RepeatedCost; // Not a kick
     } else if (name == QLatin1String("AnnouncedCost")) {
         spec.kind = AnnouncedCost;
     } else if (name == QLatin1String("Squad")) {
@@ -127,29 +127,29 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
     } else if (name == QLatin1String("Madness")) {
         spec.kind = Madness;
     } else if (name == QLatin1String("Foretell")) {
-        spec.kind = Foretell; // KW-FORETELL
+        spec.kind = Foretell;
     } else if (name == QLatin1String("Miracle")) {
-        spec.kind = Miracle; // KW-MIRACLE
+        spec.kind = Miracle;
     } else if (name == QLatin1String("Prowl")) {
-        spec.kind = Prowl; // KW-PROWL
+        spec.kind = Prowl;
     } else if (name == QLatin1String("Surge")) {
-        spec.kind = Surge; // KW-SURGE
+        spec.kind = Surge;
     } else if (name == QLatin1String("Mayhem")) {
-        spec.kind = Mayhem; // KW-MAYHEM
+        spec.kind = Mayhem;
     } else if (name == QLatin1String("Harmonize")) {
-        spec.kind = Harmonize; // KW-HARMONIZE
+        spec.kind = Harmonize;
     } else if (name == QLatin1String("Sneak")) {
-        spec.kind = Sneak; // KW-SNEAK
+        spec.kind = Sneak;
     } else if (name == QLatin1String("Retrace")) {
-        spec.kind = Retrace; // KW-RETRACE
+        spec.kind = Retrace;
     } else if (name == QLatin1String("Jump-start")) {
-        spec.kind = JumpStart; // KW-JUMPSTART
+        spec.kind = JumpStart;
     } else if (name == QLatin1String("Aftermath")) {
-        spec.kind = Aftermath; // KW-AFTERMATH
+        spec.kind = Aftermath;
     } else if (name == QLatin1String("Fuse")) {
-        spec.kind = Fuse; // KW-FUSE
+        spec.kind = Fuse;
     } else if (name == QLatin1String("Plot")) {
-        spec.kind = Plot; // KW-PLOT
+        spec.kind = Plot;
     } else if (name == QLatin1String("Disturb")) {
         spec.kind = Disturb; // CR 702.146
     } else if (name == QLatin1String("More Than Meets the Eye")) {
@@ -161,7 +161,7 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
     }
 
     if (spec.kind == Retrace || spec.kind == JumpStart || spec.kind == Aftermath || spec.kind == Fuse) {
-        // KW-RETRACE / KW-JUMPSTART: bare keywords. The cost is the card's own (read from the face by the server)
+        // Bare keywords. The cost is the card's own (read from the face by the server)
         // plus one discard, so there is no cost field to read here.
         if (fields.size() > 1) {
             spec.reasons.append(QStringLiteral("field:extra"));
@@ -196,7 +196,7 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.reasons.append(QStringLiteral("field:extra"));
     }
 
-    // KW-MORPH: the turn-face-up cost is paid from the pool and life (PayLife); other parts (Reveal, Discard...) stay
+    // The turn-face-up cost is paid from the pool and life (PayLife); other parts (Reveal, Discard...) stay
     // manual.
     if (spec.kind == Morph || spec.kind == Disguise) {
         for (const CostPart &part : spec.cost.parts) {
@@ -218,7 +218,7 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.reasons.append(QStringLiteral("replicate:cost:") + spec.cost.parts.first().kind);
     }
 
-    // PSEUDO-KICKER: as Replicate, only a mana cost is charged n times.
+    // As Replicate, only a mana cost is charged n times.
     if (spec.kind == RepeatedCost && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("repeatedcost:cost:") + spec.cost.parts.first().kind);
     }
@@ -227,37 +227,37 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.reasons.append(QStringLiteral("announcedcost:cost:") + spec.cost.parts.first().kind);
     }
 
-    // KW-PROWL: only a mana cost; the condition is read from the turn's combat damage.
+    // Only a mana cost; the condition is read from the turn's combat damage.
     if (spec.kind == Prowl && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("prowl:cost:") + spec.cost.parts.first().kind);
     }
 
-    // KW-SURGE: only a mana cost; the condition (a spell cast this turn) is read from the turn's history.
+    // Only a mana cost; the condition (a spell cast this turn) is read from the turn's history.
     if (spec.kind == Surge && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("surge:cost:") + spec.cost.parts.first().kind);
     }
 
-    // KW-MAYHEM: only a mana cost; the condition (discarded this turn) is read from the turn's history.
+    // Only a mana cost; the condition (discarded this turn) is read from the turn's history.
     if (spec.kind == Mayhem && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("mayhem:cost:") + spec.cost.parts.first().kind);
     }
 
-    // KW-HARMONIZE: only a mana cost; the tap-a-creature reduction is handled by the server when it pays.
+    // Only a mana cost; the tap-a-creature reduction is handled by the server when it pays.
     if (spec.kind == Harmonize && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("harmonize:cost:") + spec.cost.parts.first().kind);
     }
 
-    // KW-SNEAK: only a mana cost; returning an unblocked attacker is the server's additional cost.
+    // Only a mana cost; returning an unblocked attacker is the server's additional cost.
     if (spec.kind == Sneak && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("sneak:cost:") + spec.cost.parts.first().kind);
     }
 
-    // KW-PLOT: only a mana cost; the plot special action charges it from the pool.
+    // Only a mana cost; the plot special action charges it from the pool.
     if (spec.kind == Plot && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("plot:cost:") + spec.cost.parts.first().kind);
     }
 
-    // SPLICE: this slice charges a mana cost; a non-mana splice cost (pay life, discard, ...) stays manual until the
+    // SPLICE: a mana cost is charged; a non-mana splice cost (pay life, discard, ...) stays manual until the
     // shared non-mana cost pick handles it.
     if (spec.kind == Splice && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("splice:cost:") + spec.cost.parts.first().kind);
@@ -432,7 +432,7 @@ QString extraCostLabel(const Cost &cost, const QString &text)
 ExtraCostChoice ExtraCostChoice::forFace(const CardFace &face)
 {
     ExtraCostChoice out;
-    // KW-BARGAIN (CR 702.166): "as you cast this spell, you may sacrifice an artifact, enchantment, or token". An
+    // CR 702.166: "as you cast this spell, you may sacrifice an artifact, enchantment, or token". An
     // optional additional cost: the sacrifice, or "Don't pay" (an empty cost). The answer records the bargained state.
     if (face.keywords.contains(QStringLiteral("Bargain")) &&
         !std::any_of(face.keywords.begin(), face.keywords.end(),
@@ -829,7 +829,7 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
         pick.self = true;
         return true;
     }
-    // R6a: `Sac<1/OriginalHost/...>`: the card that granted the ability pays, not the permanent that received it.
+    // `Sac<1/OriginalHost/...>`: the card that granted the ability pays, not the permanent that received it.
     if (allowSelf && pick.kind == AltCostPick::Sacrifice && selector.startsWith(QLatin1String("OriginalHost"))) {
         pick.originalHost = true;
         return true;
@@ -886,14 +886,14 @@ bool setPickKind(const ClassifiedCostPart &cls, AltCostPick &pick)
         case K::Discard:
             pick.kind = AltCostPick::Discard;
             return true;
-        case K::ReturnToHand: // KW-NINJUTSU: `Return<1/Creature.attacking+unblocked>`
+        case K::ReturnToHand: // `Return<1/Creature.attacking+unblocked>`
             pick.kind = AltCostPick::ReturnToHand;
             return true;
         case K::Exile: // a battlefield permanent the payer picks is exiled (`Exile<N/valid>`)
             pick.kind = AltCostPick::ReturnToHand;
             pick.exileDestination = true;
             return true;
-        case K::ExileFromGrave: // P2b: `ExileFromGrave<1/Creature>`: the exiled card feeds `Exiled$Card*`
+        case K::ExileFromGrave: // `ExileFromGrave<1/Creature>`: the exiled card feeds `Exiled$Card*`
             pick.kind = AltCostPick::ExileFromGrave;
             return true;
         case K::ExileFromHand:
@@ -1143,7 +1143,7 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
         if (!out.cost.mana.valid) {
             out.reasons.append(QStringLiteral("cost:mana"));
         }
-        // X-PAID: an X in the cost is chosen by the payer and charged as that much generic mana (server_mana fills
+        // An X in the cost is chosen by the payer and charged as that much generic mana (server_mana fills
         // every X shard from the announced X), so it is not a reason by itself.
         for (const QString &reason : out.cost.unsupportedReasons()) {
             if (reason != QLatin1String("cost:X")) {
@@ -1206,7 +1206,7 @@ QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &fac
             result.append(parsed);
         }
     }
-    // KW-PROWL / KW-MAYHEM: `K:Prowl:<cost>` is an alternative cost from hand, gated by prowlHolds() on the server;
+    // `K:Prowl:<cost>` is an alternative cost from hand, gated by prowlHolds() on the server;
     // `K:Mayhem:<cost>` one from a graveyard, gated on the card having been discarded this turn.
     for (const QString &keyword : face.keywords) {
         const AltCastSpec spec = AltCastSpec::parse(keyword);
@@ -1231,11 +1231,11 @@ QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &fac
             alt.effectZone =
                 spec.kind == AltCastSpec::Disturb ? QStringLiteral("Graveyard") : QStringLiteral("Hand,Command");
         } else if (spec.kind == AltCastSpec::Sneak) {
-            // KW-SNEAK: an alternative cost from any zone (like any alternative cost), usable during declare blockers
+            // An alternative cost from any zone (like any alternative cost), usable during declare blockers
             // (checked by the server with the attacker it returns).
             alt.sneak = true;
         } else if (keyword.startsWith(QLatin1String("Freerunning:"))) {
-            // KW-FREERUNNING (CR 702.173): the cost (mana, or one pick part such as a returned creature), from hand,
+            // CR 702.173: the cost (mana, or one pick part such as a returned creature), from hand,
             // gated by freerunningHolds() on the server. An X cost is left manual.
             alt.freerunning = true;
             alt.castMode = QStringLiteral("Freerunning");
@@ -1259,7 +1259,7 @@ QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &fac
             result.append(alt);
             continue;
         } else if (keyword.startsWith(QLatin1String("Web-slinging:"))) {
-            // KW-WEBSLINGING: the cost plus returning a tapped creature you control (the one pick), from hand.
+            // The cost plus returning a tapped creature you control (the one pick), from hand.
             const Cost parsedCost = Cost::parse(keyword.mid(13).trimmed());
             alt.castMode = QStringLiteral("Web-slinging");
             alt.effectZone = QStringLiteral("Hand");
@@ -1419,7 +1419,7 @@ bool AltCostPick::fromAbilityCostPart(const CostPart &part, AltCostPick &out, QS
         return setPickKind(cls, out) && readPickBody(part, out, reasons, true);
     }
     if (!cls.originalHost) {
-        // UNATTACH-PICK: `Unattach<Equipment.Attached+cmcEQX/text>`: the first field is the selector (the `Attached`
+        // `Unattach<Equipment.Attached+cmcEQX/text>`: the first field is the selector (the `Attached`
         // word means attached to the ability's own permanent); the payer picks one such permanent to take off.
         out.kind = Unattach;
         out.attachedToSource = true;

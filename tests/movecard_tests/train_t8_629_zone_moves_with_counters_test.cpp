@@ -1,5 +1,5 @@
 /** @file train_t8_629_zone_moves_with_counters_test.cpp
- *  @brief T8-629: zone moves that enter with counters of a fixed type: a targeted card returning from exile to the
+ *  @brief Zone moves that enter with counters of a fixed type: a targeted card returning from exile to the
  *  battlefield with counters (The Darkness Crystal), and a picked permanent exiled with a counter (The Master,
  *  Formed Anew). The server's planFromExile / planChosen already place the counters; these tests pin the reader.
  *  @ingroup Tests

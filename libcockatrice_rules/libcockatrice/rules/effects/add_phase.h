@@ -22,7 +22,7 @@ bool phaseNumber(const QString &name, int *out);
 /// Whether @p name is one of the phase names phaseNumber() reads.
 bool phaseNumber(const QString &name);
 
-/// `ExtraPhase$ Combat` inserts a whole extra combat (begin combat through end of combat, EXTRA-PHASES), not only
+/// `ExtraPhase$ Combat` inserts a whole extra combat (begin combat through end of combat), not only
 /// its first step; every other name is a single phase, so its own exit is @p startPhase itself.
 int extraPhaseExit(const QString &name, int startPhase);
 

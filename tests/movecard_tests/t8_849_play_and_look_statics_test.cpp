@@ -1,4 +1,4 @@
-// t8-849 play-and-look statics: a MayPlay permission may name the Mutate cast mode (`ValidSA$ Spell.Mutate`), which
+// Play-and-look statics: a MayPlay permission may name the Mutate cast mode (`ValidSA$ Spell.Mutate`), which
 // the server prices as the card's `K:Mutate` alternative cost. Scripts are the card's own lines.
 
 #include "game/game_config.h"
@@ -133,7 +133,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

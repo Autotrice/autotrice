@@ -1,4 +1,4 @@
-// T5A-COUNT-DEFINED-LIST-PROPS: the card lists a Defined-style word names (Remembered, Targeted, Sacrificed,
+// The card lists a Defined-style word names (Remembered, Targeted, Sacrificed,
 // Discarded, Revealed, ChosenCard, ...) resolve through DefinedSpec and share one card-property reader; the
 // Valid<Zone> heads count the zone lists the board carries. Facts are made up; no card names from any set.
 
@@ -82,7 +82,7 @@ TEST(T5CountDefinedListProps, RevealedReadsTheRevealedCards)
 
 TEST(T5CountDefinedListProps, OriginalHostReadsTheGrantor)
 {
-    // R6a: the card a granted ability was printed on; unset when the ability was printed itself.
+    // The card a granted ability was printed on; unset when the ability was printed itself.
     EXPECT_EQ(eval("OriginalHost$CardPower", BoardView()), std::nullopt);
     BoardView board;
     CardFacts aura = card("Aura", 0, 2, {QStringLiteral("Enchantment")});
@@ -235,7 +235,7 @@ TEST(T5CountDefinedListProps, ValidZoneHeadsCountTheirZoneLists)
     (*board.yourHand)[0].ownerKnown = true;
     (*board.yourHand)[0].youOwn = true;
     EXPECT_EQ(eval("Count$ValidGraveyard,Library,Hand Card.YouOwn", board), 5);
-    // Any owner: the opponents' hands and libraries aren't listed, so it stays manual (#1909).
+    // Any owner: the opponents' hands and libraries aren't listed, so it stays manual.
     EXPECT_EQ(eval("Count$ValidLibrary Card", board), std::nullopt);
     EXPECT_EQ(eval("Count$ValidGraveyard,Library,Hand Card", board), std::nullopt);
 }
@@ -280,7 +280,7 @@ TEST(T5CountDefinedListProps, CountDevouredReadsTheDevouredCards)
 
 TEST(T5CountDefinedListProps, HeadsWithADifferentSeamStayManual)
 {
-    // Owned by other slices or needing records the count context has not: the reason names the form. Bare list
+    // Forms that need records the count context has not, or are read elsewhere: the reason names the form. Bare list
     // heads reach the parser as SVar values, the way Forge scripts write them (`SVar:X:Tapped$CardPower`).
     const QList<QPair<QString, QString>> forms = {
         {QStringLiteral("Collected$Amount"), QStringLiteral("count:Collected")},
@@ -298,7 +298,7 @@ TEST(T5CountDefinedListProps, HeadsWithADifferentSeamStayManual)
 
 TEST(T5CountDefinedListProps, OnlyTheTargetedListReadsTheDamageRecord)
 {
-    // #1909: no other list has a branch for it; it stays manual instead of answering a toughness sum.
+    // No other list has a branch for it; it stays manual instead of answering a toughness sum.
     for (const char *text : {"Remembered$TotalDamageReceivedThisTurn", "ParentTargeted$TotalDamageReceivedThisTurn",
                              "Sacrificed$TotalDamageReceivedThisTurn"}) {
         EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
@@ -312,7 +312,7 @@ TEST(T5CountDefinedListProps, OnlyTheTargetedListReadsTheDamageRecord)
 
 TEST(T5CountDefinedListProps, HandAndLibrarySelectorsKeepToTheCastersOwnCards)
 {
-    // #1909: only the caster's hand and library are listed, so a selector another player's cards can match stays
+    // Only the caster's hand and library are listed, so a selector another player's cards can match stays
     // manual instead of counting 0 for them. A selector that names a whole hand (its size is public) is counted.
     for (const char *text :
          {"Count$ValidHand Card.YouOwn", "Count$ValidHand Land.YouOwn", "Count$ValidHand Card.OppOwn",

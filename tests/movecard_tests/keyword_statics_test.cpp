@@ -156,7 +156,7 @@ const char *kScripts[][2] = {
     {"portal", "Name:Test Portal\nTypes:Land\n"
                "S:Mode$ Continuous | EffectZone$ Graveyard | Affected$ Land.YouCtrl | AddAbility$ AddMana\n"
                "SVar:AddMana:AB$ Mana | Cost$ T | Produced$ G\n"},
-    // CANT-HAVE-KEYWORD: the Archetype shape, "lose trample and can't have or gain trample".
+    // The Archetype shape, "lose trample and can't have or gain trample".
     {"canttrample", "Name:Test Cant Trample\nManaCost:2 R\nTypes:Enchantment\n"
                     "S:Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Trample | CantHaveKeyword$ "
                     "Trample\n"},
@@ -167,18 +167,18 @@ const char *kScripts[][2] = {
     {"wingiver", "Name:Test Wing Giver\nManaCost:2 U\nTypes:Enchantment\n"
                  "S:Mode$ Continuous | Affected$ Creature | AddKeyword$ Flying\n"},
     {"trampler", "Name:Test Trampler\nManaCost:1 G\nTypes:Creature Beast\nPT:2/2\nK:Trample\n"},
-    // TOP-CARD-GATE: Mul Daya Channelers / Vampire Nocturnus shapes.
+    // Mul Daya Channelers / Vampire Nocturnus shapes.
     {"topnocturnus", "Name:Test Nocturnus\nManaCost:2 B\nTypes:Creature Vampire\nPT:2/2\n"
                      "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | TopCardOfLibraryIs$ "
                      "Creature\n"},
     {"topgrower", "Name:Test Top Grower\nManaCost:2 G\nTypes:Creature Elf\nPT:1/1\n"
                   "S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ 3 | AddToughness$ 3 | TopCardOfLibraryIs$ "
                   "Creature\n"},
-    // T8-180: the Mul Daya Channelers shape, a granted mana ability gated on the top card.
+    // The Mul Daya Channelers shape, a granted mana ability gated on the top card.
     {"topmana", "Name:Test Top Mana\nManaCost:1 G\nTypes:Creature Elf\nPT:2/2\n"
                 "S:Mode$ Continuous | AffectedDefined$ Self | AddAbility$ AnyMana | TopCardOfLibraryIs$ Land\n"
                 "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 2\n"},
-    // SHARED-KEYWORDS: the Cairn Wanderer shape.
+    // The Cairn Wanderer shape.
     {"cairn", "Name:Test Cairn\nManaCost:3 B\nTypes:Creature Shapeshifter\nPT:2/2\n"
               "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying & Trample | SharedKeywordsZone$ "
               "Graveyard | SharedRestrictions$ Creature\n"},
@@ -684,9 +684,9 @@ TEST_F(KeywordStaticsTest, PtStaticGateCountsTheBoardAndCounters)
     put(players[0], "Test Saga", ZoneNames::TABLE);
     const auto recompute = [&]() {
         GameEventStorage ges;
-        QSet<const Server_Card *> uncertain;
+        QSet<quintptr> uncertain;
         recomputePtStatics(game, server.library, ges, &uncertain);
-        EXPECT_FALSE(uncertain.contains(bear));
+        EXPECT_FALSE(uncertain.contains(bear->getSerial()));
     };
     recompute();
     EXPECT_EQ(bear->getPT(), QString("2/2")); // one Saga: the banner is off
@@ -721,9 +721,9 @@ TEST_F(KeywordStaticsTest, PtStaticWithAnUnmeasurableGateLeavesTheCardManual)
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     put(players[0], "Test Dimbanner", ZoneNames::TABLE);
     GameEventStorage ges;
-    QSet<const Server_Card *> uncertain;
+    QSet<quintptr> uncertain;
     recomputePtStatics(game, server.library, ges, &uncertain);
-    EXPECT_TRUE(uncertain.contains(bear));
+    EXPECT_TRUE(uncertain.contains(bear->getSerial()));
 }
 
 TEST_F(KeywordStaticsTest, PlayerTurnGateFollowsTheActivePlayer)
@@ -756,9 +756,9 @@ TEST_F(KeywordStaticsTest, HellbentPtStaticFollowsYourHandSize)
     Server_Card *card = put(players[0], "Test Hellbender", ZoneNames::TABLE);
     const auto recompute = [&]() {
         GameEventStorage ges;
-        QSet<const Server_Card *> uncertain;
+        QSet<quintptr> uncertain;
         recomputePtStatics(game, server.library, ges, &uncertain);
-        EXPECT_FALSE(uncertain.contains(card));
+        EXPECT_FALSE(uncertain.contains(card->getSerial()));
     };
     const QList<Server_Card *> handCards = zone(players[0], ZoneNames::HAND)->getCards();
     for (Server_Card *inHand : handCards) {
@@ -780,13 +780,13 @@ TEST_F(KeywordStaticsTest, AddTypeShareLineWithPtAndKeywordGrant)
     attach(players[0], halo, bear);
     EXPECT_EQ(kw(bear).keywords, (QStringList{"Flying"}));
     GameEventStorage ges;
-    QSet<const Server_Card *> uncertain;
+    QSet<quintptr> uncertain;
     recomputePtStatics(game, server.library, ges, &uncertain);
     EXPECT_EQ(bear->getPT(), QString("4/4"));
     EXPECT_TRUE(serverrules::grantedTypesOf(server.library, bear).contains("Angel"));
 }
 
-// CANT-HAVE-KEYWORD: "creatures your opponents control lose trample and can't have or gain trample" wins over a grant,
+// "creatures your opponents control lose trample and can't have or gain trample" wins over a grant,
 // whatever the order the statics were played in.
 TEST_F(KeywordStaticsTest, CantHaveKeywordBeatsEveryGrant)
 {
@@ -820,7 +820,7 @@ TEST_F(KeywordStaticsTest, CantHaveKeywordLineTakesThePrintedKeywordToo)
     EXPECT_FALSE(combatKeywordsOf(server.library, trampler).contains("Trample"));
 }
 
-// TOP-CARD-GATE: "as long as the top card of your library is a creature card".
+// "as long as the top card of your library is a creature card".
 TEST_F(KeywordStaticsTest, TopCardGateFollowsTheLibraryTop)
 {
     startGame();
@@ -841,17 +841,17 @@ TEST_F(KeywordStaticsTest, TopCardGateGatesPtStatics)
     Server_Card *creature = toHand(players[0], "Test Bear");
     Server_Card *land = toHand(players[0], "Forest");
     GameEventStorage ges;
-    QSet<const Server_Card *> uncertain;
+    QSet<quintptr> uncertain;
     toTopOfLibrary(players[0], creature);
     recomputePtStatics(game, server.library, ges, &uncertain);
     EXPECT_EQ(grower->getPT(), QString("4/4"));
-    EXPECT_FALSE(uncertain.contains(grower));
+    EXPECT_FALSE(uncertain.contains(grower->getSerial()));
     toTopOfLibrary(players[0], land);
     recomputePtStatics(game, server.library, ges, &uncertain);
     EXPECT_EQ(grower->getPT(), QString("1/1"));
 }
 
-// T8-180: an AddAbility$ grant with TopCardOfLibraryIs$ is on only while the library top matches.
+// An AddAbility$ grant with TopCardOfLibraryIs$ is on only while the library top matches.
 TEST_F(KeywordStaticsTest, TopCardGateGatesGrantedMana)
 {
     startGame();
@@ -868,7 +868,7 @@ TEST_F(KeywordStaticsTest, TopCardGateGatesGrantedMana)
     EXPECT_TRUE(off.lines.isEmpty());
 }
 
-// SHARED-KEYWORDS: "as long as a creature card with flying is in a graveyard, CARDNAME has flying".
+// "as long as a creature card with flying is in a graveyard, CARDNAME has flying".
 TEST_F(KeywordStaticsTest, SharedKeywordsComeFromMatchingCardsInTheNamedZone)
 {
     startGame();

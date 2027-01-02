@@ -1,5 +1,5 @@
 /** @file train_t8_619_voting_test.cpp
- *  @brief T8-619: voting leftovers. Made-up scripts from the real cards.
+ *  @brief Voting leftovers. Made-up scripts from the real cards.
  *  @ingroup Tests
  */
 

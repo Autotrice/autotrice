@@ -1,4 +1,4 @@
-// T8-388 (part 1): a RepeatEach body over cards reads `Defined$ Imprinted` as the iteration card when the loop
+// A RepeatEach body over cards reads `Defined$ Imprinted` as the iteration card when the loop
 // imprints its subject (`UseImprinted$ True`), and a body over players reads `IsRemembered` player forms as the
 // iteration player. Scripts are made-up cards.
 //

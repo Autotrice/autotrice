@@ -1,5 +1,5 @@
 /** @file timestamp_test.cpp
- *  @brief F3 PR 4: TIMESTAMPS counter and base P/T timestamp ordering.
+ *  @brief The timestamp counter and base P/T timestamp ordering.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -252,9 +252,9 @@ protected:
         return resolve(player, token, ges);
     }
 
-    QSet<const Server_Card *> recompute()
+    QSet<quintptr> recompute()
     {
-        QSet<const Server_Card *> uncertain;
+        QSet<quintptr> uncertain;
         GameEventStorage ges;
         recomputePtStatics(game, server.library, ges, &uncertain);
         return uncertain;
@@ -270,13 +270,13 @@ TEST_F(TimestampTest, LaterSetterWins)
     ASSERT_TRUE(bear && setOne && setFour);
 
     // Test Set Four entered after Test Set One, so 4/4 wins.
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "4/4");
 
     // Moving Test Set One off the battlefield and back gives it a newer timestamp, so 1/1 now wins.
     moveCard(players[0], setOne, ZoneNames::TABLE, players[0], ZoneNames::GRAVE);
     moveCard(players[0], setOne, ZoneNames::GRAVE, players[0], ZoneNames::TABLE);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "1/1");
 }
 
@@ -288,12 +288,12 @@ TEST_F(TimestampTest, DraggingDoesNotRestamp)
     Server_Card *setFour = put(players[0], "Test Set Four");
     ASSERT_TRUE(bear && setOne && setFour);
 
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "4/4");
 
     // Dragging Test Set One on the same table must not give it a newer timestamp.
     moveCard(players[0], setOne, ZoneNames::TABLE, players[0], ZoneNames::TABLE, 3, 1);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "4/4");
 }
 
@@ -305,12 +305,12 @@ TEST_F(TimestampTest, ControlChangeDoesNotRestamp)
     Server_Card *setFour = put(players[0], "Test Set Four");
     ASSERT_TRUE(bear && setOne && setFour);
 
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "4/4");
 
     // Changing controller of Test Set One (TABLE -> opponent TABLE) must not restamp it.
     moveCard(players[0], setOne, ZoneNames::TABLE, players[1], ZoneNames::TABLE, 0, 1);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "4/4");
 }
 
@@ -325,13 +325,13 @@ TEST_F(TimestampTest, ReattachingRestamps)
     // Attach equipSix first, then equipFive: equipFive becomes attached later and wins.
     attachCard(players[0], equipSix, players[0], bear);
     attachCard(players[0], equipFive, players[0], bear);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "5/5");
 
     // Unattaching and re-attaching equipSix stamps equipSix again, so 6/6 wins.
     attachCard(players[0], equipSix, nullptr, nullptr);
     attachCard(players[0], equipSix, players[0], bear);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "6/6");
 
     // Attaching an Aura to the creature does NOT restamp the creature or its existing Equipment.
@@ -341,11 +341,11 @@ TEST_F(TimestampTest, ReattachingRestamps)
     const quint64 bearStampBefore = bear->getTimestamp();
     attachCard(players[0], auraSeven, players[0], bear);
     EXPECT_EQ(bear->getTimestamp(), bearStampBefore);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "7/7");
     // Unattach auraSeven: bear still has equipSix (later) over equipFive (earlier).
     attachCard(players[0], auraSeven, nullptr, nullptr);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "6/6");
 }
 
@@ -360,44 +360,44 @@ TEST_F(TimestampTest, UndoRestoresTheStamp)
 
     attachCard(players[0], equipFive, players[0], otherBear);
     attachCard(players[0], equipSix, players[0], bear);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "6/6");
 
     // Equip equipFive onto bear via activated AB$ Attach: equipFive becomes newer -> 5/5.
     ASSERT_EQ(activateAndResolve(players[0], equipFive, players[0], bear), Response::RespOk);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "5/5");
 
     // Undoing the activated Equip puts equipFive back on otherBear with its old stamp.
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(equipFive->getParentCard(), otherBear);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "6/6");
 
     // Attach equipFive to bear, then re-attach equipSix (equipSix is newest -> 6/6),
     // then move equipFive from bear to otherBear via Equip and undo it: equipFive must NOT become newer than equipSix!
     attachCard(players[0], equipFive, players[0], bear);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "5/5");
     attachCard(players[0], equipSix, nullptr, nullptr);
     attachCard(players[0], equipSix, players[0], bear);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "6/6");
     ASSERT_EQ(activateAndResolve(players[0], equipFive, players[0], otherBear), Response::RespOk);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "6/6");
     GameEventStorage undoGes2;
     ASSERT_EQ(undoResolve(players[0], undoGes2), Response::RespOk);
     EXPECT_EQ(equipFive->getParentCard(), bear);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "6/6") << "undoing Equip must restore equipFive's older timestamp";
 
     // Undoing a LeaveBattlefield resolve restores the permanent's old timestamp via CardRulesState::restore.
     Server_Card *setOne = put(players[0], "Test Set One");
     Server_Card *setFour = put(players[0], "Test Set Four");
     ASSERT_TRUE(setOne && setFour);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "4/4");
     Server_Card *shatter = put(players[0], "Test Shatter", ZoneNames::STACK);
     ASSERT_NE(shatter, nullptr);
@@ -408,7 +408,7 @@ TEST_F(TimestampTest, UndoRestoresTheStamp)
     GameEventStorage undoDestroyGes;
     ASSERT_EQ(undoResolve(players[0], undoDestroyGes), Response::RespOk);
     EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(setOne->getId()), nullptr);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "4/4") << "undoing destruction must restore setOne's older timestamp";
 }
 
@@ -430,7 +430,7 @@ TEST_F(TimestampTest, TiedSettersStayManual)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->moveCard(ges, deck, {&m1, &m2}, table, 0, 0), Response::RespOk);
 
-    EXPECT_TRUE(recompute().contains(bear));
+    EXPECT_TRUE(recompute().contains(bear->getSerial()));
 
     // A later setter that overwrites both resolves the tie.
     Server_Card *anim = put(players[0], "Test Animate", ZoneNames::STACK);
@@ -438,14 +438,14 @@ TEST_F(TimestampTest, TiedSettersStayManual)
     drawTargetArrow(players[0], anim, players[0], bear);
     GameEventStorage animGes;
     ASSERT_EQ(resolve(players[0], anim, animGes), Response::RespOk);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "3/3");
 
     // Undoing Animate removes its EndOfTurnBuff by value (operator== ignores timestamp) and restores manual tie.
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
-    EXPECT_TRUE(recompute().contains(bear));
+    EXPECT_TRUE(recompute().contains(bear->getSerial()));
 }
 
 TEST_F(TimestampTest, TiedSettersWithSameResultAreNotManual)
@@ -465,7 +465,7 @@ TEST_F(TimestampTest, TiedSettersWithSameResultAreNotManual)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->moveCard(ges, deck, {&m1, &m2}, table, 0, 0), Response::RespOk);
 
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "4/4");
 }
 
@@ -478,13 +478,13 @@ TEST_F(TimestampTest, StaticAfterAnimateWins)
     drawTargetArrow(players[0], anim, players[0], bear);
     GameEventStorage resGes;
     ASSERT_EQ(resolve(players[0], anim, resGes), Response::RespOk);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "3/3");
 
     // A static entering AFTER Animate resolved has a later timestamp and wins over Animate.
     Server_Card *setFour = put(players[0], "Test Set Four");
     ASSERT_NE(setFour, nullptr);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "4/4");
 
     // A second Animate resolving AFTER Test Set Four has an even later timestamp and wins.
@@ -493,7 +493,7 @@ TEST_F(TimestampTest, StaticAfterAnimateWins)
     drawTargetArrow(players[0], anim2, players[0], bear);
     GameEventStorage resGes2;
     ASSERT_EQ(resolve(players[0], anim2, resGes2), Response::RespOk);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "3/3");
 }
 
@@ -507,7 +507,7 @@ TEST_F(TimestampTest, EffectStaticHasTimestampOrdering)
     ASSERT_EQ(resolve(players[0], eff, effGes), Response::RespOk);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_GT(game->getEffectStatics().first().timestamp, 0u);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "3/3");
 
     // Undoing the Effect removes it cleanly even though it was stamped on addEffectStatic.
@@ -525,13 +525,13 @@ TEST_F(TimestampTest, EffectStaticHasTimestampOrdering)
     ptEntry.sourceCard = src;
     ptEntry.statics = {QStringLiteral("EffSetST")};
     game->addEffectStatic(ptEntry);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "5/5");
 
     // Static entering after EffectStatic beats it.
     Server_Card *setOne = put(players[0], "Test Set One");
     ASSERT_NE(setOne, nullptr);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "1/1");
 }
 
@@ -542,7 +542,7 @@ TEST_F(TimestampTest, TurningFaceUpDownAndTransformingRestamp)
     Server_Card *morphSetter = put(players[0], "Test Morph Setter");
     Server_Card *setFour = put(players[0], "Test Set Four");
     ASSERT_TRUE(bear && morphSetter && setFour);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "4/4");
 
     // Turn morphSetter face down, then face up: it gets a new timestamp > setFour, so 8/8 wins.
@@ -553,7 +553,7 @@ TEST_F(TimestampTest, TurningFaceUpDownAndTransformingRestamp)
     flipDown.set_card_id(morphSetter->getId());
     flipDown.set_face_down(true);
     ASSERT_EQ(players[0]->cmdFlipCard(flipDown, rc, ges), Response::RespOk);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "4/4");
 
     Command_FlipCard flipUp;
@@ -561,18 +561,18 @@ TEST_F(TimestampTest, TurningFaceUpDownAndTransformingRestamp)
     flipUp.set_card_id(morphSetter->getId());
     flipUp.set_face_down(false);
     ASSERT_EQ(players[0]->cmdFlipCard(flipUp, rc, ges), Response::RespOk);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "8/8");
 
     // Transforming a permanent via AttrActiveFace stamps it, so its back face beats morphSetter.
     Server_Card *dfc = put(players[0], "Test DFC Setter");
     ASSERT_NE(dfc, nullptr);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "1/1");
     // Re-flip morphSetter so morphSetter (8/8) is newer than dfc (1/1).
     ASSERT_EQ(players[0]->cmdFlipCard(flipDown, rc, ges), Response::RespOk);
     ASSERT_EQ(players[0]->cmdFlipCard(flipUp, rc, ges), Response::RespOk);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "8/8");
 
     Command_SetCardAttr transformCmd;
@@ -581,7 +581,7 @@ TEST_F(TimestampTest, TurningFaceUpDownAndTransformingRestamp)
     transformCmd.set_attribute(AttrActiveFace);
     transformCmd.set_attr_value("Test DFC Back");
     ASSERT_EQ(players[0]->cmdSetCardAttr(transformCmd, rc, ges), Response::RespOk);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "9/9");
 }
 
@@ -593,13 +593,13 @@ TEST_F(TimestampTest, TokenReplaceInPlaceCopiesOldStamps)
     Server_Card *equipFive = put(players[0], "Test Set Five Equip");
     ASSERT_TRUE(bear && setFour && equipFive);
     attachCard(players[0], equipFive, players[0], bear);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "5/5");
 
     // Put setOne on table AFTER equipFive so setOne (1/1) is newest.
     Server_Card *setOne = put(players[0], "Test Set One");
     ASSERT_NE(setOne, nullptr);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "1/1");
 
     // Replace setFour (older than setOne) in place with a Test Set Four token: must copy setFour's old
@@ -617,7 +617,7 @@ TEST_F(TimestampTest, TokenReplaceInPlaceCopiesOldStamps)
     ASSERT_EQ(players[0]->cmdCreateToken(replaceCmd, rc, ges), Response::RespOk);
     Server_Card *replacementSetFour = zone(players[0], ZoneNames::TABLE)->getCards().last();
     EXPECT_EQ(replacementSetFour->getTimestamp(), setFourStamp);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "1/1") << "token replacing a card in place must keep the old stamp";
 
     // Also verify replacing bear in place keeps bear's and equipFive's old stamps.
@@ -635,7 +635,7 @@ TEST_F(TimestampTest, TokenReplaceInPlaceCopiesOldStamps)
     EXPECT_EQ(newBear->getTimestamp(), bearStamp);
     EXPECT_EQ(equipFive->getTimestamp(), equipStamp);
     EXPECT_EQ(equipFive->getParentCard(), newBear);
-    EXPECT_FALSE(recompute().contains(newBear));
+    EXPECT_FALSE(recompute().contains(newBear->getSerial()));
     EXPECT_EQ(newBear->getPT(), "1/1");
 }
 
@@ -651,7 +651,7 @@ TEST_F(TimestampTest, StationChargeDoesNotRestamp)
     // Putting charge counters on station later does NOT restamp it, so setOne (T3 > T2) still wins!
     ASSERT_TRUE(station->setCounterByType(QStringLiteral("charge"), 2));
     EXPECT_EQ(station->getTimestamp(), stationStamp);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "1/1");
 }
 
@@ -665,25 +665,25 @@ TEST_F(TimestampTest, GrantedStaticUsesMaxOfReceiverAndGrantor)
     ASSERT_TRUE(bear && grantSix && sliver && setFour);
 
     // max(receiver=sliver, grantor=grantSix) < setFour, so setFour (4/4) wins.
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "4/4");
 
     // Re-entering the receiver (sliver) advances max(receiver, grantor) past setFour, even with an older grantor.
     moveCard(players[0], sliver, ZoneNames::TABLE, players[0], ZoneNames::GRAVE);
     moveCard(players[0], sliver, ZoneNames::GRAVE, players[0], ZoneNames::TABLE);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "6/6");
 
     // A newer static (setOne) beats the granted static until the grantor re-enters.
     Server_Card *setOne = put(players[0], "Test Set One");
     ASSERT_NE(setOne, nullptr);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "1/1");
 
     // Re-entering the grantor (grantSix) advances max(receiver, grantor) past setOne, even with an older receiver.
     moveCard(players[0], grantSix, ZoneNames::TABLE, players[0], ZoneNames::GRAVE);
     moveCard(players[0], grantSix, ZoneNames::GRAVE, players[0], ZoneNames::TABLE);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "6/6");
 }
 
@@ -706,7 +706,7 @@ TEST_F(TimestampTest, UndoLeaveBattlefieldRestoresTransformedTimestamp)
 
     Server_Card *morphSetter = put(players[0], "Test Morph Setter");
     ASSERT_NE(morphSetter, nullptr);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "8/8");
 
     const quint64 dfcStampBefore = dfc->getTimestamp();
@@ -724,7 +724,7 @@ TEST_F(TimestampTest, UndoLeaveBattlefieldRestoresTransformedTimestamp)
     ASSERT_NE(restoredDfc, nullptr);
     EXPECT_EQ(restoredDfc->getActiveFace(), "Test DFC Back");
     EXPECT_EQ(restoredDfc->getTimestamp(), dfcStampBefore);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "8/8");
 }
 
@@ -742,7 +742,7 @@ TEST_F(TimestampTest, UndoLeaveBattlefieldRestoresAttachmentTimestamps)
     // Put setOne AFTER both attachments so setOne (1/1) is newest.
     Server_Card *setOne = put(players[0], "Test Set One");
     ASSERT_NE(setOne, nullptr);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), "1/1");
 
     // 1. Destroy the host (bear): equipFive is detached (detachedAttachments); undoing must keep equipFive's stamp.
@@ -762,7 +762,7 @@ TEST_F(TimestampTest, UndoLeaveBattlefieldRestoresAttachmentTimestamps)
     EXPECT_EQ(restoredBear->getTimestamp(), bearStampBefore);
     EXPECT_EQ(equipFive->getParentCard(), restoredBear);
     EXPECT_EQ(equipFive->getTimestamp(), equipStampBefore);
-    EXPECT_FALSE(recompute().contains(restoredBear));
+    EXPECT_FALSE(recompute().contains(restoredBear->getSerial()));
     EXPECT_EQ(restoredBear->getPT(), "1/1") << "re-attaching detached Equipment on undo must keep its old timestamp";
 
     // 2. Destroy the Aura (auraSeven): auraSeven returns in leftBattlefield and re-attaches; undoing must keep its
@@ -779,7 +779,7 @@ TEST_F(TimestampTest, UndoLeaveBattlefieldRestoresAttachmentTimestamps)
     ASSERT_NE(restoredAura, nullptr);
     EXPECT_EQ(restoredAura->getParentCard(), restoredBear);
     EXPECT_EQ(restoredAura->getTimestamp(), auraStampBefore);
-    EXPECT_FALSE(recompute().contains(restoredBear));
+    EXPECT_FALSE(recompute().contains(restoredBear->getSerial()));
     EXPECT_EQ(restoredBear->getPT(), "1/1") << "re-attaching returned Aura on undo must keep its old timestamp";
 }
 

@@ -1,4 +1,4 @@
-// T8-794: an Effect's static grants a `Prevent all [combat] damage that would be dealt by CARDNAME.` sentence
+// An Effect's static grants a `Prevent all [combat] damage that would be dealt by CARDNAME.` sentence
 // (Hunter's Ambush, Undergrowth, Shieldmage Elder). The server reads the granted sentence like a Pump's. Made-up cards.
 
 #include <gtest/gtest.h>

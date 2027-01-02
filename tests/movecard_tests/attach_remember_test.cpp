@@ -1,5 +1,5 @@
 /** @file attach_remember_test.cpp
- *  @brief ATTACH-REMEMBER: `DB$ Attach | RememberAttached$ True` remembers the attached permanent for later links.
+ *  @brief `DB$ Attach | RememberAttached$ True` remembers the attached permanent for later links.
  *  @ingroup Tests
  */
 

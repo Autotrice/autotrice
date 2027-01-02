@@ -1,5 +1,5 @@
 /** @file train_t8_583_emerge_and_offering_sacrifice_a_creature_to_test.cpp
- *  @brief KW-EMERGE (CR 702.119): a spell cast for its emerge cost sacrifices a creature (or the permanent its selector
+ *  @brief CR 702.119: a spell cast for its emerge cost sacrifices a creature (or the permanent its selector
  *         names) and pays the emerge cost reduced by the sacrificed permanent's mana value, generic mana only; the
  *         sacrifice is picked first, and undoing the payment puts the permanent back. Made-up cards in Forge syntax.
  *  @ingroup Tests
@@ -109,7 +109,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

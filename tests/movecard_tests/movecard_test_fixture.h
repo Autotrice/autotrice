@@ -8,7 +8,7 @@
  *  namespace, or names a variant what the test calls it
  *  (`using QuietUserInterface = movecard_test::NoticeRecordingUserInterface;`). A test that needs something else
  *  keeps its own class. MoveCardTestBase is the fixture they share: the seats, their clients and the game.
- *  scripts/movecard_fixture_codemod.py moves the tests whose copy is the same as one here (#4655).
+ *  scripts/movecard_fixture_codemod.py moves the tests whose copy is the same as one here.
  */
 
 #pragma once

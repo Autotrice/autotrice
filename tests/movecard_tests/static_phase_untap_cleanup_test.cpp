@@ -1,5 +1,5 @@
 /** @file static_phase_untap_cleanup_test.cpp
- *  @brief M1-3: Phase Static$ True at Untap and Cleanup (17 cards): M1-3: Phase Static$ True at Untap and Cleanup (17
+ *  @brief Phase Static$ True at Untap and Cleanup (17
  * cards) Uses made-up scripts only.
  *  @ingroup Tests
  */

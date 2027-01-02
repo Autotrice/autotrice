@@ -1,5 +1,5 @@
 /** @file api_small_3_test.cpp
- *  @brief API-SMALL-3: Connive, Endure and ProtectionAll (scripted cards), with undo and reconnect.
+ *  @brief Connive, Endure and ProtectionAll (scripted cards), with undo and reconnect.
  *  @ingroup Tests
  */
 #include "game/game_config.h"
@@ -340,7 +340,7 @@ static bool answerLabel(Server_Player *player,
     return false;
 }
 
-/// P1b: Connive draws first, so its discard is a paused question; answers it choosing the option for card @p cardId.
+/// Connive draws first, so its discard is a paused question; answers it choosing the option for card @p cardId.
 static bool
 answerPendingCard(Server_Game *game, Server_Player *player, ResponseContainer &rc, int cardId, int *options = nullptr)
 {
@@ -469,7 +469,7 @@ TEST_F(ApiSmall3Test, ConniveWithAnEmptyHandDiscardsTheDrawnCardWithoutAsking)
 
 /// A draw replacement on the battlefield keeps Connive manual, as it keeps the Draw effect manual: nothing is drawn,
 /// nothing is asked.
-// #2054: the draw goes through the draw replacement gate, so Connive resolves with the "gain 1 life instead" applied:
+// The draw goes through the draw replacement gate, so Connive resolves with the "gain 1 life instead" applied:
 // nothing is drawn, the only card in hand (a nonland) is discarded, and the creature gets its counter.
 TEST_F(ApiSmall3Test, ConniveWithADrawReplacementAppliesTheReplacement)
 {

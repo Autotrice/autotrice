@@ -1,5 +1,5 @@
 /** @file t8_325_amount_and_count_reader_count_forms_part_p4_test.cpp
- *  @brief t8-325: `TriggerCountMax$Result`, the highest result of the roll a RolledDieOnce trigger saw
+ *  @brief `TriggerCountMax$Result`, the highest result of the roll a RolledDieOnce trigger saw
  *         (Farideh, Devil's Chosen).
  *  @ingroup Tests
  */
@@ -319,7 +319,7 @@ TEST(RealScripts, FaridehParsesFully)
     EXPECT_TRUE(reasons->isEmpty()) << reasons->join(',').toStdString();
 }
 
-// Still manual: what blocks each of the slice's other cards today.
+// Still manual: what blocks each of the other cards today.
 TEST(RealScripts, TheOtherSliceCardsStayManual)
 {
     for (const char *path : {"f/firestorm.txt", "v/volo_itinerant_scholar.txt", "t/the_celestial_toymaker.txt",

@@ -1,5 +1,5 @@
 /** @file bargainkw_test.cpp
- *  @brief Bargain keyword: Bargain keyword
+ *  @brief Bargain keyword
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

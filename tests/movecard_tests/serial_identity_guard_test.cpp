@@ -1,5 +1,5 @@
 /** @file serial_identity_guard_test.cpp
- *  @brief #4643: state that outlives a command names cards by Server_Card::getSerial(), never by address. A token is
+ *  @brief State that outlives a command names cards by Server_Card::getSerial(), never by address. A token is
  *         deleted when it leaves the battlefield, and a later card can reuse its address. The guard scans the server
  *         game sources for the three shapes that caused the bug: a card pointer kept in TextBoxSwap, an EffectStatic's
  *         sourceCard dereferenced in trigger offers, and an object address cast to an integer key.
@@ -139,7 +139,7 @@ TEST(SerialIdentityGuard, TextBoxSwapHoldsNoCardPointer)
     }
 }
 
-// #4804 (CR 607.2a): who exiled a card is judged in one place, serverrules::readsExiledWithRecord. A reader that tests
+// CR 607.2a: who exiled a card is judged in one place, serverrules::readsExiledWithRecord. A reader that tests
 // `exiledWith` itself would mix up what a permanent exiled as a copy and what its own abilities exiled.
 TEST(SerialIdentityGuard, ExiledWithRecordsAreReadThroughTheSharedMatcher)
 {
@@ -161,7 +161,7 @@ TEST(SerialIdentityGuard, ExiledWithRecordsAreReadThroughTheSharedMatcher)
 }
 
 // An EffectStatic's sourceCard may be a deleted token by the time a trigger is offered: compare sourceSerial.
-// #4660: no file dereferences it: readers resolve the source by serial (findEffectSource).
+// No file dereferences it: readers resolve the source by serial (findEffectSource).
 TEST(SerialIdentityGuard, EffectStaticSourceCardIsNotDereferencedOutsideTheAllowlist)
 {
     const QMap<QString, int> allowed = {}; // #4660: every reader resolves it through findEffectSource
@@ -260,7 +260,7 @@ QStringList structBody(const QString &header, const QString &name)
 }
 } // namespace
 
-// #4660: a record that lives across commands holds its cards by serial (or by a QPointer that goes null when the card
+// A record that lives across commands holds its cards by serial (or by a QPointer that goes null when the card
 // is deleted), never by a raw Server_Card pointer: a token is deleted once it leaves (CR 111.7, CR 400.7) and another
 // card can be made at its address.
 TEST(SerialIdentityGuard, NoRecordHeldAcrossCommandsKeepsARawCardPointer)
@@ -323,7 +323,7 @@ TEST(SerialIdentityGuard, SbaStateKeysItsCardMemoryBySerial)
                                << bad.join(QLatin1Char('\n')).toStdString();
 }
 
-// #4660: Server_Player's commander records name the card by Server_Card::getSerial() (CR 903.3: a commander keeps its
+// Server_Player's commander records name the card by Server_Card::getSerial() (CR 903.3: a commander keeps its
 // identity across zone changes), never by address.
 TEST(SerialIdentityGuard, ServerPlayerKeysItsCommandersBySerial)
 {
@@ -372,7 +372,7 @@ QList<SourceFunction> functionsOf(const QStringList &lines)
 }
 } // namespace
 
-// #4673 (CR 702.165a backup): card ids start at 0 for every player, so a QSet<int> / QHash<int,...> of card ids filled
+// CR 702.165a backup: card ids start at 0 for every player, so a QSet<int> / QHash<int,...> of card ids filled
 // while walking every player's cards treats two players' cards with the same id as one card. A container of card ids
 // declared above a loop over every player (in the same function) must hold cards (or serials) instead, or be listed
 // here with the reason it only ever holds one player's cards.

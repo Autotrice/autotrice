@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
 // CopySpellAbility: the support side. The resolve side is game/effects/copy_spell_handler.cpp in the network library.
-// The parsing is rules::CopySpec (COPY-S1a).
+// The parsing is rules::CopySpec.
 //
-// Supported (COPY-SPELL): copy one spell or ability on a stack, named by `Defined$ TriggeredSpellAbility` (the spell a
+// Supported: copy one spell or ability on a stack, named by `Defined$ TriggeredSpellAbility` (the spell a
 // "whenever you cast" trigger is about) or by one target (`ValidTgts$` with `TargetType$ Spell`, `Activated` or
 // `Triggered`, optionally `.YouCtrl`). `Amount$` may be an integer or an amount the server computes. The copies are
 // put on the caster's stack with the original's targets as arrows; with `MayChooseTarget$` the player redraws them by
@@ -17,7 +17,7 @@
 //
 // `CantCopy$ True` on a line (Gogo): a copy effect leaves that ability out (server_cant_actions canBeCopied).
 //
-// COPY-FOR-EACH (`CopyForEachCanTarget$ <selector>`): of the triggering spell (`Defined$ TriggeredSpellAbility`), one
+// `CopyForEachCanTarget$ <selector>`): of the triggering spell (`Defined$ TriggeredSpellAbility`), one
 // copy for each other battlefield object the selector names that the spell could target, each copy aimed at that one
 // object. Read for a plain card selector (`Creature`, `Creature.YouCtrl`); a selector that reads a remembered set,
 // a trigger reference or a player stays manual.
@@ -45,12 +45,12 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool playerChosen, cons
     }
     QStringList reasons = spec.unsupported;
     const DefinedSpec definedSubject = DefinedSpec::parse(spec.defined);
-    // SPAWNER-REF: `Spawner>TriggeredSpellAbility` is the spell that spawned a reflex trigger, read from the
+    // `Spawner>TriggeredSpellAbility` is the spell that spawned a reflex trigger, read from the
     // spawning trigger's record the offer carries.
     const bool spawnerStack = definedSubject.spawner && definedSubject.kind == DefinedSpec::StackObject &&
                               definedSubject.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
     const QString controller = ability.param(QStringLiteral("Controller")).trimmed();
-    // PLAYER-SUBJECTS: the copy's controller is a player the shared reader names - the caster (`You`, or nothing
+    // The copy's controller is a player the shared reader names - the caster (`You`, or nothing
     // written), the target's controller or the targeted player (a link with its own target, or `Defined$ Parent`
     // for the earlier one), the trigger's activator or spell controller, the seat to your left, or the players
     // beside the trigger's controller. The server resolves it with definedresolver::resolvePlayers; a form the
@@ -66,7 +66,7 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool playerChosen, cons
     }
     const bool targeted = !spec.validTgts.isEmpty();
     if (!spec.targetValidTargeting.isEmpty()) {
-        // T5-TARGET-KEYS: the copied stack object must itself target what the filter names (Mirror Sheen: "that
+        // The copied stack object must itself target what the filter names (Mirror Sheen: "that
         // targets you"). The server checks it on the offered stack objects and on the drawn arrow, so only a
         // targeted link with a filter the shared reader understands is read.
         const QStringList filter = targetValidTargetingReasons(
@@ -75,7 +75,7 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool playerChosen, cons
             reasons.append(QStringLiteral("param:CopySpellAbility.TargetValidTargeting"));
         }
     }
-    // STACK-OBJECTS: another stack object, a remembering, the spawning ability or what an earlier link targeted as
+    // Another stack object, a remembering, the spawning ability or what an earlier link targeted as
     // the copy's source.
     static const QSet<QString> stackForms = {"TriggeredSpellAbility", "TriggeredSourceSA", "Parent", "Remembered",
                                              "Targeted"};

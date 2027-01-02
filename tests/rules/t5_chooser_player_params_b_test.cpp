@@ -1,4 +1,4 @@
-// ACTOR-PARAMS: parameters that name who performs an action (Placer, Tapper, Flipper, ...) are read when they
+// Parameters that name who performs an action (Placer, Tapper, Flipper, ...) are read when they
 // name the link's controller, or one player the chain already names for an action nothing attributes (a tap, a
 // coin flip). Scripts are made-up cards.
 
@@ -35,7 +35,7 @@ TEST(ChooserPlayerParamsB, CounterPlacerIsReadOnlyForTheController)
     EXPECT_TRUE(isSupported("A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ You\n"));
     EXPECT_TRUE(isSupported("A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ Controller\n"));
     EXPECT_TRUE(isSupported("A:SP$ PutCounterAll | ValidCards$ Creature.YouCtrl | CounterType$ P1P1 | Placer$ You\n"));
-    // A targeted player puts them when the target is a player, this link's own or an earlier one's (#3071).
+    // A targeted player puts them when the target is a player, this link's own or an earlier one's.
     EXPECT_TRUE(isSupported("A:SP$ PutCounterAll | ValidTgts$ Player | ValidCards$ Creature.TargetedPlayerCtrl | "
                             "CounterType$ P1P1 | Placer$ TargetedPlayer\n"));
     EXPECT_TRUE(isSupported("A:SP$ LoseLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ C\n"

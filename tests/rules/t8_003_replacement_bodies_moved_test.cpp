@@ -1,4 +1,4 @@
-// T8-003-REPLACEMENT-BODIES-MOVED: `Event$ Moved` bodies that send the card elsewhere with counters
+// `Event$ Moved` bodies that send the card elsewhere with counters
 // (`WithCountersType$` / `WithCountersAmount$` on the ChangeZone body). Made-up cards only (Forge's syntax, no real
 // card scripts).
 

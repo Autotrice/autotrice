@@ -1,4 +1,4 @@
-// F3-4: memoryUseOf says when a permanent has to keep what it remembers between resolves.
+// memoryUseOf says when a permanent has to keep what it remembers between resolves.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

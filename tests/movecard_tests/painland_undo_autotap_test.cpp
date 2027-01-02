@@ -1,5 +1,5 @@
 /** @file painland_undo_autotap_test.cpp
- *  @brief #4824: undoing a painland's mana takes back every life change its damage made, for every player and once;
+ *  @brief Undoing a painland's mana takes back every life change its damage made, for every player and once;
  *         auto-tap counts the damage that would really be dealt. Made-up cards with the lines of real ones; with
  *         FORGE_CARDSFOLDER set, the real script is read instead (under the made-up name).
  *  @ingroup Tests

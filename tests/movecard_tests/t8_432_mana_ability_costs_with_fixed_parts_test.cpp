@@ -1,7 +1,7 @@
 /** @file t8_432_mana_ability_costs_with_fixed_parts_test.cpp
- *  @brief t8-432 mana ability costs with fixed parts: `CollectEvidence<N>` and multi-card graveyard picks as a mana
+ *  @brief Mana ability costs with fixed parts: `CollectEvidence<N>` and multi-card graveyard picks as a mana
  *  ability's cost need more than the one picked card the tap command can carry, so they stay manual with the cost part
- *  named (#2666). Also covers the Jeweled Amulet and `TriggersWhenSpent$` mana lines. Scripts are made up cards in
+ *  named. Also covers the Jeweled Amulet and `TriggersWhenSpent$` mana lines. Scripts are made up cards in
  *  Forge syntax.
  *  @ingroup Tests
  */
@@ -55,7 +55,7 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"mountain", "Name:Mountain\nTypes:Basic Land Mountain\n"},
     {"wastes", "Name:Wastes\nTypes:Basic Land\nA:AB$ Mana | Cost$ T | Produced$ C\n"},
-    // T8-976: note the mana type spent on the activation, add one mana of it later.
+    // Note the mana type spent on the activation, add one mana of it later.
     {"amulet", "Name:Test Amulet\nManaCost:0\nTypes:Artifact\n"
                "A:AB$ PutCounter | Cost$ 1 T | RememberCostMana$ True | CounterType$ CHARGE | CounterNum$ 1 | "
                "CheckSVar$ X | SVarCompare$ EQ0\nSVar:X:Count$CardCounters.CHARGE\n"
@@ -234,7 +234,7 @@ protected:
     }
 };
 
-// #2666: collect evidence N needs any number of cards whose mana values total N; the tap command carries one picked
+// Collect evidence N needs any number of cards whose mana values total N; the tap command carries one picked
 // card, so the mana path leaves the cost manual with the part named.
 TEST(CollectEvidenceParse, ManaCostWithCollectEvidenceStaysManual)
 {
@@ -316,7 +316,7 @@ TEST_F(CollectEvidenceTest, MultiCardExileFromGraveCostIsRefusedWithReason)
 
 } // namespace
 
-// ---- T8-976: Jeweled Amulet notes the mana type spent and adds one mana of it ----
+// ---- Jeweled Amulet notes the mana type spent and adds one mana of it ----
 
 TEST(NotedManaParse, JeweledAmuletIsSupported)
 {
@@ -421,11 +421,11 @@ TEST_F(NotedManaTest, AFlickeredAmuletForgetsTheNote)
     EXPECT_TRUE(again->getNotedMana().isEmpty());
 }
 
-// ---- T8-1000: `TriggersWhenSpent$` on a Mana ability is refused, not run without its trigger ----
+// ---- `TriggersWhenSpent$` on a Mana ability is refused, not run without its trigger ----
 
 TEST(SpentTriggerRefusal, ATriggersWhenSpentManaLineIsRefusedUnlessItIsARunnableSpellCast)
 {
-    // t8-1001: a Draw / GainLife / Scry body behind a SpellCast line the server judges is run; any other is refused.
+    // A Draw / GainLife / Scry body behind a SpellCast line the server judges is run; any other is refused.
     const char *gilanra =
         ("Name:Gilanra\nTypes:Legendary Creature Elf Druid\nA:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ "
          "TrigSpent\nSVar:TrigSpent:Mode$ SpellCast | ValidCard$ Card.cmcGE6 | ValidActivatingPlayer$ You | Execute$ "

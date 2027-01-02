@@ -1,5 +1,5 @@
 /** @file fix_3130_amplify_from_stack_test.cpp
- *  @brief #3130: an Amplify card that resolves from the stack reveals cards from hand, as one moved by hand does; it
+ *  @brief An Amplify card that resolves from the stack reveals cards from hand, as one moved by hand does; it
  *         used to ask for permanents to sacrifice, as Devour does. Real card scripts, abilities that don't matter cut.
  *  @ingroup Tests
  */

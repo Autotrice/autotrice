@@ -1,4 +1,4 @@
-// t8-083 durations: small single-effect pieces of the end-of-turn cleanup family.
+// Small single-effect pieces of the end-of-turn cleanup family.
 // CopyPermanent `AtEOTTrig$` is the token's own repeating end-step trigger (not the one-shot AtEOT duty),
 // `PumpDuration$ UntilYourNextTurn` on a haste pump is the same keyword on the token with a longer buff, and
 // `Duration$ End of Turn` is the same spelling of an end-of-turn Effect as EOT. Scripts are made-up cards.

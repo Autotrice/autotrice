@@ -1,5 +1,5 @@
 /** @file t8_347_condition_gates_smaller_keys_p1_test.cpp
- *  @brief T8-347 condition gates, smaller keys (part 1 of 4): the shared condition keys read registry-wide instead of
+ *  @brief The shared condition keys read registry-wide instead of
  *         per effect. `ConditionZone$` on an untap of the remembered cards, `IsPresent$` selector forms on an
  *         activation, `Activation$ Solved`, `ConditionPlayerDefined$ Remembered` and `ConditionChosenColor$`.
  *         Made-up cards and SVars.
@@ -39,7 +39,7 @@ QString joined(const QStringList &reasons)
 
 } // namespace
 
-// UNTAP-CONDITION-ZONE: the untap of the remembered cards counts the zone ConditionZone$ names (spell mastery:
+// The untap of the remembered cards counts the zone ConditionZone$ names (spell mastery:
 // "if there are two or more instant and/or sorcery cards in your graveyard, untap those lands").
 TEST(ConditionGatesSmallerKeys, UntapRememberedReadsConditionZone)
 {
@@ -60,7 +60,7 @@ TEST(ConditionGatesSmallerKeys, UntapRememberedRefusesAnUnknownConditionZone)
     EXPECT_TRUE(reasons.contains(QStringLiteral("param:Untap.ConditionZone"))) << joined(reasons).toStdString();
 }
 
-// TOKEN-ISPRESENT: an activation gate's selector still has to be one the shared reader understands.
+// An activation gate's selector still has to be one the shared reader understands.
 TEST(ConditionGatesSmallerKeys, TokenActivationIsPresentStillRefusesAnUnknownProperty)
 {
     const QStringList reasons = linkReasons(
@@ -68,7 +68,7 @@ TEST(ConditionGatesSmallerKeys, TokenActivationIsPresentStillRefusesAnUnknownPro
     EXPECT_FALSE(reasons.isEmpty());
 }
 
-// ACTIVATION-WORD: `Activation$ Solved` is the Case's solved designation, read like `Condition$`.
+// `Activation$ Solved` is the Case's solved designation, read like `Condition$`.
 TEST(ConditionGatesSmallerKeys, PutCounterActivationSolvedIsSupported)
 {
     const ScriptAbility line = ScriptAbility::parse(
@@ -93,7 +93,7 @@ TEST(ConditionGatesSmallerKeys, PutCounterActivationUnknownWordStaysManual)
     EXPECT_FALSE(StaticCondition::parseParams(line).isSupported());
 }
 
-// CONDITION-PLAYER-DEFINED: the remembered player a damage link saw is a player form the gate can resolve.
+// The remembered player a damage link saw is a player form the gate can resolve.
 TEST(ConditionGatesSmallerKeys, TapConditionPlayerDefinedRemembered)
 {
     const QString line = QStringLiteral("DB$ Tap | Defined$ Self | ConditionPlayerDefined$ Remembered | "
@@ -117,7 +117,7 @@ TEST(ConditionGatesSmallerKeys, ConditionPlayerDefinedStillRefusesAnUnknownForm)
     EXPECT_TRUE(reasons.contains(QStringLiteral("param:Tap.ConditionPlayerDefined"))) << joined(reasons).toStdString();
 }
 
-// TOKEN-CHOSEN-COLOR: the token link of a permanent that chose a colour as it entered runs only for that colour.
+// The token link of a permanent that chose a colour as it entered runs only for that colour.
 TEST(ConditionGatesSmallerKeys, TokenConditionChosenColorIsAGate)
 {
     const QString line =

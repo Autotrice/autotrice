@@ -13,7 +13,7 @@ One deck per file, `docs/priority-decks/<slug>.txt`:
 # commander: Brago, King Eternal
 # url: https://archidekt.com/decks/...
 # submitted_by: @username
-# issue: DanFLewis/cockatrice-commander#310
+# issue: Autotrice/autotrice#310
 # tier: seed
 1 Brago, King Eternal
 1 Sol Ring
@@ -97,9 +97,9 @@ page shows them.
    with `gh`, then acks them on the page. No password is stored in a script or an environment variable.
    Deck items become files in this directory's format (`# name:`, `# commander:`, `# url:`, `# submitted_by:`,
    `# notes:`, then `N Card Name` lines; never a `# tier:` header).
-5. **`scripts/sync_priority_decks.py --from-branch commander/priority-deck-submissions --repo-dir <clone>`** (add
+5. **`scripts/sync_priority_decks.py --from-branch origin/priority-deck-submissions --repo-dir <clone>`** (add
    `--apply`; `--no-issues` skips the GitHub issues) folds the files that branch adds relative to `--base-ref` (default
-   `commander/develop`) into `docs/priority-decks/`. A deck that matches an existing one (same commanders and
+   `origin/develop`) into `docs/priority-decks/`. A deck that matches an existing one (same commanders and
    card multiset) bumps its `# votes:` once per submission file instead of adding a copy; a file already folded is
    skipped. Review the result in a normal PR to `develop`.
 
@@ -109,6 +109,7 @@ Download the gap reports from the submissions web page as one JSON file (or keep
 as a folder of `<id>.json` files written by `scripts/fetch_submissions.py`), then compare them with the plan, the deck audit and the GitHub issues:
 
 ```
+export TRIAGE_PLAN=<wiki clone>/Plan.md   # or pass --plan to each command
 python scripts/triage_gaps.py --gaps export.json --out triage.md          # dry run: report only (a folder works too)
 python scripts/triage_gaps.py --pull ws://host:4747/servatrice --cursor-file gap-cursor.json --out triage.md   # incremental pre-auth pull
 python scripts/triage_gaps.py --gaps export.json --out triage.md --file   # file issues, comment on grown ones
@@ -116,7 +117,7 @@ python scripts/triage_gaps.py --gaps export.json --out triage.md --file   # file
 
 Entries are grouped by reason code and card, with game, deck and distinct-player counts. Each group is classified
 `existing-issue` (open or closed issue carries its dedupe marker or the reason code; number shown), `covered-by-plan`
-(code appears in `--plan`, default the wiki `Plan.md`, or in `--audit`, default `deck-audit.md`) or `new`. With
+(code appears in the plan file given by `--plan` or `$TRIAGE_PLAN`, or in `--audit`, default `deck-audit.md`) or `new`. With
 `--file`, `new` groups with at least `--min-games` (default 3) games get an issue titled
 `Unautomated: <reason> (<n> games)` with labels `gap-report` and `needs-triage`; existing issues get a comment only
 when the game count grew since the last one. `--state-file` (default `triage-state.json`) remembers counts. The

@@ -1,5 +1,5 @@
 /** @file lose_abilities_server_test.cpp
- *  @brief F3 PR 5: LOSE-ABILITIES (`RemoveAllAbilities$ True` on Mode$ Continuous statics).
+ *  @brief Losing abilities (`RemoveAllAbilities$ True` on Mode$ Continuous statics).
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -292,9 +292,9 @@ protected:
         return {};
     }
 
-    QSet<const Server_Card *> recompute()
+    QSet<quintptr> recompute()
     {
-        QSet<const Server_Card *> uncertain;
+        QSet<quintptr> uncertain;
         GameEventStorage ges;
         recomputePtStatics(game, server.library, ges, &uncertain);
         return uncertain;
@@ -517,11 +517,11 @@ TEST_F(LoseAbilitiesServerTest, StarStarBecomesZeroZero)
 {
     startGame();
     Server_Card *star = put(players[0], QStringLiteral("Test Star Star"));
-    EXPECT_FALSE(recompute().contains(star));
+    EXPECT_FALSE(recompute().contains(star->getSerial()));
     ASSERT_EQ(star->getPT(), QStringLiteral("1/1"));
 
     put(players[1], QStringLiteral("Test Dress Down"));
-    EXPECT_FALSE(recompute().contains(star));
+    EXPECT_FALSE(recompute().contains(star->getSerial()));
     EXPECT_EQ(star->getPT(), QStringLiteral("0/0"));
 
     // State-based actions move the 0/0 creature to its owner's graveyard.
@@ -535,11 +535,11 @@ TEST_F(LoseAbilitiesServerTest, OnePlusStarBecomesOne)
 {
     startGame();
     Server_Card *onePlus = put(players[0], QStringLiteral("Test One Plus Star"));
-    EXPECT_FALSE(recompute().contains(onePlus));
+    EXPECT_FALSE(recompute().contains(onePlus->getSerial()));
     ASSERT_EQ(onePlus->getPT(), QStringLiteral("1/2"));
 
     put(players[1], QStringLiteral("Test Dress Down"));
-    EXPECT_FALSE(recompute().contains(onePlus));
+    EXPECT_FALSE(recompute().contains(onePlus->getSerial()));
     EXPECT_EQ(onePlus->getPT(), QStringLiteral("0/1"));
 
     GameEventStorage gesSba;
@@ -553,7 +553,7 @@ TEST_F(LoseAbilitiesServerTest, UnreadableStarStaysManual)
     Server_Card *unreadable = put(players[0], QStringLiteral("Test Unreadable Star"));
     put(players[1], QStringLiteral("Test Dress Down"));
 
-    EXPECT_TRUE(recompute().contains(unreadable));
+    EXPECT_TRUE(recompute().contains(unreadable->getSerial()));
     EXPECT_NE(unreadable->getPT(), QStringLiteral("0/0"));
 
     GameEventStorage gesSba;
@@ -568,7 +568,7 @@ TEST_F(LoseAbilitiesServerTest, SetPtStillAppliesOverZero)
     put(players[1], QStringLiteral("Test Dress Down"));
     put(players[1], QStringLiteral("Test Set Two"));
 
-    EXPECT_FALSE(recompute().contains(star));
+    EXPECT_FALSE(recompute().contains(star->getSerial()));
     EXPECT_EQ(star->getPT(), QStringLiteral("2/2"));
 
     GameEventStorage gesSba;
@@ -582,7 +582,7 @@ TEST_F(LoseAbilitiesServerTest, KeywordOnTheRemovingLineSurvivesItsOwnRemoval)
     Server_Card *hero = put(players[0], QStringLiteral("Test Printed Hero"));
     put(players[1], QStringLiteral("Test Wall Field"));
 
-    EXPECT_FALSE(recompute().contains(hero));
+    EXPECT_FALSE(recompute().contains(hero->getSerial()));
     EXPECT_EQ(hero->getPT(), QStringLiteral("0/2"));
     const QStringList kws = combatKeywordsOf(server.library, hero);
     EXPECT_TRUE(kws.contains(QStringLiteral("Defender"))) << kws.join(',').toStdString();
@@ -642,7 +642,7 @@ TEST_F(LoseAbilitiesServerTest, UnknownRemovalDoesNotKillStarStarAndRefusesActiv
     Server_Card *hero = put(players[0], QStringLiteral("Test Printed Hero"));
     put(players[1], QStringLiteral("Test Self Remover"));
 
-    EXPECT_TRUE(recompute().contains(star));
+    EXPECT_TRUE(recompute().contains(star->getSerial()));
     GameEventStorage gesSba;
     game->applyAdvisorySbas(gesSba);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(star));
@@ -687,7 +687,7 @@ TEST_F(LoseAbilitiesServerTest, PanharmoniconDoublerAndDisablerRespectRemoveAllA
     put(players[0], QStringLiteral("Test Bear"));
     GameEventStorage gesBase;
     game->offerTriggers(gesBase);
-    int baseMembers = 0; // G1a: identical offers share a token; count the triggers it stands for
+    int baseMembers = 0; // Identical offers share a token; count the triggers it stands for
     for (const Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
         baseMembers += card->isOfferedTrigger() ? card->getOfferCount() : 1;
     }

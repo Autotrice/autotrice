@@ -1,4 +1,4 @@
-// E3: shares<Attr>, ChosenMode and Paired: E3: shares<Attr>, ChosenMode and Paired
+// Shares<Attr>, ChosenMode and Paired
 // Scripts are made-up cards.
 
 #include "test_helpers.h"
@@ -24,7 +24,7 @@ TEST(ValidSharesPairedSpecTest, ChosenCardAndImprintedRefsAreSupported)
 
 TEST(ValidSharesPairedSpecTest, UnreadableRefsStayRefused)
 {
-    // Q1b: shares-with resolves memory references (`Remembered`) at resolution, so it parses.
+    // Shares-with resolves memory references (`Remembered`) at resolution, so it parses.
     EXPECT_TRUE(ValidSelector::parse("Creature.sharesNameWith Remembered").isSupported());
     EXPECT_FALSE(ValidSelector::parse("Card.ChosenMode").isSupported());
 }

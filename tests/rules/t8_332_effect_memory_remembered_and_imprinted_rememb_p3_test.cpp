@@ -1,4 +1,4 @@
-// T8-332 (part 3 of 3): Effect memory, Remembered and Imprinted, RememberObjects.
+// Effect memory, Remembered and Imprinted, RememberObjects.
 // The delayed-trigger Execute chain reads its carried set through memory links and sweeps (Corrosive Ooze's
 // Bookkeeping + DestroyAll), through a reflexive trigger (Goblin Crash Pilot) and the `Spawner>` card form (Infinite
 // Authority), and an ImmediateTrigger on an entering trigger carries the entering card (Remnant of the Rising Star).
@@ -88,7 +88,7 @@ TEST(T8332EffectMemoryRememberedAndImprintedRemembP3, DelayedExecuteUncheckedHan
 TEST(T8332EffectMemoryRememberedAndImprintedRemembP3, DelayedRememberObjectsExiledCardsWaitsForTheServerGather)
 {
     // Tatsumasa, the Dragon's Fang remembers the token that died and the Equipment it exiled. The parser side reads
-    // it, but the delayed handler that gathers the parts (delayed_trigger_handler.cpp) is claimed by another slice,
+    // it, but the delayed handler that gathers the parts (delayed_trigger_handler.cpp) is a separate piece of work,
     // so the form stays manual here rather than being accepted with nothing to gather it.
     const DelayedTriggerSpec spec =
         delayed(QStringLiteral("Remembered & ExiledCards"),

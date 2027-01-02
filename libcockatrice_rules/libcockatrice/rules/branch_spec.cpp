@@ -137,7 +137,7 @@ QStringList BranchPlan::check(const ScriptAbility &ability,
     QStringList reasons = plan.reasons;
     if (reasons.isEmpty()) {
         const bool targeted = hasTarget || ability.has(QStringLiteral("ValidTgts"));
-        // P1c: a ChoosePlayer inside an arm names the player for the arm's later links (as in a plain chain).
+        // A ChoosePlayer inside an arm names the player for the arm's later links (as in a plain chain).
         bool chosen = playerChosen;
         QString chosenSide;
         for (const ScriptAbility &link : plan.links) {
@@ -182,7 +182,7 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch,
             r << QStringLiteral("param:Branch.%1").arg(key);
         }
     }
-    // T6-DEFINED-KEY: a Branch is pure flow control. The link acts on nothing itself, and each arm is checked as its
+    // A Branch is pure flow control. The link acts on nothing itself, and each arm is checked as its
     // own chain in the same scope, so a Defined$ the shared readers understand is a restatement for the arms, never a
     // subject this link uses. A form neither reader knows stays manual.
     if (branch.has(QStringLiteral("Defined"))) {

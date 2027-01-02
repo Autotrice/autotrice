@@ -1,4 +1,4 @@
-// t8-208: `Defined$ AttachedBy <card>` names the permanent that card is attached to (Forge's spelling, the same
+// `Defined$ AttachedBy <card>` names the permanent that card is attached to (Forge's spelling, the same
 // relation `Card.AttachedBy` reads as a selector). Only the trigger-subject forms are read: the offer's record keeps
 // the host of the card that set the trigger off, so a card that left the battlefield still names its host.
 // Scripts are made-up cards.

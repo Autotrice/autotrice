@@ -1,5 +1,5 @@
 /** @file g6_resume_late_counters_test.cpp
- *  @brief review-G6-L2: a link the plan expands late (a late vote, a late unless, a late Repeat pass) carries on
+ *  @brief A link the plan expands late (a late vote, a late unless, a late Repeat pass) carries on
  *         from the counters the segment holds (linkexpand::resumeLate / commitLate): a die it rolls is a new die, not
  *         a replay of an earlier one, and a question it asks is an answer the segment used. Uses made-up scripts
  *         only.
@@ -56,7 +56,7 @@ using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // An optional Repeat whose pass rolls a die (t8-818d), then a vote that waits for it; the vote's Roll option
+    // An optional Repeat whose pass rolls a die, then a vote that waits for it; the vote's Roll option
     // rolls a second die. The vote is planned in the segment the "again?" answer resumes.
     {"dicevote",
      "Name:Test Dice Vote\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | RepeatOptional$ True | RepeatSubAbility$ "
@@ -66,7 +66,7 @@ const char *kScripts[][2] = {
      "Sides$ 6 | ResultSubAbilities$ 1-3:DBLowB,4-6:DBHighB | SpellDescription$ Roll\nSVar:DBLose:DB$ LoseLife | "
      "Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\nSVar:DBLowB:DB$ LoseLife | Defined$ You | LifeAmount$ "
      "10\nSVar:DBHighB:DB$ GainLife | Defined$ You | LifeAmount$ 10\n"},
-    // An optional Repeat whose pass asks a choice (t8-818d): each later pass is expanded at the marker, in the segment
+    // An optional Repeat whose pass asks a choice: each later pass is expanded at the marker, in the segment
     // the "again?" answer resumes, and asks its choice there.
     {"choicerepeat",
      "Name:Test Choice Repeat\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | RepeatOptional$ True | RepeatSubAbility$ "
@@ -240,7 +240,7 @@ TEST_F(G6ResumeLateCountersTest, ADieAfterALateVoteIsANewDieNotTheEarlierOne)
 }
 
 /// A choice asked by a later pass of an optional Repeat is an answer the resumed segment used: the replan that
-/// checks the answers reaches the same questions and accepts them (#2900, t8-818d).
+/// checks the answers reaches the same questions and accepts them.
 TEST_F(G6ResumeLateCountersTest, AChoiceInALaterRepeatPassIsCountedAsAnAnswer)
 {
     startGame();

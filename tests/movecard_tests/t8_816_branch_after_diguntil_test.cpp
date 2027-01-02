@@ -1,4 +1,4 @@
-// t8-816: Part in Friendship: a DigUntil that remembers the card it found, a Branch that counts the remembered card
+// Part in Friendship: a DigUntil that remembers the card it found, a Branch that counts the remembered card
 // (its mana value against the lands you control), the found card moved to the battlefield or hand, and the imprinted
 // rest put under the library. The parser test judges the real trigger; the server tests run a spell with the same
 // chain.

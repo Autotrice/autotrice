@@ -342,7 +342,7 @@ TEST_F(TriggeredSourceCounterTest, ASourceThatLeftGetsNothing)
     EXPECT_EQ(plusCounters(mentor), 0);
 }
 
-// H10b: Destroy names the damage source through the same recorded offer field.
+// Destroy names the damage source through the same recorded offer field.
 TEST_F(TriggeredSourceCounterTest, DestroyHitsTheDamageSourceAndUndoes)
 {
     startGame();
@@ -374,7 +374,7 @@ TEST_F(TriggeredSourceCounterTest, DestroyDoesNothingToASourceThatLeft)
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
 }
 
-// DR2b: Defined$ TriggeredSourceController names the controller recorded when the damage was dealt.
+// Defined$ TriggeredSourceController names the controller recorded when the damage was dealt.
 TEST_F(TriggeredSourceCounterTest, DamageSourceControllerIsRecordedEvenAfterTheSourceLeaves)
 {
     startGame();

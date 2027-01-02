@@ -1,5 +1,5 @@
 /** @file t8_666_repeat_loop_bodies_and_passes_test.cpp
- *  @brief T8-666: a RepeatEach pass over players reads `TwoPiles | ValidCards$ ... | Zone$ ...` (Make an Example,
+ *  @brief A RepeatEach pass over players reads `TwoPiles | ValidCards$ ... | Zone$ ...` (Make an Example,
  *         Stand or Fall): the handler gathers the zone's cards the selector names, so the loop is no longer refused.
  *  @ingroup Tests
  */

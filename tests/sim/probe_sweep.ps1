@@ -183,10 +183,10 @@ $sb = New-Object System.Text.StringBuilder
 [void]$sb.AppendLine("Probed $($work.Count) cards x 2 policies ($taken picks + $($Known.Count) known).")
 [void]$sb.AppendLine("## Outcomes")
 foreach ($g in ($results | Group-Object Outcome | Sort-Object Count -Descending)) { [void]$sb.AppendLine("- $($g.Name): $($g.Count)") }
-# An undo that asked the other seats to approve a rewind is a bug (#2863) the probe votes past; keep it visible.
+# An undo that asked the other seats to approve a rewind is a bug the probe votes past; keep it visible.
 $rewinds = @($results | Where-Object { $_.RewindVotes -gt 0 })
 if ($rewinds.Count) {
-    [void]$sb.AppendLine("Rewind votes approved by the probe (#2863): $(($rewinds | Measure-Object RewindVotes -Sum).Sum) in $($rewinds.Count) probes")
+    [void]$sb.AppendLine("Rewind votes approved by the probe: $(($rewinds | Measure-Object RewindVotes -Sum).Sum) in $($rewinds.Count) probes")
 }
 # A card the probe counts as automated whose trigger never fired after the events the probe can cause (hidden failures).
 $silent = @($results | Where-Object { $_.Silent.Count })

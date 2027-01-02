@@ -1,5 +1,5 @@
 /** @file train_t8_549_hand_and_self_cost_activated_keywords_level_test.cpp
- *  @brief Level up, Transmute, Transfigure and Reinforce expand into activated abilities (KW-HAND-SELF-COST). Made-up
+ *  @brief Level up, Transmute, Transfigure and Reinforce expand into activated abilities. Made-up
  *         scripts in Forge syntax.
  *  @ingroup Tests
  */

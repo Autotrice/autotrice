@@ -1,5 +1,5 @@
 /** @file t8_833_dig_keys_test.cpp
- *  @brief T8-833: the Dig / Draw keys that had no reader (RememberDrawn, DigNum expressions, SetChosenPlayer, Choser,
+ *  @brief The Dig / Draw keys that had no reader (RememberDrawn, DigNum expressions, SetChosenPlayer, Choser,
  *         Upto), measured on the real Forge scripts of the target cards.
  *  @ingroup Tests
  */
@@ -269,7 +269,7 @@ TEST(T8833DigKeys, ExplosionOfRiches)
 {
     expectNoReasons("e/explosion_of_riches.txt");
 }
-// Still refused: `Count$Freerunning.X.2` has no reader (count_expr.cpp was claimed by another slice), and
+// Still refused: `Count$Freerunning.X.2` has no reader, and
 // `SetChosenPlayer$` needs a chain-level chosen player the Dig handler cannot set.
 TEST(T8833DigKeys, MonasteryRaidStaysRefused)
 {

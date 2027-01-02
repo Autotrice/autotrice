@@ -108,7 +108,7 @@ public:
         if (!deck || !player->getZones().value(ZoneNames::HAND)) {
             return QStringLiteral("the library is unavailable");
         }
-        // DR2c: Defined$ Targeted / ParentTarget / TargetedController seeks the earlier target's player's library.
+        // Defined$ Targeted / ParentTarget / TargetedController seeks the earlier target's player's library.
         const QString defined = rules::SeekLinkSpec(link).defined(QStringLiteral("You")).trimmed();
         if (ctx.targeted) {
             return manual;

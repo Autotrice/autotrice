@@ -84,7 +84,7 @@ public:
             made = army;
         }
         const QString type = QStringLiteral("+1/+1");
-        // COUNTER-WRITERS: addCounters applies the counter lines of the battlefield. "amass 0" still makes or types
+        // AddCounters applies the counter lines of the battlefield. "amass 0" still makes or types
         // the Army, with no counters; a created token's counters go with the token (no undo step).
         effecthandlers::addCounters(ges, caster, table, army, type, amount, {caster, cause.ability},
                                     created ? nullptr : &undoSteps, false);
@@ -98,7 +98,7 @@ public:
         }
     }
 
-    /// Q5b: the Army token this effect made (none when it amassed an Army already on the board), so a
+    /// The Army token this effect made (none when it amassed an Army already on the board), so a
     /// `RememberAmass$ True` link's later `Defined$ Remembered` finds it.
     [[nodiscard]] QList<Server_Card *> madeTokens() const override
     {
@@ -149,7 +149,7 @@ public:
             if (card->counterIdForType(type) < 0) {
                 continue;
             }
-            // COUNTER-WRITERS: addCounters applies each creature's counter lines (its controller's, put by the caster).
+            // addCounters applies each creature's counter lines (its controller's, put by the caster).
             effecthandlers::addCounters(ges, pick.player, table, card, type, amount, {caster, cause.ability},
                                         &undoSteps, false);
         }
@@ -270,7 +270,7 @@ public:
         if (link.api == QLatin1String("Blight")) {
             return planBlight(link, ctx, out);
         }
-        // ACTING-PLAYER: `Defined$` names the player who amasses (Azog, Moria's Ruin: the destroyed creature's
+        // `Defined$` names the player who amasses (Azog, Moria's Ruin: the destroyed creature's
         // controller). You or no Defined$ is the caster.
         Server_Player *actor = ctx.caster;
         const QString who = rules::AmassLinkSpec(link).defined().trimmed();
@@ -342,7 +342,7 @@ public:
             if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {
                 return reason;
             }
-            // DOUBLE-TOKEN: a second Army would need its own counters; leave that by hand.
+            // A second Army would need its own counters; leave that by hand.
             {
                 int replaced = 1;
                 QString why;
@@ -362,7 +362,7 @@ public:
             const rules::TokenAppearance look = rules::tokenAppearance(ctx.library->findToken(script)->faces[0]);
             auto effect = std::make_shared<AmassEffect>(ctx.game, actor, -1, script, look, amount, addType, ctx.library,
                                                         ctx.players);
-            // REMEMBER-AMASS: the Army token is made when this effect runs, so a later link reads it by token group.
+            // The Army token is made when this effect runs, so a later link reads it by token group.
             if (rememberAmass && ctx.remembered && ctx.nextTokenGroup) {
                 effect->tokenGroup = (*ctx.nextTokenGroup)++;
                 ctx.remembered->pendingTokenGroups.append(effect->tokenGroup);
@@ -402,7 +402,7 @@ public:
         out.effects.append(std::make_shared<AmassEffect>(ctx.game, actor, army->getId(), QString(),
                                                          rules::TokenAppearance(), amount, addType, ctx.library,
                                                          ctx.players));
-        // REMEMBER-AMASS: an Army already on the board is remembered by card; the Attach that follows finds it.
+        // An Army already on the board is remembered by card; the Attach that follows finds it.
         if (rememberAmass && ctx.remembered) {
             ctx.remembered->cards.append(army);
             ctx.remembered->produced = true;

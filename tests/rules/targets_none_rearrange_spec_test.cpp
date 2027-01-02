@@ -1,4 +1,4 @@
-// A1: targets:none in rearrange_top.cpp: A1: targets:none in rearrange_top.cpp
+// Targets:none in rearrange_top.cpp
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

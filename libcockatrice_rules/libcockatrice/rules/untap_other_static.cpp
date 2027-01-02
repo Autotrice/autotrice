@@ -27,7 +27,7 @@ UntapOtherStatic UntapOtherStatic::parse(const ScriptAbility &ability)
         }
         result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
     }
-    // UNTAP-OTHER-GATE: the untap step judges an `IsPresent$` / `CheckSVar$` gate on the board; a gate the shared
+    // The untap step judges an `IsPresent$` / `CheckSVar$` gate on the board; a gate the shared
     // parser can't read keeps its stable per-key reason.
     result.condition = StaticCondition::parseParams(ability);
     if (result.condition.conditional && !result.condition.isSupported()) {

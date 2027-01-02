@@ -1,4 +1,4 @@
-// D4 DURATION-DUTIES: the timed AtEOT$ forms of a Token link. Ability lines are made up in Forge syntax.
+// The timed AtEOT$ forms of a Token link. Ability lines are made up in Forge syntax.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/copy_spec.h>
@@ -71,7 +71,7 @@ CopySpec copy(const QString &atEot)
 }
 } // namespace
 
-// #2193 made CopyPermanent read AtEOT$ through the shared end-step table, so the copy handler arms every timed form
+// CopyPermanent reads AtEOT$ through the shared end-step table, so the copy handler arms every timed form
 // the duty runner knows. Values outside that table still stay manual.
 TEST(TokenTimedDuty, CopyPermanentRunsTheEndStepFormsAndRefusesTheRest)
 {

@@ -1,6 +1,5 @@
 /** @file valid_selector_shares_server_test.cpp
- *  @brief W20-7 sharesNameWith / sharesCreatureTypeWith: valid:sharesNameWith, valid:doesNotShareNameWith,
- * valid:sharesCreatureTypeWith Uses made-up scripts only.
+ *  @brief valid:sharesNameWith, valid:doesNotShareNameWith and valid:sharesCreatureTypeWith. Uses made-up scripts only.
  *  @ingroup Tests
  */
 

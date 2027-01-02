@@ -1,5 +1,5 @@
 /** @file train_t5a_sel_attachment_refs_test.cpp
- *  @brief T5A-SEL-ATTACHMENT-REFS: the server fills the nested attachment facts that `AttachedTo <selector>`,
+ *  @brief The server fills the nested attachment facts that `AttachedTo <selector>`,
  *         `EnchantedBy <selector>`, `EquippedBy <selector>` and `CanEnchantSource` read. Made-up scripts only.
  *  @ingroup Tests
  */

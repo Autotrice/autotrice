@@ -1,4 +1,4 @@
-// t8-802: conditions, branches and prompts that read the result of the previous link. Made-up scripts only.
+// Conditions, branches and prompts that read the result of the previous link. Made-up scripts only.
 
 #include <QMap>
 #include <gtest/gtest.h>
