@@ -191,14 +191,6 @@ public:
         return {};
     }
 
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
-    {
-        for (const QString &key :
-             step.data.value(QStringLiteral("grants")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
-            game->getPlayBook().remove(playPermissionFromKey(key));
-        }
-    }
-
 private:
     std::shared_ptr<const EffectHandler> zone;
 };

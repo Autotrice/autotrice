@@ -256,6 +256,28 @@ TEST_F(ApiAirbendTest, UndoReturnsTheCardAndTakesBackThePermission)
     EXPECT_TRUE(grantsFor(bear, ZoneNames::EXILE).isEmpty());
 }
 
+TEST_F(ApiAirbendTest, UndoAfterFillPlayStateStillTakesBackThePermission)
+{
+    startGame();
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Airbend", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell, rc), Response::RespOk);
+    ASSERT_EQ(bear->getZone()->getName(), QLatin1String(ZoneNames::EXILE));
+    ASSERT_EQ(grantsFor(bear, ZoneNames::EXILE).size(), 1);
+
+    // A read-side play-state query mutates PlayPermissionBook::spendOffers via setSpendOffers().
+    ServerInfo_PlayerProperties props;
+    serverrules::fillPlayState(game, players[1]->getPlayerId(), props);
+    ASSERT_TRUE(game->getPlayBook().castPermittedOf(players[1]->getPlayerId(), bear));
+
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(bear->getZone()->getName(), QLatin1String(ZoneNames::TABLE));
+    EXPECT_TRUE(grantsFor(bear, ZoneNames::EXILE).isEmpty());
+}
+
 TEST_F(ApiAirbendTest, DefinedCardsAreExiledAndEachGetsItsOwnPermission)
 {
     startGame();

@@ -13,6 +13,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_mana.h"
+#include "game/server_play_permissions.h"
 #include "game/server_player.h"
 #include "game/undo_entries.h"
 #include "game_state_dump.h"
@@ -40,6 +41,7 @@
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
@@ -1525,6 +1527,38 @@ TEST_F(GameStateSnapshotTest, ReconcileMergesCardOfferStatePerField)
     EXPECT_TRUE(changed);
     EXPECT_EQ(token->getOfferedTriggerSvar(), QStringLiteral("First"));
     EXPECT_EQ(token->offer().offeredChosenPlayerId, 1);
+    game->snapshotRegistry().release(&before);
+}
+
+TEST_F(GameStateSnapshotTest, ReconcileMergesPlayPermissionBookPerField)
+{
+    Server_Card *card = put(players[0], ZoneNames::EXILE);
+    const GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(const_cast<GameStateSnapshot &>(before));
+
+    serverrules::PlayPermission grant;
+    grant.playerId = players[0]->getPlayerId();
+    grant.cardPlayerId = players[0]->getPlayerId();
+    grant.zone = QString::fromLatin1(ZoneNames::EXILE);
+    grant.cardId = card->getId();
+    grant.card = card;
+    grant.cardZoneChanges = card->getZoneChanges();
+    game->getPlayBook().add(grant);
+    const GameStateSnapshot after = GameStateSnapshot::capture(game);
+    const GameStateDelta delta = GameStateDelta::diff(before, after);
+
+    // Mutate spendOffers (via playPermissionsOf) and live limit bookkeeping after `after`, leaving grants untouched.
+    rules::CardScriptLibrary emptyLibrary;
+    (void)serverrules::playPermissionsOf(game, emptyLibrary, players[0]->getPlayerId());
+    const int laterGroup = game->getPlayBook().liveLimitGroup(QStringLiteral("later-static"), 1);
+    ASSERT_TRUE(game->getPlayBook().castPermittedOf(players[0]->getPlayerId(), card));
+    const GameStateSnapshot afterQuery = GameStateSnapshot::capture(game);
+
+    QString reason;
+    ASSERT_TRUE(delta.reconcile(game, &reason, &afterQuery)) << reason.toStdString();
+    EXPECT_TRUE(game->getPlayBook().all().isEmpty());
+    EXPECT_TRUE(game->getPlayBook().castPermittedOf(players[0]->getPlayerId(), card));
+    EXPECT_EQ(game->getPlayBook().liveLimitGroup(QStringLiteral("later-static"), 1), laterGroup);
     game->snapshotRegistry().release(&before);
 }
 
