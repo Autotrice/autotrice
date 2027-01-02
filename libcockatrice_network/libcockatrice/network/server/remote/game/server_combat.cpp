@@ -141,17 +141,18 @@ QList<RemovedKeyword> removedKeywordsOf(Server_Game *game,
             if (!rules::CombatLinkSpec(*line.ability).hasRemoveKeyword()) {
                 return;
             }
-            const rules::KeywordRemoval removal = line.face ? rules::cachedKeywordRemoval(*line.face, *line.ability)
-                                                            : rules::KeywordRemoval::parse(*line.ability);
-            if (!removal.supported()) {
+            const std::shared_ptr<const rules::KeywordRemoval> removal =
+                line.face ? rules::cachedKeywordRemoval(*line.face, *line.ability)
+                          : std::make_shared<const rules::KeywordRemoval>(rules::KeywordRemoval::parse(*line.ability));
+            if (!removal->supported()) {
                 return; // a line the server can't read is manual: coverage names it
             }
-            const rules::Match match = walk.affects(line, removal.affected);
+            const rules::Match match = walk.affects(line, removal->affected);
             if (match == rules::Match::Unknown || (line.uncertain && match != rules::Match::No)) {
                 unknown = true;
-                mayRemove.append(removal.keywords);
+                mayRemove.append(removal->keywords);
             } else if (match == rules::Match::Yes) {
-                removals.append({removal.keywords, line.timestamp});
+                removals.append({removal->keywords, line.timestamp});
             }
         },
         QStringLiteral("RemoveKeyword"));

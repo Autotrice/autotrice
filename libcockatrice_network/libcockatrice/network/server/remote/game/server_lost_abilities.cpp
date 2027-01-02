@@ -52,7 +52,7 @@ struct Remover
     const rules::ScriptAbility *ability = nullptr;
     const serverrules::EffectStaticSource *effect = nullptr;
     quint64 timestamp = 0;
-    rules::LoseAbilitiesStatic spec;
+    std::shared_ptr<const rules::LoseAbilitiesStatic> spec;
     bool removerUncertain = false;
 };
 
@@ -135,11 +135,11 @@ rules::Match evalRemoverOn(const Remover &r,
         return rules::Match::No;
     }
     // AffectedZone$: a line that works in a graveyard (Yixlid Jailer) does nothing to a permanent, and the reverse.
-    if (!r.spec.zones.names(serverrules::affectedZoneWordOf(asInGraveyard ? QString::fromLatin1(ZoneNames::GRAVE)
-                                                                          : targetZone->getName()))) {
+    if (!r.spec->zones.names(serverrules::affectedZoneWordOf(asInGraveyard ? QString::fromLatin1(ZoneNames::GRAVE)
+                                                                           : targetZone->getName()))) {
         return rules::Match::No;
     }
-    if (r.spec.supported() && !r.effect && r.source) {
+    if (r.spec->supported() && !r.effect && r.source) {
         // An Aura's or Equipment's line, or one about its own permanent, is about that one permanent.
         const QString defined = rules::LostAbilitiesSpec::cached(*r.ability)->affectedDefined;
         if ((defined == QLatin1String("Self") && r.source != target) ||
@@ -158,7 +158,7 @@ rules::Match evalRemoverOn(const Remover &r,
         return facts;
     };
 
-    if (!r.spec.supported()) {
+    if (!r.spec->supported()) {
         QStringList why;
         const QString selector = rules::continuousAffectedSelector(*r.ability, why);
         if (!why.isEmpty() || selector.isEmpty()) {
@@ -175,21 +175,21 @@ rules::Match evalRemoverOn(const Remover &r,
     }
 
     if (keywordModifiersPresent &&
-        (!r.spec.affected.keywordsRead().isEmpty() || conditionReadsKeywords(r.spec.condition))) {
+        (!r.spec->affected.keywordsRead().isEmpty() || conditionReadsKeywords(r.spec->condition))) {
         return rules::Match::Unknown;
     }
 
     rules::Match gate = rules::Match::Yes;
-    if (r.spec.condition.conditional) {
+    if (r.spec->condition.conditional) {
         const std::shared_ptr<const rules::BoardView> board =
             serverrules::buildBoardShared(players, library, r.player, r.source, typesMutable);
-        gate = r.spec.condition.evaluate(r.spec.condition.measure(*board, r.face->svars));
+        gate = r.spec->condition.evaluate(r.spec->condition.measure(*board, r.face->svars));
         if (gate == rules::Match::No) {
             return rules::Match::No;
         }
     }
 
-    const rules::Match match = r.spec.affected.matches(targetFacts());
+    const rules::Match match = r.spec->affected.matches(targetFacts());
     if (match == rules::Match::No) {
         return rules::Match::No;
     }
@@ -263,10 +263,11 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
                     !rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
                     continue; // hosted elsewhere (EffectZone$ Command): read from that zone, below
                 }
-                rules::LoseAbilitiesStatic spec = abilitySpec->hasAffectedZone
-                                                      ? rules::LoseAbilitiesStatic::parse(ability, face->svars, true)
-                                                      : rules::cachedLoseAbilitiesStatic(*face, ability);
-                if (spec.present) {
+                std::shared_ptr<const rules::LoseAbilitiesStatic> spec =
+                    abilitySpec->hasAffectedZone ? std::make_shared<const rules::LoseAbilitiesStatic>(
+                                                       rules::LoseAbilitiesStatic::parse(ability, face->svars, true))
+                                                 : rules::cachedLoseAbilitiesStatic(*face, ability);
+                if (spec->present) {
                     removers.append(
                         {player, source, face, &ability, nullptr, source->getTimestamp(), std::move(spec), false});
                 }
@@ -283,8 +284,9 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
                     !rules::effectZoneNames(ability, zoneWord)) {
                     continue;
                 }
-                rules::LoseAbilitiesStatic spec = rules::LoseAbilitiesStatic::parse(ability, face->svars);
-                if (spec.present) {
+                auto spec = std::make_shared<const rules::LoseAbilitiesStatic>(
+                    rules::LoseAbilitiesStatic::parse(ability, face->svars));
+                if (spec->present) {
                     removers.append({player, source, face, &ability, nullptr, 0, std::move(spec), false});
                 }
             }
@@ -334,8 +336,9 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
             if (!rules::LostAbilitiesSpec::cached(effect.ability)->hasRemoveAllAbilities) {
                 continue;
             }
-            rules::LoseAbilitiesStatic spec = rules::LoseAbilitiesStatic::parse(effect.ability, effect.face->svars);
-            if (spec.present) {
+            auto spec = std::make_shared<const rules::LoseAbilitiesStatic>(
+                rules::LoseAbilitiesStatic::parse(effect.ability, effect.face->svars));
+            if (spec->present) {
                 removers.append({effect.controller, effect.card, effect.face, &effect.ability, &effect,
                                  effect.timestamp, std::move(spec), false});
             }
@@ -351,7 +354,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
         builtRemovers->typesMutable = serverrules::anyTypeChangingStatic(players, library);
         bool anyKeywordReader = false;
         for (const Remover &r : removers) {
-            if (!r.spec.affected.keywordsRead().isEmpty() || conditionReadsKeywords(r.spec.condition)) {
+            if (!r.spec->affected.keywordsRead().isEmpty() || conditionReadsKeywords(r.spec->condition)) {
                 anyKeywordReader = true;
                 break;
             }
@@ -390,7 +393,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
         if (m == rules::Match::No) {
             continue;
         }
-        if (m == rules::Match::Yes && r.spec.supported() && !r.removerUncertain) {
+        if (m == rules::Match::Yes && r.spec->supported() && !r.removerUncertain) {
             anyDefinite = true;
             if (r.timestamp == 0) {
                 result.missingStamp = true;

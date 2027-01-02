@@ -75,44 +75,50 @@ struct ParsedSpecs
 std::shared_ptr<const ParsedSpecs> parsedSpecs(const CardFace &face);
 
 /// TriggerSpec::parse(@p line) for a line that is an element of face.triggers, served from the cache; any other
-/// ScriptAbility is parsed directly.
-TriggerSpec cachedTriggerSpec(const CardFace &face, const ScriptAbility &line);
+/// ScriptAbility is parsed directly. The pointer keeps the cache entry alive across rebuilds (#4650).
+std::shared_ptr<const TriggerSpec> cachedTriggerSpec(const CardFace &face, const ScriptAbility &line);
 /// ReplacementSpec::parse(@p face, @p line), likewise.
 ReplacementSpec cachedReplacementSpec(const CardFace &face, const ScriptAbility &line);
 /// Static parsers for a line matching an element of face.statics, served from the cache; any other ScriptAbility
-/// (e.g. a Station-granted or Effect static) is parsed directly.
-TypeGrant cachedTypeGrant(const CardFace &face, const ScriptAbility &line);
-PtStatic cachedPtStatic(const CardFace &face, const ScriptAbility &line);
-ColorStatic cachedColorStatic(const CardFace &face, const ScriptAbility &line);
+/// (e.g. a Station-granted or Effect static) is parsed directly. Returned pointers keep the cache entry alive across
+/// rebuilds (#4650) and are non-null (sparse misses point to an immortal empty instance).
+std::shared_ptr<const TypeGrant> cachedTypeGrant(const CardFace &face, const ScriptAbility &line);
+std::shared_ptr<const PtStatic> cachedPtStatic(const CardFace &face, const ScriptAbility &line);
+std::shared_ptr<const ColorStatic> cachedColorStatic(const CardFace &face, const ScriptAbility &line);
+/// Small value type (40 B): returned by value to avoid refcount traffic.
 LifeStatic cachedLifeStatic(const CardFace &face, const ScriptAbility &line);
-KeywordGrant cachedKeywordGrant(const CardFace &face, const ScriptAbility &line, bool battlefieldStatic = false);
-LoseAbilitiesStatic cachedLoseAbilitiesStatic(const CardFace &face, const ScriptAbility &line);
+std::shared_ptr<const KeywordGrant>
+cachedKeywordGrant(const CardFace &face, const ScriptAbility &line, bool battlefieldStatic = false);
+std::shared_ptr<const LoseAbilitiesStatic> cachedLoseAbilitiesStatic(const CardFace &face, const ScriptAbility &line);
 /// AbilityGrant::parse(@p line, @p face), likewise.
-AbilityGrant cachedAbilityGrant(const CardFace &face, const ScriptAbility &line);
+std::shared_ptr<const AbilityGrant> cachedAbilityGrant(const CardFace &face, const ScriptAbility &line);
 /// AbilityChangeSpec::of(@p face, @p line), likewise: null for a line that changes no abilities.
 std::shared_ptr<const AbilityChangeSpec> cachedAbilityChange(const CardFace &face, const ScriptAbility &line);
-CombatRestriction cachedCombatRestriction(const CardFace &face, const ScriptAbility &line, bool withSvars = true);
-KeywordRemoval cachedKeywordRemoval(const CardFace &face, const ScriptAbility &line);
-NameStatic cachedNameStatic(const CardFace &face, const ScriptAbility &line);
-GoadStatic cachedGoadStatic(const CardFace &face, const ScriptAbility &line);
-AddColorStatic cachedAddColorStatic(const CardFace &face, const ScriptAbility &line);
-CantDrawStatic cachedCantDrawStatic(const CardFace &face, const ScriptAbility &line);
-DrawFromBottomStatic cachedDrawFromBottomStatic(const CardFace &face, const ScriptAbility &line);
-CantSacrificeStatic cachedCantSacrificeStatic(const CardFace &face, const ScriptAbility &line);
-CantPhaseStatic cachedCantPhaseStatic(const CardFace &face, const ScriptAbility &line);
-CantPutCounterStatic cachedCantPutCounterStatic(const CardFace &face, const ScriptAbility &line);
-CantBecomeMonarchStatic cachedCantBecomeMonarchStatic(const CardFace &face, const ScriptAbility &line);
-CantBeCopiedStatic cachedCantBeCopiedStatic(const CardFace &face, const ScriptAbility &line);
-CantDiscardStatic cachedCantDiscardStatic(const CardFace &face, const ScriptAbility &line);
-IgnoreLegendRuleStatic cachedIgnoreLegendRuleStatic(const CardFace &face, const ScriptAbility &line);
-CantModeCardStatic cachedCantCrewStatic(const CardFace &face, const ScriptAbility &line);
-CantModeCardStatic cachedCantTransformStatic(const CardFace &face, const ScriptAbility &line);
+std::shared_ptr<const CombatRestriction>
+cachedCombatRestriction(const CardFace &face, const ScriptAbility &line, bool withSvars = true);
+std::shared_ptr<const KeywordRemoval> cachedKeywordRemoval(const CardFace &face, const ScriptAbility &line);
+std::shared_ptr<const NameStatic> cachedNameStatic(const CardFace &face, const ScriptAbility &line);
+std::shared_ptr<const GoadStatic> cachedGoadStatic(const CardFace &face, const ScriptAbility &line);
+std::shared_ptr<const AddColorStatic> cachedAddColorStatic(const CardFace &face, const ScriptAbility &line);
+std::shared_ptr<const CantDrawStatic> cachedCantDrawStatic(const CardFace &face, const ScriptAbility &line);
+std::shared_ptr<const DrawFromBottomStatic> cachedDrawFromBottomStatic(const CardFace &face, const ScriptAbility &line);
+std::shared_ptr<const CantSacrificeStatic> cachedCantSacrificeStatic(const CardFace &face, const ScriptAbility &line);
+std::shared_ptr<const CantPhaseStatic> cachedCantPhaseStatic(const CardFace &face, const ScriptAbility &line);
+std::shared_ptr<const CantPutCounterStatic> cachedCantPutCounterStatic(const CardFace &face, const ScriptAbility &line);
+std::shared_ptr<const CantBecomeMonarchStatic> cachedCantBecomeMonarchStatic(const CardFace &face,
+                                                                             const ScriptAbility &line);
+std::shared_ptr<const CantBeCopiedStatic> cachedCantBeCopiedStatic(const CardFace &face, const ScriptAbility &line);
+std::shared_ptr<const CantDiscardStatic> cachedCantDiscardStatic(const CardFace &face, const ScriptAbility &line);
+std::shared_ptr<const IgnoreLegendRuleStatic> cachedIgnoreLegendRuleStatic(const CardFace &face,
+                                                                           const ScriptAbility &line);
+std::shared_ptr<const CantModeCardStatic> cachedCantCrewStatic(const CardFace &face, const ScriptAbility &line);
+std::shared_ptr<const CantModeCardStatic> cachedCantTransformStatic(const CardFace &face, const ScriptAbility &line);
 /// True when @p face has an `AB$` ability other than `Mana` / `ManaReflected` whose `Cost$` contains `T`.
 bool cachedHasNonManaTapAbility(const CardFace &face);
 /// Cost::parse(@p line.param("Cost")) for an `AB$` element of face.abilities, served from the cache.
-Cost cachedAbilityCost(const CardFace &face, const ScriptAbility &line);
+std::shared_ptr<const Cost> cachedAbilityCost(const CardFace &face, const ScriptAbility &line);
 
-/// AbilityFacts::ofFace(@p face), served from the cache.
+/// AbilityFacts::ofFace(@p face), served from the cache. Small value type (48 B).
 AbilityFacts cachedAbilityFacts(const CardFace &face);
 
 } // namespace rules

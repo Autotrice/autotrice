@@ -512,10 +512,11 @@ QList<QPair<int, int>> goadedCreatures(Context &ctx, int activePlayer)
                 if (!rules::CombatRestrictionsLinkSpec(*line.ability).hasGoad() || !line.player) {
                     return;
                 }
-                const rules::GoadStatic goad = rules::cachedGoadStatic(*line.face, *line.ability);
-                if (!goad.supported() ||
-                    (goad.condition.conditional && walk.gate(line, goad.condition) != rules::Match::Yes) ||
-                    walk.affects(line, goad.affected) != rules::Match::Yes) {
+                const std::shared_ptr<const rules::GoadStatic> goad =
+                    rules::cachedGoadStatic(*line.face, *line.ability);
+                if (!goad->supported() ||
+                    (goad->condition.conditional && walk.gate(line, goad->condition) != rules::Match::Yes) ||
+                    walk.affects(line, goad->affected) != rules::Match::Yes) {
                     return;
                 }
                 add(candidate->getId(), line.player->getPlayerId());
@@ -1389,9 +1390,11 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
             for (const Holder &holder : holders) {
                 for (const rules::ScriptAbility &ability : holder.statics) {
                     const rules::CardFace *costFace = holder.fromEffect ? nullptr : holder.face;
-                    const rules::CombatRestriction restriction =
+                    const std::shared_ptr<const rules::CombatRestriction> restrictionPtr =
                         costFace ? rules::cachedCombatRestriction(*costFace, ability, true)
-                                 : rules::CombatRestriction::parse(ability);
+                                 : std::make_shared<const rules::CombatRestriction>(
+                                       rules::CombatRestriction::parse(ability));
+                    const rules::CombatRestriction &restriction = *restrictionPtr;
                     if (restriction.kind != rules::CombatRestriction::MustAttack || !restriction.isSupported() ||
                         !extraGatesHold(ctx, restriction, holder.controller)) {
                         continue;
@@ -1510,12 +1513,14 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
             const int controllerId = controller->getPlayerId();
             for (const rules::ScriptAbility &ability : holder.statics) {
                 if (ctx.requirementsOnly && ability.api != QLatin1String("AttackRequirement")) {
-                    const rules::CombatRestriction probe =
-                        holder.fromEffect ? rules::CombatRestriction::parse(ability)
-                        : holder.face     ? rules::cachedCombatRestriction(*holder.face, ability, true)
-                                          : rules::CombatRestriction::parse(ability);
-                    if (probe.kind != rules::CombatRestriction::MustAttack &&
-                        probe.kind != rules::CombatRestriction::PlayerMustAttack) {
+                    const std::shared_ptr<const rules::CombatRestriction> probe =
+                        holder.fromEffect
+                            ? std::make_shared<const rules::CombatRestriction>(rules::CombatRestriction::parse(ability))
+                        : holder.face ? rules::cachedCombatRestriction(*holder.face, ability, true)
+                                      : std::make_shared<const rules::CombatRestriction>(
+                                            rules::CombatRestriction::parse(ability));
+                    if (probe->kind != rules::CombatRestriction::MustAttack &&
+                        probe->kind != rules::CombatRestriction::PlayerMustAttack) {
                         continue;
                     }
                 }
@@ -1650,9 +1655,11 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     continue;
                 }
                 const rules::CardFace *costFace = holder.fromEffect ? nullptr : holder.face;
-                const rules::CombatRestriction restriction =
-                    costFace ? rules::cachedCombatRestriction(*costFace, ability, true)
-                             : rules::CombatRestriction::parse(ability);
+                const std::shared_ptr<const rules::CombatRestriction> restrictionPtr =
+                    costFace
+                        ? rules::cachedCombatRestriction(*costFace, ability, true)
+                        : std::make_shared<const rules::CombatRestriction>(rules::CombatRestriction::parse(ability));
+                const rules::CombatRestriction &restriction = *restrictionPtr;
                 if (ctx.requirementsOnly && restriction.kind != rules::CombatRestriction::MustAttack &&
                     restriction.kind != rules::CombatRestriction::PlayerMustAttack) {
                     continue;
@@ -2766,9 +2773,10 @@ QHash<const Server_Card *, AttackRequirementMarker> attackRequirementMarkers(Ser
         const int controllerId = controller->getPlayerId();
         for (const rules::ScriptAbility &ability : holder.statics) {
             const rules::CardFace *costFace = holder.fromEffect ? nullptr : holder.face;
-            const rules::CombatRestriction restriction = costFace
-                                                             ? rules::cachedCombatRestriction(*costFace, ability, true)
-                                                             : rules::CombatRestriction::parse(ability);
+            const std::shared_ptr<const rules::CombatRestriction> restrictionPtr =
+                costFace ? rules::cachedCombatRestriction(*costFace, ability, true)
+                         : std::make_shared<const rules::CombatRestriction>(rules::CombatRestriction::parse(ability));
+            const rules::CombatRestriction &restriction = *restrictionPtr;
             if (restriction.kind != rules::CombatRestriction::MustAttack || !restriction.isSupported() ||
                 !extraGatesHold(ctx, restriction, controller)) {
                 continue;
@@ -2970,7 +2978,9 @@ bool staticAppliesTo(Server_Game *game,
             for (const Line &entry : lines) {
                 const rules::ScriptAbility &ability = *entry.ability;
                 const rules::CardFace *face = entry.face;
-                const rules::CombatRestriction restriction = rules::cachedCombatRestriction(*face, ability, false);
+                const std::shared_ptr<const rules::CombatRestriction> restrictionPtr =
+                    rules::cachedCombatRestriction(*face, ability, false);
+                const rules::CombatRestriction &restriction = *restrictionPtr;
                 if (restriction.kind != kind || !restriction.isSupported() ||
                     !restriction.condition.measurable(face->svars)) {
                     continue;

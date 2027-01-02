@@ -66,6 +66,10 @@ std::shared_ptr<const ParsedSpecs> build(const CardFace &face)
         if (spec.unsupported.isEmpty() && !spec.staticCleanup && selfLeaveClearsImprintTrigger(face, t)) {
             spec.staticCleanup = true;
         }
+        // An as-enters cost line (`Static$ True`, pays a Cost$, puts counters on itself) is an ordinary enters offer.
+        if (spec.staticCleanup && staticEntersCostTrigger(face, t)) {
+            spec.staticCleanup = false;
+        }
         fresh->triggers.append(std::move(spec));
     }
     fresh->replacements.reserve(face.replacements.size());
@@ -234,18 +238,26 @@ std::shared_ptr<const ParsedSpecs> parsedSpecs(const CardFace &face)
     return parsedSpecsPtr(face);
 }
 
-TriggerSpec cachedTriggerSpec(const CardFace &face, const ScriptAbility &line)
+template <class T> std::shared_ptr<const T> emptySpecPtr()
+{
+    static const T kEmpty{};
+    return std::shared_ptr<const T>(std::shared_ptr<const void>{}, &kEmpty);
+}
+
+template <class T>
+std::shared_ptr<const T> cachedAt(const std::shared_ptr<const ParsedSpecs> &specs, const QList<T> &list, int index)
+{
+    return std::shared_ptr<const T>(specs, &list.at(index));
+}
+
+std::shared_ptr<const TriggerSpec> cachedTriggerSpec(const CardFace &face, const ScriptAbility &line)
 {
     const int index = indexIn(face.triggers, line);
     if (index < 0) {
-        return TriggerSpec::parse(line);
+        return std::make_shared<const TriggerSpec>(TriggerSpec::parse(line));
     }
-    TriggerSpec spec = parsedSpecsPtr(face)->triggers.at(index);
-    // An as-enters cost line (`Static$ True`, pays a Cost$, puts counters on itself) is an ordinary enters offer.
-    if (spec.staticCleanup && staticEntersCostTrigger(face, line)) {
-        spec.staticCleanup = false;
-    }
-    return spec;
+    const std::shared_ptr<const ParsedSpecs> specs = parsedSpecsPtr(face);
+    return cachedAt(specs, specs->triggers, index);
 }
 
 ReplacementSpec cachedReplacementSpec(const CardFace &face, const ScriptAbility &line)
@@ -254,22 +266,34 @@ ReplacementSpec cachedReplacementSpec(const CardFace &face, const ScriptAbility 
     return index >= 0 ? parsedSpecsPtr(face)->replacements.at(index) : ReplacementSpec::parse(face, line);
 }
 
-TypeGrant cachedTypeGrant(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const TypeGrant> cachedTypeGrant(const CardFace &face, const ScriptAbility &line)
 {
     const int index = indexInOrEqual(face.statics, line);
-    return index >= 0 ? parsedSpecsPtr(face)->typeGrants.at(index) : TypeGrant::parse(line, face.svars);
+    if (index < 0) {
+        return std::make_shared<const TypeGrant>(TypeGrant::parse(line, face.svars));
+    }
+    const std::shared_ptr<const ParsedSpecs> specs = parsedSpecsPtr(face);
+    return cachedAt(specs, specs->typeGrants, index);
 }
 
-PtStatic cachedPtStatic(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const PtStatic> cachedPtStatic(const CardFace &face, const ScriptAbility &line)
 {
     const int index = indexInOrEqual(face.statics, line);
-    return index >= 0 ? parsedSpecsPtr(face)->ptStatics.at(index) : PtStatic::parse(line, face.svars);
+    if (index < 0) {
+        return std::make_shared<const PtStatic>(PtStatic::parse(line, face.svars));
+    }
+    const std::shared_ptr<const ParsedSpecs> specs = parsedSpecsPtr(face);
+    return cachedAt(specs, specs->ptStatics, index);
 }
 
-ColorStatic cachedColorStatic(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const ColorStatic> cachedColorStatic(const CardFace &face, const ScriptAbility &line)
 {
     const int index = indexInOrEqual(face.statics, line);
-    return index >= 0 ? parsedSpecsPtr(face)->colorStatics.at(index) : ColorStatic::parse(line, face.svars);
+    if (index < 0) {
+        return std::make_shared<const ColorStatic>(ColorStatic::parse(line, face.svars));
+    }
+    const std::shared_ptr<const ParsedSpecs> specs = parsedSpecsPtr(face);
+    return cachedAt(specs, specs->colorStatics, index);
 }
 
 LifeStatic cachedLifeStatic(const CardFace &face, const ScriptAbility &line)
@@ -278,26 +302,35 @@ LifeStatic cachedLifeStatic(const CardFace &face, const ScriptAbility &line)
     return index >= 0 ? parsedSpecsPtr(face)->lifeStatics.at(index) : LifeStatic::parse(line);
 }
 
-KeywordGrant cachedKeywordGrant(const CardFace &face, const ScriptAbility &line, bool battlefieldStatic)
+std::shared_ptr<const KeywordGrant>
+cachedKeywordGrant(const CardFace &face, const ScriptAbility &line, bool battlefieldStatic)
 {
     const int index = indexInOrEqual(face.statics, line);
     if (index < 0) {
-        return KeywordGrant::parse(line, face.svars, battlefieldStatic);
+        return std::make_shared<const KeywordGrant>(KeywordGrant::parse(line, face.svars, battlefieldStatic));
     }
     const std::shared_ptr<const ParsedSpecs> specs = parsedSpecsPtr(face);
-    return battlefieldStatic ? specs->keywordGrantsBattlefield.at(index) : specs->keywordGrantsPlain.at(index);
+    return cachedAt(specs, battlefieldStatic ? specs->keywordGrantsBattlefield : specs->keywordGrantsPlain, index);
 }
 
-LoseAbilitiesStatic cachedLoseAbilitiesStatic(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const LoseAbilitiesStatic> cachedLoseAbilitiesStatic(const CardFace &face, const ScriptAbility &line)
 {
     const int index = indexInOrEqual(face.statics, line);
-    return index >= 0 ? parsedSpecsPtr(face)->loseAbilities.at(index) : LoseAbilitiesStatic::parse(line, face.svars);
+    if (index < 0) {
+        return std::make_shared<const LoseAbilitiesStatic>(LoseAbilitiesStatic::parse(line, face.svars));
+    }
+    const std::shared_ptr<const ParsedSpecs> specs = parsedSpecsPtr(face);
+    return cachedAt(specs, specs->loseAbilities, index);
 }
 
-AbilityGrant cachedAbilityGrant(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const AbilityGrant> cachedAbilityGrant(const CardFace &face, const ScriptAbility &line)
 {
     const int index = indexInOrEqual(face.statics, line);
-    return index >= 0 ? parsedSpecsPtr(face)->abilityGrants.at(index) : AbilityGrant::parse(line, face);
+    if (index < 0) {
+        return std::make_shared<const AbilityGrant>(AbilityGrant::parse(line, face));
+    }
+    const std::shared_ptr<const ParsedSpecs> specs = parsedSpecsPtr(face);
+    return cachedAt(specs, specs->abilityGrants, index);
 }
 
 std::shared_ptr<const AbilityChangeSpec> cachedAbilityChange(const CardFace &face, const ScriptAbility &line)
@@ -307,21 +340,20 @@ std::shared_ptr<const AbilityChangeSpec> cachedAbilityChange(const CardFace &fac
 }
 
 template <class T, class Parse>
-T cachedSparseStatic(const CardFace &face,
-                     const ScriptAbility &line,
-                     const QList<T> ParsedSpecs::*member,
-                     Parse &&parse)
+std::shared_ptr<const T>
+cachedSparseStatic(const CardFace &face, const ScriptAbility &line, const QList<T> ParsedSpecs::*member, Parse &&parse)
 {
     const int index = indexInOrEqual(face.statics, line);
     if (index < 0) {
-        return parse();
+        return std::make_shared<const T>(parse());
     }
     const std::shared_ptr<const ParsedSpecs> specs = parsedSpecsPtr(face);
     const QList<T> &list = (*specs).*member;
-    return list.isEmpty() ? T{} : list.at(index);
+    return list.isEmpty() ? emptySpecPtr<T>() : cachedAt(specs, list, index);
 }
 
-CombatRestriction cachedCombatRestriction(const CardFace &face, const ScriptAbility &line, bool withSvars)
+std::shared_ptr<const CombatRestriction>
+cachedCombatRestriction(const CardFace &face, const ScriptAbility &line, bool withSvars)
 {
     const auto member = withSvars ? &ParsedSpecs::combatRestrictions : &ParsedSpecs::combatRestrictionsNoSvars;
     return cachedSparseStatic(face, line, member, [&] {
@@ -329,85 +361,87 @@ CombatRestriction cachedCombatRestriction(const CardFace &face, const ScriptAbil
     });
 }
 
-KeywordRemoval cachedKeywordRemoval(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const KeywordRemoval> cachedKeywordRemoval(const CardFace &face, const ScriptAbility &line)
 {
     return cachedSparseStatic(face, line, &ParsedSpecs::keywordRemovals, [&] { return KeywordRemoval::parse(line); });
 }
 
-NameStatic cachedNameStatic(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const NameStatic> cachedNameStatic(const CardFace &face, const ScriptAbility &line)
 {
     return cachedSparseStatic(face, line, &ParsedSpecs::nameStatics, [&] { return NameStatic::parse(line); });
 }
 
-GoadStatic cachedGoadStatic(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const GoadStatic> cachedGoadStatic(const CardFace &face, const ScriptAbility &line)
 {
     return cachedSparseStatic(face, line, &ParsedSpecs::goadStatics,
                               [&] { return GoadStatic::parse(line, face.svars); });
 }
 
-AddColorStatic cachedAddColorStatic(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const AddColorStatic> cachedAddColorStatic(const CardFace &face, const ScriptAbility &line)
 {
     return cachedSparseStatic(face, line, &ParsedSpecs::addColorStatics,
                               [&] { return AddColorStatic::parse(line, face.svars); });
 }
 
-CantDrawStatic cachedCantDrawStatic(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const CantDrawStatic> cachedCantDrawStatic(const CardFace &face, const ScriptAbility &line)
 {
     return cachedSparseStatic(face, line, &ParsedSpecs::cantDraws, [&] { return CantDrawStatic::parse(line); });
 }
 
-DrawFromBottomStatic cachedDrawFromBottomStatic(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const DrawFromBottomStatic> cachedDrawFromBottomStatic(const CardFace &face, const ScriptAbility &line)
 {
     return cachedSparseStatic(face, line, &ParsedSpecs::drawFromBottoms,
                               [&] { return DrawFromBottomStatic::parse(line); });
 }
 
-CantSacrificeStatic cachedCantSacrificeStatic(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const CantSacrificeStatic> cachedCantSacrificeStatic(const CardFace &face, const ScriptAbility &line)
 {
     return cachedSparseStatic(face, line, &ParsedSpecs::cantSacrifices,
                               [&] { return CantSacrificeStatic::parse(line); });
 }
 
-CantPhaseStatic cachedCantPhaseStatic(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const CantPhaseStatic> cachedCantPhaseStatic(const CardFace &face, const ScriptAbility &line)
 {
     return cachedSparseStatic(face, line, &ParsedSpecs::cantPhases, [&] { return CantPhaseStatic::parse(line); });
 }
 
-CantPutCounterStatic cachedCantPutCounterStatic(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const CantPutCounterStatic> cachedCantPutCounterStatic(const CardFace &face, const ScriptAbility &line)
 {
     return cachedSparseStatic(face, line, &ParsedSpecs::cantPutCounters,
                               [&] { return CantPutCounterStatic::parse(line); });
 }
 
-CantBecomeMonarchStatic cachedCantBecomeMonarchStatic(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const CantBecomeMonarchStatic> cachedCantBecomeMonarchStatic(const CardFace &face,
+                                                                             const ScriptAbility &line)
 {
     return cachedSparseStatic(face, line, &ParsedSpecs::cantBecomeMonarchs,
                               [&] { return CantBecomeMonarchStatic::parse(line); });
 }
 
-CantBeCopiedStatic cachedCantBeCopiedStatic(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const CantBeCopiedStatic> cachedCantBeCopiedStatic(const CardFace &face, const ScriptAbility &line)
 {
     return cachedSparseStatic(face, line, &ParsedSpecs::cantBeCopieds, [&] { return CantBeCopiedStatic::parse(line); });
 }
 
-CantDiscardStatic cachedCantDiscardStatic(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const CantDiscardStatic> cachedCantDiscardStatic(const CardFace &face, const ScriptAbility &line)
 {
     return cachedSparseStatic(face, line, &ParsedSpecs::cantDiscards, [&] { return CantDiscardStatic::parse(line); });
 }
 
-IgnoreLegendRuleStatic cachedIgnoreLegendRuleStatic(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const IgnoreLegendRuleStatic> cachedIgnoreLegendRuleStatic(const CardFace &face,
+                                                                           const ScriptAbility &line)
 {
     return cachedSparseStatic(face, line, &ParsedSpecs::ignoreLegendRules,
                               [&] { return IgnoreLegendRuleStatic::parse(line); });
 }
 
-CantModeCardStatic cachedCantCrewStatic(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const CantModeCardStatic> cachedCantCrewStatic(const CardFace &face, const ScriptAbility &line)
 {
     return cachedSparseStatic(face, line, &ParsedSpecs::cantCrews,
                               [&] { return CantModeCardStatic::parse(line, QLatin1String("CantCrew")); });
 }
 
-CantModeCardStatic cachedCantTransformStatic(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const CantModeCardStatic> cachedCantTransformStatic(const CardFace &face, const ScriptAbility &line)
 {
     return cachedSparseStatic(face, line, &ParsedSpecs::cantTransforms,
                               [&] { return CantModeCardStatic::parse(line, QLatin1String("CantTransform")); });
@@ -423,14 +457,14 @@ bool cachedHasNonManaTapAbility(const CardFace &face)
     return parsedSpecsPtr(face)->hasNonManaTapAbility;
 }
 
-Cost cachedAbilityCost(const CardFace &face, const ScriptAbility &line)
+std::shared_ptr<const Cost> cachedAbilityCost(const CardFace &face, const ScriptAbility &line)
 {
     const int index = indexInOrEqual(face.abilities, line);
     if (index < 0 || line.kind != QLatin1String("AB")) {
-        return Cost::parse(line.param(QStringLiteral("Cost")));
+        return std::make_shared<const Cost>(Cost::parse(line.param(QStringLiteral("Cost"))));
     }
     const std::shared_ptr<const ParsedSpecs> specs = parsedSpecsPtr(face);
-    return specs->abilityCosts.isEmpty() ? Cost{} : specs->abilityCosts.at(index);
+    return specs->abilityCosts.isEmpty() ? emptySpecPtr<Cost>() : cachedAt(specs, specs->abilityCosts, index);
 }
 
 } // namespace rules

@@ -257,8 +257,8 @@ TEST_F(T8479GateCountedForTheCardThatEnteredTest, GateSeesTheEnteringLandInTheCo
     EXPECT_TRUE(expr.isSupported()) << expr.unsupported.join(QStringLiteral(", ")).toStdString();
     EXPECT_EQ(expr.evaluate(board), std::optional<int>(2));
     // The gate itself, with the same source and event card the offer passes.
-    const rules::TriggerSpec spec = rules::cachedTriggerSpec(face, face.triggers.first());
-    EXPECT_EQ(serverrules::phaseGateHolds(game, server.library, spec, face, players[0], host, land2, nullptr),
+    const std::shared_ptr<const rules::TriggerSpec> spec = rules::cachedTriggerSpec(face, face.triggers.first());
+    EXPECT_EQ(serverrules::phaseGateHolds(game, server.library, *spec, face, players[0], host, land2, nullptr),
               rules::Match::Yes);
 }
 

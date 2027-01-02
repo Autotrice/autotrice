@@ -1158,7 +1158,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             const rules::CardFace *face = choice ? &choice.script->faces[choice.face] : nullptr;
             const int offered = ctx.spell->getOfferedTrigger();
             if (face && offered >= 0 && offered < face->triggers.size() &&
-                rules::cachedTriggerSpec(*face, face->triggers[offered]).event ==
+                rules::cachedTriggerSpec(*face, face->triggers[offered])->event ==
                     rules::TriggerSpec::Event::SpellCast &&
                 rules::EffectSupportBoardEvalLinkSpec(face->triggers[offered]).validCard().trimmed() ==
                     QLatin1String("Card.Self")) {
