@@ -868,11 +868,6 @@ public:
         }
         return {};
     }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        effectsupport::withdrawOffers(game, {{step.playerId, step.cardId}}, ges);
-    }
 };
 
 } // namespace

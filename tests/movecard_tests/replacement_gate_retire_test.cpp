@@ -986,7 +986,6 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
         {"effect_support_untap_face_up.cpp|undoTurnFaceUpCounters", {1, undo}},
         {"counter_pick_handler.cpp|changeCounter", {1, "for a card in exile"}},
         {"designation_handler.cpp|execute", {1, marker}},
-        {"designation_handler.cpp|undo", {2, undo}},
         {"library_look_handler.cpp|execute", {1, "for cards in exile"}},
         {"library_look_handler.cpp|undo", {1, undo}},
         {"proliferate_handler.cpp|undo", {1, undo}},

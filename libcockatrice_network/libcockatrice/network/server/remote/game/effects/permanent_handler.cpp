@@ -15,8 +15,6 @@
 #include "server_response_containers.h"
 
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
-#include <libcockatrice/protocol/pb/event_create_token.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
 #include <libcockatrice/rules/attach_spec.h>
@@ -62,29 +60,6 @@ public:
         }
         return {};
     }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        // A spell moved onto another player's battlefield is taken back by the player who moved it.
-        Server_Player *mover = findLivePlayer(game, step.data.value(QStringLiteral("moverId"), step.playerId).toInt());
-        if (!mover) {
-            mover = p;
-        }
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        Server_CardZone *stack = mover->getZones().value(ZoneNames::STACK);
-        Server_Card *card = table->getCard(step.cardId);
-        CardToMove back;
-        back.set_card_id(step.cardId);
-        const int stackPos = qMin(step.data.value(QStringLiteral("stackIndex")).toInt(), int(stack->getCards().size()));
-        {
-            const Server_AbstractPlayer::CrossOwnerMoves cross(mover);
-            mutators::moveCard(mover, ges, table, {&back}, stack, stackPos, 0, false);
-        }
-        const int restoredId = card ? card->getId() : step.cardId;
-        game->stack().setStackSlot(mover->getPlayerId(), restoredId,
-                                   step.data.value(QStringLiteral("globalIndex")).toInt());
-    }
 };
 
 const QString kMutateFamily = QStringLiteral("MutateMerge");
@@ -123,55 +98,6 @@ public:
         }
         return {};
     }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_Player *mover = findLivePlayer(game, step.data.value(QStringLiteral("moverId")).toInt());
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        Server_CardZone *stack = mover->getZones().value(ZoneNames::STACK);
-        Server_Card *host = table->getCard(step.cardId);
-        Server_Card *card = host->takeLastMergedCard();
-        host->setMergedTop(step.data.value(QStringLiteral("oldTop")).toInt());
-        host->setAnnotation(step.data.value(QStringLiteral("oldAnnotation")).toString());
-        stack->insertCard(
-            card, qMin(step.data.value(QStringLiteral("stackIndex")).toInt(), int(stack->getCards().size())), 0);
-        Event_CreateToken event;
-        event.set_zone_name(stack->getName().toStdString());
-        event.set_card_id(card->getId());
-        event.set_card_name(serverrules::publicIdentityOf(card).name.toStdString());
-        event.set_card_provider_id(card->getProviderId().toStdString());
-        event.set_x(0);
-        event.set_y(0);
-        ges.enqueueGameEvent(event, mover->getPlayerId());
-        game->stack().setStackSlot(mover->getPlayerId(), card->getId(),
-                                   step.data.value(QStringLiteral("globalIndex")).toInt());
-        // The merge deleted the spell's arrows (it left the stack): draw them again, as the move back would.
-        for (const ResolveArrowSnapshot &snap : step.counteredArrows) {
-            Server_Player *drawer = findLivePlayer(game, snap.startPlayerId);
-            Server_Player *targetPlayer = findLivePlayer(game, snap.targetPlayerId);
-            if (!drawer || !targetPlayer || drawer->getArrows().contains(snap.id)) {
-                continue;
-            }
-            Server_ArrowTarget *targetItem = targetPlayer;
-            if (!snap.targetZone.isEmpty()) {
-                Server_CardZone *targetZone = targetPlayer->getZones().value(snap.targetZone);
-                targetItem = targetZone ? targetZone->getCard(snap.targetCardId) : nullptr;
-            }
-            if (!targetItem) {
-                continue;
-            }
-            auto *arrow = new Server_Arrow(snap.id >= 0 ? snap.id : int(game->generateArrowId()), card, targetItem,
-                                           snap.arrowColor, snap.phaseCreated, snap.phaseDeleted);
-            arrow->setDrawnLegality(static_cast<Server_Arrow::DrawnLegality>(snap.drawnLegality));
-            arrow->setDrawnLegalLinks(snap.drawnLegalLinks);
-            drawer->addArrow(arrow);
-            Event_CreateArrow created;
-            arrow->getInfo(created.mutable_arrow_info());
-            ges.enqueueGameEvent(created, drawer->getPlayerId());
-        }
-        serverrules::invalidateActiveEvalCache(game);
-    }
 };
 
 } // namespace
@@ -202,19 +128,14 @@ bool effecthandlers::mergeSpellIntoHost(Server_Game *game,
         return false;
     }
     const int cardId = spell->getId();
-    const int stackIndex = qMax(0, int(stack->getCards().indexOf(spell)));
-    const int globalIndex = game->stack().globalStackIndexOf(caster->getPlayerId(), cardId);
-    const QString oldAnnotation = host->getAnnotation();
-    const int oldTop = host->getMergedTop();
     // The merge keeps the host's id and battlefield, so the header is the same before and after it.
     ResolveUndoStep step =
         effecthandlers::handlerStep(kMutateFamily, hostZone->getPlayer()->getPlayerId(), host->getId());
-    snapshotArrowsOf(game, spell, step.counteredArrows);
     if (!serverrules::mergeCardInto(game, library, host, spell, over, reason)) {
         return false;
     }
     // The spell is in no zone now: an arrow from it (the target's) or to it would read a null zone when the game state
-    // is sent, so they go as a move off the stack takes them (undo draws them again).
+    // is sent, so they go as a move off the stack takes them.
     for (Server_AbstractPlayer *player : game->getPlayers().values()) {
         QList<int> doomed;
         for (const Server_Arrow *arrow : player->getArrows()) {
@@ -235,10 +156,6 @@ bool effecthandlers::mergeSpellIntoHost(Server_Game *game,
     ges.enqueueGameEvent(gone, caster->getPlayerId());
     step.data.insert(QStringLiteral("spellId"), cardId);
     step.data.insert(QStringLiteral("moverId"), caster->getPlayerId());
-    step.data.insert(QStringLiteral("stackIndex"), stackIndex);
-    step.data.insert(QStringLiteral("globalIndex"), globalIndex);
-    step.data.insert(QStringLiteral("oldTop"), oldTop);
-    step.data.insert(QStringLiteral("oldAnnotation"), oldAnnotation);
     undoSteps.append(step);
     return true;
 }
@@ -255,8 +172,6 @@ bool effecthandlers::enterPermanentSpell(Server_Game *game,
         return false;
     }
     const int cardId = spell->getId();
-    const int stackIndex = qMax(0, int(stack->getCards().indexOf(spell)));
-    const int globalIndex = game->stack().globalStackIndexOf(caster->getPlayerId(), cardId);
 
     CardToMove move;
     move.set_card_id(cardId);
@@ -266,8 +181,6 @@ bool effecthandlers::enterPermanentSpell(Server_Game *game,
         return false;
     }
     ResolveUndoStep step = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), spell->getId());
-    step.data.insert(QStringLiteral("stackIndex"), stackIndex);
-    step.data.insert(QStringLiteral("globalIndex"), globalIndex);
     undoSteps.append(step);
     game->noteResolveEntered(); // processGameCommand then applies the enters replacements and offers its triggers
     return true;
@@ -281,10 +194,10 @@ ResolveUndoStep effecthandlers::movedPermanentSpellStep(Server_Game *game,
 {
     ResolveUndoStep step = effecthandlers::handlerStep(kFamily, spell->getZone()->getPlayer()->getPlayerId(),
                                                        spell->getId()); // whose battlefield it is on now
-    step.data.insert(QStringLiteral("stackIndex"), stackIndex);
-    step.data.insert(QStringLiteral("globalIndex"), globalIndex);
     step.data.insert(QStringLiteral("moverId"), moverId);
     Q_UNUSED(game);
+    Q_UNUSED(stackIndex);
+    Q_UNUSED(globalIndex);
     return step;
 }
 

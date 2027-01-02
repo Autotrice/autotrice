@@ -1706,6 +1706,9 @@ GameStateDelta GameStateDelta::diff(const GameStateSnapshot &before, const GameS
     for (auto it = after.cards.constBegin(); it != after.cards.constEnd(); ++it) {
         if (!before.cards.contains(it.key())) {
             delta.added.append(it.key());
+            if (it.value().destroyOnZoneChange && it.key()->getSerial() != 0) {
+                delta.addedSerials.insert(it.key()->getSerial());
+            }
         }
     }
     for (auto it = before.zones.constBegin(); it != before.zones.constEnd(); ++it) {
@@ -2241,11 +2244,13 @@ GameStateDelta GameStateDelta::mergedWith(const GameStateDelta &later) const
         }
     }
     out.added = added;
+    out.addedSerials = addedSerials;
     for (const QPointer<Server_Card> &card : later.added) {
         if (!out.added.contains(card)) {
             out.added.append(card);
         }
     }
+    out.addedSerials.unite(later.addedSerials);
     out.zones = zones;
     out.zoneCardsAfter = zoneCardsAfter;
     for (auto it = later.zones.constBegin(); it != later.zones.constEnd(); ++it) {
@@ -2778,13 +2783,10 @@ bool GameStateDelta::reconcile(Server_Game *game,
             remaining.cards.insert(it.key(), target);
         }
     }
-    for (const QPointer<Server_Card> &addedCard : added) {
-        Server_Card *card = addedCard.data();
-        if (card && now.cards.contains(card)) {
-            remaining.added.append(card);
-        }
-    }
     const auto resolveMadeAgain = [&](Server_Card *card) -> Server_Card * {
+        if (!card) {
+            return nullptr;
+        }
         if (auto cached = madeAgainByOld.constFind(card); cached != madeAgainByOld.constEnd()) {
             return cached.value();
         }
@@ -2796,6 +2798,27 @@ bool GameStateDelta::reconcile(Server_Game *game,
         }
         return card;
     };
+    QSet<Server_Card *> remainingAdded;
+    for (const QPointer<Server_Card> &addedCard : added) {
+        // A token added by this record may have been resolved/removed and recreated by an undo (e.g. a reflexive
+        // trigger token), leaving the original pointer parked and a replacement carrying the same serial in now.cards.
+        Server_Card *card = resolveMadeAgain(addedCard.data());
+        if (card && now.cards.contains(card) && !remainingAdded.contains(card)) {
+            remaining.added.append(card);
+            remainingAdded.insert(card);
+        }
+    }
+    // Weak pointers in added drop once an unparked token leaves; match recreated tokens by their adopted serial too.
+    if (!addedSerials.isEmpty()) {
+        for (auto it = now.cards.constBegin(); it != now.cards.constEnd(); ++it) {
+            Server_Card *card = it.key();
+            if (it.value().destroyOnZoneChange && addedSerials.contains(card->getSerial()) &&
+                !remainingAdded.contains(card)) {
+                remaining.added.append(card);
+                remainingAdded.insert(card);
+            }
+        }
+    }
     for (auto it = zones.constBegin(); it != zones.constEnd(); ++it) {
         const auto cur = now.zones.constFind(it.key());
         if (cur == now.zones.constEnd()) {
@@ -2845,13 +2868,7 @@ bool GameStateDelta::reconcile(Server_Game *game,
                             curState.value().destroyOnZoneChange &&
                             before->cardRef.name == curState.value().cardRef.name;
                  }));
-            bool recordAdded = false;
-            for (const QPointer<Server_Card> &addedCard : added) {
-                if (addedCard.data() == card) {
-                    recordAdded = true;
-                    break;
-                }
-            }
+            const bool recordAdded = remainingAdded.contains(card);
             if (!replaced && !recordAdded) {
                 cards.append(card); // a card that arrived after the record stays; one the record added does not
             }
