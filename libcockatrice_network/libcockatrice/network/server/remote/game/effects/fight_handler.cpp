@@ -19,6 +19,7 @@
 #include "../server_rules_support.h"
 #include "../server_trigger_offers.h"
 #include "damage_counter_removal.h"
+#include "damage_planner.h"
 #include "resolve_arms.h"
 
 #include <QMap>
@@ -381,7 +382,9 @@ QString validateTokenFight(const EffectPlanContext &ctx,
         facts.powerKnown = true;
         facts.power = basePower;
     }
-    if (!facts.powerKnown || !facts.keywordsKnown || !token.powerKnown || !token.keywordsKnown) {
+    if (!facts.powerKnown || !token.powerKnown ||
+        damageplanner::damageKeywordsInDoubt(*ctx.library, targetCard, facts.keywordsKnown, facts.keywordsIncomplete) ||
+        damageplanner::damageKeywordsInDoubt(*ctx.library, nullptr, token.keywordsKnown, token.keywordsIncomplete)) {
         return QStringLiteral("the power or keywords of a fighter are not known; resolve it by hand");
     }
     // A keyword static only matters when its Affected$ can reach the fighter or the new token; one that cannot

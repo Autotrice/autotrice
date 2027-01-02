@@ -200,13 +200,17 @@ QStringList faceDownBaseKeywords(const Server_Card *card)
 QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
                              const Server_Card *card,
                              bool *unknown,
-                             QStringList *uncertain)
+                             QStringList *uncertain,
+                             bool *unscopedUnknown)
 {
     if (unknown) {
         *unknown = false;
     }
     if (uncertain) {
         uncertain->clear();
+    }
+    if (unscopedUnknown) {
+        *unscopedUnknown = false;
     }
     const Server_CardZone *zone = card->getZone();
     Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
@@ -223,23 +227,30 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
             if (uncertain) {
                 *uncertain = kept->uncertain;
             }
+            if (unscopedUnknown) {
+                *unscopedUnknown = kept->unscopedUnknown;
+            }
             return kept->keywords;
         }
     }
     bool isUnknown = false;
+    bool isUnscopedUnknown = false;
     QStringList inDoubt;   // the keywords isUnknown is about
     QStringList neverHeld; // CantHaveKeyword$ of a buff: no doubt about these, whatever else depends on one
     const serverrules::KeepableRead keepable;
     auto storeAndReturn = [&](QStringList out) {
         // Not keywords judged from greatestPower's board with a comparison left out
         if (cache && keepable.keep()) {
-            cache->combatKeywords.insert(key, {out, isUnknown, inDoubt}, reads.bits());
+            cache->combatKeywords.insert(key, {out, isUnknown, isUnscopedUnknown, inDoubt}, reads.bits());
         }
         if (unknown) {
             *unknown = isUnknown;
         }
         if (uncertain) {
             *uncertain = inDoubt;
+        }
+        if (unscopedUnknown) {
+            *unscopedUnknown = isUnscopedUnknown;
         }
         return out;
     };
@@ -248,6 +259,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
                                  : AbilityLoss{};
     if (loss.kind == AbilityLossKind::Unknown) {
         isUnknown = true;
+        isUnscopedUnknown = true;
     }
     // CR 708.2a: a face-down permanent has no abilities of its own, so none of the printed face shows through; it
     // can still gain keywords from outside (CR 613), which the walks below read as for any permanent.
@@ -345,10 +357,20 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
             }
             if (granted.unknown) {
                 isUnknown = true;
+                if (granted.unscopedUnknown) {
+                    isUnscopedUnknown = true;
+                }
                 inDoubt.append(granted.uncertainKeywords);
             }
+            bool removalUnknown = false;
             QStringList mayRemove;
-            const QList<RemovedKeyword> removals = removedKeywordsOf(game, library, card, isUnknown, mayRemove);
+            const QList<RemovedKeyword> removals = removedKeywordsOf(game, library, card, removalUnknown, mayRemove);
+            if (removalUnknown) {
+                isUnknown = true;
+                if (mayRemove.isEmpty()) {
+                    isUnscopedUnknown = true;
+                }
+            }
             for (const QString &lost : std::as_const(mayRemove)) {
                 for (const QString &keyword : std::as_const(keywords)) {
                     if (rules::keywordRemovalMatches(lost, keyword)) {

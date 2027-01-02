@@ -52,7 +52,8 @@ bool hasDisguise(const rules::CardScriptLibrary &library, const Server_Card *car
 QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
                              const Server_Card *card,
                              bool *unknown = nullptr,
-                             QStringList *uncertain = nullptr);
+                             QStringList *uncertain = nullptr,
+                             bool *unscopedUnknown = nullptr);
 
 /// One attacking creature and what it attacks. Ids only: the cards stay in the players' zones, so the
 /// state can't drift from the board (docs/forge-rules.md, "Drift").

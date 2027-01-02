@@ -24,6 +24,7 @@ struct GrantedKeywords
 {
     QStringList keywords;          ///< each keyword once, in the order found
     bool unknown = false;          ///< a grant or selector could not be evaluated; the list may be incomplete
+    bool unscopedUnknown = false;  ///< an unknown could affect keywords not listed in `uncertainKeywords`
     QStringList uncertainKeywords; ///< keywords that may still apply when `unknown` is true
     bool repeated = false;         ///< a stack grant gave the same Affinity keyword twice (it stacks; not summed)
     /// The permanents whose `AffectedZone$ Stack` static gives the spell Cascade, one per grant line.
