@@ -370,19 +370,14 @@ void checkContinuous(const CardFace &face,
     // `AffectedDefined$ Enchanted | GainControl$ You` is run by the server.
     const bool controlRuns =
         ability.has(QStringLiteral("GainControl")) && controlStaticRuns(ControlSpec::parse(ability));
-    const TypeGrant crossZoneGrant =
-        gated<TypeGrant>(keys.typeGrant, [&] { return TypeGrant::parse(ability, face.svars, true); });
+    const TypeGrant crossZoneGrant = gated<TypeGrant>(keys.typeGrant, [&] {
+        return TypeGrant::parse(
+            ability, face.svars, true,
+            ability.has(QStringLiteral("RemoveLandTypes")) && TypeGrant::removesLandTypesOf(ability), abilityGrantRuns);
+    });
     // A type change whose AffectedZone$ names other zones is applied there by the server's cross-zone reader.
     const bool crossZoneType = crossZoneGrant.supported();
     TypeGrant typeGrant = crossZoneGrant.zones.names(QStringLiteral("Battlefield")) ? crossZoneGrant : TypeGrant{};
-    // CONT-BECOMES: one line may change several layers at once ("is a colorless land with '{T}: Add {C}' and loses all
-    // other card types and abilities"). A granted ability the server runs is AbilityGrant's key, not a reason to
-    // refuse the type grant: each reader applies its own layer in order.
-    if (abilityGrantRuns) {
-        for (const char *key : {"AddAbility", "AddTrigger", "AddSVar", "AddStaticAbility"}) {
-            settle(typeGrant.unsupported, RefusalReason::param(QStringLiteral("Continuous"), QLatin1String(key)));
-        }
-    }
     // CONT-MIXED-LAYERS: AddColor$ is read on its own terms even when the line also changes P/T, types or
     // keywords: each layer applies independently ("gets -1/-1 and is a black Zombie"). A characteristic-defining
     // or land-play line is not a colour change of this kind.
@@ -415,12 +410,8 @@ void checkContinuous(const CardFace &face,
     bool genericAddType = false;
     // `RemoveLandTypes$ True` beside AddType$ (Blood Moon, "enchanted land is an Island"): the server
     // drops the land subtypes (and the intrinsic mana abilities with them) before adding the grant's types.
-    const bool removesLandTypes = typeGrant.present && TypeGrant::removesLandTypesOf(ability) &&
-                                  typeGrant.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes"));
-    if (removesLandTypes) {
-        settle(typeGrant.unsupported,
-               RefusalReason::param(QStringLiteral("Continuous"), QStringLiteral("RemoveLandTypes")));
-    }
+    const bool removesLandTypes =
+        typeGrant.present && ability.has(QStringLiteral("RemoveLandTypes")) && TypeGrant::removesLandTypesOf(ability);
     static const QSet<QString> cdaKeys = {"CharacteristicDefining", "EffectZone", "SetPower", "SetToughness"};
     // `Affected$ You | AddKeyword$ Hexproof|Shroud|Protection:...` gives the controller the keyword;
     // the server reads it where a player is targeted (server_cant_target.cpp). `You` is a player, not a card selector,

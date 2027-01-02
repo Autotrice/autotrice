@@ -300,10 +300,14 @@ struct CopySpec
 
     /// Parses one ability line. @p svars resolves `NumCopies$ X`. When @p allowController is true, the caller has
     /// already validated `Controller$` and Parser::controller() is skipped while keeping @ref controller intact for
-    /// targetsController() and ValidTgts$ checks. Returns false when the ability's API is not one of the three; the
-    /// spec is then untouched.
-    static bool
-    parse(const ScriptAbility &line, const QMap<QString, QString> &svars, CopySpec &out, bool allowController = false);
+    /// targetsController() and ValidTgts$ checks. When @p allowBareAddSVars is true, a bare `AddSVars$` list without
+    /// granted lines is left for the caller to validate. Returns false when the ability's API is not one of the three;
+    /// the spec is then untouched.
+    static bool parse(const ScriptAbility &line,
+                      const QMap<QString, QString> &svars,
+                      CopySpec &out,
+                      bool allowController = false,
+                      bool allowBareAddSVars = false);
     /// Parses every copy ability of the face: `A:` lines and ability SVars (`DB$ ...`).
     static QList<CopySpec> parseFace(const CardFace &face);
 

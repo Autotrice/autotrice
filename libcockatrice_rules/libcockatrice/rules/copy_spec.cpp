@@ -431,7 +431,7 @@ struct Parser
     /// AddTriggers$, a non-activated line under AddAbilities$, or AddSVars$ with nothing granted that runs them, stays
     /// manual. A granted line's `Execute$` / `SubAbility$` chain must also stay inside the granted SVars: the copy's
     /// face only defines those, so a link naming another one would fail at resolution.
-    void grantedModifiers(const ScriptAbility &line, const QMap<QString, QString> &svars)
+    void grantedModifiers(const ScriptAbility &line, const QMap<QString, QString> &svars, bool allowBareAddSVars)
     {
         if (spec.api == CopySpec::Api::CopySpellAbility) {
             return; // a copied spell has no face to grant lines to
@@ -443,7 +443,7 @@ struct Parser
         const QStringList addSvars = list(line.param(QStringLiteral("AddSVars")));
         const QStringList statics = list(line.param(QStringLiteral("AddStaticAbilities")));
         if (triggers.isEmpty() && abilities.isEmpty() && statics.isEmpty()) {
-            if (!addSvars.isEmpty() && !spec.gainThisAbility) {
+            if (!addSvars.isEmpty() && !spec.gainThisAbility && !allowBareAddSVars) {
                 refuse(QStringLiteral("param:%1.AddSVars").arg(api));
             }
             return;
@@ -1238,7 +1238,8 @@ static RememberedTail rememberedTail(const ScriptAbility &line, const QMap<QStri
 bool CopySpec::parse(const ScriptAbility &line,
                      const QMap<QString, QString> &svars,
                      CopySpec &out,
-                     bool allowController)
+                     bool allowController,
+                     bool allowBareAddSVars)
 {
     if (!line.isValid() || !isCopyApi(line.api) ||
         (line.kind != QLatin1String("SP") && line.kind != QLatin1String("AB") && line.kind != QLatin1String("DB"))) {
@@ -1285,7 +1286,7 @@ bool CopySpec::parse(const ScriptAbility &line,
         p.one(key, value);
     }
     p.gainThisAbility(line, svars);
-    p.grantedModifiers(line, svars);
+    p.grantedModifiers(line, svars, allowBareAddSVars);
     p.doesntHaveThisAbility(line, svars);
     p.atEotTrig();
     p.targets();
@@ -1423,7 +1424,8 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
             }
         }
     }
-    if (!CopySpec::parse(line, face.svars, out.clone)) {
+    // AddSVars$ is validated below for ETB copies (a bare list of SVar names on this face).
+    if (!CopySpec::parse(line, face.svars, out.clone, false, true)) {
         out.unsupported.append(QStringLiteral("etbcopy:not-clone"));
         return out;
     }
@@ -1432,9 +1434,6 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
     if (out.clone.choiceZone == QLatin1String("Exile")) {
         out.unsupported.append(QStringLiteral("etbcopy:param:Clone.ChoiceZone"));
     }
-    // AddSVars$: a bare list of SVar names defined on this face. The generic Clone refuses the key (nothing there keeps
-    // the SVars); the ETB form reads it, so that one reason is dropped and the names are checked here instead.
-    settle(out.clone.unsupported, RefusalReason::param(QStringLiteral("Clone"), QStringLiteral("AddSVars")));
     if (out.clone.gainThisAbility) {
         out.unsupported.append(QStringLiteral("etbcopy:param:Clone.GainThisAbility"));
     }

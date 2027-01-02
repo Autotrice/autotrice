@@ -2590,8 +2590,11 @@ static void applyPreventionCondition(const CardFace &face, const ScriptAbility &
 /// With @p amountForm the line is a `ReplaceWith$` damage amount change (DamageAmountLine) instead: no `Prevent$`, and
 /// `ReplaceWith$` / `PreventionEffect$` are allowed keys. Only the filters are read; the caller reads the body.
 /// With @p allowGate an amount-form line may carry `IsPresent$` / `CheckSVar$` keys; the caller then reads them.
-static ReplacementSpec::Prevention
-parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate = false)
+/// With @p handledPermParams the caller omits `prevent:<key>` entries it handles itself from `permanentReasons`.
+static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r,
+                                                   bool amountForm = false,
+                                                   bool allowGate = false,
+                                                   const QSet<QString> &handledPermParams = {})
 {
     ReplacementSpec::Prevention out;
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("DamageDone")) {
@@ -2606,6 +2609,11 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     // `reasons` rule it out as an Effect's line, `perm` as a permanent's own line.
     QStringList &reasons = out.reasons;
     QStringList &perm = out.permanentReasons;
+    const auto refusePerm = [&](const QString &key) {
+        if (!handledPermParams.contains(key)) {
+            perm.append(QStringLiteral("prevent:") + key);
+        }
+    };
     static const QSet<QString> keys = {
         "Event",       "Prevent",    "IsCombat",          "ActiveZones",      "ValidSource", "ValidTarget",
         "Description", "Secondary",  "PlayerTurn",        "DamageAmount",     "Hellbent",    "RetiresEffect",
@@ -2614,7 +2622,7 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
         if (!keys.contains(key) && !((!amountForm || allowGate) && StaticCondition::isGateKey(key)) &&
             !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
             reasons.append(QStringLiteral("prevent:") + key);
-            perm.append(QStringLiteral("prevent:") + key);
+            refusePerm(key);
         }
     }
     // `ValidCause$ Spell.IsTargeting Self | CauseIsSource$ True` (Bronze Horse): only damage whose source is a
@@ -2713,7 +2721,7 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
             out.amountOp = amount.captured(1);
             out.amountN = amount.captured(2).toInt();
         } else {
-            perm.append(QStringLiteral("prevent:DamageAmount"));
+            refusePerm(QStringLiteral("DamageAmount"));
         }
         reasons.append(QStringLiteral("prevent:DamageAmount"));
     }
@@ -3646,10 +3654,6 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
     line.params.removeIf([&](const QPair<QString, QString> &pair) {
         return pair.first == QLatin1String("ExecuteMode") || (counterBody && pair.first == QLatin1String("Prevent"));
     });
-    out.filter = parsePrevention(line, true, true);
-    if (!out.filter.present) {
-        return false;
-    }
     // `IsPresent$` / `CheckSVar$` ("as long as CARDNAME is untapped"): measured from the holder's side by the server.
     // `Delirium$ True` is the same named condition `Condition$ Delirium` writes as a flag.
     StaticCondition gate = StaticCondition::parseParams(line);
@@ -3660,6 +3664,7 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         gate.conditional = true;
         gate.named = QStringLiteral("Delirium");
     }
+    QSet<QString> handledPerm;
     if (gate.conditional) {
         if (!gate.measurable(face.svars)) {
             return false;
@@ -3667,32 +3672,39 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         out.filter.condition = gate;
         for (const auto &[key, value] : line.params) {
             if (StaticCondition::isGateKey(key) || key == QLatin1String("Delirium")) {
-                settle(out.filter.permanentReasons, RefusalReason::fromLegacy(QStringLiteral("prevent:") + key));
+                handledPerm.insert(key);
             }
         }
     }
-    if (!out.filter.amountOp.isEmpty()) {
-        // `DamageAmount$ <op><n>` bounds the damage: the server checks it for every line it applies.
-        settle(out.filter.permanentReasons, RefusalReason::fromLegacy(QStringLiteral("prevent:DamageAmount")));
-    }
-    if (!replace.isValid() || replace.kind != QLatin1String("DB")) {
-        return false;
-    }
+    const bool validReplace = replace.isValid() && replace.kind == QLatin1String("DB");
     const bool prevention = r.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True");
+    // `DamageAmount$ <op><n>` bounds the damage (the server checks it for every line it applies), and
     // `DamageAmount$ LT<X> | VarValue$ <X>` with X the holder's power is one rule ("less than its power becomes its
-    // power"), so the bound is part of the mode instead of a filter.
-    const QString var = replace.param(QStringLiteral("VarValue")).trimmed();
-    const bool raises = replace.api == QLatin1String("ReplaceEffect") && !var.isEmpty() &&
+    // power").
+    const QString var = validReplace ? replace.param(QStringLiteral("VarValue")).trimmed() : QString();
+    const bool raises = validReplace && replace.api == QLatin1String("ReplaceEffect") && !var.isEmpty() &&
                         r.param(QStringLiteral("DamageAmount")).trimmed() == QLatin1String("LT") + var &&
                         face.svars.value(var).trimmed() == QLatin1String("Count$CardPower");
-    if (raises) {
-        settle(out.filter.permanentReasons, RefusalReason::fromLegacy(QStringLiteral("prevent:DamageAmount")));
+    static const QRegularExpression amountShape(QStringLiteral("^(LE|LT|GE|GT|EQ)(\\d+)$"));
+    if (raises || (line.has(QStringLiteral("DamageAmount")) &&
+                   amountShape.match(line.param(QStringLiteral("DamageAmount")).trimmed()).hasMatch())) {
+        handledPerm.insert(QStringLiteral("DamageAmount"));
     }
     // `AlwaysReplace$ True` on a "prevent that damage and put counters" line says the counters
     // come even when nothing could be prevented ("that many"); without it they are "for each 1 damage prevented".
-    if (replace.api == QLatin1String("PutCounter") && prevention &&
+    if (validReplace && replace.api == QLatin1String("PutCounter") && prevention &&
         r.param(QStringLiteral("AlwaysReplace")).trimmed() == QLatin1String("True")) {
-        settle(out.filter.permanentReasons, RefusalReason::fromLegacy(QStringLiteral("prevent:AlwaysReplace")));
+        handledPerm.insert(QStringLiteral("AlwaysReplace"));
+    }
+    out.filter = parsePrevention(line, true, true, handledPerm);
+    if (!out.filter.present) {
+        return false;
+    }
+    if (gate.conditional) {
+        out.filter.condition = gate;
+    }
+    if (!validReplace) {
+        return false;
     }
     if (replace.api == QLatin1String("ReplaceEffect")) {
         static const QSet<QString> keys = {"VarName", "VarValue"};

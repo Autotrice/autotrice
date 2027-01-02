@@ -68,9 +68,8 @@ namespace
 QStringList checkPutSticker(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"Defined", "Kind", "Optional"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // checkLinkParams reads Defined$ as a player word; here it names the permanent, and only Self is resolved.
-    settle(reasons, RefusalReason::defined(QStringLiteral("PutSticker"), QStringLiteral("Self")));
+    QStringList reasons = checkLinkParams(withoutParams(ability, {"Defined"}), allowed, playerChosen);
     const std::shared_ptr<const PutStickerSpec> spec = PutStickerSpec::cached(ability);
     if (!spec->definedIsSelf) {
         reasons.append(QStringLiteral("param:PutSticker.Defined"));

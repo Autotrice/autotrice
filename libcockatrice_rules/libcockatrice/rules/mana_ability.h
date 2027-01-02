@@ -303,7 +303,8 @@ struct TypeGrant
     static TypeGrant parse(const ScriptAbility &ability,
                            const QMap<QString, QString> &svars = {},
                            bool anyZone = false,
-                           bool allowRemoveLandTypes = false);
+                           bool allowRemoveLandTypes = false,
+                           bool allowAbilityGrantKeys = false);
 
     /// True when the server can work out what this grant does from the grants before it alone: supported, no gate,
     /// no chosen type, and its `Affected$` reads no type another grant could change. Then a type test on the board

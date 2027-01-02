@@ -194,10 +194,9 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
                                           "NoneFoundDestination",
                                           "NoneFoundLibraryPosition",
                                           "ShuffleCondition"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
-    const std::shared_ptr<const DigUntilSpec> spec = DigUntilSpec::cached(ability, svars);
     // The generic check doesn't know DigUntil reads a computed Amount$; the amount check below decides.
-    settle(reasons, RefusalReason::expr(QStringLiteral("DigUntil"), QStringLiteral("Amount")));
+    QStringList reasons = checkLinkParams(withoutParams(ability, {"Amount"}), allowed, playerChosen, svars);
+    const std::shared_ptr<const DigUntilSpec> spec = DigUntilSpec::cached(ability, svars);
     // `ValidTgts$ Player|Opponent` names the player whose library is dug (instead of Defined$); it
     // can't also name cards or sit beside a Defined$. `Shuffle$ True` shuffles that library afterwards.
     if (spec->hasValidTgts) {
@@ -303,7 +302,7 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
 void registerDigUntilChecks(EffectRegistry &registry)
 {
     EffectCheck dig;
-    dig.check = inContext(listCheck(checkDigUntil), detail::settleLibraryPlayer);
+    dig.check = inContext(listCheck(checkDigUntil), {}, detail::libraryPlayerAnswers);
     dig.changesHand = true;
     dig.changesBoard = true;
     registry.add(QStringLiteral("DigUntil"), dig);
