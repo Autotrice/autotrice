@@ -101,6 +101,8 @@ bool rsame(const RulesAccess::RulesState::TurnChange &a, const RulesAccess::Rule
 bool rsame(const RulesAccess::RulesState::ExtraPhaseEntry &a, const RulesAccess::RulesState::ExtraPhaseEntry &b);
 bool rsame(const RulesAccess::RulesState::PhaseSkipEntry &a, const RulesAccess::RulesState::PhaseSkipEntry &b);
 bool rsame(const RulesAccess::RulesState::PendingExtraTurn &a, const RulesAccess::RulesState::PendingExtraTurn &b);
+bool rsame(const RestartKeep &a, const RestartKeep &b);
+bool rsame(const RestartRequest &a, const RestartRequest &b);
 bool rsame(const rules::ManaLot &a, const rules::ManaLot &b);
 bool rsame(const rules::ProvenanceLot &a, const rules::ProvenanceLot &b);
 bool rsame(const ManaRecord &a, const ManaRecord &b);
@@ -502,6 +504,24 @@ inline bool rsame(const RulesAccess::RulesState::PendingExtraTurn &a,
     return rsame(fields(a), fields(b));
 }
 
+inline bool rsame(const RestartKeep &a, const RestartKeep &b)
+{
+    const auto fields = [](const RestartKeep &x) {
+        const auto &[ownerId, card] = x;
+        return std::tie(ownerId, card);
+    };
+    return rsame(fields(a), fields(b));
+}
+
+inline bool rsame(const RestartRequest &a, const RestartRequest &b)
+{
+    const auto fields = [](const RestartRequest &x) {
+        const auto &[activatorId, keep] = x;
+        return std::tie(activatorId, keep);
+    };
+    return rsame(fields(a), fields(b));
+}
+
 /// A lot of restricted mana or of mana provenance: its count and its kind (every other field, see sameKind).
 inline bool rsame(const rules::ManaLot &a, const rules::ManaLot &b)
 {
@@ -587,7 +607,7 @@ struct RuleFields
     static auto prompts(auto &r)
     {
         return std::tie(r.pendingResolve, r.nextPromptId, r.spliceOffers, r.combatState, r.combatSerial,
-                        r.combatAdvance, r.enterPrompts);
+                        r.combatAdvance, r.enterPrompts, r.pendingRestart);
     }
     static auto turn(auto &r)
     {
@@ -632,7 +652,7 @@ struct RuleFields
 GAMESTATE_RULE_GROUPS(GAMESTATE_GROUP_TYPE)
 #undef GAMESTATE_GROUP_TYPE
 
-static_assert(std::tuple_size_v<stackGroup> == 7 && std::tuple_size_v<promptsGroup> == 7 &&
+static_assert(std::tuple_size_v<stackGroup> == 7 && std::tuple_size_v<promptsGroup> == 8 &&
                   std::tuple_size_v<turnGroup> == 40 && std::tuple_size_v<effectsGroup> == 11 &&
                   std::tuple_size_v<momentsGroup> == 3 && std::tuple_size_v<marksGroup> == 14 &&
                   std::tuple_size_v<historyGroup> == 6,
