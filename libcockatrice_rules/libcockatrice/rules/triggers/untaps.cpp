@@ -5,7 +5,6 @@
 // ValidPlayer$ against who controls them and Phase$ / PlayerTurn$ narrow when. Offered once
 // (TriggerSpec::BatchScope::Watcher).
 
-#include "../refusal_reason.h"
 #include "../trigger_mode.h"
 #include "event_params.h"
 
@@ -62,7 +61,6 @@ void parseUntaps(const ScriptAbility &trigger, TriggerSpec &spec, bool all)
         const QString reason = QStringLiteral("trigger-param:") + mode + QStringLiteral(".TriggerController");
         if (cardController && (sameController || spec.staticCleanup)) {
             spec.triggerControllerIsCard = !sameController;
-            settle(spec.unsupported, RefusalReason::fromLegacy(reason));
         } else if (!spec.unsupported.contains(reason)) {
             spec.unsupported.append(reason);
         }

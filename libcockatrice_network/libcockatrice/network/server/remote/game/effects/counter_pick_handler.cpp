@@ -26,7 +26,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/effect_registry.h>
-#include <libcockatrice/rules/link_specs/counter_pick_link_spec.h>
+#include <libcockatrice/rules/effects/counter_pick_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -258,22 +258,19 @@ private:
 /// RemoveCounter | UpTo$ True (zero to a fixed number of counters, any kind or one fixed kind).
 bool isUpTo(const rules::ScriptAbility &link)
 {
-    const rules::CounterPickLinkSpec linkSpec{link};
-    return link.api == QLatin1String("RemoveCounter") && linkSpec.upTo().trimmed() == QLatin1String("True");
+    return link.api == QLatin1String("RemoveCounter") && rules::CounterPickSpec::cached(link)->upTo;
 }
 
 /// The forms this family plans itself (the rest of RemoveCounter is the plain counter plan).
 bool pickForm(const rules::ScriptAbility &link)
 {
-    const QString num = rules::CounterPickLinkSpec(link).counterNum().trimmed();
+    const auto spec = rules::CounterPickSpec::cached(link);
+    const QString &num = spec->counterNum;
     return rules::removesPlayerCounters(link) || link.api == QLatin1String("MoveCounter") || isUpTo(link) ||
-           (link.api == QLatin1String("RemoveCounter") && rules::CounterPickLinkSpec(link).hasChoices()) ||
-           link.api == QLatin1String("AddOrRemoveCounter") ||
-           rules::CounterPickLinkSpec(link).counterType().trimmed() == QLatin1String("Any") ||
+           (link.api == QLatin1String("RemoveCounter") && spec->hasChoices) ||
+           link.api == QLatin1String("AddOrRemoveCounter") || spec->counterType == QLatin1String("Any") ||
            num == QLatin1String("All") || num == QLatin1String("Any") ||
-           (link.api == QLatin1String("RemoveCounter") &&
-            (rules::CounterPickLinkSpec(link).rememberRemoved().trimmed() == QLatin1String("True") ||
-             rules::CounterPickLinkSpec(link).rememberAmount().trimmed() == QLatin1String("True")));
+           (link.api == QLatin1String("RemoveCounter") && (spec->rememberRemoved || spec->rememberAmount));
 }
 
 class CounterPickHandler : public EffectHandler
@@ -309,17 +306,17 @@ public:
     /// RemoveCounter from the players its `ValidTgts$` targets; `CounterType$ All` takes every counter.
     QString planPlayerRemoval(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        const rules::CounterPickLinkSpec linkSpec{link};
-        const bool named = !linkSpec.hasValidTgts() && linkSpec.hasDefined();
+        const auto linkSpec = rules::CounterPickSpec::cached(link);
+        const bool named = !linkSpec->hasValidTgts && linkSpec->hasDefined;
         if (!named && !ctx.targeted) {
             return QStringLiteral("this effect needs a targeted player; remove the counters by hand");
         }
-        const rules::TargetSpec spec = rules::TargetSpec::parse(linkSpec.validTgts());
+        const rules::TargetSpec spec = rules::TargetSpec::parse(linkSpec->validTgtsRaw);
         QList<Server_Player *> who;
         if (named) {
             // `Defined$ Opponent`: every opponent of the caster, resolved when the step runs.
             if (const QString why =
-                    definedresolver::resolvePlayers(rules::PlayerSpec::parse(linkSpec.defined().trimmed()), ctx, who);
+                    definedresolver::resolvePlayers(rules::PlayerSpec::parse(linkSpec->defined), ctx, who);
                 !why.isEmpty()) {
                 return why;
             }
@@ -336,9 +333,9 @@ public:
         if (who.isEmpty()) {
             return {};
         }
-        const QString kind = rules::playerCounterName(linkSpec.counterType());
+        const QString kind = rules::playerCounterName(linkSpec->counterTypeRaw);
         const bool allKinds = kind.isEmpty();
-        const QString number = linkSpec.counterNum().trimmed();
+        const QString &number = linkSpec->counterNum;
         bool ok = false;
         const int wanted = number.toInt(&ok);
         const bool allOfKind = number.isEmpty() || number == QLatin1String("All");
@@ -365,14 +362,14 @@ public:
     /// counter kind the player holds to take, up to N in all (exactly min(N, held) without `UpTo$ True`).
     QString planAnyKindOnPlayer(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        const rules::CounterPickLinkSpec linkSpec{link};
-        const rules::TargetSpec spec = rules::TargetSpec::parse(linkSpec.validTgts());
+        const auto linkSpec = rules::CounterPickSpec::cached(link);
+        const rules::TargetSpec spec = rules::TargetSpec::parse(linkSpec->validTgtsRaw);
         Server_Player *target = ctx.targets.first().player;
         if (spec.players == rules::TargetSpec::OpponentsOnly && target == ctx.caster) {
             return QStringLiteral("this effect targets an opponent, not you");
         }
         bool ok = false;
-        const int count = linkSpec.counterNum().trimmed().toInt(&ok);
+        const int count = linkSpec->counterNum.toInt(&ok);
         if (!ok || count < 1) {
             return QStringLiteral("this effect has no counter amount the server can read");
         }
@@ -443,30 +440,29 @@ public:
     /// `RememberAmount$` / `RememberRemoved$` remember the total taken.
     QString planChoicesRemoval(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        const rules::CounterPickLinkSpec linkSpec{link};
-        const QString valid = linkSpec.choices();
+        const auto linkSpec = rules::CounterPickSpec::cached(link);
+        const QString &valid = linkSpec->choicesRaw;
         const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
         if (!ctx.library || !selector.unsupported.isEmpty()) {
             return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
         }
         // `ChoiceZone$ Exile` picks among the exiled cards (a fixed kind and a fixed number).
-        const QString choiceZone = linkSpec.choiceZone(QStringLiteral("Battlefield")).trimmed();
+        const QString &choiceZone = linkSpec->choiceZone;
         const bool inExile = choiceZone == QLatin1String("Exile");
         if (choiceZone != QLatin1String("Battlefield") && !inExile) {
             return QStringLiteral("counters are only picked on the battlefield or in exile; do it by hand");
         }
         const QString poolZone = inExile ? QString(ZoneNames::EXILE) : QString(ZoneNames::TABLE);
-        const QString type = linkSpec.counterType().trimmed();
+        const QString &type = linkSpec->counterType;
         const QString kind = Server_Card::normalizeCounterType(type);
         if (kind.isEmpty() || type == QLatin1String("All") || type == QLatin1String("EachNotOn")) {
             return QStringLiteral("this removal needs one kind of counter; do it by hand");
         }
         const bool anyKind = type == QLatin1String("Any");
-        if (inExile && (anyKind || linkSpec.counterNum().trimmed() == QLatin1String("Any"))) {
+        if (inExile && (anyKind || linkSpec->counterNum == QLatin1String("Any"))) {
             return QStringLiteral("counters in exile are only taken in a fixed kind and number; do it by hand");
         }
-        const bool rememberAmount = linkSpec.rememberAmount().trimmed() == QLatin1String("True") ||
-                                    linkSpec.rememberRemoved().trimmed() == QLatin1String("True");
+        const bool rememberAmount = linkSpec->rememberAmount || linkSpec->rememberRemoved;
         const auto markProduced = [&](int taken = 0) {
             if (!rememberAmount || !ctx.remembered) {
                 return;
@@ -478,7 +474,7 @@ public:
                 ctx.remembered->amount = 0;
             }
         };
-        const QString num = linkSpec.counterNum().trimmed();
+        const QString &num = linkSpec->counterNum;
         const std::optional<int> fixedCount =
             num == QLatin1String("Any")
                 ? std::nullopt
@@ -544,15 +540,14 @@ public:
             return QStringLiteral("too many permanents to choose from; do it by hand");
         }
         // ChoiceOptional$ with no ChoiceAmount$ is "any number" (Forge sets max to every card in the pool).
-        int most = linkSpec.choiceOptional().trimmed() == QLatin1String("True") ? int(pick.options.size()) : 1;
-        if (linkSpec.hasChoiceAmount() &&
+        int most = linkSpec->choiceOptional ? int(pick.options.size()) : 1;
+        if (linkSpec->hasChoiceAmount &&
             !effectsupport::amountOf(link, QStringLiteral("ChoiceAmount"), ctx, &most, QStringLiteral("1"))) {
             return QStringLiteral("this effect has no pick amount the server can read");
         }
         most = qMin(most, int(pick.options.size()));
         int least = 1;
-        if (linkSpec.choiceOptional().trimmed() == QLatin1String("True") ||
-            linkSpec.minChoiceAmount().trimmed() == QLatin1String("0")) {
+        if (linkSpec->choiceOptional || linkSpec->minChoiceAmount == QLatin1String("0")) {
             least = 0;
         }
         least = qMin(least, most);
@@ -746,13 +741,13 @@ public:
     /// total is remembered. With no target chosen nothing happens and 0 is remembered.
     QString planAllFromOpponent(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        const rules::CounterPickLinkSpec linkSpec{link};
+        const auto linkSpec = rules::CounterPickSpec::cached(link);
         if (ctx.remembered) {
             ctx.remembered->produced = true;
             ctx.remembered->amount = 0;
         }
         Server_Player *target = ctx.targets.first().player;
-        const rules::TargetSpec spec = rules::TargetSpec::parse(linkSpec.validTgts());
+        const rules::TargetSpec spec = rules::TargetSpec::parse(linkSpec->validTgtsRaw);
         if (spec.players == rules::TargetSpec::OpponentsOnly && target == ctx.caster) {
             return QStringLiteral("this effect targets an opponent, not you");
         }
@@ -800,29 +795,25 @@ public:
                 return reason;
             }
         }
-        if (link.api == QLatin1String("RemoveCounter") && rules::CounterPickLinkSpec(link).hasChoices()) {
+        const auto spec = rules::CounterPickSpec::cached(link);
+        if (link.api == QLatin1String("RemoveCounter") && spec->hasChoices) {
             return planChoicesRemoval(link, ctx, out);
         }
         if (link.api == QLatin1String("RemoveCounter") && ctx.targeted && ctx.targets.size() == 1 &&
-            ctx.targets.first().player && !ctx.targets.first().card &&
-            rules::CounterPickLinkSpec(link).counterType().trimmed() == QLatin1String("Any")) {
+            ctx.targets.first().player && !ctx.targets.first().card && spec->counterType == QLatin1String("Any")) {
             return planAnyKindOnPlayer(link, ctx, out);
         }
         const bool move = link.api == QLatin1String("MoveCounter");
-        const QString num = rules::CounterPickLinkSpec(link).counterNum().trimmed();
+        const QString &num = spec->counterNum;
         const bool upTo = isUpTo(link);
         const bool anyNum = num == QLatin1String("Any");
         const bool allNum = num == QLatin1String("All");
-        const bool nonZero = move && rules::CounterPickLinkSpec(link).nonZero().trimmed() == QLatin1String("True");
+        const bool nonZero = move && spec->nonZero;
         // RememberPut$ / RememberAmount$ on a move, RememberRemoved$ on a removal: the count taken off is remembered
         // (Remembered$Amount).
         const bool rememberPut =
-            move ? (rules::CounterPickLinkSpec(link).rememberPut().trimmed() == QLatin1String("True") ||
-                    rules::CounterPickLinkSpec(link).rememberAmount().trimmed() == QLatin1String("True"))
-                 : (rules::CounterPickLinkSpec(link).rememberRemoved().trimmed() == QLatin1String("True") ||
-                    rules::CounterPickLinkSpec(link).rememberAmount().trimmed() == QLatin1String("True"));
-        if (upTo && (anyNum || allNum || rememberPut ||
-                     rules::CounterPickLinkSpec(link).targetMax(QStringLiteral("1")).trimmed() != QLatin1String("1"))) {
+            move ? (spec->rememberPut || spec->rememberAmount) : (spec->rememberRemoved || spec->rememberAmount);
+        if (upTo && (anyNum || allNum || rememberPut || spec->targetMax != QLatin1String("1"))) {
             return QStringLiteral("this \"up to\" removal takes a fixed number from one permanent; do it by hand");
         }
         int count = 0;
@@ -832,8 +823,7 @@ public:
                 return QStringLiteral("this effect has no counter amount the server can read");
             }
             if (*read == 0) {
-                const bool rememberCards =
-                    rules::CounterPickLinkSpec(link).rememberRemovedCards().trimmed() == QLatin1String("True");
+                const bool rememberCards = spec->rememberRemovedCards;
                 if (ctx.remembered && (rememberPut || rememberCards)) {
                     ctx.remembered->produced = true;
                     if (rememberPut) {
@@ -860,14 +850,13 @@ public:
         Permanent secondTarget;
         // CR 608.2b: a move that needs two targets (Combine Guildmage) whose first target has vanished from the
         // arrow list does nothing; it must not fall back to moving a counter from the one remaining target.
-        if (move && ctx.targeted && ctx.targets.size() < 2 &&
-            rules::CounterPickLinkSpec(link).targetMin(QStringLiteral("1")).trimmed().toInt() >= 2) {
+        if (move && ctx.targeted && ctx.targets.size() < 2 && spec->targetMin.toInt() >= 2) {
             return {};
         }
         if (ctx.targeted && ctx.targets.size() > 1) {
             // Two targets (TargetMin$ 2): the first permanent gives, the second gets.
-            if (!move || ctx.targets.size() != 2 || rules::CounterPickLinkSpec(link).hasSource() ||
-                rules::CounterPickLinkSpec(link).hasDefined() || ctx.targetZone != ZoneNames::TABLE) {
+            if (!move || ctx.targets.size() != 2 || spec->hasSource || spec->hasDefined ||
+                ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect has more targets than the server can use; do it by hand");
             }
             for (const EffectTarget &t : ctx.targets) {
@@ -883,7 +872,7 @@ public:
             }
             target = {ctx.targetCard, ctx.targetController};
         }
-        if (move && rules::CounterPickLinkSpec(link).hasValidDefined()) {
+        if (move && spec->hasValidDefined) {
             // Source$ Self, one fixed kind, CounterNum$ Any: the player splits the counters over the named permanents.
             if (!self.card || ctx.targeted) {
                 if (sourceGoneForSelf && !ctx.targeted) {
@@ -895,17 +884,15 @@ public:
                 return QStringLiteral("%1 is leaving the battlefield; move its counters by hand")
                     .arg(nameOf(self.card));
             }
-            const QString kind =
-                Server_Card::normalizeCounterType(rules::CounterPickLinkSpec(link).counterType().trimmed());
+            const QString kind = Server_Card::normalizeCounterType(spec->counterType);
             const int have = self.card->getCounter(self.card->counterIdForType(kind));
             if (have <= 0) {
                 return {}; // nothing to move
             }
             QList<EffectTarget> subjects;
             if (const QString why = definedresolver::resolveCards(
-                    rules::DefinedSpec::parse(QStringLiteral("Valid ") +
-                                              rules::CounterPickLinkSpec(link).validDefined().trimmed()),
-                    ctx, ZoneNames::TABLE, subjects);
+                    rules::DefinedSpec::parse(QStringLiteral("Valid ") + spec->validDefined), ctx, ZoneNames::TABLE,
+                    subjects);
                 !why.isEmpty()) {
                 return why;
             }
@@ -979,14 +966,12 @@ public:
             }
             return {};
         }
-        if (move && !ctx.targeted && rules::CounterPickLinkSpec(link).hasValidSource()) {
+        if (move && !ctx.targeted && spec->hasValidSource) {
             // ValidSource$ <selector> + Defined$ Self, one fixed kind, CounterNum$ All: every matching permanent
             // gives all its counters of the kind to the effect's own permanent, with no prompt (the support check
             // reads the same form).
-            const QString kind =
-                Server_Card::normalizeCounterType(rules::CounterPickLinkSpec(link).counterType().trimmed());
-            if (rules::CounterPickLinkSpec(link).defined().trimmed() != QLatin1String("Self") ||
-                rules::CounterPickLinkSpec(link).counterNum().trimmed() != QLatin1String("All") || kind.isEmpty() ||
+            const QString kind = Server_Card::normalizeCounterType(spec->counterType);
+            if (spec->defined != QLatin1String("Self") || spec->counterNum != QLatin1String("All") || kind.isEmpty() ||
                 kind == QLatin1String("Any") || kind == QLatin1String("All") || kind == QLatin1String("EachNotOn")) {
                 return QStringLiteral("this counter move is not resolved by the server yet");
             }
@@ -1006,9 +991,8 @@ public:
             }
             QList<EffectTarget> subjects;
             if (const QString why = definedresolver::resolveCards(
-                    rules::DefinedSpec::parse(QStringLiteral("Valid ") +
-                                              rules::CounterPickLinkSpec(link).validSource().trimmed()),
-                    ctx, ZoneNames::TABLE, subjects);
+                    rules::DefinedSpec::parse(QStringLiteral("Valid ") + spec->validSource), ctx, ZoneNames::TABLE,
+                    subjects);
                 !why.isEmpty()) {
                 return why;
             }
@@ -1058,14 +1042,13 @@ public:
         Permanent from;
         Permanent to;
         if (move) {
-            const QString sourceForm = rules::CounterPickLinkSpec(link).source().trimmed();
+            const QString &sourceForm = spec->source;
             const bool sourceSelf = sourceForm == QLatin1String("Self");
-            const QString defined = rules::CounterPickLinkSpec(link).defined().trimmed();
+            const QString &defined = spec->defined;
             if (secondTarget.card) {
                 from = target;
                 to = secondTarget;
-                if (rules::CounterPickLinkSpec(link).targetsWithSameController().trimmed() == QLatin1String("True") &&
-                    from.controller != to.controller) {
+                if (spec->targetsWithSameController && from.controller != to.controller) {
                     return {}; // the targets no longer share a controller: the second is illegal, nothing moves
                 }
             } else if (sourceForm == QLatin1String("ParentTarget")) {
@@ -1110,7 +1093,7 @@ public:
                 return {}; // the same object at both ends: nothing is removed or added
             }
         } else {
-            const QString defined = rules::CounterPickLinkSpec(link).defined().trimmed();
+            const QString &defined = spec->defined;
             if (!target.card && !defined.isEmpty() && defined != QLatin1String("Self")) {
                 // A card the script names (Targeted, Enchanted, Remembered, ...): one permanent only.
                 QList<EffectTarget> subjects;
@@ -1125,8 +1108,7 @@ public:
                 target = {subjects.first().card, subjects.first().controller};
                 self = {};
             }
-            if (link.api == QLatin1String("AddOrRemoveCounter") && !target.card &&
-                rules::CounterPickLinkSpec(link).hasValidTgts()) {
+            if (link.api == QLatin1String("AddOrRemoveCounter") && !target.card && spec->hasValidTgts) {
                 return {}; // TargetMin$ 0 chosen with no targets: nothing happens (do not fall back to self)
             }
             from = target.card ? target : self;
@@ -1168,7 +1150,7 @@ public:
                 }
             }
         }
-        const QString wanted = rules::CounterPickLinkSpec(link).counterType().trimmed();
+        const QString &wanted = spec->counterType;
         QMap<QString, int> kinds; // what to take, kind to count
         if (!move && allNum && !upTo && !rememberPut && link.api == QLatin1String("RemoveCounter") &&
             wanted == QLatin1String("All")) {
@@ -1192,19 +1174,17 @@ public:
             // RememberRemovedCards$: the memory this link produces is the cards counters were removed from. It is
             // answered on every path of the branch (an add, a prevented add, no counter at all): with nothing
             // removed it is a known empty list, never the source's stored cards from an earlier resolve.
-            const bool rememberRemovedCards =
-                rules::CounterPickLinkSpec(link).rememberRemovedCards().trimmed() == QLatin1String("True");
+            const bool rememberRemovedCards = spec->rememberRemovedCards;
             if (rememberRemovedCards && ctx.remembered) {
                 ctx.remembered->produced = true;
             }
             // The player picks the kind (when none is fixed) and then whether to put counters on or take them off.
             // DefinedPlayer$: the player who decides (the trigger's player), else the caster.
             int deciderId = ctx.caster ? ctx.caster->getPlayerId() : -1;
-            if (rules::CounterPickLinkSpec(link).hasDefinedPlayer()) {
+            if (spec->hasDefinedPlayer) {
                 QList<Server_Player *> deciders;
-                if (const QString why = definedresolver::resolvePlayers(
-                        rules::PlayerSpec::parse(rules::CounterPickLinkSpec(link).definedPlayer().trimmed()), ctx,
-                        deciders);
+                if (const QString why =
+                        definedresolver::resolvePlayers(rules::PlayerSpec::parse(spec->definedPlayer), ctx, deciders);
                     !why.isEmpty()) {
                     return why;
                 }
@@ -1213,7 +1193,7 @@ public:
                 }
                 deciderId = deciders.first()->getPlayerId();
             }
-            if (rules::CounterPickLinkSpec(link).eachExistingCounter().trimmed() == QLatin1String("True")) {
+            if (spec->eachExistingCounter) {
                 // One add-or-remove choice for every kind the permanent holds now; all the
                 // changes are one effect, so they undo together. A kind with fewer counters than the amount can only
                 // gain.

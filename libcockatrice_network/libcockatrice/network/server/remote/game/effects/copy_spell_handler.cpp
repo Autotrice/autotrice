@@ -16,6 +16,7 @@
 #include "../effect_support_board_eval.h"
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_counter_mill.h"
+#include "../effect_support_offer_lifecycle.h"
 #include "../effect_support_utils.h"
 #include "../server_arrow.h"
 #include "../server_cant_actions.h"
@@ -165,7 +166,7 @@ public:
                                         original->getOfferedSourceZoneChanges(), original->getOfferedSourceSerial()};
             }
             Server_Card *copy = caster->createTokenCard(
-                stack, {original->getName(), original->getProviderId()}, int(stack->getCards().size()), 0,
+                stack, effectsupport::offerCardRef(original), int(stack->getCards().size()), 0,
                 original->getAnnotation(), true, ges, false, original->getColor(), original->getPT(), mark);
             // The copy is the same spell or ability, so it shows the same face: the name alone finds the front face of
             // a double-faced card, and an offer or spell of the back face would resolve the front face's line.

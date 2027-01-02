@@ -24,8 +24,8 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effects/discard_sacrifice_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
-#include <libcockatrice/rules/link_specs/discard_sacrifice_link_spec.h>
 #include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -89,7 +89,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                                 bool targeted,
                                 ArmOutcome &outcome)
 {
-    const rules::DiscardSacrificeLinkSpec linkSpec{link};
+    const auto linkSpec = rules::DiscardSacrificeSpec::cached(link);
     const rules::CardScriptLibrary &library = arm.library;
     Server_Player *caster = arm.caster;
     Server_Card *sourcePermanent = arm.sourcePermanent;
@@ -108,34 +108,32 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     // Each affected player, in seat order, picks from their own hand or battlefield. With no more
     // candidates than the amount there is nothing to choose and nothing is asked.
     const bool discard = api == QLatin1String("Discard");
-    const QString validKey = discard ? QStringLiteral("DiscardValid") : QStringLiteral("SacValid");
     // Sacrifice with no SacValid$ is Forge's default Self: the controller sacrifices the source. A written bare
     // `Self` names the same card (the selector understands `Card.Self`). ValidCard$ is Forge's other name for
     // the sacrificed set, read when SacValid$ is absent.
-    const bool sacSelf = !discard && !linkSpec.hasNamed(validKey) && !linkSpec.hasValidCard();
-    QString valid = sacSelf ? QStringLiteral("Card.Self") : linkSpec.named(validKey).trimmed();
+    const bool sacSelf = !discard && !linkSpec->hasSacValid && !linkSpec->hasValidCard;
+    QString valid = sacSelf ? QStringLiteral("Card.Self") : (discard ? linkSpec->discardValid : linkSpec->sacValid);
     if (!discard && valid.isEmpty()) {
-        valid = linkSpec.validCard().trimmed();
+        valid = linkSpec->validCard;
     }
     if (!discard && valid == QLatin1String("Self")) {
         valid = QStringLiteral("Card.Self");
     }
     // CR 118.3: an unless-cost payment link (PayerIsYou$, UnlessSpec::paymentLinks) judges "you" in its filter against
     // the affected player paying it, so `Sac<1/Creature.YouCtrl>` paid by an opponent names that opponent's creature.
-    const bool payerIsYou = linkSpec.payerIsYou().trimmed() == QLatin1String("True");
+    const bool payerIsYou = linkSpec->payerIsYou;
     // The shared Discard Mode$ table decides who chooses and what the hand shows; a missing or unknown mode has no
     // row (the safe default: the affected player is asked).
     const rules::DiscardModeRule *discardRule = discard ? rules::discardModeRule(link) : nullptr;
     // Mode$ Defined discards exactly the cards Defined / DefinedCards names; nobody is asked.
     const bool definedMode = discardRule && discardRule->defined;
-    const QString definedCards = definedMode ? linkSpec.definedCards().trimmed() : QString();
+    const QString definedCards = definedMode ? linkSpec->definedCards : QString();
     const bool definedHand = definedMode && definedCards.startsWith(QLatin1String("ValidHand "));
     // Random: the server picks (never the client). RevealYouChoose/LookYouChoose/YouChoose: the effect's
     // controller picks from the affected player's hand instead of that player.
     // RevealTgtChoose: the link's target picks from the affected player's revealed hand (Rakdos Augermage).
     // Discard's Mode$ Random, or a Sacrifice's `Random$ True`: the cards are drawn from the candidates on the server.
-    const bool randomPick =
-        (discardRule && discardRule->random) || (!discard && linkSpec.random().trimmed() == QLatin1String("True"));
+    const bool randomPick = (discardRule && discardRule->random) || (!discard && linkSpec->random);
     const bool casterChooses = discardRule && discardRule->casterChooses;
     const bool targetChooses = discardRule && discardRule->targetChooses;
     // CR 701.20a / 701.20e: a reveal is shown to everyone, a look only to the player looking.
@@ -143,7 +141,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     const bool showsHand = discardRule && discardRule->showsHand;
     // RevealNumber$: the affected player picks which cards to reveal; the controller chooses among those.
     int revealNumber = -1;
-    if (revealsHand && linkSpec.hasRevealNumber() &&
+    if (revealsHand && linkSpec->hasRevealNumber &&
         (!effectsupport::amountOf(link, QStringLiteral("RevealNumber"), handlerContext, &revealNumber,
                                   QStringLiteral("1")) ||
          revealNumber < 0)) {
@@ -155,16 +153,15 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     // An Optional$ TgtChoose Discard (rules::optionalDiscardPick) is the same "up to NumCards" pick, asked of each
     // discarding player; a player with an empty hand is asked nothing.
     const bool optionalPick =
-        (!discard && linkSpec.hasNamed(validKey) && linkSpec.optional().trimmed() == QLatin1String("True")) ||
-        rules::optionalDiscardPick(link);
+        (!discard && linkSpec->hasSacValid && linkSpec->optional) || rules::optionalDiscardPick(link);
     // StrictAmount$ True: exactly Amount$ permanents or none (Giant Opportunity's "you may sacrifice two Foods"). With
     // fewer matching permanents than that the sacrifice does nothing; an Optional$ one is first asked as a yes/no.
-    const bool strictAmount = !discard && linkSpec.strictAmount().trimmed() == QLatin1String("True");
-    const bool rememberSacrificed = !discard && linkSpec.rememberSacrificed().trimmed() == QLatin1String("True");
-    const bool exploit = !discard && linkSpec.exploit().trimmed() == QLatin1String("True");
+    const bool strictAmount = !discard && linkSpec->strictAmount;
+    const bool rememberSacrificed = !discard && linkSpec->rememberSacrificed;
+    const bool exploit = !discard && linkSpec->exploit;
     // `Destroy$ True` (Imperial Edict) destroys the picked permanents instead of sacrificing them: the
     // leave step notes them as destroyed (Mode$ Destroyed triggers), and an indestructible pick survives.
-    const bool destroy = !discard && linkSpec.destroy().trimmed() == QLatin1String("True");
+    const bool destroy = !discard && linkSpec->destroy;
     // Hand / RevealDiscardAll: the whole hand (or every card matching DiscardValid$) goes, nothing to choose.
     const bool wholeHand = discardRule && discardRule->wholeHand;
     // `DiscardValid$ Card.IsRemembered` offers only the remembered cards; it needs a remembering earlier in
@@ -181,7 +178,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     // player sacrifices one card of each. Each part is its own pick, in order, and a card picked for one part is
     // not offered for another.
     QStringList validParts;
-    if (!discard && linkSpec.sacEachValid().trimmed() == QLatin1String("True")) {
+    if (!discard && linkSpec->sacEachValid) {
         for (const QString &part : rules::splitTrimmed(valid, QLatin1Char('&'), Qt::KeepEmptyParts)) {
             if (!part.isEmpty()) {
                 validParts.append(part);
@@ -192,12 +189,12 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         validParts.append(valid);
     }
     // AnyNumber$ True (Mode$ TgtChoose): the player picks none up to all of the matching cards; NumCards$ is not read.
-    const bool anyNumber = discard && linkSpec.anyNumber().trimmed() == QLatin1String("True");
+    const bool anyNumber = discard && linkSpec->anyNumber;
     // ChangeNum$ is Forge's generic amount modifier; for a Sacrifice it is the amount when Amount$ is absent.
-    const QString amountKey = discard                   ? QStringLiteral("NumCards")
-                              : linkSpec.hasAmount()    ? QStringLiteral("Amount")
-                              : linkSpec.hasChangeNum() ? QStringLiteral("ChangeNum")
-                                                        : QStringLiteral("Amount");
+    const QString amountKey = discard                  ? QStringLiteral("NumCards")
+                              : linkSpec->hasAmount    ? QStringLiteral("Amount")
+                              : linkSpec->hasChangeNum ? QStringLiteral("ChangeNum")
+                                                       : QStringLiteral("Amount");
     int amount = 0;
     if (!wholeHand && !anyNumber && !definedMode &&
         (!effectsupport::amountOf(link, amountKey, handlerContext, &amount, QStringLiteral("1")) || amount < 0)) {
@@ -233,7 +230,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     QList<Server_Player *> namedControllers;
     // A plural `TriggeredSources` with an Amount$ (a trigger cost's payment link) picks that many of the
     // named cards among the payer's own.
-    const bool picksSources = !discard && linkSpec.hasAmount() &&
+    const bool picksSources = !discard && linkSpec->hasAmount &&
                               rules::DefinedSpec::parse(defined).kind == rules::DefinedSpec::Kind::TriggeredSource &&
                               rules::DefinedSpec::parse(defined).plural;
     if (picksSources) {
@@ -520,7 +517,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             // to one"; picking none leaves the ordinary discard. With one card or an amount of one there is nothing to
             // save.
             bool unlessTaken = false;
-            const QString unlessType = discard ? linkSpec.unlessType().trimmed() : QString();
+            const QString unlessType = discard ? linkSpec->unlessType : QString();
             if (!unlessType.isEmpty() && amount > 1 && candidates.size() > 1) {
                 const rules::ValidSelector unlessSelector = rules::ValidSelector::parse(unlessType);
                 PromptSpec spec;
@@ -673,7 +670,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         if (prompts.truncated) {
             break; // the rest of the picks is left for the players (a discard that depends on a draw)
         }
-        if (picksSources || (!discard && linkSpec.payerIsYou().trimmed() == QLatin1String("True"))) {
+        if (picksSources || (!discard && linkSpec->payerIsYou)) {
             // CR 603.10, read before it leaves. A trigger cost's own `Sac<...>` is paid by an
             // unless payment link (`PayerIsYou$`), and a later `Sacrificed$CardPower` amount reads these facts.
             for (Server_Card *c : chosen) {
@@ -686,7 +683,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             show.effect = std::make_shared<ShowHandEffect>(p, shownIds, revealsHand, caster->getPlayerId());
             steps.append(show);
         }
-        if (discard && linkSpec.rememberDiscarded().trimmed() == QLatin1String("True")) {
+        if (discard && linkSpec->rememberDiscarded) {
             // Windfall: the count of the largest discard this link makes, for a later Draw's amount.
             remembered.highestDiscarded = qMax(remembered.highestDiscarded, int(chosen.size()));
         }
@@ -697,13 +694,13 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         // with an empty hand is not remembered unless they chose to discard: Optional$ yes, CR 701.9), for a later
         // `Draw | Defined$ Remembered`. Planning-time only, so there is nothing to undo beyond the discard steps
         // themselves.
-        if (discard && linkSpec.rememberDiscardingPlayers().trimmed() == QLatin1String("True")) {
+        if (discard && linkSpec->rememberDiscardingPlayers) {
             remembered.playersProduced = true;
             if ((!chosen.isEmpty() || optedIn) && !remembered.players.contains(p)) {
                 remembered.players.append(p);
             }
         }
-        if (discard && linkSpec.rememberDiscarded().trimmed() == QLatin1String("True")) {
+        if (discard && linkSpec->rememberDiscarded) {
             remembered.produced = true;
             for (Server_Card *c : chosen) {
                 if (!remembered.cards.contains(c)) {

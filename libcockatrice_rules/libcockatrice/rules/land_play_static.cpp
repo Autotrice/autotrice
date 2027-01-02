@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "land_play_static.h"
 
-#include "refusal_reason.h"
 #include "script_support.h"
 
 #include <QSet>
@@ -31,7 +30,7 @@ bool takeAttackedWithCreatures(QString &text)
 }
 } // namespace
 
-LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
+LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability, bool forEffect)
 {
     LandPlayStatic result;
     result.present = true;
@@ -57,7 +56,10 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
             if (card.isSupported() && value.trimmed() == QLatin1String("Card.NamedCard")) {
                 result.namedCardOnly = true;
                 result.namedCard = card;
-                result.reasons.append(QStringLiteral("valid:") + value.trimmed());
+                if (!forEffect) {
+                    // The Effect holds the name its spell chose; the server matches the played land against it.
+                    result.reasons.append(QStringLiteral("valid:") + value.trimmed());
+                }
             } else if (card.isSupported()) {
                 CardFacts land;
                 land.typesKnown = true;
@@ -123,7 +125,9 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
         // The players an Effect remembered: everyone at parse time, narrowed by the remembered set when the server
         // counts the plays. A printed static has no such set, so it keeps the reason (forEffect drops it).
         result.rememberedPlayer = true;
-        result.reasons.append(QStringLiteral("static-param:CantPlayLand.Player.IsRemembered"));
+        if (!forEffect) {
+            result.reasons.append(QStringLiteral("static-param:CantPlayLand.Player.IsRemembered"));
+        }
         result.target = ValidSelector::parsePlayerTerm(QStringLiteral("Player"));
     } else {
         result.target = ValidSelector::parsePlayerTerm(who);
@@ -136,23 +140,21 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
 
 LandPlayStatic LandPlayStatic::forEffect(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
-    LandPlayStatic out = parse(ability, svars);
-    if (out.rememberedPlayer) {
-        settle(out.reasons, RefusalReason::fromLegacy(QStringLiteral("static-param:CantPlayLand.Player.IsRemembered")));
-    }
-    if (out.namedCardOnly) {
-        // The Effect holds the name its spell chose; the server matches the played land against it.
-        settle(out.reasons, RefusalReason::fromLegacy(QStringLiteral("valid:Card.NamedCard")));
-    }
-    return out;
+    return parseImpl(ability, svars, true);
 }
 
 LandPlayStatic LandPlayStatic::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
+    return parseImpl(ability, svars, false);
+}
+
+LandPlayStatic
+LandPlayStatic::parseImpl(const ScriptAbility &ability, const QMap<QString, QString> *svars, bool forEffect)
+{
     LandPlayStatic result;
     if (ability.isValid() && ability.kind == QLatin1String("Mode") &&
         ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts).contains(QLatin1String("CantPlayLand"))) {
-        return parseForbid(ability);
+        return parseForbid(ability, forEffect);
     }
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
         !ability.has(QStringLiteral("AdjustLandPlays"))) {

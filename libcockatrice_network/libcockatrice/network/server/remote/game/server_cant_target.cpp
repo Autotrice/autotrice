@@ -16,7 +16,7 @@
 #include <libcockatrice/rules/cant_target.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/link_specs/cant_target_link_spec.h>
+#include <libcockatrice/rules/effects/cant_target_line_spec.h>
 #include <libcockatrice/rules/protection_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
@@ -137,14 +137,15 @@ QStringList targetLinesOf(const rules::CardScriptLibrary &library, const Server_
             }
             line = face->triggers[index];
         }
-        return rules::CantTargetLinkSpec(line).hasValidTgts() ? QStringList{rules::CantTargetLinkSpec(line).validTgts()}
-                                                              : QStringList{};
+        const auto lineSpec = rules::CantTargetLineSpec::cached(line);
+        return lineSpec->hasValidTgts ? QStringList{lineSpec->validTgtsRaw} : QStringList{};
     }
     const rules::CardFace *face = faceOf(library, targeting);
     QStringList lines;
     for (const rules::ScriptAbility &ability : face ? face->abilities : QList<rules::ScriptAbility>()) {
-        if (ability.kind == QLatin1String("SP") && rules::CantTargetLinkSpec(ability).hasValidTgts()) {
-            lines.append(rules::CantTargetLinkSpec(ability).validTgts());
+        const auto abilitySpec = rules::CantTargetLineSpec::cached(ability);
+        if (ability.kind == QLatin1String("SP") && abilitySpec->hasValidTgts) {
+            lines.append(abilitySpec->validTgtsRaw);
         }
     }
     return lines;
