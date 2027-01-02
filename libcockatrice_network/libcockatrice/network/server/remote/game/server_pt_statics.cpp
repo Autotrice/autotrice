@@ -1,5 +1,6 @@
 #include "server_pt_statics.h"
 
+#include "server_buff_store.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_control_statics.h"

@@ -4,6 +4,7 @@
  */
 
 #include "sim_probes.h"
+#include "game/server_turn_service.h"
 
 #include "sim_driver.h"
 #include "sim_scenario_emit.h"

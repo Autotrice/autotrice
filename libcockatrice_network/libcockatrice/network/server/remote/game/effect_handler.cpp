@@ -4,6 +4,7 @@
 #include "effects/choice_handlers.h"
 #include "effects/minigame_expand.h"
 #include "effects/resolve_arms.h"
+#include "server_buff_store.h"
 #include "server_card.h"
 #include "server_game.h"
 #include "server_player.h"

@@ -4,6 +4,7 @@
 #include "../effect_support_board_eval.h"
 #include "../effect_support_utils.h"
 #include "../server_arrow.h"
+#include "../server_buff_store.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_counter.h"
@@ -11,6 +12,7 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "../server_trigger_event.h"
+#include "../server_turn_service.h"
 #include "guarded_effect.h"
 
 #include <QSet>

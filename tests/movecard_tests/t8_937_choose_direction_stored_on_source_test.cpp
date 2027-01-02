@@ -5,6 +5,7 @@
  */
 
 #include "choose_direction_fixture.h"
+#include "game/server_turn_service.h"
 
 #include <QStringList>
 #include <gtest/gtest.h>

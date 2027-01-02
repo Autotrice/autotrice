@@ -14,6 +14,7 @@
 #include "../server_game.h"
 #include "../server_play_permissions.h"
 #include "../server_player.h"
+#include "../server_turn_service.h"
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>

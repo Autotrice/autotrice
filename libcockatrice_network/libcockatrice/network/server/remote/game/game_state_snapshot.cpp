@@ -6,6 +6,7 @@
 #include "server_counter.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "server_stack_service.h"
 #include "server_trigger_event.h"
 
 #include <QDebug>

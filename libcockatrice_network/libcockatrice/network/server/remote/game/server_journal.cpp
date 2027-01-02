@@ -5,6 +5,7 @@
 #include "server_cardzone.h"
 #include "server_game.h"
 #include "server_rules_support.h"
+#include "server_turn_service.h"
 
 #include <libcockatrice/protocol/get_pb_extension.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>

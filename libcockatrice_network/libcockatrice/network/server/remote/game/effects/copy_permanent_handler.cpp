@@ -33,6 +33,7 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "../server_trigger_event.h"
+#include "../server_turn_service.h"
 #include "exiled_with.h"
 #include "notice_only_effect.h"
 #include "resolve_arms.h"

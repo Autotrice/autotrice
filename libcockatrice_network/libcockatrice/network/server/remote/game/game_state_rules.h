@@ -665,5 +665,6 @@ struct RulesCapture
 } // namespace gamestate
 
 #include "game_state_fields_guard.h"
+#include "server_stack_service.h"
 
 #endif

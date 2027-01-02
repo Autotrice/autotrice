@@ -29,6 +29,7 @@
 #include "libcockatrice/utility/playmat_params.h"
 #include "server_annotation.h"
 #include "server_arrow.h"
+#include "server_buff_store.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
@@ -50,6 +51,8 @@
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "server_stack_service.h"
+#include "server_turn_service.h"
 #include "undo_entries.h"
 
 #include <QHash>

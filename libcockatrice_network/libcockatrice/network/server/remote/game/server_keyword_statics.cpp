@@ -1,6 +1,7 @@
 #include "server_keyword_statics.h"
 
 #include "effect_handler.h"
+#include "server_buff_store.h"
 #include "server_cant_target.h"
 #include "server_card.h"
 #include "server_card_effects.h"
@@ -18,6 +19,7 @@
 #include "server_player.h"
 #include "server_rules_support.h"
 #include "server_top_card_statics.h"
+#include "server_turn_service.h"
 
 #include <QPair>
 #include <QSet>

@@ -11,6 +11,7 @@
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
+#include "../server_turn_service.h"
 
 #include <QList>
 #include <QString>

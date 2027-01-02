@@ -75,6 +75,7 @@
 #include "server_abstract_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_arrow.h"
+#include "server_buff_store.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
@@ -100,7 +101,9 @@
 #include "server_saga.h"
 #include "server_sba.h"
 #include "server_spectator.h"
+#include "server_stack_service.h"
 #include "server_turn_hooks.h"
+#include "server_turn_service.h"
 #include "undo_entries.h"
 
 namespace serverrules
@@ -187,7 +190,8 @@ bool changeController(Server_Game *game,
 #include <string>
 
 Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
-    : QObject(), rules(std::make_unique<RulesState>()), held(std::make_unique<HeldMembers>()), journal(held->journal),
+    : QObject(), rules(std::make_unique<RulesState>()), held(std::make_unique<HeldMembers>(*this)),
+      journal(held->journal),
       room(_room), nextPlayerId(0), hostId(0), creatorInfo(new ServerInfo_User(config.creatorInfo)), gameStarted(false),
       gameClosed(false), gameId(config.gameId), description(config.description.simplified()), password(config.password),
       maxPlayers(config.maxPlayers), gameTypes(config.gameTypes), activePlayer(-1), activePhase(-1),
@@ -276,6 +280,36 @@ Server_Game::~Server_Game()
 
     qDebug() << "Server_Game destructor: gameId=" << gameId;
     deleteLater();
+}
+
+StackService &Server_Game::stack()
+{
+    return held->stackService;
+}
+
+const StackService &Server_Game::stack() const
+{
+    return held->stackService;
+}
+
+TurnService &Server_Game::turn()
+{
+    return held->turnService;
+}
+
+const TurnService &Server_Game::turn() const
+{
+    return held->turnService;
+}
+
+BuffStore &Server_Game::buffs()
+{
+    return held->buffsService;
+}
+
+const BuffStore &Server_Game::buffs() const
+{
+    return held->buffsService;
 }
 
 void Server_Game::storeGameInformation()

@@ -24,6 +24,8 @@
 #include "server_card.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "server_stack_service.h"
+#include "server_turn_service.h"
 
 #include <QDebug>
 #include <QListIterator>

@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "server_buff_store.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"

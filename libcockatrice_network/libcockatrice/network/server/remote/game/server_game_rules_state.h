@@ -5,6 +5,7 @@
 /// game_state_rules.cpp can read and write it). Include only from server_game.cpp and game_state_rules.cpp.
 
 #include "server_abilities.h"
+#include "server_buff_store.h"
 #include "server_card_effects.h"
 #include "server_combat.h"
 #include "server_commander_party.h"
@@ -18,9 +19,11 @@
 #include "server_restart.h"
 #include "server_rules_support.h"
 #include "server_sba.h"
+#include "server_stack_service.h"
 #include "server_text_box_swap.h"
 #include "server_trigger_offers.h"
 #include "server_turn_hooks.h"
+#include "server_turn_service.h"
 
 #include <QHash>
 #include <QList>
@@ -38,6 +41,13 @@ struct Server_Game::HeldMembers
     ServerJournal journal;
     Server_CommanderParty commanderParty;
     QList<TriggerEvent> pendingTriggerEvents;
+    StackService stackService;
+    TurnService turnService;
+    BuffStore buffsService;
+
+    explicit HeldMembers(Server_Game &game) : stackService(game), turnService(game), buffsService(game)
+    {
+    }
 };
 
 struct Server_Game::RulesState

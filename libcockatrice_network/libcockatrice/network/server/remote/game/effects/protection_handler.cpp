@@ -7,6 +7,7 @@
 // targeting already see the keyword and send the damage or the target to the players by hand. Undo removes the buff.
 
 #include "../effect_handler.h"
+#include "../server_buff_store.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"

@@ -1,6 +1,7 @@
 #include "../effect_support_counter_mill.h"
 #include "../effect_support_token_planner.h"
 #include "../server_trigger_event.h"
+#include "../server_turn_service.h"
 #include "resolve_internal.h"
 
 #include <libcockatrice/rules/effects/token_arm_spec.h>

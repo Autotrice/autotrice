@@ -4,6 +4,7 @@
 #include "../effect_support_replacement_gates.h"
 #include "../effect_support_token_planner.h"
 #include "../effect_support_utils.h"
+#include "../server_buff_store.h"
 #include "../server_trigger_event.h"
 #include "resolve_internal.h"
 

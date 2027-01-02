@@ -11,6 +11,7 @@
 #include "../effect_support_utils.h"
 #include "../server_game.h"
 #include "../server_player.h"
+#include "../server_turn_service.h"
 #include "vote_expand.h"
 
 #include <QList>

@@ -27,6 +27,7 @@
 #include "libcockatrice/protocol/pb/serverinfo_cardcounter.pb.h"
 #include "libcockatrice/utility/card_ref.h"
 #include "server_annotation.h"
+#include "server_buff_store.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
 #include "server_eval_cache.h"
@@ -37,6 +38,7 @@
 #include "server_rules_support.h"
 #include "server_trigger_event.h"
 #include "server_trigger_offers.h"
+#include "server_turn_service.h"
 
 #include <QHash>
 #include <QMapIterator>

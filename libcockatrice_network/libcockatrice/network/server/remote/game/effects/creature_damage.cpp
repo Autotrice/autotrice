@@ -1,6 +1,8 @@
 #include "../effect_handler.h"
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_move_verdict.h"
+#include "../server_buff_store.h"
+#include "../server_turn_service.h"
 #include "damage_planner.h"
 #include "resolve_internal.h"
 

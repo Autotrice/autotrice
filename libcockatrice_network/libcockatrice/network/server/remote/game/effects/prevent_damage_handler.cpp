@@ -11,6 +11,7 @@
 #include "../effect_support_board_eval.h"
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_utils.h"
+#include "../server_buff_store.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"

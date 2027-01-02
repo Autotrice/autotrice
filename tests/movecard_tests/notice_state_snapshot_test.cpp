@@ -5,6 +5,7 @@
  */
 
 #include "notice_state_test_fixture.h"
+#include "game/server_turn_service.h"
 
 #include <QCoreApplication>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
