@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_trigger_event.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -40,7 +41,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -351,8 +351,8 @@ TEST(TriggeredBlockerPlayersSupport, OnlyATriggerThatRecordsABlockerIsSupported)
             "T:Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | Execute$ Eff\nSVar:Eff:" + effect + "\n";
         EXPECT_TRUE(supported(blocked.constData())) << effect;
         // automated: a Blocks trigger records its subject as the blocker (and that blocker's controller).
-        const QByteArray blocks = QByteArray(head) + "T:Mode$ Blocks | ValidCard$ Card.Self | Execute$ Eff\nSVar:Eff:" +
-                                  effect + "\n";
+        const QByteArray blocks =
+            QByteArray(head) + "T:Mode$ Blocks | ValidCard$ Card.Self | Execute$ Eff\nSVar:Eff:" + effect + "\n";
         EXPECT_TRUE(supported(blocks.constData())) << effect;
         // A trigger without the record is refused.
         for (const char *mode : {"Attacks | ValidCard$ Card.Self", "AttackerBlocked | ValidCard$ Card.Self",

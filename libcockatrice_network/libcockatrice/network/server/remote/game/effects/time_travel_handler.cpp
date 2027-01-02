@@ -20,7 +20,7 @@
 
 #include <algorithm>
 #include <libcockatrice/rules/card_script.h>
-#include <libcockatrice/rules/link_specs/time_travel_link_spec.h>
+#include <libcockatrice/rules/effects/time_travel_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -163,17 +163,12 @@ public:
         if (ctx.targeted) {
             return refuse(QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api));
         }
-        // Amount$ N repeats the pass N times ("time travel three times"); the support check reads the same cap
-        // (rules/effects/time_travel.cpp).
-        constexpr int kMaxPasses = 10;
-        int passes = 1;
-        if (rules::TimeTravelLinkSpec(link).hasAmount()) {
-            bool ok = false;
-            passes = rules::TimeTravelLinkSpec(link).amount().trimmed().toInt(&ok);
-            if (!ok || passes < 1 || passes > kMaxPasses) {
-                return refuse(QStringLiteral("time traveling %1 times can't be planned; resolve it by hand")
-                                  .arg(rules::TimeTravelLinkSpec(link).amount()));
-            }
+        const std::shared_ptr<const rules::TimeTravelSpec> timeTravelSpec = rules::TimeTravelSpec::cached(link);
+        // Amount$ N repeats the pass N times ("time travel three times"); the cap lives on TimeTravelSpec.
+        int passes = timeTravelSpec->passes;
+        if (timeTravelSpec->hasAmount && !timeTravelSpec->validAmount) {
+            return refuse(QStringLiteral("time traveling %1 times can't be planned; resolve it by hand")
+                              .arg(timeTravelSpec->amountRaw));
         }
         struct Object
         {

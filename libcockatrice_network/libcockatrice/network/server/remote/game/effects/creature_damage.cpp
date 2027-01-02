@@ -11,6 +11,17 @@ using namespace resolveinternal;
 namespace
 {
 
+Server_Card *findPhysicalCard(Server_Player *player, int cardId)
+{
+    // Undo inspects and restores physical cards even if phased out.
+    for (Server_Card *card : serverrules::tableCardsOf(player)) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
 /// CR 122.1c: a shield counter replaces the destruction of its permanent; one counter comes off instead.
 class ShieldCounterEffect : public PlannedEffect
 {
@@ -22,7 +33,8 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-        if (!table || table->getCard(card->getId()) != card) {
+        // CR 702.26b: a phased-out permanent does not lose a shield counter.
+        if (!table || !serverrules::permanentsOf(controller).contains(card)) {
             return;
         }
         effecthandlers::removeCounters(ges, controller, table, card, QStringLiteral("shield"), 1, &undoSteps);
@@ -284,8 +296,9 @@ void runRegenFollowUps(Server_Game *game,
                 caster = player;
             }
         }
-        Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
-        Server_Card *card = table ? table->getCard(followUp.cardId) : nullptr;
+        // CR 702.26b: skip queued regeneration follow-ups if the permanent phased out.
+        Server_Card *card =
+            controller ? serverrules::tableCard(game, controller->getPlayerId(), followUp.cardId) : nullptr;
         if (!caster || !card) {
             continue;
         }
@@ -1132,7 +1145,7 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             restored = recreateToken(controller, ZoneNames::TABLE, snap, ges);
         } else {
             QSet<int> beforeIds;
-            for (const Server_Card *c : controllerTable->getCards()) {
+            for (const Server_Card *c : serverrules::tableCardsOf(controller)) {
                 beforeIds.insert(c->getId());
             }
             CardToMove ret;
@@ -1162,14 +1175,14 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
                 }
                 mutators::moveCard(owner, ges, destZone, {&ret}, controllerTable, snap.x, snap.y, false);
             }
-            for (Server_Card *c : controllerTable->getCards()) {
+            for (Server_Card *c : serverrules::tableCardsOf(controller)) {
                 if (!beforeIds.contains(c->getId())) {
                     restored = c;
                     break;
                 }
             }
             if (!restored) {
-                restored = controllerTable->getCard(snap.movedCardId);
+                restored = findPhysicalCard(controller, snap.movedCardId);
             }
             if (restored) {
                 effectsupport::restoreMovedCardId(game, restored, controllerTable, snap.cardId);
@@ -1204,10 +1217,8 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         if (!childOwner || !parentOwner || newChildId < 0) {
             continue;
         }
-        Server_CardZone *childTable = childOwner->getZones().value(ZoneNames::TABLE);
-        Server_CardZone *parentTable = parentOwner->getZones().value(ZoneNames::TABLE);
-        Server_Card *child = childTable ? childTable->getCard(newChildId) : nullptr;
-        if (child && parentTable && parentTable->getCard(newParentId)) {
+        Server_Card *child = findPhysicalCard(childOwner, newChildId);
+        if (child && findPhysicalCard(parentOwner, newParentId)) {
             const quint64 savedTimestamp = child->getTimestamp();
             Command_AttachCard cmd;
             cmd.set_start_zone(ZoneNames::TABLE);
@@ -1226,10 +1237,8 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         if (!attOwner || !parentOwner || newParentId < 0) {
             continue;
         }
-        Server_CardZone *attTable = attOwner->getZones().value(ZoneNames::TABLE);
-        Server_CardZone *parentTable = parentOwner->getZones().value(ZoneNames::TABLE);
-        Server_Card *attCard = attTable ? attTable->getCard(att.attachedCardId) : nullptr;
-        if (attCard && parentTable && parentTable->getCard(newParentId)) {
+        Server_Card *attCard = findPhysicalCard(attOwner, att.attachedCardId);
+        if (attCard && findPhysicalCard(parentOwner, newParentId)) {
             const quint64 savedTimestamp = attCard->getTimestamp();
             Command_AttachCard cmd;
             cmd.set_start_zone(ZoneNames::TABLE);
@@ -1248,8 +1257,7 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
 
     const auto restoredCard = [&](int controllerId, int oldId) -> Server_Card * {
         Server_Player *holder = findLivePlayer(game, controllerId);
-        Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
-        return table ? table->getCard(restoredIds.value({controllerId, oldId}, oldId)) : nullptr;
+        return findPhysicalCard(holder, restoredIds.value({controllerId, oldId}, oldId));
     };
     // Their places in the combat, the last one that left first.
     for (int i = int(step.leftBattlefield.size()) - 1; i >= 0; --i) {
@@ -1307,8 +1315,7 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
 void creaturedamage::undoDamageStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
 {
     Server_Player *p = findLivePlayer(game, step.playerId);
-    Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-    const Server_Card *c = table ? table->getCard(step.cardId) : nullptr;
+    const Server_Card *c = findPhysicalCard(p, step.cardId);
     // A heal step has a negative delta and must be undone even when the damage is 0 again.
     if (c && (c->getDamage() > 0 || step.delta < 0)) {
         mutators::setCardDamage(p, ges, step.cardId, qMax(0, c->getDamage() - step.delta));

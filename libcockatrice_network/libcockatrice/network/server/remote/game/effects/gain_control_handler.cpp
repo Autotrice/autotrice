@@ -396,9 +396,9 @@ public:
         }
         int exchangeEffectId = -1;
         if (exchangeWith) {
-            // Both halves or neither: the permanent must still be on the taker's battlefield.
+            // Both halves or neither: the permanent must still exist on the taker's battlefield.
             Server_CardZone *table = to->getZones().value(ZoneNames::TABLE);
-            if (!table || table->getCard(exchangeWith->getId()) != exchangeWith) {
+            if (!table || !serverrules::exists(exchangeWith) || table->getCard(exchangeWith->getId()) != exchangeWith) {
                 return;
             }
             ControlEffect ce;

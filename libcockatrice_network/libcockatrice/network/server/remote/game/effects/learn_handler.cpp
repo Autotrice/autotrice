@@ -133,8 +133,17 @@ public:
         }
         CardToMove move;
         move.set_card_id(id);
-        if (mutators::moveCard(player, ges, grave, {&move}, table, 0, kAutoTableRow) != Response::RespOk ||
-            !table->getCard(id)) {
+        if (mutators::moveCard(player, ges, grave, {&move}, table, 0, kAutoTableRow) != Response::RespOk) {
+            return;
+        }
+        bool landed = false;
+        for (const Server_Card *card : serverrules::tableCardsOf(player)) {
+            if (card->getId() == id) {
+                landed = true;
+                break;
+            }
+        }
+        if (!landed) {
             return;
         }
         ResolveUndoStep step = effecthandlers::handlerStep(kFamily, player->getPlayerId(), -1);
@@ -405,8 +414,16 @@ public:
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_CardZone *hand = p ? p->getZones().value(ZoneNames::HAND) : nullptr;
         if (step.data.contains(kReturned)) {
-            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (!table || !table->getCard(step.data.value(kReturned).toInt())) {
+            // Undo checks the physical card even if it phased out.
+            const int returnedId = step.data.value(kReturned).toInt();
+            bool present = false;
+            for (const Server_Card *card : serverrules::tableCardsOf(p)) {
+                if (card->getId() == returnedId) {
+                    present = true;
+                    break;
+                }
+            }
+            if (!present) {
                 return QStringLiteral("the card returned instead of learning has left the battlefield");
             }
             return {};

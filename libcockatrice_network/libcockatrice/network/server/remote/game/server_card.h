@@ -20,7 +20,6 @@
 #ifndef SERVER_CARD_H
 #define SERVER_CARD_H
 
-#include "copy_origin_ptr.h"
 #include "effect_duration.h"
 #include "mana_summary.h"
 #include "remembered_object.h"
@@ -47,24 +46,15 @@ class Server_CardZone;
 class Event_SetCardCounter;
 class Event_SetCardAttr;
 class ServerInfo_Card;
+struct CardOfferState;
+struct OfferedMember;
 struct Server_CardState;
+struct TriggerEventRecord;
 namespace gamestate
 {
 struct Access;
 }
 enum CardAttribute : int;
-
-/// One record of the event that set an offered trigger off, carried by the offer token on the stack.
-/// Each field is -1 / null when the event doesn't supply it. Rules-side, TriggerScope (script_support.h) says which of
-/// these a trigger mode fills, so the support check and the resolver agree.
-/// `CheckOnTriggeredCard$` on a leaves-the-battlefield trigger: the card that left, as it last was there.
-struct DepartedEventCard
-{
-    QPair<quintptr, int> key{0, -1}; ///< its identity then (card, zone changes); only compared, never followed
-    rules::CardFacts facts;          ///< last-known facts
-    int controllerId = -1;
-    bool operator==(const DepartedEventCard &) const = default;
-};
 
 /// One target a stack object had that left (or phased out, or whose controller left) while it
 /// waited, as it last was. A multi-link spell judges each link's shortfall against the vanished targets that link could
@@ -80,181 +70,6 @@ struct VanishedTarget
     bool linksKnown = false; ///< legalLinks was judged as the arrow was drawn; otherwise the facts say what it fits
     quint64 legalLinks = 0;  ///< bit i: the i-th targeted link accepted it when drawn (Server_Arrow's drawnLegalLinks)
     bool operator==(const VanishedTarget &) const = default;
-};
-
-struct TriggerEventRecord
-{
-    std::optional<DepartedEventCard> departedCard; ///< set for a Dies event
-    /// The player the event was about (TriggerEvent::controllerId: who drew, gained life, cast...; for a Ward offer
-    /// the controller of the targeting spell). Defined$ TriggeredPlayer / TriggeredCardController, UnlessPayer$.
-    int player = -1;
-    /// The controller of the triggered ability when it differs from the player whose stack holds the offer token
-    /// (OptionalDecider$ with another player deciding): CR 603.3a the ability is controlled by its source's controller.
-    /// -1: the offer token's stack owner is also the controller. Used for targeting and turn order. Z: the token;
-    /// R: no; U: yes (part of offeredEvent in the card snapshot).
-    int abilityController = -1;
-    /// The mana value of the triggering spell (TriggerRemembered$CardManaCost).
-    int cmc = -1;
-    /// The owner of the card the event was about (Defined$ TriggeredCardOwner).
-    int owner = -1;
-    /// Numeric magnitude of the event (life gained or lost: TriggerCount$LifeAmount).
-    int amount = -1;
-    /// CounterAddedOnce events: the kind of counter put on, as the server names it (`TriggeredCounterMap$`); empty for
-    /// any other event.
-    QString addedCounterType;
-    /// Scry events: cards put on the bottom of the library (TriggerCount$ScryBottom); -1 when not applicable.
-    int scryBottom = -1;
-    /// Die triggers: the highest result of the roll (TriggerCountMax$Result). Z: n/a (on the offer token); R: no; U:
-    /// yes (whole record).
-    int rollHighest = -1;
-    /// ImmediateTrigger RememberSVarAmount$: the number the SVar held, read by the reflex chain as a remembered
-    /// number (`Count$TriggerRememberAmount`); -1 when the link carries none. Kept apart from amount, which only
-    /// TriggerAmount$ fills (TriggerCount$Amount).
-    int rememberedAmount = -1;
-    /// This is a `ReturnAbility$` trigger, so its chain reads the returned card as the triggered card.
-    bool returnedFromExile = false;
-    /// AttackersDeclared: the distinct players (or planeswalker controllers) the trigger's controller attacked in this
-    /// declaration (PlayerCountPropertyYou$OpponentsAttackedThisCombat); -1 outside that event.
-    int opponentsAttacked = -1;
-    /// AttackersDeclared: the declaration's attackers as the watcher's counts see them
-    /// (`TriggerObjectsAttackers$Valid <selector>`), with the watcher's control relation filled; unset outside that
-    /// event. Z: n/a (on the offer token); R: no; U: yes (whole record).
-    std::optional<QList<rules::CardFacts>> attackers;
-    /// AttackersDeclared: only the declaration's attackers this trigger's ValidAttackers$ matched (as well as
-    /// AttackedTarget$), for `TriggerObjectsAttackers$CardPower` and `$GreatestCardPower`; unset outside that event.
-    /// Z: n/a (on the offer token); R: no; U: yes (whole record).
-    std::optional<QList<rules::CardFacts>> matchedAttackers;
-    /// The permanent that entered (Defined$ TriggeredCard), or the spell a Ward offer is about. A Server_Card.
-    QPointer<Server_ArrowTarget> card;
-    /// The spell a SpellCast trigger is about (Defined$ TriggeredSpellAbility), while it is on a stack. A Server_Card.
-    QPointer<Server_ArrowTarget> spell;
-    /// The source spell ability of the event (Defined$ TriggeredSourceSA): the spell cast or copied, the
-    /// targeting spell or ability, or the activated ability, while it is on a stack. A Server_Card.
-    QPointer<Server_ArrowTarget> sourceSa;
-    // One field per Triggered* player name, so each reads only what its trigger mode supplies.
-    /// Who cast the spell (SpellCast) or tapped the permanent for mana (TapsForMana): Defined$ TriggeredActivator.
-    int activator = -1;
-    /// The controller of the triggering card (Defined$ TriggeredCardController).
-    int cardController = -1;
-    /// The player an attacker is attacking, or the controller of the planeswalker it attacks (Defined$
-    /// TriggeredDefendingPlayer).
-    int defendingPlayer = -1;
-    /// The planeswalker or battle (a card of defendingPlayer's battlefield) an attacker attacks, -1 when it attacks the
-    /// player. defendingIsPlaneswalker says which (Defined$ TriggeredDefender.Opponent & Valid
-    /// Planeswalker.TriggeredDefender). Z: n/a; R: no; U: yes (whole record).
-    int defendingCardId = -1;
-    bool defendingIsPlaneswalker = false;
-    /// The controller of the attacking creature (Defined$ TriggeredAttackerController).
-    int attackerController = -1;
-    /// The player a DamageDone trigger's damage went to; -1 when it damaged a permanent (Defined$ TriggeredTarget).
-    int damagedPlayer = -1;
-    /// The permanent a DamageDone trigger's damage went to, and its zone count then (Defined$
-    /// TriggeredTarget as a card); null/-1 when it damaged a player. Z: n/a (on the offer token); R: no; U: yes (whole
-    /// record).
-    QPointer<Server_ArrowTarget> damagedCard;
-    int damagedCardZoneChanges = -1;
-    /// The event card's last-known facts (power, toughness, mana value, colours, types) as they
-    /// were when the event happened, for `TriggeredCard$CardPower` and kin; unset when the mode supplies none or the
-    /// card was hidden. Survives the card leaving its zone. Z: n/a (lives on the offer token, which is destroyed on
-    /// resolve or decline); R: no (server-only, like every field here); U: yes (the whole record is in the card
-    /// snapshot).
-    std::optional<rules::CardFacts> cardLki;
-    /// The event card is the offering permanent itself, which left the battlefield (its own dies or leaves trigger):
-    /// cardLki then also answers the source's `Count$CardPower` and kin. Z: n/a; R: no; U: yes (whole record).
-    bool cardIsSource = false;
-    /// The controller of cardLki's card when the event happened (-1 unknown), so youControl is right for the resolver.
-    int cardLkiController = -1;
-    /// CR 608.2h: what @ref card could be copied as when it left the battlefield (a token's script and a copy's
-    /// exceptions too), read before the move (CopyOrigin::blocked when the server can't copy it); null for another
-    /// event. Z: n/a (on the offer token); R: no; U: yes (whole record).
-    CopyOriginPtr cardCopyOrigin;
-    /// The card's CardRulesState::zoneChanges when the event happened (-1: not checked, as for
-    /// a Ward offer's spell). cardPtr() is null once the card has changed zone since: it is a different object then. Z:
-    /// n/a (on the offer token); R: no; U: yes (with the whole record).
-    int cardZoneChanges = -1;
-
-    /// The event card as the object it became in the zone it moved to (Defined$ TriggeredNewCard*): for
-    /// Entered the permanent (same as card); for Dies / ZoneChanged the card one zone change after the event. Null once
-    /// it moved again or was a token that ceased to exist. Z: n/a (on the offer token); R: no; U: yes (whole record).
-    QPointer<Server_ArrowTarget> newCard;
-    int newCardZoneChanges = -1;
-    /// The attacking creature of an attack or block trigger (Defined$ TriggeredAttacker*), and its zone
-    /// count at offer time. Z: n/a (on the offer token); R: no; U: yes (whole record).
-    QPointer<Server_ArrowTarget> attacker;
-    int attackerZoneChanges = -1;
-    /// The one blocking creature an AttackerBlockedByCreature trigger is about, its zone count at
-    /// offer time and its controller then (kept after it leaves or changes control); null/-1 for every other mode.
-    /// Z: n/a (on the offer token); R: no; U: yes (whole record).
-    QPointer<Server_ArrowTarget> blocker;
-    int blockerZoneChanges = -1;
-    int blockerController = -1;
-    /// The object that dealt a DamageDone trigger's damage, and its zone count then (Defined$
-    /// TriggeredSource*). Z: n/a (on the offer token); R: no; U: yes (whole record).
-    QPointer<Server_ArrowTarget> damageSource;
-    int damageSourceZoneChanges = -1;
-    /// Who controlled the source when it dealt the damage (DamageDone) or controlled the targeting spell or
-    /// ability (BecomesTarget): last known, kept after the source leaves or changes hands (CR 608.2h); -1 unknown.
-    /// Defined$ TriggeredSourceController. Z: n/a (on the offer token); R: no; U: yes (whole record).
-    int damageSourceController = -1;
-    /// The controller of the spell or ability that caused the event (the discard a Discarded trigger is about),
-    /// recorded when it happened; -1 unknown. Defined$ TriggeredCauseController. Z: n/a (on the offer token);
-    /// R: no; U: yes (whole record).
-    int causeController = -1;
-
-    /// A ChangesZoneAll trigger's own matching cards (Defined$ TriggeredCards), as they were when the
-    /// event fired. Parallel to batchZoneChanges. Z: n/a (on the offer token); R: no; U: yes (whole record).
-    QList<QPointer<Server_ArrowTarget>> batch;
-    QList<int> batchZoneChanges;
-    /// Every object of the event, in order, for the plural Defined$ forms. Each list keeps the objects
-    /// with their zone count then, so a moved one is a new object (rule 400.7) like the singular fields.
-    /// TriggeredAttackers: the attackers of an attack declaration. Z: n/a (on the offer token); R: no; U: yes.
-    QList<QPointer<Server_ArrowTarget>> eventAttackers;
-    QList<int> eventAttackerZoneChanges;
-    /// TriggeredBlockers: the blockers of a blocked attacker.
-    QList<QPointer<Server_ArrowTarget>> eventBlockers;
-    QList<int> eventBlockerZoneChanges;
-    /// TriggeredSources: the damage sources of a damage batch.
-    QList<QPointer<Server_ArrowTarget>> eventSources;
-    QList<int> eventSourceZoneChanges;
-    /// TriggeredTargets: the cards a damage batch damaged (a card effect reads these)...
-    QList<QPointer<Server_ArrowTarget>> eventTargets;
-    QList<int> eventTargetZoneChanges;
-    /// ... and the players it damaged, in order (a player effect reads these).
-    QList<int> eventTargetPlayers;
-    /// Vote trigger: the opponents of the watcher's controller who voted for a choice the controller voted for / for
-    /// none the controller voted for (Defined$ TriggeredOpponentVotedSame / Diff, TriggeredPlayersOpponentVotedDiff).
-    /// Z: n/a (on the offer token); R: no; U: yes (whole record).
-    QList<int> votedSame;
-    QList<int> votedDiff;
-    /// TapsForMana events: the mana letters the tap added, for `SharesColorWith TriggeredProduced`. producedKnown is
-    /// true only for such an event (an empty produced string is a tap that added no coloured mana). Z: n/a (on the
-    /// offer token); R: no; U: yes (whole record).
-    QString produced;
-    bool producedKnown = false;
-
-    [[nodiscard]] Server_Card *cardPtr() const;
-    [[nodiscard]] Server_Card *spellPtr() const;
-    /// The source spell ability of the event, or null (it left, or the event has none).
-    [[nodiscard]] Server_Card *sourceSaPtr() const;
-    [[nodiscard]] Server_Card *newCardPtr() const;
-    [[nodiscard]] Server_Card *attackerPtr() const;
-    [[nodiscard]] Server_Card *blockerPtr() const;
-    [[nodiscard]] Server_Card *damageSourcePtr() const;
-    [[nodiscard]] Server_Card *damagedCardPtr() const;
-    /// batch, each still the same permanent it was when the event fired (unmoved since); fewer entries than batch
-    /// means one of them left or changed zone and the whole Defined$ TriggeredCards effect stays manual.
-    [[nodiscard]] QList<Server_Card *> batchPtrs() const;
-    /// eventAttackers / eventBlockers / eventSources / eventTargets, each still the same object it was when the event
-    /// fired (unmoved since). Empty when one of them moved.
-    [[nodiscard]] QList<Server_Card *> eventAttackerPtrs() const;
-    [[nodiscard]] QList<Server_Card *> eventBlockerPtrs() const;
-    [[nodiscard]] QList<Server_Card *> eventSourcePtrs() const;
-    /// The eventSources that are still the same object, each judged alone (one of them is picked).
-    [[nodiscard]] QList<Server_Card *> remainingEventSources() const;
-    [[nodiscard]] QList<Server_Card *> eventTargetPtrs() const;
-    /// The objects of @p objects that are still the same object (each one's zone count unchanged), or empty.
-    [[nodiscard]] static QList<Server_Card *> sameObjects(const QList<QPointer<Server_ArrowTarget>> &objects,
-                                                          const QList<int> &zoneChanges);
 };
 
 /// The block relations of a permanent at the moment an ability that may sacrifice it as a cost
@@ -943,69 +758,6 @@ struct CardRulesState
     [[nodiscard]] QString chosenSummary() const;
 };
 
-/// One member of a grouped trigger offer: what the offer token shows for it while it is the current member (its
-/// event record, the watcher permanent that set it off, and that permanent's paid X).
-struct OfferedMember
-{
-    TriggerEventRecord event;
-    QPointer<Server_ArrowTarget> source; ///< a Server_Card; null for a watcher that left (its face is found by name)
-    int xPaid = -1;
-    /// The id the offer token had when it made this member, once another token took it in (a merge); -1 for a member
-    /// that has always been on the token that holds it. Lets an undo of what made the offer find the member again.
-    int originId = -1;
-    /// Last known information (CR 113.7a): the player the source had chosen when the member was put on the stack.
-    int chosenPlayerId = -1;
-    /// Last known information: the number the source had chosen when the member was put on the stack (`powerEQChosen`).
-    std::optional<int> chosenNumber;
-    /// LKI (CR 113.7a): the source's zone-change count when the member was offered, and whether it was then a
-    /// battlefield permanent (a leaver's source was on the battlefield when it triggered).
-    int sourceZoneChanges = -1;
-    bool sourceOnBattlefield = false;
-    quintptr sourceSerial = 0;
-};
-
-/// What an ability token on a stack stands for. Server-only and not in ServerInfo_Card. Allocated for offer tokens
-/// only (Server_Card::offerMut()); every other card reads an empty one.
-struct CardOfferState
-{
-    // Automated card effects, server-only (not in ServerInfo_Card): a token on a stack that stands for one of
-    // its source card's triggers. offeredTrigger indexes the source face's triggers, or is -1 for any other card.
-    int offeredTrigger = -1;
-    QString offeredTriggerSvar; ///< ImmediateTrigger: Execute$ SVar name on the face (when offeredTrigger ==
-                                ///< kImmediateTriggerOffer)
-    QPointer<Server_ArrowTarget> offeredTriggerSource; // a Server_Card; QPointer needs the complete base type
-    // what the trigger event was about (player, spell mana value, owner, amount, card, spell), in one
-    // record. Filled where the offer is created (server_trigger_offers.cpp); read through getOfferedEvent() or the
-    // per-field accessors below.
-    TriggerEventRecord offeredEvent;
-    /// The event record of the trigger that spawned this link (a reflexive trigger's parent or a delayed
-    /// trigger's creator), for `Defined$ Spawner>...`. Kept beside @ref offeredEvent: the link's own event stays what
-    /// the bare `Triggered*` names read. Empty for every offer that was not spawned by one.
-    TriggerEventRecord spawnerEvent;
-    bool spawnerEventSet = false;
-    /// The members of a grouped trigger offer after the current one (offeredEvent and offeredTriggerSource), in
-    /// the order they resolve. Empty for every other token. Z: the token (gone with it, so declining declines the
-    /// group); R: no (the count is offer_count in the card info); U: yes (the resolve record names the member it took).
-    QList<OfferedMember> offeredQueue;
-    /// The origin of the current member (see OfferedMember::originId); -1 while it is this token's own.
-    int offeredOriginId = -1;
-    /// CR 113.7a / 608.2h: the player the source permanent had chosen when this ability was put on the stack, read
-    /// as `ChosenPlayer` at resolution even if the source has left, been blinked or ceased to exist. -1: none.
-    int offeredChosenPlayerId = -1;
-    // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
-    // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
-    int offeredAbility = -1;
-    int riderActivationIndex = -1;
-    /// What the activation was (`Event::activationKinds`), kept so a second note of it (once the tapped cards are
-    /// chosen) tells watchers the same.
-    QStringList offeredActivationKinds;
-    bool offeredCantCopy = false; ///< see getOfferedCantCopy
-    /// The card that granted this ability token (a Continuous `AddAbility$`), read by `Defined$ OriginalHost`
-    /// and an `OriginalHost` cost part. Null for a printed ability. Z: none (an ability token only exists on a
-    /// stack); R: no; U: yes (kept with the token, like offeredTriggerSource).
-    QPointer<Server_ArrowTarget> originalHost;
-};
-
 class Server_Card : public Server_ArrowTarget
 {
     Q_OBJECT
@@ -1110,21 +862,11 @@ private:
     std::unique_ptr<CardOfferState> offer_; ///< null for a card that never was an offer token
 
     /// The offer state, allocated on first write.
-    CardOfferState &offerMut()
-    {
-        if (!offer_) {
-            offer_ = std::make_unique<CardOfferState>();
-        }
-        return *offer_;
-    }
+    CardOfferState &offerMut();
 
 public:
     /// The offer state; a card that never was an offer token reads an empty one.
-    [[nodiscard]] const CardOfferState &offer() const
-    {
-        static const CardOfferState empty;
-        return offer_ ? *offer_ : empty;
-    }
+    [[nodiscard]] const CardOfferState &offer() const;
 
 private:
     /// Drops an open BoardEvalScope's cached answers: the face, the copied card or the host of this card changed.
@@ -2542,116 +2284,44 @@ public:
     void setDamage(int _damage);
     /// True for any stack token that stands for an ability rather than a spell: a trigger offer or an
     /// activated ability (isOfferedAbility).
-    bool isOfferedTrigger() const
-    {
-        return offer().offeredTrigger >= 0 || offer().offeredAbility >= 0;
-    }
-    bool isOfferedAbility() const
-    {
-        return offer().offeredAbility >= 0;
-    }
+    bool isOfferedTrigger() const;
+    bool isOfferedAbility() const;
     /// The `A:` index of the mana ability whose rider this synthetic trigger token runs (-1: none), so a rider's
     /// `ConditionActivationLimit$` reads that ability's activations although the token is not an offered ability.
-    int getRiderActivationIndex() const
-    {
-        return offer().riderActivationIndex;
-    }
-    void setRiderActivationIndex(int index)
-    {
-        offerMut().riderActivationIndex = index;
-    }
-    int getOfferedAbility() const
-    {
-        return offer().offeredAbility;
-    }
-    const QStringList &getOfferedActivationKinds() const
-    {
-        return offer().offeredActivationKinds;
-    }
-    void setOfferedActivationKinds(const QStringList &kinds)
-    {
-        offerMut().offeredActivationKinds = kinds;
-    }
+    int getRiderActivationIndex() const;
+    void setRiderActivationIndex(int index);
+    int getOfferedAbility() const;
+    const QStringList &getOfferedActivationKinds() const;
+    void setOfferedActivationKinds(const QStringList &kinds);
     /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count
     /// (LKI, CR 400.7) stays, instead of the source's count now.
     void setOfferedAbility(int index, Server_Card *source, bool keepZoneChanges = false);
-    int getOfferedTrigger() const
-    {
-        return offer().offeredTrigger;
-    }
-    const QString &getOfferedTriggerSvar() const
-    {
-        return offer().offeredTriggerSvar;
-    }
-    void setOfferedTriggerSvar(const QString &svar)
-    {
-        offerMut().offeredTriggerSvar = svar;
-    }
-    int getOfferedChosenPlayerId() const
-    {
-        return offer().offeredChosenPlayerId;
-    }
-    void setOfferedChosenPlayerId(int id)
-    {
-        offerMut().offeredChosenPlayerId = id;
-    }
+    int getOfferedTrigger() const;
+    const QString &getOfferedTriggerSvar() const;
+    void setOfferedTriggerSvar(const QString &svar);
+    int getOfferedChosenPlayerId() const;
+    void setOfferedChosenPlayerId(int id);
     /// CR 113.7a: `CantCopy$ True` on the line this ability token stands for, latched when the token is made (see
     /// serverrules::latchOfferedCantCopy) so it holds after the source leaves, is deleted or loses its copy state.
-    bool getOfferedCantCopy() const
-    {
-        return offer().offeredCantCopy;
-    }
-    void setOfferedCantCopy(bool value)
-    {
-        offerMut().offeredCantCopy = value;
-    }
-    Server_Card *getOfferedTriggerSource() const
-    {
-        return static_cast<Server_Card *>(offer().offeredTriggerSource.data());
-    }
+    bool getOfferedCantCopy() const;
+    void setOfferedCantCopy(bool value);
+    Server_Card *getOfferedTriggerSource() const;
     /// Whether anyone may be told which card this ability came from. False once the source has become a new object that
     /// is face down or in a hidden zone: its id would say which card that is.
     [[nodiscard]] bool isOfferedSourcePublic() const;
     /// The grantor of this ability token, or nullptr (a printed ability, or one activated from an Effect).
-    Server_Card *getOriginalHost() const
-    {
-        return static_cast<Server_Card *>(offer().originalHost.data());
-    }
-    void setOriginalHost(Server_Card *host)
-    {
-        offerMut().originalHost = host;
-    }
-    const TriggerEventRecord &getOfferedEvent() const
-    {
-        return offer().offeredEvent;
-    }
-    void setOfferedEvent(const TriggerEventRecord &event)
-    {
-        offerMut().offeredEvent = event;
-    }
+    Server_Card *getOriginalHost() const;
+    void setOriginalHost(Server_Card *host);
+    const TriggerEventRecord &getOfferedEvent() const;
+    void setOfferedEvent(const TriggerEventRecord &event);
     /// The spawning trigger's record, if this offer was made by one (a reflex or delayed trigger).
-    const TriggerEventRecord &getSpawnerEvent() const
-    {
-        return offer().spawnerEvent;
-    }
-    bool hasSpawnerEvent() const
-    {
-        return offer().spawnerEventSet;
-    }
+    const TriggerEventRecord &getSpawnerEvent() const;
+    bool hasSpawnerEvent() const;
     void setSpawnerEvent(const TriggerEventRecord &event);
     /// How many members a trigger offer stands for (1 for an ungrouped offer).
-    int getOfferCount() const
-    {
-        return 1 + int(offer().offeredQueue.size());
-    }
-    const QList<OfferedMember> &getOfferedQueue() const
-    {
-        return offer().offeredQueue;
-    }
-    void appendOfferedMember(const OfferedMember &member)
-    {
-        offerMut().offeredQueue.append(member);
-    }
+    int getOfferCount() const;
+    const QList<OfferedMember> &getOfferedQueue() const;
+    void appendOfferedMember(const OfferedMember &member);
     /// The member the token stands for now (offeredEvent and its source).
     OfferedMember currentOfferedMember() const;
     /// Resolved the current member: the next one becomes current. False (nothing changes) when there is none.
@@ -2668,84 +2338,27 @@ public:
     /// leaves the token with no member (the caller removes it); otherwise another member is current.
     bool dropOfferedMembersOf(int originId, QList<OfferedMember> &removed);
     // Per-field views of offeredEvent, kept so existing readers need no change.
-    int getOfferedEventPlayer() const
-    {
-        return offer().offeredEvent.player;
-    }
-    void setOfferedEventPlayer(int playerId)
-    {
-        offerMut().offeredEvent.player = playerId;
-    }
-    int getOfferedEventCmc() const
-    {
-        return offer().offeredEvent.cmc;
-    }
-    void setOfferedEventCmc(int cmc)
-    {
-        offerMut().offeredEvent.cmc = cmc;
-    }
-    int getOfferedEventOwner() const
-    {
-        return offer().offeredEvent.owner;
-    }
-    void setOfferedEventOwner(int playerId)
-    {
-        offerMut().offeredEvent.owner = playerId;
-    }
-    int getOfferedEventAmount() const
-    {
-        return offer().offeredEvent.amount;
-    }
-    void setOfferedEventAmount(int amount)
-    {
-        offerMut().offeredEvent.amount = amount;
-    }
-    int getOfferedEventScryBottom() const
-    {
-        return offer().offeredEvent.scryBottom;
-    }
-    void setOfferedEventScryBottom(int bottom)
-    {
-        offerMut().offeredEvent.scryBottom = bottom;
-    }
+    int getOfferedEventPlayer() const;
+    void setOfferedEventPlayer(int playerId);
+    int getOfferedEventCmc() const;
+    void setOfferedEventCmc(int cmc);
+    int getOfferedEventOwner() const;
+    void setOfferedEventOwner(int playerId);
+    int getOfferedEventAmount() const;
+    void setOfferedEventAmount(int amount);
+    int getOfferedEventScryBottom() const;
+    void setOfferedEventScryBottom(int bottom);
     /// ImmediateTrigger RememberSVarAmount$: the carried remembered number (-1 when none).
-    int getOfferedEventRememberedAmount() const
-    {
-        return offer().offeredEvent.rememberedAmount;
-    }
-    void setOfferedEventRememberedAmount(int amount)
-    {
-        offerMut().offeredEvent.rememberedAmount = amount;
-    }
-    int getOfferedEventOpponentsAttacked() const
-    {
-        return offer().offeredEvent.opponentsAttacked;
-    }
-    Server_Card *getOfferedEventCard() const
-    {
-        return offer().offeredEvent.cardPtr();
-    }
-    void setOfferedEventCard(Server_Card *card)
-    {
-        offerMut().offeredEvent.card = card;
-    }
-    Server_Card *getOfferedEventSpell() const
-    {
-        return offer().offeredEvent.spellPtr();
-    }
-    void setOfferedEventSpell(Server_Card *card)
-    {
-        offerMut().offeredEvent.spell = card;
-    }
+    int getOfferedEventRememberedAmount() const;
+    void setOfferedEventRememberedAmount(int amount);
+    int getOfferedEventOpponentsAttacked() const;
+    Server_Card *getOfferedEventCard() const;
+    void setOfferedEventCard(Server_Card *card);
+    Server_Card *getOfferedEventSpell() const;
+    void setOfferedEventSpell(Server_Card *card);
     /// The source spell ability of the event (Defined$ TriggeredSourceSA).
-    Server_Card *getOfferedEventSourceSa() const
-    {
-        return offer().offeredEvent.sourceSaPtr();
-    }
-    void setOfferedEventSourceSa(Server_Card *card)
-    {
-        offerMut().offeredEvent.sourceSa = card;
-    }
+    Server_Card *getOfferedEventSourceSa() const;
+    void setOfferedEventSourceSa(Server_Card *card);
     /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count
     /// (LKI, CR 400.7) stays, instead of the source's count now.
     void setOfferedTrigger(int index, Server_Card *source, bool keepZoneChanges = false);
@@ -2911,72 +2524,6 @@ inline quintptr objectSerial(const QObject *object)
 {
     const auto *card = qobject_cast<const Server_Card *>(object);
     return card ? card->getSerial() : 0;
-}
-
-inline Server_Card *TriggerEventRecord::cardPtr() const
-{
-    auto *seen = static_cast<Server_Card *>(card.data());
-    return seen && cardZoneChanges >= 0 && seen->getZoneChanges() != cardZoneChanges ? nullptr : seen;
-}
-
-inline Server_Card *TriggerEventRecord::newCardPtr() const
-{
-    auto *seen = static_cast<Server_Card *>(newCard.data());
-    return seen && newCardZoneChanges >= 0 && seen->getZoneChanges() == newCardZoneChanges ? seen : nullptr;
-}
-
-inline Server_Card *TriggerEventRecord::attackerPtr() const
-{
-    auto *seen = static_cast<Server_Card *>(attacker.data());
-    return seen && attackerZoneChanges >= 0 && seen->getZoneChanges() == attackerZoneChanges ? seen : nullptr;
-}
-
-inline Server_Card *TriggerEventRecord::blockerPtr() const
-{
-    auto *seen = static_cast<Server_Card *>(blocker.data());
-    return seen && blockerZoneChanges >= 0 && seen->getZoneChanges() == blockerZoneChanges ? seen : nullptr;
-}
-
-inline Server_Card *TriggerEventRecord::damageSourcePtr() const
-{
-    auto *seen = static_cast<Server_Card *>(damageSource.data());
-    return seen && damageSourceZoneChanges >= 0 && seen->getZoneChanges() == damageSourceZoneChanges ? seen : nullptr;
-}
-
-inline Server_Card *TriggerEventRecord::damagedCardPtr() const
-{
-    auto *seen = static_cast<Server_Card *>(damagedCard.data());
-    return seen && damagedCardZoneChanges >= 0 && seen->getZoneChanges() == damagedCardZoneChanges ? seen : nullptr;
-}
-
-inline Server_Card *TriggerEventRecord::spellPtr() const
-{
-    return static_cast<Server_Card *>(spell.data());
-}
-
-inline Server_Card *TriggerEventRecord::sourceSaPtr() const
-{
-    return static_cast<Server_Card *>(sourceSa.data());
-}
-
-inline QList<Server_Card *> TriggerEventRecord::eventAttackerPtrs() const
-{
-    return sameObjects(eventAttackers, eventAttackerZoneChanges);
-}
-
-inline QList<Server_Card *> TriggerEventRecord::eventBlockerPtrs() const
-{
-    return sameObjects(eventBlockers, eventBlockerZoneChanges);
-}
-
-inline QList<Server_Card *> TriggerEventRecord::eventSourcePtrs() const
-{
-    return sameObjects(eventSources, eventSourceZoneChanges);
-}
-
-inline QList<Server_Card *> TriggerEventRecord::eventTargetPtrs() const
-{
-    return sameObjects(eventTargets, eventTargetZoneChanges);
 }
 
 namespace rules

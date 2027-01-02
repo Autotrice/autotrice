@@ -32,8 +32,8 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/ripple_spec.h>
 #include <libcockatrice/rules/gap_report.h>
-#include <libcockatrice/rules/link_specs/ripple_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -197,9 +197,9 @@ public:
         if (!deck || !player->getZones().value(ZoneNames::STACK)) {
             return QStringLiteral("the library is unavailable");
         }
-        bool ok = false;
-        const int amount = rules::RippleLinkSpec(link).amount().trimmed().toInt(&ok);
-        if (!ctx.triggeredSpell || !ok || amount < 1) {
+        const std::shared_ptr<const rules::RippleSpec> rippleSpec = rules::RippleSpec::cached(link);
+        const int amount = rippleSpec->amount;
+        if (!ctx.triggeredSpell || !rippleSpec->validAmount) {
             return QStringLiteral("this ripple is not resolved by the server yet");
         }
         if (amount > kMaxRevealed) {

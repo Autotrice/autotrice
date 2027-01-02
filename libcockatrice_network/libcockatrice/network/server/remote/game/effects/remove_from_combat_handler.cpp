@@ -25,7 +25,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
-#include <libcockatrice/rules/link_specs/remove_from_combat_link_spec.h>
+#include <libcockatrice/rules/effects/remove_from_combat_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -290,17 +290,17 @@ public:
 
     QString planChange(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        const rules::RemoveFromCombatLinkSpec linkSpec{link};
-        if (linkSpec.defined().trimmed() == QLatin1String("Remembered") && !linkSpec.hasValidTgts()) {
+        const std::shared_ptr<const rules::RemoveFromCombatSpec> combatSpec = rules::RemoveFromCombatSpec::cached(link);
+        if (combatSpec->definedRaw == QLatin1String("Remembered") && !combatSpec->hasValidTgts) {
             return planMade(link, ctx, out);
         }
         // Each arrowed attacking creature gets its own question, one after the other. The targets are
         // independent, so a target that can't be reselected (not attacking, no other defender) is skipped, and a
         // declined question only skips that creature.
         QList<EffectTarget> subjects;
-        if (linkSpec.hasValidTgts()) {
+        if (combatSpec->hasValidTgts) {
             if (!ctx.targeted || ctx.targets.isEmpty()) {
-                if (linkSpec.targetMin().trimmed() == QLatin1String("0")) {
+                if (combatSpec->targetMin == QLatin1String("0")) {
                     return {};
                 }
                 return QStringLiteral("this effect needs an attacking creature as its target");
@@ -311,11 +311,10 @@ public:
                 }
                 subjects.append(each);
             }
-        } else if (const QString defined = linkSpec.defined().trimmed();
-                   !defined.isEmpty() && defined != QLatin1String("Self")) {
+        } else if (!combatSpec->definedRaw.isEmpty() && combatSpec->definedRaw != QLatin1String("Self")) {
             // `Defined$ Valid Creature.attacking`: every matching creature, reselected one after the other.
             if (const QString reason =
-                    definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, subjects);
+                    definedresolver::resolveCards(combatSpec->defined, ctx, ZoneNames::TABLE, subjects);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -371,7 +370,7 @@ public:
                 ctx.caster ? ctx.caster->getPlayerId() : controller->getPlayerId(); // the ability's controller picks
             // "you may reselect": an Optional$ link lets the controller keep each defender (none picked); a mandatory
             // one makes them pick. The resolver does not ask a separate yes / no for this link (askedByHandler).
-            prompt.min = linkSpec.optional().trimmed() == QLatin1String("True") ? 0 : 1;
+            prompt.min = combatSpec->optional == QLatin1String("True") ? 0 : 1;
             prompt.max = 1;
             prompt.text = QStringLiteral("Choose what %1 attacks").arg(nameOf(card));
             for (const DefenderRef &c : candidates) {
@@ -412,11 +411,11 @@ public:
         if (link.api == QLatin1String("ChangeCombatants")) {
             return planChange(link, ctx, out);
         }
+        const std::shared_ptr<const rules::RemoveFromCombatSpec> combatSpec = rules::RemoveFromCombatSpec::cached(link);
         QList<EffectTarget> subjects;
-        const QString defined = rules::RemoveFromCombatLinkSpec(link).defined().trimmed();
-        if (rules::RemoveFromCombatLinkSpec(link).hasValidTgts()) {
+        if (combatSpec->hasValidTgts) {
             if (!ctx.targeted || !ctx.targetCard) {
-                if (rules::RemoveFromCombatLinkSpec(link).targetMin().trimmed() == QLatin1String("0")) {
+                if (combatSpec->targetMin == QLatin1String("0")) {
                     return {};
                 }
                 return QStringLiteral("this effect needs a creature as its target");
@@ -425,9 +424,9 @@ public:
                 return QStringLiteral("this effect needs a creature on the battlefield as its target");
             }
             subjects.append({nullptr, ctx.targetCard, ctx.targetController});
-        } else if (!defined.isEmpty() && defined != QLatin1String("Self")) {
+        } else if (!combatSpec->definedRaw.isEmpty() && combatSpec->definedRaw != QLatin1String("Self")) {
             if (const QString reason =
-                    definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, subjects);
+                    definedresolver::resolveCards(combatSpec->defined, ctx, ZoneNames::TABLE, subjects);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -438,12 +437,11 @@ public:
             }
             subjects.append({nullptr, card, qobject_cast<Server_Player *>(card->getZone()->getPlayer())});
         }
-        const bool unblock = !rules::RemoveFromCombatLinkSpec(link).unblockCreaturesBlockedOnlyBy().trimmed().isEmpty();
+        const bool unblock = !combatSpec->unblockCreaturesBlockedOnlyBy.isEmpty();
         // RememberRemovedFromCombat$ True: the creatures actually in combat are kept for the later links (the
         // Forge script clears them with Cleanup ClearRemembered$ when it is done). Planned here, where the resolve's
         // remembered set lives; a creature not in combat is not remembered, since the removal does nothing to it.
-        const bool rememberRemoved =
-            rules::RemoveFromCombatLinkSpec(link).rememberRemovedFromCombat().trimmed() == QLatin1String("True");
+        const bool rememberRemoved = combatSpec->rememberRemovedFromCombat == QLatin1String("True");
         for (const EffectTarget &each : subjects) {
             if (!each.card || !each.controller) {
                 return QStringLiteral("the creature to remove from combat is not on the battlefield; do it by hand");

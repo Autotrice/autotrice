@@ -125,11 +125,9 @@ inline bool placeFoundCard(Server_Player *player,
 /// and the lands put onto the battlefield when @p lands is given.
 inline ResolveUndoStep makeUndoStep(const QString &family,
                                     Server_Player *player,
-                                    const QList<int> & /*revealed*/,
                                     int foundId,
                                     const QString &foundZone,
                                     const QList<int> &rest,
-                                    const QList<QPair<int, int>> & /*castOffers*/,
                                     const QList<int> *lands = nullptr)
 {
     ResolveUndoStep step = effecthandlers::handlerStep(family, player->getPlayerId(), -1);
@@ -161,9 +159,12 @@ checkUndo(Server_Game *game, const ResolveUndoStep &step, const QString &actorPa
         }
     }
     if (step.data.contains(QStringLiteral("lands"))) {
+        // Undo checks the physical card even if it phased out.
+        const QList<Server_Card *> tableCards = serverrules::tableCardsOf(p);
         for (int land : librarymoves::fromVariants(step.data.value(QStringLiteral("lands")))) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-            if (!table || !table->getCard(land)) {
+            const bool present = std::any_of(tableCards.cbegin(), tableCards.cend(),
+                                             [land](const Server_Card *card) { return card->getId() == land; });
+            if (!present) {
                 return QStringLiteral("the land put onto the battlefield by the %1 has left it").arg(eventNoun);
             }
         }

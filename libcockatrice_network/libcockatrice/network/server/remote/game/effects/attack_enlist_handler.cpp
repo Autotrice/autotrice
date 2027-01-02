@@ -33,15 +33,10 @@ QList<Server_Card *>
 enlistCandidates(const rules::CardScriptLibrary &library, Server_Player *controller, const Server_Card *attacker)
 {
     QList<Server_Card *> candidates;
-    Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
-    if (!table) {
-        return candidates;
-    }
-    for (Server_Card *card : table->getCards()) {
+    for (Server_Card *card : serverrules::permanentsOf(controller)) {
         // CR 702.154a: another untapped creature you control that isn't attacking and doesn't have summoning sickness.
         // The attacker itself is attacking, so it is never one of them.
-        if (card == attacker || card->getTapped() || card->getAttacking() || card->getFaceDown() ||
-            !serverrules::exists(card)) {
+        if (card == attacker || card->getTapped() || card->getAttacking() || card->getFaceDown()) {
             continue;
         }
         const rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
@@ -172,7 +167,7 @@ public:
         EffectPlanContext tapContext = ctx;
         tapContext.sourcePermanent = chosen;
         if (const QString reason =
-                tap->plan(rules::LinkBuilder::db("Tap").param("Defined", "Self").build(), tapContext, out);
+                tap->plan(rules::TapLink{.defined = QStringLiteral("Self")}.toAbility(), tapContext, out);
             !reason.isEmpty()) {
             return reason;
         }

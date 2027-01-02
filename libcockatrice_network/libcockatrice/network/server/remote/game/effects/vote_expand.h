@@ -195,7 +195,7 @@ inline void spliceVoteReveal(const QStringList &cast,
     for (const QString &entry : cast) {
         encoded.append(QString::fromLatin1(entry.toUtf8().toBase64()));
     }
-    spliceLink(rules::LinkBuilder::db("VoteDone").param("VoteReveal", encoded.join(',')).build());
+    spliceLink(rules::VoteDoneLink{.voteReveal = encoded}.toAbility());
 }
 
 /// The marker link a finished vote plans after its branches: it notes who voted for what (@p voters and
@@ -211,7 +211,7 @@ inline void spliceVoteDone(const QList<int> &voters,
     for (int i = 0; i < voters.size(); ++i) {
         parts.append(QStringLiteral("%1=%2").arg(voters.at(i)).arg(keys.at(i)));
     }
-    spliceLink(rules::LinkBuilder::db("VoteDone").param("VoteResults", parts.join(',')).build());
+    spliceLink(rules::VoteDoneLink{.voteResults = parts}.toAbility());
 }
 
 /// How many votes @p voter casts in their turn to vote: one, plus every mandatory extra vote, plus each optional extra
@@ -254,8 +254,7 @@ bool voteCastCount(Server_Player *caster, Server_Player *voter, Ask &&ask, int &
 inline rules::RepeatEachPlan eachVotePlan(const QString &key, const QMap<QString, QString> &svars)
 {
     return rules::RepeatEachPlan::parse(
-        rules::LinkBuilder::db("RepeatEach").param("RepeatPlayers", "Player").param("RepeatSubAbility", key).build(),
-        svars);
+        rules::RepeatEachLink{.repeatPlayers = QStringLiteral("Player"), .repeatSubAbility = key}.toAbility(), svars);
 }
 
 /// One vote of an EachVote$ vote: @p voter cast it for the Choices$ SVar @p key. @p votes is that choice's vote count

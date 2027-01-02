@@ -949,7 +949,7 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
                 for (const auto &[type, letter] : basics) {
                     if (facts.types.contains(type)) {
                         const rules::ScriptAbility mana =
-                            rules::LinkBuilder("AB", "Mana").param("Cost", "T").param("Produced", letter).build();
+                            rules::ManaAbilityLink{.cost = QStringLiteral("T"), .produced = letter}.toAbility();
                         if (gains.filter.accepts(mana)) {
                             add(face, QLatin1Char('#') + letter, mana, from);
                         }

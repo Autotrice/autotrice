@@ -16,19 +16,50 @@
 #include "../protection_spec.h"
 #include "../rules_primitives.h"
 #include "../target_spec.h"
+#include "debuff_spec.h"
+#include "effect_spec_cache.h"
 
 #include <algorithm>
 
 namespace rules
 {
 
+DebuffSpec DebuffSpec::parse(const ScriptAbility &ability)
+{
+    DebuffSpec spec;
+    spec.hasValidTgts = ability.has(QStringLiteral("ValidTgts"));
+    if (spec.hasValidTgts) {
+        spec.validTgts = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    }
+    spec.hasDefined = ability.has(QStringLiteral("Defined"));
+    spec.definedRaw = ability.param(QStringLiteral("Defined")).trimmed();
+    if (spec.hasDefined) {
+        spec.defined = DefinedSpec::parse(spec.definedRaw);
+    }
+    spec.keywords = splitTrimmed(ability.param(QStringLiteral("Keywords")), QStringLiteral(" & "));
+    spec.hasAllSuffixKeywords = ability.has(QStringLiteral("AllSuffixKeywords"));
+    const QString prefix = QLatin1String(kAllSuffixPrefix);
+    for (const QString &suffix : splitTrimmed(ability.param(QStringLiteral("AllSuffixKeywords")), QLatin1Char('&'))) {
+        if (!suffix.isEmpty()) {
+            spec.keywords.append(prefix + suffix);
+            spec.hasAnySuffixKeyword = true;
+        }
+    }
+    spec.duration = ability.param(QStringLiteral("Duration")).trimmed();
+    spec.untilYourNextTurn = spec.duration == QLatin1String("UntilYourNextTurn");
+    spec.permanent = spec.duration == QLatin1String("Permanent");
+    spec.validDuration = spec.duration.isEmpty() || spec.duration == QLatin1String("UntilEndOfTurn") ||
+                         spec.untilYourNextTurn || spec.permanent;
+    return spec;
+}
+
+std::shared_ptr<const DebuffSpec> DebuffSpec::cached(const ScriptAbility &ability)
+{
+    return detail::cachedLinkSpec<DebuffSpec>(ability, DebuffSpec::parse);
+}
+
 namespace
 {
-
-QStringList debuffKeywords(const QString &text)
-{
-    return splitTrimmed(text, QStringLiteral(" & "));
-}
 
 /// Whether the server applies the loss of @p keyword. A keyword with a reader of its own is removable; a family is
 /// removable when its readers parse the parameter (a landwalk type text, a protection quality, a hexproof quality,
@@ -67,23 +98,6 @@ bool keywordCanBeLost(const QString &keyword)
     return keyword == QLatin1String("Bands with other") || keyword.startsWith(QLatin1String("Bands with other:"));
 }
 
-/// The prefix a `AllSuffixKeywords$ <suffix>` loss is stored under: the shared keyword-removal matcher
-/// (rules::keywordRemovalMatches) takes every keyword ending with the suffix.
-const QString kAllSuffixKeywords = QStringLiteral("AllSuffixKeywords:");
-
-QStringList debuffKeywordList(const ScriptAbility &ability)
-{
-    QStringList keywords = debuffKeywords(ability.param(QStringLiteral("Keywords")));
-    for (const QString &raw :
-         ability.param(QStringLiteral("AllSuffixKeywords")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
-        const QString suffix = raw.trimmed();
-        if (!suffix.isEmpty()) {
-            keywords.append(kAllSuffixKeywords + suffix);
-        }
-    }
-    return keywords;
-}
-
 QStringList checkDebuff(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin",         "TargetMax",
@@ -91,39 +105,36 @@ QStringList checkDebuff(const ScriptAbility &ability, bool playerChosen)
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
-    if (ability.has(QStringLiteral("ValidTgts"))) {
-        if (ability.has(QStringLiteral("Defined"))) {
+    const std::shared_ptr<const DebuffSpec> spec = DebuffSpec::cached(ability);
+    if (spec->hasValidTgts) {
+        if (spec->hasDefined) {
             reasons.append(QStringLiteral("targets:Debuff.defined"));
-        } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+        } else if (spec->validTgts.players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
         }
-    } else if (ability.has(QStringLiteral("Defined"))) {
+    } else if (spec->hasDefined) {
         // The server resolves every card-valued memory form for Debuff (Remembered, Enchanted, ChosenCard,
         // Sacrificed, Imprinted, Triggered*...): only a form it can't read, or one naming players, stays manual.
-        const DefinedSpec spec = DefinedSpec::parse(ability.param(QStringLiteral("Defined")).trimmed());
-        if (!spec.isSupported() || spec.hasPlayerPart() || !spec.reasons(QStringLiteral("Debuff"), false).isEmpty()) {
+        if (!spec->defined.isSupported() || spec->defined.hasPlayerPart() ||
+            !spec->defined.reasons(QStringLiteral("Debuff"), false).isEmpty()) {
             reasons.append(QStringLiteral("defined:Debuff"));
         }
     }
-    const QStringList keywords = debuffKeywordList(ability);
-    if (keywords.isEmpty()) {
+    if (spec->keywords.isEmpty()) {
         reasons.append(QStringLiteral("param:Debuff.Keywords"));
     }
-    if (ability.has(QStringLiteral("AllSuffixKeywords")) &&
-        std::none_of(keywords.cbegin(), keywords.cend(),
-                     [](const QString &keyword) { return keyword.startsWith(kAllSuffixKeywords); })) {
+    if (spec->hasAllSuffixKeywords && !spec->hasAnySuffixKeyword) {
         reasons.append(QStringLiteral("param:Debuff.AllSuffixKeywords"));
     }
-    for (const QString &keyword : keywords) {
+    const QString prefix = QLatin1String(DebuffSpec::kAllSuffixPrefix);
+    for (const QString &keyword : spec->keywords) {
         // An AllSuffixKeywords marker is matched against the target's live keywords by the shared removal matcher.
-        if (!keyword.startsWith(kAllSuffixKeywords) && !keywordCanBeLost(keyword)) {
+        if (!keyword.startsWith(prefix) && !keywordCanBeLost(keyword)) {
             reasons.append(QStringLiteral("keyword:Debuff.%1").arg(keyword));
         }
     }
-    const QString duration = ability.param(QStringLiteral("Duration")).trimmed();
-    if (!duration.isEmpty() && duration != QLatin1String("UntilEndOfTurn") &&
-        duration != QLatin1String("UntilYourNextTurn") && duration != QLatin1String("Permanent")) {
-        reasons.append(QStringLiteral("duration:Debuff.%1").arg(duration));
+    if (!spec->validDuration) {
+        reasons.append(QStringLiteral("duration:Debuff.%1").arg(spec->duration));
     }
     return reasons;
 }
