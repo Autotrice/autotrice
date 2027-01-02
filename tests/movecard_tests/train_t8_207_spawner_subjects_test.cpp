@@ -12,6 +12,7 @@
 #include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_trigger_event.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -305,7 +306,8 @@ TEST_F(SpawnerSubjectsTest, SnapshotAndRecreateKeepTheSpawnerRecord)
     const ResolveSnapshotCard snap =
         effectsupport::snapshotCard(offer, players[0]->getPlayerId(), players[0]->getPlayerId(), ZoneNames::GRAVE, 0);
     ASSERT_TRUE(snap.spawnerEventSet) << "the snapshot keeps the spawning trigger's record";
-    EXPECT_EQ(snap.spawnerEvent.attackerPtr(), attacker);
+    ASSERT_NE(snap.spawnerEvent, nullptr);
+    EXPECT_EQ(snap.spawnerEvent->attackerPtr(), attacker);
 
     GameEventStorage ges;
     Server_Card *restored = effectsupport::recreateToken(players[0], ZoneNames::STACK, snap, ges);

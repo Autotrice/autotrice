@@ -3,6 +3,7 @@
 #include "../effect_support_board_eval.h"
 #include "../effect_support_repeat.h"
 #include "../effect_support_utils.h"
+#include "../server_trigger_event.h"
 #include "resolve_internal.h"
 
 #include <libcockatrice/rules/effects/late_repeat_spec.h>

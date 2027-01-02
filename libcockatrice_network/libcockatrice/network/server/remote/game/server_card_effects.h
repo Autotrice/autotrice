@@ -6,7 +6,6 @@
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_prompt.h"
-#include "server_trigger_event.h"
 
 #include <QList>
 #include <QMap>
@@ -52,6 +51,8 @@ class CardScriptLibrary;
 struct ControlEffect;
 struct EffectStatic;
 struct LeftEffects;
+struct OfferedMember;
+struct TriggerEventRecord;
 
 /// Snapshot of a card's battlefield or stack state captured before a resolve moves/destroys it.
 struct ResolveSnapshotCard
@@ -73,10 +74,10 @@ struct ResolveSnapshotCard
     int offeredTrigger = -1;
     QString offeredTriggerSvar;
     /// The offer's whole TriggerEventRecord (every Triggered* field included), put back by undo.
-    TriggerEventRecord offeredEvent;
+    std::shared_ptr<const TriggerEventRecord> offeredEvent;
     /// The spawning trigger's record (Server_Card::getSpawnerEvent) and whether it was set, put back by
     /// undo with the rest of the offer.
-    TriggerEventRecord spawnerEvent;
+    std::shared_ptr<const TriggerEventRecord> spawnerEvent;
     bool spawnerEventSet = false;
     bool offeredCantCopy = false; ///< CR 113.7a: the token's CantCopy$ latch
     int offeredAbility = -1;      ///< an activated-ability token: the `A:` index on the source face (see Server_Card)
@@ -610,7 +611,7 @@ struct ResolveRecord
     /// then). groupMember is the member this resolve took; undo puts it back at the front of the group's queue, or
     /// makes the token again from spellSnapshot when the group is gone.
     bool spellGroupAdvanced = false;
-    OfferedMember groupMember;
+    std::shared_ptr<const OfferedMember> groupMember;
     QList<ResolveTableSlot> tableSlots;       ///< every battlefield slot before the command, put back by undo
     int spellVanishedTargets = 0;             ///< targets that left while the spell waited, put back by undo
     QList<VanishedTarget> spellVanishedFacts; ///< what each of them was, put back with the count

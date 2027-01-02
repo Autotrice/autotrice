@@ -5,6 +5,7 @@
 #include "../effect_support_offer_lifecycle.h"
 #include "../server_annotation.h"
 #include "../server_exiled_with.h"
+#include "../server_trigger_event.h"
 #include "resolve_internal.h"
 
 #include <libcockatrice/rules/effect_limits.h>
@@ -901,7 +902,7 @@ void moveSpellOffStack(Server_Game *game,
     // A grouped trigger offer resolved one member: the token stays for the next one, where it already is in the
     // stack order.
     if (card->isOfferedTrigger() && !card->isOfferedAbility() && !card->getOfferedQueue().isEmpty()) {
-        record.groupMember = card->currentOfferedMember();
+        record.groupMember = std::make_shared<OfferedMember>(card->currentOfferedMember());
         record.spellGroupAdvanced = true;
         card->advanceOfferedMember();
         effectsupport::refreshOfferGroupText(moveActor, card, ges);
