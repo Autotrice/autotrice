@@ -1,6 +1,6 @@
 /** @file deck_foil_test.cpp
  *  @brief DECK-FOIL (webatrice#287): a foil card's finish goes to players with its name: in its card info and move
- *  events, never while it is face down.
+ *  and draw events, never while it is face down.
  *  @ingroup Tests
  */
 
@@ -9,6 +9,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_player.h"
 #include "server_response_containers.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
@@ -17,6 +18,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/event_move_card.pb.h>
 #include <libcockatrice/protocol/pb/game_event.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -110,6 +112,39 @@ TEST_F(DeckFoilTest, ANonFoilCardSendsNoFinish)
     card->getInfo(&info);
     EXPECT_FALSE(info.has_foil());
     EXPECT_FALSE(move(&hand, &table).has_new_card_foil());
+}
+
+TEST_F(DeckFoilTest, ADrawnFoilCardShowsItsFinishOnlyToItsPlayer)
+{
+    Server_Player drawer{&game, 2, user, false, nullptr};
+    auto *library = new Server_CardZone(&drawer, ZoneNames::DECK, false, ServerInfo_Zone::HiddenZone);
+    drawer.addZone(library);
+    drawer.addZone(new Server_CardZone(&drawer, ZoneNames::HAND, false, ServerInfo_Zone::PrivateZone));
+    auto *foil = new Server_Card({"Plains", "plains"}, drawer.newCardId(), 0, 0);
+    foil->setFoil("halo");
+    library->insertCard(foil, -1, 0);
+    library->insertCard(new Server_Card({"Plains", "plains"}, drawer.newCardId(), 0, 0), -1, 0);
+
+    GameEventStorage ges;
+    ASSERT_EQ(drawer.drawCards(ges, 2), Response::RespOk);
+    int toDrawer = 0;
+    int toOthers = 0;
+    for (const auto *item : ges.getGameEventList()) {
+        if (!item->getGameEvent().HasExtension(Event_DrawCards::ext)) {
+            continue;
+        }
+        const Event_DrawCards &event = item->getGameEvent().GetExtension(Event_DrawCards::ext);
+        if (event.cards_size() == 0) {
+            ++toOthers;
+            continue;
+        }
+        ++toDrawer;
+        ASSERT_EQ(event.cards_size(), 2);
+        EXPECT_EQ(event.cards(0).foil(), "halo");
+        EXPECT_FALSE(event.cards(1).has_foil());
+    }
+    EXPECT_EQ(toDrawer, 1);
+    EXPECT_EQ(toOthers, 1);
 }
 
 } // namespace

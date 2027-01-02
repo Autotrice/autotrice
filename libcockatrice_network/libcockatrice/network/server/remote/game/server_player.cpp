@@ -1102,6 +1102,9 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
         cardInfo->set_id(card->getId());
         cardInfo->set_name(card->getName().toStdString());
         cardInfo->set_provider_id(card->getProviderId().toStdString());
+        if (!card->getFoil().isEmpty()) {
+            cardInfo->set_foil(card->getFoil().toStdString());
+        }
     }
 
     ges.enqueueGameEvent(eventPrivate, playerId, GameEventStorageItem::SendToPrivate, playerId);
