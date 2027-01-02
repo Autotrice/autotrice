@@ -56,6 +56,7 @@
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_specs/combat_link_spec.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/scoped_value.h>
 #include <libcockatrice/rules/script_support.h>
@@ -140,7 +141,8 @@ QList<RemovedKeyword> removedKeywordsOf(Server_Game *game,
             if (!rules::CombatLinkSpec(*line.ability).hasRemoveKeyword()) {
                 return;
             }
-            const rules::KeywordRemoval removal = rules::KeywordRemoval::parse(*line.ability);
+            const rules::KeywordRemoval removal = line.face ? rules::cachedKeywordRemoval(*line.face, *line.ability)
+                                                            : rules::KeywordRemoval::parse(*line.ability);
             if (!removal.supported()) {
                 return; // a line the server can't read is manual: coverage names it
             }
@@ -902,7 +904,8 @@ int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, co
             if (!typesMutable) {
                 typesMutable = serverrules::anyTypeChangingStatic(players, library);
             }
-            extra = grant.amount(serverrules::buildBoard(players, library, controller, line.source, *typesMutable));
+            extra =
+                grant.amount(*serverrules::buildBoardShared(players, library, controller, line.source, *typesMutable));
             if (extra <= 0) {
                 return;
             }

@@ -1344,9 +1344,9 @@ QList<BonusMana> bonusesOf(Server_Game *game,
         }
         if (bonus.counted) {
             // `Produced$ G | Amount$ X`: repeat the fixed letters by the count on this board.
-            const rules::BoardView board = serverrules::buildBoard(
+            const std::shared_ptr<const rules::BoardView> board = serverrules::buildBoardShared(
                 players, library, player, source, serverrules::anyTypeChangingStatic(players, library));
-            const std::optional<int> count = bonus.count.evaluate(board);
+            const std::optional<int> count = bonus.count.evaluate(*board);
             if (!count) {
                 unreadable = source->getName();
                 continue;
@@ -6821,9 +6821,9 @@ CostChanges costChanges(Server_Game *game,
         rules::CostModifier affinity = rules::CostModifier::fromAffinityKeyword(keyword, &isAffinity);
         if (isAffinity && affinity.isSupported()) {
             const QList<Server_Player *> players = serverrules::livePlayers(game);
-            const rules::BoardView board = serverrules::buildBoard(
+            const std::shared_ptr<const rules::BoardView> board = serverrules::buildBoardShared(
                 players, library, caster, spell, serverrules::anyTypeChangingStatic(players, library));
-            const std::optional<int> value = affinity.count.evaluate(board);
+            const std::optional<int> value = affinity.count.evaluate(*board);
             if (value) {
                 affinity.amount = qMax(0, *value);
                 affinity.counted = false;

@@ -464,6 +464,33 @@ bool sameFaceContent(const CardFace &a, const CardFace &b)
            unknownKeys == unknownKeys2;
 }
 
+CardFace copyFaceContent(const CardFace &face)
+{
+    // Structured bindings keep this in sync with CardFace without copying specCache (which takes specCacheLock).
+    const auto &[name, manaCost, types, pt, loyalty, colors, oracle, copyFaceFrom, keywords, abilities, triggers,
+                 statics, replacements, svars, unknownKeys, prepareSpell, specializeColor, specCache] = face;
+    Q_UNUSED(specCache);
+    CardFace copy;
+    copy.name = name;
+    copy.manaCost = manaCost;
+    copy.types = types;
+    copy.pt = pt;
+    copy.loyalty = loyalty;
+    copy.colors = colors;
+    copy.oracle = oracle;
+    copy.copyFaceFrom = copyFaceFrom;
+    copy.keywords = keywords;
+    copy.abilities = abilities;
+    copy.triggers = triggers;
+    copy.statics = statics;
+    copy.replacements = replacements;
+    copy.svars = svars;
+    copy.unknownKeys = unknownKeys;
+    copy.prepareSpell = prepareSpell;
+    copy.specializeColor = specializeColor;
+    return copy;
+}
+
 bool CardFace::basePowerToughness(int &power, int &toughness) const
 {
     return parsePT(pt, power, toughness);
