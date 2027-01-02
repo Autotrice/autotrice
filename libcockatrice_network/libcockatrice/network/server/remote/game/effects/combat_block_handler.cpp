@@ -170,6 +170,11 @@ public:
         combat::sendChanged(game, ges);
         ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, -1, -1);
         undoStep.combatBefore = snapshot;
+        // BLOCK-PARTNERS: a block an effect makes counts for "blocked this turn" like a declared one. Before the
+        // blocks are confirmed, confirming them records it.
+        if (state.getBlockersConfirmed()) {
+            undoStep.blocksAdded = game->noteEffectBlocks();
+        }
         undoSteps.append(undoStep);
         // The triggers of the change are offered after the undo unit: they are not part of what undo puts back.
         if (!blockChanges.isEmpty()) {
@@ -227,6 +232,9 @@ public:
             return;
         }
         game->getCombat() = *step.combatBefore;
+        if (step.blocksAdded) {
+            game->forgetEffectBlocks(*step.blocksAdded);
+        }
         combat::sendChanged(game, ges);
     }
 

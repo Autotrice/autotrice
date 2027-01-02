@@ -137,8 +137,7 @@ public:
         if (ctx.plannedTokenFacts && !ctx.plannedTokenFacts->isEmpty()) {
             return QStringLiteral("a token made earlier in this resolve could be the %1; empower by hand").arg(type);
         }
-        const rules::ScriptAbility token =
-            rules::LinkBuilder::db("Token").param("TokenScript", script).param("TokenAmount", "1").build();
+        const rules::ScriptAbility token = rules::TokenLink{.tokenScript = script, .tokenAmount = 1}.toAbility();
         effectsupport::TokenPlan tokenPlan;
         tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
         if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {

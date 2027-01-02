@@ -70,8 +70,8 @@ bool isTypeWord(const QString &word)
     // Card types, supertypes and subtypes are single capitalised words. Words that name players,
     // spells or other non-card things are not types.
     static const QRegularExpression shape(QStringLiteral("^[A-Z][A-Za-z]*$"));
-    static const QSet<QString> notTypes = {"Player", "Opponent", "You",     "Any",       "Spell",     "Ability",
-                                           "Emblem", "Targeted", "Defined", "Triggered", "Remembered"};
+    static const QSet<QString> notTypes = {"Player", "Opponent", "You",     "Any",       "Spell",      "Ability",
+                                           "Emblem", "Targeted", "Defined", "Triggered", "Remembered", "ParentTarget"};
     return shape.match(word).hasMatch() && !notTypes.contains(word);
 }
 
@@ -146,21 +146,17 @@ QString damagedByNested(const QString &nested)
     return nested;
 }
 
-/// Yes when one of the damage sources the facts carry matches @p nested; Unknown when the history was
-/// not read or a source can't be judged; No when every source is a firm no (or there is no source).
-Match matchDamagedBy(const QString &nested, const CardFacts &card, const QList<PrecompiledNested> *pre)
+/// Yes when one of the related cards in @p related matches @p selector; Unknown when one can't be judged (a null
+/// entry, or an Unknown match) and none matches; No when every one is a firm no (or there is none).
+Match matchAnyRelated(const ValidSelector &selector, const QList<std::shared_ptr<const CardFacts>> &related)
 {
-    if (!card.damagedByKnown) {
-        return Match::Unknown;
-    }
-    const std::shared_ptr<const ValidSelector> selector = nestedSelector(pre, damagedByNested(nested));
     Match result = Match::No;
-    for (const std::shared_ptr<const CardFacts> &source : card.damagedBySources) {
-        if (!source) {
+    for (const std::shared_ptr<const CardFacts> &other : related) {
+        if (!other) {
             result = Match::Unknown;
             continue;
         }
-        const Match m = selector->matches(*source);
+        const Match m = selector.matches(*other);
         if (m == Match::Yes) {
             return Match::Yes;
         }
@@ -169,6 +165,86 @@ Match matchDamagedBy(const QString &nested, const CardFacts &card, const QList<P
         }
     }
     return result;
+}
+
+/// DAMAGED-BY: the damage sources the facts carry, judged by @p nested; Unknown when the history was not read.
+Match matchDamagedBy(const QString &nested, const CardFacts &card, const QList<PrecompiledNested> *pre)
+{
+    if (!card.damagedByKnown) {
+        return Match::Unknown;
+    }
+    return matchAnyRelated(*nestedSelector(pre, damagedByNested(nested)), card.damagedBySources);
+}
+
+bool isTargetReference(const QString &nested)
+{
+    return nested == QLatin1String("ParentTarget") || nested == QLatin1String("Targeted");
+}
+
+/// A combat property's argument that names objects the ability refers to (Forge's Defined$ words), not a selector.
+bool isDefinedReference(const QString &nested)
+{
+    static const QSet<QString> words = {
+        "Targeted", "TargetedCard", "ThisTargetedCard",  "ParentTarget",     "Remembered",    "Imprinted", "Enchanted",
+        "Equipped", "ChosenCard",   "TriggeredAttacker", "TriggeredBlocker", "TriggeredCard", "Self",      "Defined"};
+    return words.contains(nested.section(QLatin1Char('.'), 0, 0));
+}
+
+/// BLOCK-PARTNERS: `blockingValid` / `blockedValidThisTurn` / `blockedByValidThisTurn <selector>` over the partners the
+/// facts carry. Where the blocks were not read, only a card not in that role at all is certain.
+Match matchBlockPartners(const QString &prop,
+                         const QString &nested,
+                         const CardFacts &card,
+                         const QList<PrecompiledNested> *pre)
+{
+    const bool now = prop.startsWith(QLatin1String("blockingValid"));
+    if (!card.blockPartnersKnown) {
+        const bool blockedBy = prop.startsWith(QLatin1String("blockedByValidThisTurn"));
+        const bool outOfRole = blockedBy ? card.blockedKnown && !card.blocked : card.blockingKnown && !card.blocking;
+        return outOfRole ? Match::No : Match::Unknown;
+    }
+    const bool blockedValid = prop.startsWith(QLatin1String("blockedValidThisTurn"));
+    const QList<CardFacts::ObjectRef> &objects = now            ? card.blockingNowObjects
+                                                 : blockedValid ? card.blockedThisTurnObjects
+                                                                : card.blockedByThisTurnObjects;
+    if (isDefinedReference(nested)) {
+        const auto &refs = nested == QLatin1String("ParentTarget") ? card.parentTargetObjects : card.targetedObjects;
+        if (now || !isTargetReference(nested) || !refs) {
+            return Match::Unknown;
+        }
+        const bool any = std::any_of(objects.cbegin(), objects.cend(),
+                                     [&refs](const CardFacts::ObjectRef &object) { return refs->contains(object); });
+        return any ? Match::Yes : Match::No;
+    }
+    const QList<std::shared_ptr<const CardFacts>> &partners = now            ? card.blockingNow
+                                                              : blockedValid ? card.blockedThisTurnPartners
+                                                                             : card.blockedByThisTurnPartners;
+    if (!partners.isEmpty()) {
+        return matchAnyRelated(*nestedSelector(pre, nested), partners);
+    }
+    if (objects.isEmpty()) {
+        return Match::No; // nothing to judge, and most permanents block nothing
+    }
+    if (!card.blockPartnerSource) {
+        return Match::Unknown;
+    }
+    return matchAnyRelated(*nestedSelector(pre, nested), card.blockPartnerSource->load(objects));
+}
+
+/// `attackingSame`, `attackedBattleThisTurn` and `attackingBattle` (the attack's defender is a Battle permanent):
+/// Unknown unless the facts carry the record each reads.
+Match matchAttackRecord(const QString &prop, const CardFacts &card)
+{
+    if (prop == QLatin1String("attackedBattleThisTurn")) {
+        return !card.attackedBattleKnown ? Match::Unknown : card.attackedBattleThisTurn ? Match::Yes : Match::No;
+    }
+    if (prop == QLatin1String("attackingSame")) {
+        return !card.combat.attackingSameKnown ? Match::Unknown : card.combat.attackingSame ? Match::Yes : Match::No;
+    }
+    return !card.attacking                     ? Match::No
+           : !card.combat.attackingBattleKnown ? Match::Unknown
+           : card.combat.attackingBattle       ? Match::Yes
+                                               : Match::No;
 }
 
 /// The creature types (CR 205.3d): the words a changeling is and a creature filter may name as a subtype
@@ -2834,18 +2910,22 @@ bool variableReads(const QString &name, const QMap<QString, QString> &svars)
 ValidSelector ValidSelector::parseWithSVars(const QString &text,
                                             const QMap<QString, QString> *svars,
                                             bool allowCombatRefs,
-                                            bool allowAttackingRefs)
+                                            bool allowAttackingRefs,
+                                            bool allowTargetRefs)
 {
     ValidSelector selector = parse(text, {.allowX = true,
                                           .allowY = true,
                                           .allowCombatRefs = allowCombatRefs,
                                           .allowNamedVar = true,
-                                          .allowAttackingRefs = allowAttackingRefs});
+                                          .allowAttackingRefs = allowAttackingRefs,
+                                          .allowTargetRefs = allowTargetRefs});
     // A built-in `Count$` value (`Count$ChosenNumber`) is read from the board or the event, not from a card SVar.
     if (selector.unsupported.isEmpty() && selector.usesX() && !builtinCountVar(selector.xVar) &&
         (!svars || !svars->contains(selector.xVar) || !variableReads(selector.xVar, *svars))) {
         // Name the stat tests themselves (`cmcLEX`), as without X; a selector with no named reason keeps its text.
-        selector = parse(text, {.allowCombatRefs = allowCombatRefs, .allowAttackingRefs = allowAttackingRefs});
+        selector = parse(text, {.allowCombatRefs = allowCombatRefs,
+                                .allowAttackingRefs = allowAttackingRefs,
+                                .allowTargetRefs = allowTargetRefs});
         if (selector.unsupported.isEmpty()) {
             selector.unsupported.append(text);
         }
@@ -2856,9 +2936,10 @@ ValidSelector ValidSelector::parseWithSVars(const QString &text,
 QStringList ValidSelector::unsupportedWithSVars(const QString &text,
                                                 const QMap<QString, QString> *svars,
                                                 bool allowCombatRefs,
-                                                bool allowAttackingRefs)
+                                                bool allowAttackingRefs,
+                                                bool allowTargetRefs)
 {
-    return parseWithSVars(text, svars, allowCombatRefs, allowAttackingRefs).unsupported;
+    return parseWithSVars(text, svars, allowCombatRefs, allowAttackingRefs, allowTargetRefs).unsupported;
 }
 
 /// `TopGraveyard<N>` (`TopGraveyard2`): one of the top N cards of its graveyard. True when @p prop is that shape.
@@ -2989,6 +3070,9 @@ QList<QList<PrecompiledNested>> compileNestedProps(const QStringList &props)
             if (splitControlledByProp(prop, who, negated) && splitDamagedController(who, damagedSel, count)) {
                 add(list, damagedSel);
             }
+            if (QString partner; parseCombatValidProp(prop, partner) && !isDefinedReference(partner)) {
+                add(list, partner);
+            }
             if (prop.size() <= 1 || !prop.startsWith(QLatin1Char('!'))) {
                 break;
             }
@@ -3024,7 +3108,8 @@ ValidSelector ValidSelector::withoutPrecompiledNested() const
 
 ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &options)
 {
-    const auto [allowX, allowY, allowCombatRefs, allowNamedVar, allowStackAbilityBase, allowAttackingRefs] = options;
+    const auto [allowX, allowY, allowCombatRefs, allowNamedVar, allowStackAbilityBase, allowAttackingRefs,
+                allowTargetRefs] = options;
     static const QSet<QString> props = {
         "YouCtrl", "YourTeamCtrl", "OppCtrl", "YouDontCtrl", "OwnerDoesntControl", "greatestPower",
         "greatestPowerControlledByYou", "greatestPowerControlledByTargeted", "greatestPowerControlledByRemembered",
@@ -3067,10 +3152,10 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
         "dealtDamageToOppThisTurn", "dealtDamagetoAny", "dealtCombatDamagetoAny", "Damaged", "Party", "IsSaddled",
         "DoubleFaced", "NoAbilities", "IsRenowned", "Transformed", "milledThisTurn", "firstTurnControlled",
         "cameUnderControlSinceLastUpkeep", "CastSaSource", "CastSaSource$CardManaCost", "isDamaged", "!isDamaged",
-        "IsRingbearer", "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn", "attackedLastTurn",
-        "!attackedLastTurn", "turnedFaceUpThisTurn", "!turnedFaceUpThisTurn", "blockedThisTurn", "!blockedThisTurn",
-        "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached",
-        "AttachedHere", "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters", "!HasCounters",
+        "IsRingbearer", "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn", "attackedBattleThisTurn",
+        "attackedLastTurn", "!attackedLastTurn", "turnedFaceUpThisTurn", "!turnedFaceUpThisTurn", "blockedThisTurn",
+        "!blockedThisTurn", "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped",
+        "Attached", "AttachedHere", "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters", "!HasCounters",
         "SaddledThisTurn", "IsSuspected", "harnessed", "tributeDeclined", "HasDevoured", "FullyUnlocked", "foretold",
         "prepared", "IsPrepared", "TopLibrary", "TopGraveyard", "TopGraveyardCreature", "BottomLibrary",
         "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield", "inRealZoneGraveyard", "inRealZoneHand",
@@ -3411,8 +3496,7 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
                                                          "blockedBySourceThisTurn",
                                                          "blockedByThisTurn",
                                                          "gotBlockedThisTurn",
-                                                         "attackedYouThisTurn",
-                                                         "attackedBattleThisTurn"};
+                                                         "attackedYouThisTurn"};
             QString attackingWho;
             bool attackingNegated = false;
             QString combatValid;
@@ -3426,8 +3510,13 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
                 continue;
             }
             if (allowCombatRefs && parseCombatValidProp(prop, combatValid)) {
-                // The nested card selector must itself be readable; it is judged against the combat entries.
-                if (!ValidSelector::parse(combatValid, {.allowCombatRefs = true}).isSupported()) {
+                // The argument is a card selector the partners are judged by, or a reference to the effect's targets.
+                // Any other Defined$ word would match as a selector nobody satisfies, so it is not supported.
+                const bool readable = isDefinedReference(combatValid)
+                                          ? allowTargetRefs && isTargetReference(combatValid) &&
+                                                !prop.startsWith(QLatin1String("blockingV"))
+                                          : ValidSelector::parse(combatValid, {.allowCombatRefs = true}).isSupported();
+                if (!readable) {
                     selector.unsupported.append(prop);
                 }
                 continue;
@@ -4551,24 +4640,10 @@ static Match matchProp(const QString &rawProp,
             // An attacker blockers were declared for (blocked stays set when they leave, CR 509.1h).
             m = !card.blockedKnown ? Match::Unknown : card.blocked ? Match::Yes : Match::No;
         } else if (QString nested; parseCombatValidProp(prop, nested)) {
-            // The blocker's own facts are not carried beside the card's: only "not in that role at all" is certain.
-            const bool blockingForm = prop.startsWith(QLatin1String("blockingValid")) ||
-                                      prop.startsWith(QLatin1String("blockedValidThisTurn"));
-            m = blockingForm ? (!card.blockingKnown ? Match::Unknown
-                                : !card.blocking    ? Match::No
-                                                    : Match::Unknown)
-                             : (!card.blockedKnown ? Match::Unknown
-                                : !card.blocked    ? Match::No
-                                                   : Match::Unknown);
+            m = matchBlockPartners(prop, nested, card, pre);
         } else if (prop == QLatin1String("attackingSame") || prop == QLatin1String("attackedBattleThisTurn") ||
                    prop == QLatin1String("attackingBattle")) {
-            // attackingBattle: the attack's defender is a Battle permanent, unknown unless the facts read the combat.
-            // The others are accepted where the caller reads combat, but the facts carry no record to judge them from.
-            m = prop != QLatin1String("attackingBattle") ? Match::Unknown
-                : !card.attacking                        ? Match::No
-                : !card.combat.attackingBattleKnown      ? Match::Unknown
-                : card.combat.attackingBattle            ? Match::Yes
-                                                         : Match::No;
+            m = matchAttackRecord(prop, card);
         } else if (prop == QLatin1String("blocking")) {
             m = !card.blockingKnown ? Match::Unknown : card.blocking ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("IsCommander")) {
