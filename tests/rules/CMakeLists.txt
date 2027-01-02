@@ -18,9 +18,10 @@ cockatrice_add_grouped_tests(
   libcockatrice_rules
 )
 
-# Every other *_test.cpp here is a test named after its file: to add one, just add the file. A test with non-standard
-# sources, a different name, libs or properties gets an explicit block below. The glob skips every file that a block
-# names (comments do not count) and the grouped suites' files, so there is no exclude list to keep up to date.
+# Every other *_test.cpp here is a test named after its file, linked into grouped executables (rules_std_suite_0..5): to
+# add one, just add the file. A test with non-standard sources, a different name, libs or properties gets an explicit
+# block below. The glob skips every file that a block names (comments do not count) and the grouped suites' files, so
+# there is no exclude list to keep up to date.
 file(GLOB rules_test_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*_test.cpp)
 set(RULES_STANDARD_TESTS)
 foreach(rules_test_source IN LISTS rules_test_sources)
@@ -34,9 +35,16 @@ string(REGEX MATCHALL "[A-Za-z0-9_]+_test\\.cpp" rules_explicit_sources "${rules
 string(REPLACE ".cpp" "" rules_explicit_tests "${rules_explicit_sources}")
 list(REMOVE_ITEM RULES_STANDARD_TESTS ${RULES_GROUPED_TESTS} ${rules_explicit_tests})
 
-foreach(rules_test IN LISTS RULES_STANDARD_TESTS)
-  cockatrice_add_test(NAME ${rules_test} SOURCES ${rules_test}.cpp LIBS libcockatrice_rules)
-endforeach()
+cockatrice_add_grouped_tests(
+  PREFIX
+  rules_std_suite
+  BUCKETS
+  6
+  TESTS
+  ${RULES_STANDARD_TESTS}
+  LIBS
+  libcockatrice_rules
+)
 
 # Explicit blocks.
 # One source per line, in alphabetical order: add a new file on its own line. Registering the name a second time is an error.
