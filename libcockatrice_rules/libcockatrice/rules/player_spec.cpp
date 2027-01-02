@@ -780,29 +780,29 @@ Match PlayerSpec::matchesOwner(const CardFacts &facts) const
         case Kind::Each:
             return facts.ownerKnown ? Match::Yes : Match::Unknown;
         case Kind::ChosenPlayer:
-            return single(facts.ownedBy.chosen);
+            return single(facts.coldData().ownedBy.chosen);
         case Kind::TargetedPlayer:
-            return single(facts.ownedBy.targeted);
+            return single(facts.coldData().ownedBy.targeted);
         case Kind::TriggeredPlayer:
-            return single(facts.ownedBy.triggered);
+            return single(facts.coldData().ownedBy.triggered);
         case Kind::TargetedController:
-            return single(facts.ownedBy.targetedController);
+            return single(facts.coldData().ownedBy.targetedController);
         case Kind::TriggeredTarget:
-            return single(facts.ownedBy.triggeredTarget);
+            return single(facts.coldData().ownedBy.triggeredTarget);
         case Kind::TriggeredDefendingPlayer:
-            return single(facts.ownedBy.triggeredDefender);
+            return single(facts.coldData().ownedBy.triggeredDefender);
         case Kind::ActivePlayer:
             return single(facts.activePlayerId);
         case Kind::NotedFor:
             // The owner is one of the players noted under the name (an unnoted name is nobody).
             return (!facts.notedPlayersKnown || !facts.ownerKnown || facts.ownerId < 0 || negated || base != Kind::Each)
                        ? Match::Unknown
-                   : facts.notedPlayers.value(notedName).contains(facts.ownerId) ? Match::Yes
-                                                                                 : Match::No;
+                   : facts.coldData().notedPlayers.value(notedName).contains(facts.ownerId) ? Match::Yes
+                                                                                            : Match::No;
         default:
             break;
     }
-    return form == QLatin1String("ParentTarget") ? single(facts.ownedBy.parentTarget) : Match::Unknown;
+    return form == QLatin1String("ParentTarget") ? single(facts.coldData().ownedBy.parentTarget) : Match::Unknown;
 }
 
 } // namespace rules

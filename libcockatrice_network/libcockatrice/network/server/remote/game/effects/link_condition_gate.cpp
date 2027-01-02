@@ -805,10 +805,10 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             const QList<Server_Card *> imprinted = definedresolver::imprintedSet(ctx).value_or(QList<Server_Card *>());
             facts.imprintedKnown = true;
             facts.isImprinted = imprinted.contains(card);
-            rules::CardFacts::ManaValueRef &values = facts.imprintedNames.manaValues;
+            rules::CardFacts::ManaValueRef &values = facts.mutableCold().imprintedNames.manaValues;
             values.known = true;
             // `sharesCardTypeWith Imprinted` reads the types of the same cards (Creeping Dread).
-            rules::CardFacts::CreatureTypeRef &types = facts.imprintedTypeRef;
+            rules::CardFacts::CreatureTypeRef &types = facts.mutableCold().imprintedTypeRef;
             types.known = true;
             for (const Server_Card *each : imprinted) {
                 if (!serverrules::exists(each)) {

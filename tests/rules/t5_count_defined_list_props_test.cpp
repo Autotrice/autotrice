@@ -150,11 +150,11 @@ TEST(T5CountDefinedListProps, CastTotalManaSpentSumsTheCastRecord)
 {
     BoardView board;
     CardFacts spell = card("Spell", 0, 3);
-    spell.manaSpent = {1, 0, 2, 0, 0, 0};
+    spell.mutableCold().manaSpent = {1, 0, 2, 0, 0, 0};
     board.targetedCard = spell;
     EXPECT_EQ(eval("Targeted$CastTotalManaSpent", board), 3);
     // A manual cast leaves no record: the amount stays manual.
-    board.targetedCard->manaSpent.clear();
+    board.targetedCard->mutableCold().manaSpent.clear();
     EXPECT_EQ(eval("Targeted$CastTotalManaSpent", board), std::nullopt);
 }
 

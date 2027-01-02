@@ -123,12 +123,12 @@ TEST(T8_135PlayerProps, ControllerControlsLandCounts)
     card.controllerId = 1;
     EXPECT_EQ(sel.matches(card), Match::Unknown); // no board was counted
     card.controllerPermanentCountsKnown = true;
-    card.controllerPermanentCounts.insert(QStringLiteral("Land"), 3);
+    card.mutableBoardContext().controllerPermanentCounts.insert(QStringLiteral("Land"), 3);
     EXPECT_EQ(sel.matches(card), Match::Yes);
-    card.controllerPermanentCounts[QStringLiteral("Land")] = 4;
+    card.mutableBoardContext().controllerPermanentCounts[QStringLiteral("Land")] = 4;
     EXPECT_EQ(sel.matches(card), Match::No);
     // A controller with no lands at all is still at most three: a known, empty count is zero, not Unknown.
-    card.controllerPermanentCounts.clear();
+    card.mutableBoardContext().controllerPermanentCounts.clear();
     EXPECT_EQ(sel.matches(card), Match::Yes);
     card.controllerPermanentCountsKnown = false;
     EXPECT_EQ(sel.matches(card), Match::Unknown);

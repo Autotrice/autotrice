@@ -83,22 +83,32 @@ TEST(ValidPlayerYouSpecTest, ControlledByTargetedControllerChosenPlayerParentTar
     struct Form
     {
         const char *text;
-        bool CardFacts::*known;
-        bool CardFacts::*controls;
+        void (*set)(CardFacts &, bool);
     };
     const Form forms[] = {
-        {"Creature.ControlledBy TargetedController", &CardFacts::targetedControllerKnown,
-         &CardFacts::controlledByTargetedController},
-        {"Creature.ControlledBy ChosenPlayer", &CardFacts::chosenPlayerKnown, &CardFacts::controlledByChosenPlayer},
-        {"Creature.ControlledBy ParentTarget", &CardFacts::parentTargetKnown, &CardFacts::controlledByParentTarget}};
+        {"Creature.ControlledBy TargetedController",
+         [](CardFacts &f, bool v) {
+             f.targetedControllerKnown = true;
+             f.controlledByTargetedController = v;
+         }},
+        {"Creature.ControlledBy ChosenPlayer",
+         [](CardFacts &f, bool v) {
+             f.chosenPlayerKnown = true;
+             f.controlledByChosenPlayer = v;
+         }},
+        {"Creature.ControlledBy ParentTarget",
+         [](CardFacts &f, bool v) {
+             f.parentTargetKnown = true;
+             f.controlledByParentTarget = v;
+         }},
+    };
     for (const Form &form : forms) {
         const ValidSelector s = ValidSelector::parse(QString::fromLatin1(form.text));
         ASSERT_TRUE(s.isSupported()) << form.text;
         CardFacts yes = creature();
-        yes.*form.known = true;
-        yes.*form.controls = true;
+        form.set(yes, true);
         CardFacts no = creature();
-        no.*form.known = true;
+        form.set(no, false);
         EXPECT_EQ(s.matches(yes), Match::Yes) << form.text;
         EXPECT_EQ(s.matches(no), Match::No) << form.text;
         EXPECT_EQ(s.matches(creature()), Match::Unknown) << form.text; // nothing for the server to fill

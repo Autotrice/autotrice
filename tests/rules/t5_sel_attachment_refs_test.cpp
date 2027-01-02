@@ -56,7 +56,7 @@ TEST(T5SelAttachmentRefs, AttachedToJudgesTheHostFacts)
 
     std::shared_ptr<CardFacts> host = std::make_shared<CardFacts>(cardOf({"Creature"}));
     host->youControl = true;
-    aura.attachedToFacts = host;
+    aura.mutableCold().attachedToFacts = host;
     EXPECT_EQ(test("Aura.AttachedTo Creature.YouCtrl", aura), Match::Yes);
     EXPECT_EQ(test("Aura.AttachedTo Permanent.YouCtrl", aura), Match::Yes);
     EXPECT_EQ(test("Aura.AttachedTo Creature.Other", aura), Match::Yes);
@@ -98,7 +98,7 @@ TEST(T5SelAttachmentRefs, AttachedToPlayerHosts)
     curse.attachedKnown = true;
     curse.attached = false; // attached to a player, not a permanent
     curse.attachedToPlayerKnown = true;
-    curse.attachedToPlayerId = 7;
+    curse.mutableCold().attachedToPlayerId = 7;
     curse.attachedToPlayerIsYou = true;
     EXPECT_EQ(test("Aura.AttachedTo You", curse), Match::Yes);
     EXPECT_EQ(test("Aura.AttachedTo Player", curse), Match::Yes);
@@ -115,7 +115,7 @@ TEST(T5SelAttachmentRefs, EnchantedByJudgesTheAttachedAuras)
     CardFacts creature = cardOf({"Creature"});
     std::shared_ptr<CardFacts> aura = std::make_shared<CardFacts>(cardOf({"Enchantment", "Aura"}));
     aura->youControl = true;
-    creature.attachedCardFacts = {aura};
+    creature.mutableCold().attachedCardFacts = {aura};
     creature.attachedCardsKnown = true;
     EXPECT_EQ(test("Creature.EnchantedBy Aura.YouCtrl", creature), Match::Yes);
     EXPECT_EQ(test("Creature.EnchantedBy Aura.Other", creature), Match::Yes); // the Aura is not the source
@@ -128,7 +128,7 @@ TEST(T5SelAttachmentRefs, EnchantedByJudgesTheAttachedAuras)
 
     // An attachment whose type is unknown might be the Aura: never a firm No.
     std::shared_ptr<CardFacts> unknown = std::make_shared<CardFacts>();
-    creature.attachedCardFacts = {unknown};
+    creature.mutableCold().attachedCardFacts = {unknown};
     EXPECT_EQ(test("Creature.EnchantedBy Aura.YouCtrl", creature), Match::Unknown);
 
     // No attachments read: only a tracked absence is certain.
@@ -144,7 +144,7 @@ TEST(T5SelAttachmentRefs, EquippedAndFortified)
     CardFacts creature = cardOf({"Creature"});
     std::shared_ptr<CardFacts> equipment = std::make_shared<CardFacts>(cardOf({"Artifact", "Equipment"}));
     equipment->youControl = true;
-    creature.attachedCardFacts = {equipment};
+    creature.mutableCold().attachedCardFacts = {equipment};
     creature.attachedCardsKnown = true;
     EXPECT_EQ(test("Creature.EquippedByValid Equipment.YouCtrl", creature), Match::Yes);
     EXPECT_EQ(test("Creature.EquippedBy Equipment.Legendary", creature), Match::No);
@@ -154,12 +154,12 @@ TEST(T5SelAttachmentRefs, EquippedAndFortified)
     EXPECT_EQ(test("Creature.EnchantedBy Aura.YouCtrl", creature), Match::No);
 
     std::shared_ptr<CardFacts> fortification = std::make_shared<CardFacts>(cardOf({"Artifact", "Fortification"}));
-    creature.attachedCardFacts = {fortification};
+    creature.mutableCold().attachedCardFacts = {fortification};
     EXPECT_EQ(test("Creature.FortifiedBy", creature), Match::No); // not the source
     creature.sourceAttachedTo = true;                             // the source Fortification is on this card
     EXPECT_EQ(test("Creature.FortifiedBy", creature), Match::Yes);
     creature.sourceAttachedTo = false;
-    creature.attachedCardFacts = {equipment};
+    creature.mutableCold().attachedCardFacts = {equipment};
     EXPECT_EQ(test("Creature.FortifiedBy", creature), Match::No);
 }
 
@@ -167,7 +167,7 @@ TEST(T5SelAttachmentRefs, EquippedByEnchanted)
 {
     CardFacts creature = cardOf({"Creature"});
     std::shared_ptr<CardFacts> equipment = std::make_shared<CardFacts>(cardOf({"Artifact", "Equipment"}));
-    creature.attachedCardFacts = {equipment};
+    creature.mutableCold().attachedCardFacts = {equipment};
     creature.attachedCardsKnown = true;
     EXPECT_EQ(test("Creature.EquippedByEnchanted", creature), Match::No);
     equipment->sourceAttachedTo = true; // the Aura enchants this Equipment
@@ -181,15 +181,15 @@ TEST(T5SelAttachmentRefs, CanEnchantSourceAndKin)
     aura.keywords = {"Enchant:Creature"};
     CardFacts host = cardOf({"Creature"});
     host.youControl = true;
-    aura.sourceFacts = shared(host);
+    aura.mutableCold().sourceFacts = shared(host);
     EXPECT_EQ(test("Aura.CanEnchantSource", aura), Match::Yes);
     host.types = {"Land"};
-    aura.sourceFacts = shared(host);
+    aura.mutableCold().sourceFacts = shared(host);
     EXPECT_EQ(test("Aura.CanEnchantSource", aura), Match::No);
 
     // CanBeEnchantedBy reads the source Aura's restriction against this card.
     CardFacts creature = cardOf({"Creature"});
-    creature.sourceFacts = shared(aura);
+    creature.mutableCold().sourceFacts = shared(aura);
     EXPECT_EQ(test("Creature.CanBeEnchantedBy", creature), Match::Yes);
     creature.types = {"Land"};
     EXPECT_EQ(test("Creature.CanBeEnchantedBy", creature), Match::No);
@@ -197,8 +197,8 @@ TEST(T5SelAttachmentRefs, CanEnchantSourceAndKin)
     // CanEnchantEquippedBy reads the restriction against the source's host.
     std::shared_ptr<CardFacts> sourceHost = std::make_shared<CardFacts>(cardOf({"Creature"}));
     std::shared_ptr<CardFacts> source = std::make_shared<CardFacts>(cardOf({"Artifact", "Equipment"}));
-    source->attachedToFacts = sourceHost;
-    aura.sourceFacts = source;
+    source->mutableCold().attachedToFacts = sourceHost;
+    aura.mutableCold().sourceFacts = source;
     EXPECT_EQ(test("Aura.CanEnchantEquippedBy", aura), Match::Yes);
     sourceHost->types = {"Land"};
     EXPECT_EQ(test("Aura.CanEnchantEquippedBy", aura), Match::No);
@@ -215,17 +215,17 @@ TEST(T5SelAttachmentRefs, UnsupportedEnchantRestrictionStaysUnknown)
     aura.keywords = {"Enchant:Creature.withCounterP1P1"};
     CardFacts host = cardOf({"Creature"});
     host.youControl = true;
-    aura.sourceFacts = shared(host);
+    aura.mutableCold().sourceFacts = shared(host);
     EXPECT_EQ(test("Aura.CanEnchantSource", aura), Match::Unknown);
 
     CardFacts creature = cardOf({"Creature"});
-    creature.sourceFacts = shared(aura);
+    creature.mutableCold().sourceFacts = shared(aura);
     EXPECT_EQ(test("Creature.CanBeEnchantedBy", creature), Match::Unknown);
 
     std::shared_ptr<CardFacts> sourceHost = std::make_shared<CardFacts>(cardOf({"Creature"}));
     std::shared_ptr<CardFacts> source = std::make_shared<CardFacts>(cardOf({"Artifact", "Equipment"}));
-    source->attachedToFacts = sourceHost;
-    aura.sourceFacts = source;
+    source->mutableCold().attachedToFacts = sourceHost;
+    aura.mutableCold().sourceFacts = source;
     EXPECT_EQ(test("Aura.CanEnchantEquippedBy", aura), Match::Unknown);
 }
 
@@ -236,10 +236,10 @@ TEST(T5SelAttachmentRefs, EquipKeywordCountsAsCanEnchant)
     equipment.keywords = {"Equip:2"};
     CardFacts host = cardOf({"Creature"});
     host.youControl = true;
-    equipment.sourceFacts = shared(host);
+    equipment.mutableCold().sourceFacts = shared(host);
     EXPECT_EQ(test("Equipment.CanEnchantSource", equipment), Match::Yes);
     host.youControl = false;
-    equipment.sourceFacts = shared(host);
+    equipment.mutableCold().sourceFacts = shared(host);
     EXPECT_EQ(test("Equipment.CanEnchantSource", equipment), Match::No);
 }
 
@@ -250,7 +250,7 @@ TEST(T5SelAttachmentRefs, NestedYouCtrlUnknownWhenThePlayerIsNotRead)
     CardFacts aura = cardOf({"Enchantment", "Aura"});
     aura.attachedKnown = true;
     aura.attached = true;
-    aura.attachedToFacts = shared(host);
+    aura.mutableCold().attachedToFacts = shared(host);
     EXPECT_EQ(test("Aura.AttachedTo Creature.YouCtrl", aura), Match::Unknown);
     EXPECT_EQ(test("Aura.AttachedTo Creature.OppCtrl", aura), Match::Unknown);
 }

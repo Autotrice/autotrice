@@ -100,7 +100,7 @@ TEST(T8_140GrantedAbilitiesTest, AttachedByValidMatchesAnyAttachedCard)
     auto equipment = std::make_shared<CardFacts>();
     equipment->typesKnown = true;
     equipment->types = {QStringLiteral("Artifact"), QStringLiteral("Equipment")};
-    host.attachedCardFacts.append(equipment);
+    host.mutableCold().attachedCardFacts.append(equipment);
     EXPECT_EQ(selector.matches(host), Match::Yes);
 }
 

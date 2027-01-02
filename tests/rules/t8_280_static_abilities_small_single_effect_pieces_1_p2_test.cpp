@@ -111,7 +111,7 @@ TEST(T8280SpendRules, DevotionStaticAddsOneToEveryColour)
     CardFacts altar = goblin;
     altar.manaCost = "3";
     altar.types = {QStringLiteral("Artifact")};
-    altar.devotionBonus = 1;
+    altar.mutableCold().devotionBonus = 1;
     board.battlefield.append(altar);
     EXPECT_EQ(red.evaluate(board), 3);
     // Chroma counts the same symbols but is not devotion: the bonus never reaches it.

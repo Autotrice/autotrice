@@ -3485,9 +3485,9 @@ TEST_F(RulesRecomputePerfTest, GreatestPowerReadsTheSameBoardWithTheCacheOff)
         out.bearTypes.sort();
         out.watcherTypes = serverrules::factsOf(server.library, watcher, false).types;
         out.watcherTypes.sort();
-        out.extremesKnown = bearFacts.powerExtremes.allKnown;
-        out.greatest = bearFacts.powerExtremes.allMax;
-        out.summaryKnown = bearFacts.boardSummary.known;
+        out.extremesKnown = bearFacts.boardData().powerExtremes.allKnown;
+        out.greatest = bearFacts.boardData().powerExtremes.allMax;
+        out.summaryKnown = bearFacts.boardData().boardSummary.known;
         return out;
     };
     const Read cached = read(true);
@@ -3640,8 +3640,8 @@ TEST_F(RulesRecomputePerfTest, AResolveNamingRememberedReadsTheGreatestPowerBoar
         out.built = serverrules::factsBuiltCount() - before;
         out.bearTypes = bearFacts.types;
         out.bearTypes.sort();
-        out.extremesKnown = bearFacts.powerExtremes.allKnown;
-        out.greatest = bearFacts.powerExtremes.allMax;
+        out.extremesKnown = bearFacts.boardData().powerExtremes.allKnown;
+        out.greatest = bearFacts.boardData().powerExtremes.allMax;
         return out;
     };
     for (const bool cacheEnabled : {true, false}) {
@@ -3804,7 +3804,8 @@ TEST_F(RulesRecomputePerfTest, ABoardKeptForARefCardsScopeFollowsItsRememberedCa
     auto rememberedNames = [&]() {
         const auto board = serverrules::buildBoardShared(live, server.library, nullptr, nullptr, typesMutable, false);
         EXPECT_FALSE(board->battlefield.isEmpty());
-        return board->battlefield.isEmpty() ? QStringList{} : board->battlefield.first().rememberedRef.names.names;
+        return board->battlefield.isEmpty() ? QStringList{}
+                                            : board->battlefield.first().coldData().rememberedRef.names.names;
     };
     const serverrules::BoardEvalScope scope(game, server.library);
     QList<Server_Card *> remembered{banner};

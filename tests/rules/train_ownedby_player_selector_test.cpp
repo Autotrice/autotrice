@@ -54,12 +54,12 @@ TEST(OwnedBySelector, EveryPlayerNeedsAKnownOwner)
 TEST(OwnedBySelector, NamedPlayersReadTheIdsTheContextSupplied)
 {
     CardFacts facts = ownedFacts(kOpponent);
-    facts.ownedBy.chosen = kOpponent;
-    facts.ownedBy.targeted = kOther;
-    facts.ownedBy.parentTarget = kOpponent;
-    facts.ownedBy.triggered = kOther;
-    facts.ownedBy.triggeredTarget = kOpponent;
-    facts.ownedBy.triggeredDefender = kOther;
+    facts.mutableCold().ownedBy.chosen = kOpponent;
+    facts.mutableCold().ownedBy.targeted = kOther;
+    facts.mutableCold().ownedBy.parentTarget = kOpponent;
+    facts.mutableCold().ownedBy.triggered = kOther;
+    facts.mutableCold().ownedBy.triggeredTarget = kOpponent;
+    facts.mutableCold().ownedBy.triggeredDefender = kOther;
 
     auto expect = [&facts](const char *form, Match expected) {
         const ValidSelector s = ValidSelector::parse(QString::fromLatin1(form));
@@ -80,7 +80,7 @@ TEST(OwnedBySelector, NamedPlayersReadTheIdsTheContextSupplied)
     // Nor does an unknown owner id become a match.
     CardFacts unaddressed = ownedFacts(kOpponent);
     unaddressed.ownerId = -1;
-    unaddressed.ownedBy.chosen = kOpponent;
+    unaddressed.mutableCold().ownedBy.chosen = kOpponent;
     EXPECT_EQ(ValidSelector::parse(QStringLiteral("Card.OwnedBy Player.Chosen")).matches(unaddressed), Match::Unknown);
 }
 
@@ -93,13 +93,13 @@ TEST(OwnedBySelector, NegationKeepsUnknownUnknown)
     EXPECT_EQ(notYou.matches(ownedFacts(kYou, /*ownerKnown=*/false)), Match::Unknown);
 
     CardFacts facts = ownedFacts(kOpponent);
-    facts.ownedBy.targeted = kOpponent;
+    facts.mutableCold().ownedBy.targeted = kOpponent;
     const ValidSelector notTargeted = ValidSelector::parse(QStringLiteral("Card.!OwnedBy Targeted"));
     ASSERT_TRUE(notTargeted.isSupported());
     EXPECT_EQ(notTargeted.matches(facts), Match::No);
     facts.ownerId = kYou;
     EXPECT_EQ(notTargeted.matches(facts), Match::Yes);
-    facts.ownedBy.targeted = -1;
+    facts.mutableCold().ownedBy.targeted = -1;
     EXPECT_EQ(notTargeted.matches(facts), Match::Unknown);
 }
 

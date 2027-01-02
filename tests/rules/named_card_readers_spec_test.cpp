@@ -49,10 +49,10 @@ TEST(NamedCardReadersSpecTest, MatchesTheStoredNameOnly)
 {
     const ValidSelector sel = ValidSelector::parse("Card.NamedCard");
     CardFacts a = facts("Made Up One");
-    a.sourceChosenName = "Made Up One";
+    a.mutableCold().sourceChosenName = "Made Up One";
     EXPECT_EQ(sel.matches(a), Match::Yes);
     CardFacts b = facts("Made Up Two");
-    b.sourceChosenName = "Made Up One";
+    b.mutableCold().sourceChosenName = "Made Up One";
     EXPECT_EQ(sel.matches(b), Match::No);
 }
 
@@ -63,7 +63,7 @@ TEST(NamedCardReadersSpecTest, NothingNamedMatchesNothingAndNoSourceStaysUnknown
     EXPECT_EQ(sel.matches(none), Match::No);
     CardFacts noSource = facts("Made Up One");
     noSource.sourceChosenKnown = false;
-    noSource.sourceChosenName = "Made Up One";
+    noSource.mutableCold().sourceChosenName = "Made Up One";
     EXPECT_EQ(sel.matches(noSource), Match::Unknown);
 }
 
@@ -72,10 +72,10 @@ TEST(NamedCardReadersSpecTest, AHiddenOrUnreadableNameDoesNotLeakOrMatch)
     const ValidSelector sel = ValidSelector::parse("Card.NamedCard");
     CardFacts down = facts(QString(), false);
     down.nameless = true;
-    down.sourceChosenName = "Made Up One";
+    down.mutableCold().sourceChosenName = "Made Up One";
     EXPECT_EQ(sel.matches(down), Match::No);
     CardFacts unreadable = facts(QString(), false);
-    unreadable.sourceChosenName = "Made Up One";
+    unreadable.mutableCold().sourceChosenName = "Made Up One";
     EXPECT_EQ(sel.matches(unreadable), Match::Unknown);
 }
 
@@ -97,7 +97,7 @@ TEST(NamedCardReadersSpecTest, OutOfScopeShapesStayRefused)
     // Free naming, a value read of the name, and an unknown selector word stay manual.
     // NameCard with a Card.NamedCard reader is supported.
     EXPECT_TRUE(abilitySupported("NameCard | Cost$ T | Defined$ You | ValidCards$ Card | SubAbility$ DBD",
-                                  "SVar:DBD:DB$ Destroy | ValidTgts$ Card.NamedCard"));
+                                 "SVar:DBD:DB$ Destroy | ValidTgts$ Card.NamedCard"));
     // A spell has no permanent to keep the name on.
     EXPECT_FALSE(supported("NameCard | Defined$ You | ChooseFromList$ A One,B Two | SubAbility$ DBD",
                            "SVar:DBD:DB$ Destroy | ValidTgts$ Card.NamedCard"));

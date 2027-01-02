@@ -256,8 +256,8 @@ TEST(T8300TriggerParameters, SpellCastValidSaIsTargetingIsJudgedOnTheTargetEvent
     creature.types = {QStringLiteral("Creature")};
     creature.youControl = true;
     context.spell.card.stackTargetsKnown = true;
-    context.spell.card.stackCasterId = 1;
-    context.spell.card.targetCardFacts.append(std::make_shared<CardFacts>(creature));
+    context.spell.card.mutableCold().stackCasterId = 1;
+    context.spell.card.mutableCold().targetCardFacts.append(std::make_shared<CardFacts>(creature));
     EXPECT_TRUE(rule->matches(spec, context));
     // A prior matching target means it was already offered for this spell.
     SpellTargetFacts prior;
@@ -274,8 +274,8 @@ TEST(T8300TriggerParameters, SpellCastValidSaIsTargetingIsJudgedOnTheTargetEvent
     EXPECT_TRUE(rule->matches(spec, equipment));
     equipment.spellTargetEvent = true;
     equipment.spell.card.stackTargetsKnown = true;
-    equipment.spell.card.stackCasterId = 1;
-    equipment.spell.card.targetCardFacts.append(std::make_shared<CardFacts>(creature));
+    equipment.spell.card.mutableCold().stackCasterId = 1;
+    equipment.spell.card.mutableCold().targetCardFacts.append(std::make_shared<CardFacts>(creature));
     EXPECT_FALSE(rule->matches(spec, equipment));
 }
 

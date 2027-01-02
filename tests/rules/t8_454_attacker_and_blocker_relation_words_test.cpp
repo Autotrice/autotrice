@@ -94,11 +94,11 @@ TEST(T8_454AttackerAndBlockerRelationWords, KeywordGrantAttackingEnchantedPlayer
     const KeywordGrant g = grant(line);
     EXPECT_TRUE(g.supported()) << g.unsupported.join(", ").toStdString();
     CardFacts f = attacker(true, true, 3, 1);
-    f.sourceEnchantedPlayerId = 3;
+    f.mutableCold().sourceEnchantedPlayerId = 3;
     EXPECT_EQ(g.affected.matches(f), Match::Yes);
-    f.sourceEnchantedPlayerId = 2;
+    f.mutableCold().sourceEnchantedPlayerId = 2;
     EXPECT_EQ(g.affected.matches(f), Match::No);
-    f.sourceEnchantedPlayerId = -1;
+    f.mutableCold().sourceEnchantedPlayerId = -1;
     EXPECT_EQ(g.affected.matches(f), Match::Unknown);
 }
 

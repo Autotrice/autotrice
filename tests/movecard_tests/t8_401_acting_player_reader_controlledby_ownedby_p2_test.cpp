@@ -144,17 +144,17 @@ TEST(T8_401ControlledByOwnedByP2, SelectorAnswersFromFacts)
     const auto left = rules::ValidSelector::parse(QStringLiteral("Creature.ControlledBy NextOpponentToYourLeft"));
     ASSERT_TRUE(left.isSupported());
     EXPECT_EQ(left.matches(card), Match::Unknown);
-    card.nextOpponentLeftId = 2;
+    card.mutableCold().nextOpponentLeftId = 2;
     EXPECT_EQ(left.matches(card), Match::Yes);
-    card.nextOpponentLeftId = 3;
+    card.mutableCold().nextOpponentLeftId = 3;
     EXPECT_EQ(left.matches(card), Match::No);
 
     const auto choosing = rules::ValidSelector::parse(QStringLiteral("Creature.ControlledBy ChoosingPlayer"));
     ASSERT_TRUE(choosing.isSupported());
     EXPECT_EQ(choosing.matches(card), Match::Unknown);
-    card.choosingPlayerId = 2;
+    card.mutableCold().choosingPlayerId = 2;
     EXPECT_EQ(choosing.matches(card), Match::Yes);
-    card.choosingPlayerId = 1;
+    card.mutableCold().choosingPlayerId = 1;
     EXPECT_EQ(choosing.matches(card), Match::No);
     EXPECT_EQ(rules::ValidSelector::parse(QStringLiteral("Creature.!ControlledBy ChoosingPlayer")).matches(card),
               Match::Yes);
@@ -176,9 +176,9 @@ TEST(T8_401ControlledByOwnedByP2, SelectorAnswersFromFacts)
     const auto targetedCtrl = rules::ValidSelector::parse(QStringLiteral("Card.OwnedBy TargetedController"));
     ASSERT_TRUE(targetedCtrl.isSupported());
     EXPECT_EQ(targetedCtrl.matches(owned), Match::Unknown);
-    owned.ownedBy.targetedController = 2;
+    owned.mutableCold().ownedBy.targetedController = 2;
     EXPECT_EQ(targetedCtrl.matches(owned), Match::Yes);
-    owned.ownedBy.targetedController = 1;
+    owned.mutableCold().ownedBy.targetedController = 1;
     EXPECT_EQ(targetedCtrl.matches(owned), Match::No);
 }
 

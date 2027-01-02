@@ -317,19 +317,21 @@ bool cardMatches(Server_Game *game,
     };
     if (!p.effect && game && p.card) {
         const auto held = exiledWithHost(game, library, p.card, p.face);
-        facts.exiledRef.names.known = held.has_value();
-        facts.exiledRef.names.manaValues.known = held.has_value();
+        auto &c = facts.mutableCold();
+        c.exiledRef.names.known = held.has_value();
+        c.exiledRef.names.manaValues.known = held.has_value();
         for (const Server_Card *exiled : held.value_or(QSet<const Server_Card *>())) {
             const rules::CardFacts cf = factsOf(library, const_cast<Server_Card *>(exiled), false, false, false);
-            appendNameFacts(facts.exiledRef.names, cf);
+            appendNameFacts(facts.mutableCold().exiledRef.names, cf);
         }
     } else if (p.effect && p.effect->remembers) {
-        facts.rememberedRef.names.known = true;
-        facts.rememberedRef.names.manaValues.known = true;
-        facts.rememberedRef.names.names = p.effect->rememberedNames; // kept after the card has moved on
+        auto &c = facts.mutableCold();
+        c.rememberedRef.names.known = true;
+        c.rememberedRef.names.manaValues.known = true;
+        c.rememberedRef.names.names = p.effect->rememberedNames; // kept after the card has moved on
         for (const Server_Card *remembered : p.effect->remembered) {
             const rules::CardFacts cf = factsOf(library, const_cast<Server_Card *>(remembered), false, false, false);
-            appendNameFacts(facts.rememberedRef.names, cf);
+            appendNameFacts(facts.mutableCold().rememberedRef.names, cf);
         }
     }
     if (p.effect) {
@@ -338,11 +340,11 @@ bool cardMatches(Server_Game *game,
         // hosts the line never had it.
         if (!p.effect->chosenName.isEmpty()) {
             facts.sourceChosenKnown = true;
-            facts.sourceChosenName = p.effect->chosenName;
+            facts.setCold(&rules::CardFactsCold::sourceChosenName, p.effect->chosenName);
         }
         if (!p.effect->chosenColor.isEmpty()) {
             facts.sourceChosenKnown = true;
-            facts.sourceChosenColor = p.effect->chosenColor;
+            facts.setCold(&rules::CardFactsCold::sourceChosenColor, p.effect->chosenColor);
         }
     }
     return p.spec.card.matches(facts) == rules::Match::Yes;

@@ -63,7 +63,7 @@ TEST(ValidSelectorAttachmentFacts, NestedHostReadsPowerAndGrantedKeywords)
     CardFacts aura = cardOf({"Enchantment", "Aura"}, {"Flying"});
     aura.attachedKnown = true;
     aura.attached = true;
-    aura.attachedToFacts = shared(host);
+    aura.mutableCold().attachedToFacts = shared(host);
 
     EXPECT_EQ(test("Aura.AttachedTo Creature.powerGE3", aura), Match::Yes);
     EXPECT_EQ(test("Aura.AttachedTo Creature.toughnessLE1", aura), Match::No);
@@ -73,7 +73,7 @@ TEST(ValidSelectorAttachmentFacts, NestedHostReadsPowerAndGrantedKeywords)
     // The same through the attachment list of the other side.
     CardFacts enchanted = cardOf({"Creature"});
     enchanted.attachedCardsKnown = true;
-    enchanted.attachedCardFacts = {shared(aura)};
+    enchanted.mutableCold().attachedCardFacts = {shared(aura)};
     EXPECT_EQ(test("Creature.EnchantedBy Aura.withFlying", enchanted), Match::Yes);
 }
 
@@ -82,7 +82,7 @@ TEST(ValidSelectorAttachmentFacts, UnresolvedYouStaysUnknown)
 {
     CardFacts curse = cardOf({"Enchantment", "Aura"});
     curse.attachedToPlayerKnown = true;
-    curse.attachedToPlayerId = 7;
+    curse.mutableCold().attachedToPlayerId = 7;
     curse.attachedToPlayerIsYouKnown = false;
 
     EXPECT_EQ(test("Aura.AttachedTo You", curse), Match::Unknown);
@@ -106,18 +106,18 @@ TEST(ValidSelectorAttachmentFacts, MutableAttachmentTypesAreUnknown)
     creature.attachedCardsKnown = true;
     CardFacts aura = cardOf({"Enchantment", "Aura"});
     aura.typesMutable = true;
-    creature.attachedCardFacts = {shared(aura)};
+    creature.mutableCold().attachedCardFacts = {shared(aura)};
     EXPECT_EQ(test("Creature.EnchantedBy Aura", creature), Match::Unknown);
 
     CardFacts equipment = cardOf({"Artifact", "Equipment"});
     equipment.typesMutable = true;
-    creature.attachedCardFacts = {shared(equipment)};
+    creature.mutableCold().attachedCardFacts = {shared(equipment)};
     EXPECT_EQ(test("Creature.EquippedBy Equipment", creature), Match::Unknown);
     EXPECT_EQ(test("Creature.EquippedByEnchanted", creature), Match::Unknown);
 
     CardFacts fortification = cardOf({"Artifact", "Fortification"});
     fortification.typesMutable = true;
-    creature.attachedCardFacts = {shared(fortification)};
+    creature.mutableCold().attachedCardFacts = {shared(fortification)};
     EXPECT_EQ(test("Creature.FortifiedBy", creature), Match::Unknown);
 }
 
@@ -133,7 +133,7 @@ TEST(ValidSelectorAttachmentFacts, PlainFortifiedByIsSourceRelative)
 {
     CardFacts creature = cardOf({"Creature"});
     creature.attachedCardsKnown = true;
-    creature.attachedCardFacts = {shared(cardOf({"Artifact", "Fortification"}))};
+    creature.mutableCold().attachedCardFacts = {shared(cardOf({"Artifact", "Fortification"}))};
     EXPECT_EQ(test("Creature.FortifiedBy", creature), Match::No);
     creature.sourceAttachedTo = true;
     EXPECT_EQ(test("Creature.FortifiedBy", creature), Match::Yes);
@@ -144,20 +144,20 @@ TEST(ValidSelectorAttachmentFacts, EnchantRestrictionsAreOred)
 {
     CardFacts aura = cardOf({"Enchantment", "Aura"}, {"Enchant:Creature", "Enchant:Land"});
     CardFacts land = cardOf({"Land"});
-    aura.sourceFacts = shared(land);
+    aura.mutableCold().sourceFacts = shared(land);
     EXPECT_EQ(test("Aura.CanEnchantSource", aura), Match::Yes);
 
     CardFacts artifact = cardOf({"Artifact"});
-    aura.sourceFacts = shared(artifact);
+    aura.mutableCold().sourceFacts = shared(artifact);
     EXPECT_EQ(test("Aura.CanEnchantSource", aura), Match::No);
 
     // An unreadable line does not hide a later line that matches.
     aura.keywords = {"Enchant:Creature.withCounterP1P1", "Enchant:Land"};
-    aura.sourceFacts = shared(land);
+    aura.mutableCold().sourceFacts = shared(land);
     EXPECT_EQ(test("Aura.CanEnchantSource", aura), Match::Yes);
 
     // Nothing matches, but one line is unreadable: never a firm No.
-    aura.sourceFacts = shared(artifact);
+    aura.mutableCold().sourceFacts = shared(artifact);
     EXPECT_EQ(test("Aura.CanEnchantSource", aura), Match::Unknown);
 }
 
@@ -168,7 +168,7 @@ TEST(ValidSelectorAttachmentFacts, AuraOnCreatureIsNotAttachedToAPlayer)
     aura.attachedKnown = true;
     aura.attached = true;
     aura.attachedToPlayerKnown = true;
-    aura.attachedToPlayerId = -1;
+    aura.mutableCold().attachedToPlayerId = -1;
     aura.attachedToPlayerIsYouKnown = true;
 
     EXPECT_EQ(test("Aura.AttachedTo Player", aura), Match::No);

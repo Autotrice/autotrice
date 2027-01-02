@@ -119,10 +119,10 @@ TEST(SelectorCastFromGraveyard, ReadsTheCastZone)
     CardFacts c = named("Grey Bear");
     EXPECT_EQ(test("Card.wasCastFromGraveyard", c), Match::Unknown); // the server never saw it cast
     c.castFromKnown = true;
-    c.castFromZone = "grave";
+    c.mutableCold().castFromZone = "grave";
     EXPECT_EQ(test("Card.wasCastFromGraveyard", c), Match::Yes);
     EXPECT_EQ(test("Card.!wasCastFromGraveyard", c), Match::No);
-    c.castFromZone = "hand";
+    c.mutableCold().castFromZone = "hand";
     EXPECT_EQ(test("Card.wasCastFromGraveyard", c), Match::No);
     EXPECT_EQ(test("Card.!wasCastFromGraveyard", c), Match::Yes);
 }

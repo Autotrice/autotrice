@@ -516,7 +516,11 @@ public:
                     if (event.damagedPlayer >= 0) {
                         facts.triggeredTargetKnown = true;
                         facts.controlledByTriggeredTarget = p->getPlayerId() == event.damagedPlayer;
-                        facts.ownedBy.triggeredTarget = event.damagedPlayer;
+                        facts.setCold(&rules::CardFactsCold::ownedBy, [&] {
+                            auto o = facts.coldData().ownedBy;
+                            o.triggeredTarget = event.damagedPlayer;
+                            return o;
+                        }());
                     }
                 }
                 const rules::Match m = selector.matches(facts);

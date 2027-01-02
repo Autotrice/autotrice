@@ -40,12 +40,12 @@ TEST(T8_236SelectorSharesP3, SharesColorWithValidSelectorReadsTheSetsColors)
     CardFacts::CardSetRef ref;
     ref.colors.known = true;
     ref.colors.colors = {QStringLiteral("Blue")};
-    card.selectorRefs.insert(QStringLiteral("Valid Creature.YouCtrl"), ref);
+    card.mutableCold().selectorRefs.insert(QStringLiteral("Valid Creature.YouCtrl"), ref);
     EXPECT_EQ(sel.matches(card), Match::Yes);
     ref.colors.colors = {QStringLiteral("Red")};
-    card.selectorRefs.insert(QStringLiteral("Valid Creature.YouCtrl"), ref);
+    card.mutableCold().selectorRefs.insert(QStringLiteral("Valid Creature.YouCtrl"), ref);
     EXPECT_EQ(sel.matches(card), Match::No);
-    card.selectorRefs.clear();
+    card.mutableCold().selectorRefs.clear();
     EXPECT_EQ(sel.matches(card), Match::Unknown); // the reference was not supplied
 }
 
@@ -60,7 +60,7 @@ TEST(T8_236SelectorSharesP3, SharesColorWithValidLegendaryCreature)
     CardFacts::CardSetRef ref;
     ref.colors.known = true;
     ref.colors.colors = {QStringLiteral("Blue"), QStringLiteral("Black")};
-    card.selectorRefs.insert(QStringLiteral("Valid Creature.Legendary+YouCtrl"), ref);
+    card.mutableCold().selectorRefs.insert(QStringLiteral("Valid Creature.Legendary+YouCtrl"), ref);
     EXPECT_EQ(sel.matches(card), Match::Yes);
 }
 
@@ -73,13 +73,13 @@ TEST(T8_236SelectorSharesP3, SharesColorWithTopOfLibrary)
 
     CardFacts card = coloredCard({QStringLiteral("Creature")}, {QStringLiteral("White")}, true);
     EXPECT_EQ(sel.matches(card), Match::Unknown); // no top card read
-    card.topOfLibraryColorRef.known = true;
-    card.topOfLibraryColorRef.colors = {QStringLiteral("White")};
+    card.mutableBoardContext().topOfLibraryColorRef.known = true;
+    card.mutableBoardContext().topOfLibraryColorRef.colors = {QStringLiteral("White")};
     EXPECT_EQ(sel.matches(card), Match::Yes);
-    card.topOfLibraryColorRef.colors = {QStringLiteral("Red")};
+    card.mutableBoardContext().topOfLibraryColorRef.colors = {QStringLiteral("Red")};
     EXPECT_EQ(sel.matches(card), Match::No);
     // A colourless top card shares no colour with anything.
-    card.topOfLibraryColorRef.colors.clear();
+    card.mutableBoardContext().topOfLibraryColorRef.colors.clear();
     EXPECT_EQ(sel.matches(card), Match::No);
 }
 
@@ -92,12 +92,12 @@ TEST(T8_236SelectorSharesP3, SharesColorWithTriggeredProduced)
     CardFacts card = coloredCard({QStringLiteral("Creature")}, {QStringLiteral("Green")});
     EXPECT_EQ(sel.matches(card), Match::Unknown); // no produced mana read
     card.triggeredProducedManaKnown = true;
-    card.triggeredProducedMana = QStringLiteral("G");
+    card.mutableCold().triggeredProducedMana = QStringLiteral("G");
     EXPECT_EQ(sel.matches(card), Match::Yes);
-    card.triggeredProducedMana = QStringLiteral("UB");
+    card.mutableCold().triggeredProducedMana = QStringLiteral("UB");
     EXPECT_EQ(sel.matches(card), Match::No);
     // Colourless mana shares no colour.
-    card.triggeredProducedMana = QStringLiteral("C");
+    card.mutableCold().triggeredProducedMana = QStringLiteral("C");
     EXPECT_EQ(sel.matches(card), Match::No);
 }
 

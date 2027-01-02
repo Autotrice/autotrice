@@ -193,8 +193,8 @@ TEST(PhasePresentSpec, GreatestPowerGateParsesAndEvaluates)
     card.typesKnown = true;
     card.types = {"Creature"};
     EXPECT_EQ(greatest.matches(card), Match::Unknown); // no board read was filled
-    card.powerExtremes.allKnown = true;
-    card.powerExtremes.allMax = 4;
+    card.mutableBoardRead().powerExtremes.allKnown = true;
+    card.mutableBoardRead().powerExtremes.allMax = 4;
     EXPECT_EQ(greatest.matches(card), Match::Yes);
     card.power = 3;
     EXPECT_EQ(greatest.matches(card), Match::No);

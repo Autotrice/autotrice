@@ -189,7 +189,7 @@ void markRemembered(rules::CardFacts &facts, const EffectStaticSource &source, c
     if (source.remembersPlayer) {
         const Server_CardZone *zone = card ? card->getZone() : nullptr;
         facts.rememberedPlayerKnown = true;
-        facts.rememberedPlayerIds = source.rememberedPlayers;
+        facts.setCold(&rules::CardFactsCold::rememberedPlayerIds, source.rememberedPlayers);
         facts.controlledByRememberedPlayer =
             zone && zone->getPlayer() && source.rememberedPlayers.contains(zone->getPlayer()->getPlayerId());
     }
@@ -1005,7 +1005,7 @@ void bindForgetOnCast(Server_Game *game,
         facts.youControl = true;
         facts.isSource = false;
         if (const Server_Card *host = effectSourceCard(game, constEntry)) {
-            facts.sourceChosenType = host->getChosenType();
+            facts.setCold(&rules::CardFactsCold::sourceChosenType, host->getChosenType());
         }
         const rules::ValidSelector selector = rules::ValidSelector::parse(constEntry.forgetOnCast);
         if (!selector.isSupported() || selector.matches(facts) != rules::Match::Yes) {

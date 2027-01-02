@@ -666,7 +666,7 @@ void recomputePtStatics(Server_Game *game,
                     // The player the static's source card kept (ChoosePlayer on the permanent): `attacking
                     // ChosenPlayer`.
                     if (source.card->getChosenPlayerId() >= 0) {
-                        facts.ownedBy.chosen = source.card->getChosenPlayerId();
+                        facts.mutableCold().ownedBy.chosen = source.card->getChosenPlayerId();
                     }
                     return facts;
                 };

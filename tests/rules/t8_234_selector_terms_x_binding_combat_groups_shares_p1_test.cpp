@@ -36,13 +36,13 @@ TEST(T8_234SelectorSharesP1, GluedDamagedByNestedSelectorIsSupported)
     CardFacts victim = typedCard({QStringLiteral("Creature")});
     victim.damagedByKnown = true;
     auto spider = std::make_shared<CardFacts>(typedCard({QStringLiteral("Creature"), QStringLiteral("Spider")}, true));
-    victim.damagedBySources.append(spider);
+    victim.mutableCold().damagedBySources.append(spider);
     EXPECT_EQ(sel.matches(victim), Match::Yes);
 
     // A Spider you don't control does not match `YouCtrl`.
     CardFacts other = typedCard({QStringLiteral("Creature")});
     other.damagedByKnown = true;
-    other.damagedBySources.append(
+    other.mutableCold().damagedBySources.append(
         std::make_shared<CardFacts>(typedCard({QStringLiteral("Creature"), QStringLiteral("Spider")}, false)));
     EXPECT_EQ(sel.matches(other), Match::No);
 }
@@ -60,13 +60,13 @@ TEST(T8_234SelectorSharesP1, SharesCreatureTypeWithValidSelector)
         CardFacts::CardSetRef ref;
         ref.types.known = true;
         ref.types.types = types;
-        card.selectorRefs.insert(QStringLiteral("Valid Creature.YouCtrl"), ref);
+        card.mutableCold().selectorRefs.insert(QStringLiteral("Valid Creature.YouCtrl"), ref);
     };
     fill({QStringLiteral("Creature"), QStringLiteral("Elf"), QStringLiteral("Warrior")});
     EXPECT_EQ(sel.matches(card), Match::No); // shares Elf: the negated test fails
     fill({QStringLiteral("Creature"), QStringLiteral("Goblin")});
     EXPECT_EQ(sel.matches(card), Match::Yes); // no shared subtype
-    card.selectorRefs.clear();
+    card.mutableCold().selectorRefs.clear();
     EXPECT_EQ(sel.matches(card), Match::Unknown); // the reference was not supplied
 }
 
@@ -81,10 +81,10 @@ TEST(T8_234SelectorSharesP1, SharesLandTypeWithValidSelector)
     CardFacts::CardSetRef ref;
     ref.types.known = true;
     ref.types.types = {QStringLiteral("Land"), QStringLiteral("Forest")};
-    card.selectorRefs.insert(QStringLiteral("Valid Land.YouCtrl"), ref);
+    card.mutableCold().selectorRefs.insert(QStringLiteral("Valid Land.YouCtrl"), ref);
     EXPECT_EQ(sel.matches(card), Match::No); // shares Forest
     ref.types.types = {QStringLiteral("Land"), QStringLiteral("Island")};
-    card.selectorRefs.insert(QStringLiteral("Valid Land.YouCtrl"), ref);
+    card.mutableCold().selectorRefs.insert(QStringLiteral("Valid Land.YouCtrl"), ref);
     EXPECT_EQ(sel.matches(card), Match::Yes);
 }
 

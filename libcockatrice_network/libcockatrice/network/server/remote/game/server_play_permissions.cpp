@@ -1320,8 +1320,8 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
                 // NonToken name set: the land must not share a name with itself, only with the other permanents.
                 if (played->getZone() && played->getZone()->getName() == ZoneNames::TABLE) {
                     rules::CardFacts::NameRef others = nonTokenNamesExcluding(game, *library, played);
-                    others.manaValues = facts.nonTokenNames.manaValues;
-                    facts.nonTokenNames = others;
+                    others.manaValues = facts.boardContextData().nonTokenNames.manaValues;
+                    facts.mutableBoardContext().nonTokenNames = others;
                 }
                 if (spec.playedFilter.matches(facts) != rules::Match::Yes) {
                     continue;
@@ -1431,7 +1431,7 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
             }
             rules::CardFacts facts = factsOf(*library, played, true);
             facts.sourceChosenKnown = true;
-            facts.sourceChosenName = effect.chosenName;
+            facts.setCold(&rules::CardFactsCold::sourceChosenName, effect.chosenName);
             if (spec.namedCard.matches(facts) != rules::Match::Yes) {
                 continue;
             }

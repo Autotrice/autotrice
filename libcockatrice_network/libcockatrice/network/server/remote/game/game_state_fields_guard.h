@@ -105,16 +105,37 @@ static_assert(HasAllAbilityTokenMarkFields<AbilityTokenMark>,
               "the field list in game_state_fields_guard.h");
 
 template <class T>
+concept HasAllBoardReadFactsFields =
+    requires(const T &s) { [](const T &x) { const auto &[powerExtremes, boardSummary] = x; }(s); };
+
+static_assert(HasAllBoardReadFactsFields<rules::BoardReadFacts>,
+              "BoardReadFacts gained or lost a field: update the field list in game_state_fields_guard.h");
+
+template <class T>
+concept HasAllCardFactsBoardContextFields = requires(const T &s) {
+    [](const T &x) {
+        const auto &[controllerPermanentCounts, yourGraveyardNames, graveyardNames, battlefieldNames, nonTokenNames,
+                     otherYourBattlefieldNames, roomYouCtrlNames, topOfLibraryColorRef, sourceNameRef, sourceTypeRef,
+                     sourceColorRef] = x;
+    }(s);
+};
+
+static_assert(HasAllCardFactsBoardContextFields<rules::CardFactsBoardContext>,
+              "CardFactsBoardContext gained or lost a field: update rules::CardFactsBoardContext::operator== in "
+              "valid_selector.h and the field list in game_state_fields_guard.h");
+
+template <class T>
 concept HasAllCardFactsFields = requires(const T &s) {
     [](const T &x) {
-        const auto &[identity, typesKnown, types, tapped, youControl, ownerKnown, youOwn, ownerId, ownedBy,
-                     nextOpponentLeftId, choosingPlayerId, activePlayerId, controllerIsCorruptedKnown,
-                     controllerIsCorrupted, controllerDamagersKnown, controllerDamagers, controllerDamagedBySourceKnown,
-                     controllerDamagedBySource, controllerPermanentCountsKnown, controllerPermanentCounts,
-                     rememberedPlayerIds, notedPlayersKnown, notedPlayers, sourceKnown, sourceEnchantedPlayerId,
-                     sourceHostControllerId, enteredUnderId, triggeredCardControllerId, triggeredCardOwnerId,
-                     triggeredTargetControllerId, triggeredSourceControllerId, isSource, offBattlefield, landPlayCause,
-                     onStackZone, abilityOnStack, activatedAbilityOnStack, targetPlayerKnown, controlledByTarget,
+        const auto &[activePlayerId, baseLoyalty, basePower, baseToughness, chosenEvenOdd, cmc, colors, combat,
+                     controllerId, counters, enteredUnderId, graveyardDepth, holderId, identity, keywords, manaCost,
+                     name, ownerId, power, producedMana, sourceControllerId, toughness, triggeredAttackerObject,
+                     triggeredCardObject, triggeredNewCardObject, triggeredTargetObject, types, unlockedDoors, xValue,
+                     zoneName, boardRead, boardContext, cold, typesKnown, tapped, youControl, ownerKnown, youOwn,
+                     controllerIsCorruptedKnown, controllerIsCorrupted, controllerDamagersKnown,
+                     controllerDamagedBySourceKnown, controllerDamagedBySource, controllerPermanentCountsKnown,
+                     notedPlayersKnown, sourceKnown, isSource, offBattlefield, landPlayCause, onStackZone,
+                     abilityOnStack, activatedAbilityOnStack, targetPlayerKnown, controlledByTarget,
                      targetedControllerKnown, controlledByTargetedController, chosenPlayerKnown,
                      controlledByChosenPlayer, parentTargetKnown, controlledByParentTarget, targetedCardKnown,
                      isTargetedCard, targetedOrControllerKnown, controlledByTargetedOrController, ownedByTargetKnown,
@@ -124,78 +145,87 @@ concept HasAllCardFactsFields = requires(const T &s) {
                      spawnerPlayerKnown, controlledBySpawnerPlayer, rememberedPlayerKnown, controlledByRememberedPlayer,
                      rememberedControllerKnown, controlledByRememberedController, triggeredAttackerKnown,
                      controlledByTriggeredAttacker, modifiedKnown, modified, sourceAttachedTo, attachedToSource,
-                     attachedBy, changeling, typesMutable, powerKnown, power, toughness, basePowerKnown, basePower,
-                     baseToughness, baseLoyaltyKnown, baseLoyalty, cmcKnown, cmc, keywordsKnown, keywordsIncomplete,
-                     keywords, attacking, defenderKnown, defenderCtrl, blockingKnown, blocking, unblockedKnown,
-                     unblocked, blockedKnown, blocked, blockingSourceKnown, blockingSource, blockedBySourceKnown,
-                     blockedBySource, blockingTriggeredAttackerKnown, blockingTriggeredAttacker, blockedThisTurnKnown,
-                     turnedFaceUpKnown, turnedFaceUp, blockedThisTurn, blockedSinceUpkeepKnown,
+                     changeling, typesMutable, powerKnown, basePowerKnown, baseLoyaltyKnown, cmcKnown, keywordsKnown,
+                     keywordsIncomplete, attacking, defenderKnown, defenderCtrl, blockingKnown, blocking,
+                     unblockedKnown, unblocked, blockedKnown, blocked, blockingSourceKnown, blockingSource,
+                     blockedBySourceKnown, blockedBySource, blockingTriggeredAttackerKnown, blockingTriggeredAttacker,
+                     blockedThisTurnKnown, turnedFaceUpKnown, turnedFaceUp, blockedThisTurn, blockedSinceUpkeepKnown,
                      blockedOrBeenBlockedSinceUpkeep, blockingRememberedKnown, blockingRemembered,
-                     blockedRememberedKnown, blockedRemembered, blockedByRememberedKnown, blockedByRemembered, zoneName,
-                     topOfZoneKnown, isTopOfZone, topCreatureKnown, isTopCreatureOfZone, graveyardDepth,
-                     equippedByTargetedKnown, equippedByTargeted, bottomOfZoneKnown, isBottomOfZone, aboveSourceKnown,
-                     aboveSource, directlyAboveSource, attackingYouKnown, attackingYou, attackingYourPermanent,
-                     attackingYouIsDirect, attackingYouLkiKnown, attackingYouLki, combat, tokenKnown, isToken,
-                     copiedSpellKnown, copiedSpell, isEmblem, kickedKnown, kicked, timesKicked, extraCostRepeatedKnown,
-                     extraCostRepeated, teamworkKnown, teamwork, bargainedKnown, bargained, escapedKnown, escaped,
-                     surgedKnown, surged, solvedKnown, solved, exertedKnown, exerted, evokedKnown, evoked, blitzedKnown,
-                     blitzed, dashedKnown, dashed, impendedKnown, impended, warpedKnown, warped, webSlingedKnown,
-                     webSlinged, castFromKnown, castFromZone, altCostKindKnown, altCostKind, madnessKnown, madness,
-                     promisedGiftKnown, promisedGift, unearthedKnown, unearthed, castThisTurnKnown, castThisTurn,
-                     castNumberThisTurnKnown, castNumberThisTurn, activatedKnown, activatedThisTurn, manaSpent,
-                     spentFromKnown, spentFromLow, spentFromHigh, commanderKnown, isCommander, ringbearerKnown,
-                     isRingbearer, sourceChosenKnown, sourceChosenType, sourceChosenColor, sourceChosenName,
-                     sourceChosenNames, sourceChosenModeKnown, sourceChosenMode, paired, pairedWithSource,
-                     chosenCardKnown, isChosenCard, colorsKnown, colors, rememberedKnown, isRemembered, imprintedKnown,
-                     isImprinted, exiledWithSourceKnown, exiledWithSource, hauntedBySourceKnown, hauntedBySource,
-                     exiledByYouKnown, exiledByYou, surveilledKnown, surveilledThisTurn, counters, xValue,
-                     chosenEvenOdd, countersKnown, dealtDamageKnown, dealtDamage, wasDealtNonCombatDamageKnown,
-                     wasDealtNonCombatDamage, dealtDamageByKnown, dealtDamageByThisTurn, dealtDamageToYouKnown,
-                     dealtDamageToYou, dealtDamageToOppKnown, dealtDamageToOpp, dealtCombatDamageByKnown,
-                     dealtCombatDamageByThisTurn, dealtDamageEarlier, dealtCombatDamageEarlier,
-                     dealtDamageEarlierUnknown, dealtCombatDamageToCreatureKnown, dealtCombatDamageToCreatureThisTurn,
-                     dealtCombatDamageToPlayerKnown, dealtCombatDamageToPlayerThisTurn, dealtCombatDamageToYouKnown,
-                     dealtCombatDamageToYouThisTurn, damagedByKnown, damagedBySources, blockPartnersKnown, blockingNow,
-                     blockedThisTurnPartners, blockedByThisTurnPartners, blockingNowObjects, blockedThisTurnObjects,
-                     blockedByThisTurnObjects, blockPartnerSource, parentTargetObjects, targetedObjects,
-                     attackedBattleKnown, attackedBattleThisTurn, equippedKnown, equipped, enchantedKnown, enchanted,
-                     attachedKnown, attached, attachedToTypesKnown, attachedToTypes, attachedToChangeling,
-                     attachedToFacts, attachedCardFacts, attachedCardsKnown, stackTargetsKnown, targetCardFacts,
-                     targetPlayerIds, stackCasterId, sourceFacts, attachedToPlayerKnown, attachedToPlayerId,
+                     blockedRememberedKnown, blockedRemembered, blockedByRememberedKnown, blockedByRemembered,
+                     topOfZoneKnown, isTopOfZone, topCreatureKnown, isTopCreatureOfZone, equippedByTargetedKnown,
+                     equippedByTargeted, bottomOfZoneKnown, isBottomOfZone, aboveSourceKnown, aboveSource,
+                     directlyAboveSource, attackingYouKnown, attackingYou, attackingYourPermanent, attackingYouIsDirect,
+                     attackingYouLkiKnown, attackingYouLki, tokenKnown, isToken, copiedSpellKnown, copiedSpell,
+                     isEmblem, kickedKnown, kicked, extraCostRepeatedKnown, extraCostRepeated, teamworkKnown, teamwork,
+                     bargainedKnown, bargained, escapedKnown, escaped, surgedKnown, surged, solvedKnown, solved,
+                     exertedKnown, exerted, evokedKnown, evoked, blitzedKnown, blitzed, dashedKnown, dashed,
+                     impendedKnown, impended, warpedKnown, warped, webSlingedKnown, webSlinged, castFromKnown,
+                     altCostKindKnown, madnessKnown, madness, promisedGiftKnown, promisedGift, unearthedKnown,
+                     unearthed, castThisTurnKnown, castThisTurn, castNumberThisTurnKnown, activatedKnown,
+                     activatedThisTurn, spentFromKnown, commanderKnown, isCommander, ringbearerKnown, isRingbearer,
+                     sourceChosenKnown, sourceChosenModeKnown, paired, pairedWithSource, chosenCardKnown, isChosenCard,
+                     colorsKnown, rememberedKnown, isRemembered, imprintedKnown, isImprinted, exiledWithSourceKnown,
+                     exiledWithSource, hauntedBySourceKnown, hauntedBySource, exiledByYouKnown, exiledByYou,
+                     surveilledKnown, surveilledThisTurn, countersKnown, dealtDamageKnown, dealtDamage,
+                     wasDealtNonCombatDamageKnown, wasDealtNonCombatDamage, dealtDamageByKnown, dealtDamageByThisTurn,
+                     dealtDamageToYouKnown, dealtDamageToYou, dealtDamageToOppKnown, dealtDamageToOpp,
+                     dealtCombatDamageByKnown, dealtCombatDamageByThisTurn, dealtDamageEarlier,
+                     dealtCombatDamageEarlier, dealtDamageEarlierUnknown, dealtCombatDamageToCreatureKnown,
+                     dealtCombatDamageToCreatureThisTurn, dealtCombatDamageToPlayerKnown,
+                     dealtCombatDamageToPlayerThisTurn, dealtCombatDamageToYouKnown, dealtCombatDamageToYouThisTurn,
+                     damagedByKnown, blockPartnersKnown, attackedBattleKnown, attackedBattleThisTurn, equippedKnown,
+                     equipped, enchantedKnown, enchanted, attachedKnown, attached, attachedToTypesKnown,
+                     attachedToChangeling, attachedCardsKnown, stackTargetsKnown, attachedToPlayerKnown,
                      attachedToPlayerIsYouKnown, attachedToPlayerIsYou, attachedToPlayerEnchantedBySource,
                      youControlKnown, monstrousKnown, monstrous, enteredKnown, controlledSinceTurnKnown,
                      controlledSinceTurnStart, cameUnderControlKnown, cameUnderControlSinceUpkeep, castSaSourceKnown,
                      castSaSource, castSaSourceManaCostKnown, castSaSourceManaCost, attackedKnown, attackedThisTurn,
-                     attackedLastTurnKnown, attackedLastTurn, countersReceivedThisTurnKnown, countersReceivedThisTurn,
-                     faceDownKnown, faceDown, drawnKnown, drawnThisTurn, discardedThisTurnKnown, discardedThisTurn,
-                     enteredThisTurn, enteredFromZone, suspendedKnown, suspended, adventureCardKnown, adventureCard,
-                     adventureSpellKnown, adventureSpell, doubleFacedKnown, doubleFaced, transformedKnown, transformed,
-                     noAbilitiesKnown, noAbilities, hasManaAbility, manaFactsKnown, producedMana, producedManaKnown,
-                     sourceProducedMana, sourceProducedManaKnown, hasActivatedAbility, hasOtherActivatedAbility,
-                     hasTapAbility, hasNonTapActivatedAbility, hasExhaustAbility, activatedAbilitiesKnown,
-                     renownedKnown, renowned, milledThisTurnKnown, milledThisTurn, enteredYourHandKnown,
-                     enteredYourHand, crewedThisTurnKnown, crewedThisTurn, saddledThisTurnKnown, saddledThisTurn,
-                     harnessedKnown, harnessed, tributeDeclinedKnown, tributeDeclined, hasDevouredKnown, hasDevoured,
-                     fullyUnlockedKnown, fullyUnlocked, unlockedDoorsKnown, unlockedDoors, suspectedKnown, isSuspected,
-                     foretoldKnown, foretold, preparedKnown, prepared, activePlayerKnown, controlledByActivePlayer,
-                     nameKnown, name, nameless, manaCostKnown, manaCost, devotionBonus, nameBothHalves, sourceNameRef,
-                     attachedHostNameRef, yourGraveyardNames, graveyardNames, battlefieldNames, nonTokenNames,
-                     otherYourBattlefieldNames, roomYouCtrlNames, chosenCardNames, imprintedNames, thisTurnCastNames,
-                     sourceTypeRef, attachedHostTypeRef, chosenCardTypeRef, imprintedTypeRef, targetedNames,
-                     triggeredCardNames, targetedTypeRef, triggeredCardTypeRef, commanderTypeRef, rememberedRef,
-                     sacrificedRef, attachedBySacrificedTypeRef, exiledRef, discardedRef, triggeredCardsRef,
-                     triggeredAttackerRef, selectorRefs, sourceColorRef, attachedHostColorRef, chosenCardColorRef,
-                     imprintedColorRef, targetedColorRef, triggeredCardColorRef, lastCastColorRef, topOfLibraryColorRef,
-                     triggeredProducedMana, triggeredProducedManaKnown, triggeredCardsKnown, isTriggeredCardsMember,
-                     triggeredCardObject, triggeredAttackerObject, triggeredNewCardObject, triggeredTargetObject,
-                     powerExtremes, boardSummary, libraryCreatureTypesKnown, libraryProminentCreatureTypes,
-                     controllerId, sourceControllerId, holderId] = x;
+                     attackedLastTurnKnown, attackedLastTurn, countersReceivedThisTurnKnown, faceDownKnown, faceDown,
+                     drawnKnown, drawnThisTurn, discardedThisTurnKnown, discardedThisTurn, enteredThisTurn,
+                     suspendedKnown, suspended, adventureCardKnown, adventureCard, adventureSpellKnown, adventureSpell,
+                     doubleFacedKnown, doubleFaced, transformedKnown, transformed, noAbilitiesKnown, noAbilities,
+                     hasManaAbility, manaFactsKnown, producedManaKnown, sourceProducedManaKnown, hasActivatedAbility,
+                     hasOtherActivatedAbility, hasTapAbility, hasNonTapActivatedAbility, hasExhaustAbility,
+                     activatedAbilitiesKnown, renownedKnown, renowned, milledThisTurnKnown, milledThisTurn,
+                     enteredYourHandKnown, enteredYourHand, crewedThisTurnKnown, crewedThisTurn, saddledThisTurnKnown,
+                     saddledThisTurn, harnessedKnown, harnessed, tributeDeclinedKnown, tributeDeclined,
+                     hasDevouredKnown, hasDevoured, fullyUnlockedKnown, fullyUnlocked, unlockedDoorsKnown,
+                     suspectedKnown, isSuspected, foretoldKnown, foretold, preparedKnown, prepared, activePlayerKnown,
+                     controlledByActivePlayer, nameKnown, nameless, manaCostKnown, nameBothHalves,
+                     triggeredProducedManaKnown, triggeredCardsKnown, isTriggeredCardsMember, libraryCreatureTypesKnown,
+                     chosenCardsEmptyKnown, imprintedCardsEmptyKnown, lastCastColorKnown, lastCastColorMask] = x;
     }(s);
 };
 
 static_assert(HasAllCardFactsFields<rules::CardFacts>,
               "CardFacts gained or lost a field: update rules::CardFacts::operator== in valid_selector.h and the field "
               "list in game_state_fields_guard.h");
+
+template <class T>
+concept HasAllCardFactsColdFields = requires(const T &s) {
+    [](const T &x) {
+        const auto &[ownedBy, nextOpponentLeftId, choosingPlayerId, controllerDamagers, rememberedPlayerIds,
+                     notedPlayers, sourceEnchantedPlayerId, sourceHostControllerId, triggeredCardControllerId,
+                     triggeredCardOwnerId, triggeredTargetControllerId, triggeredSourceControllerId, attachedBy,
+                     timesKicked, castFromZone, altCostKind, castNumberThisTurn, manaSpent, spentFromLow, spentFromHigh,
+                     sourceChosenType, sourceChosenColor, sourceChosenName, sourceChosenNames, sourceChosenMode,
+                     damagedBySources, blockingNow, blockedThisTurnPartners, blockedByThisTurnPartners,
+                     blockingNowObjects, blockedThisTurnObjects, blockedByThisTurnObjects, blockPartnerSource,
+                     parentTargetObjects, targetedObjects, attachedToTypes, attachedToFacts, attachedCardFacts,
+                     targetCardFacts, targetPlayerIds, stackCasterId, sourceFacts, attachedToPlayerId,
+                     countersReceivedThisTurn, enteredFromZone, sourceProducedMana, devotionBonus, attachedHostNameRef,
+                     chosenCardNames, imprintedNames, thisTurnCastNames, attachedHostTypeRef, chosenCardTypeRef,
+                     imprintedTypeRef, targetedNames, triggeredCardNames, targetedTypeRef, triggeredCardTypeRef,
+                     commanderTypeRef, rememberedRef, sacrificedRef, attachedBySacrificedTypeRef, exiledRef,
+                     discardedRef, triggeredCardsRef, triggeredAttackerRef, selectorRefs, attachedHostColorRef,
+                     chosenCardColorRef, imprintedColorRef, targetedColorRef, triggeredCardColorRef,
+                     triggeredProducedMana, libraryProminentCreatureTypes] = x;
+    }(s);
+};
+
+static_assert(HasAllCardFactsColdFields<rules::CardFactsCold>,
+              "CardFactsCold gained or lost a field: update rules::CardFactsCold::operator== in valid_selector.h and "
+              "the field list in game_state_fields_guard.h");
 
 template <class T>
 concept HasAllRulesStateFields = requires(const T &s) {

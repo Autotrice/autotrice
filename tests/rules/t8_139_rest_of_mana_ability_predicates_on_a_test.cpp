@@ -176,10 +176,10 @@ TEST(T8_139ManaAbilityPredicates, CanProduceSameManaTypeWithMatchesFromFacts)
     facts.producedMana = {QStringLiteral("G")};
     facts.producedManaKnown = true;
     EXPECT_EQ(sel.matches(facts), Match::Unknown); // the other card was not read
-    facts.sourceProducedMana = {QStringLiteral("R")};
+    facts.mutableCold().sourceProducedMana = {QStringLiteral("R")};
     facts.sourceProducedManaKnown = true;
     EXPECT_EQ(sel.matches(facts), Match::No);
-    facts.sourceProducedMana = {QStringLiteral("W"), QStringLiteral("G")};
+    facts.mutableCold().sourceProducedMana = {QStringLiteral("W"), QStringLiteral("G")};
     EXPECT_EQ(sel.matches(facts), Match::Yes);
     facts.hasManaAbility = false;
     EXPECT_EQ(sel.matches(facts), Match::No); // a card with no mana ability never shares a type

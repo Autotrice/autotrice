@@ -130,14 +130,15 @@ QString zoneNameFor(rules::ZoneMoveSpec::Zone zone)
 /// `Defined$` reads). An id the resolve does not have stays -1: the property answers Unknown, never No.
 void fillOwnedByIds(rules::CardFacts &facts, const EffectPlanContext &ctx)
 {
-    facts.ownedBy.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
-    facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
-    facts.ownedBy.parentTarget = ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
+    auto &owned = facts.mutableCold().ownedBy;
+    owned.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
+    owned.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+    owned.parentTarget = ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
     if (ctx.spell && ctx.spell->isOfferedTrigger()) {
         const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
-        facts.ownedBy.triggered = event.player;
-        facts.ownedBy.triggeredTarget = event.damagedPlayer;
-        facts.ownedBy.triggeredDefender = event.defendingPlayer;
+        owned.triggered = event.player;
+        owned.triggeredTarget = event.damagedPlayer;
+        owned.triggeredDefender = event.defendingPlayer;
     }
 }
 
@@ -5193,11 +5194,13 @@ private:
                                ? holderOf(card) == ctx.caster
                                : yours;
             if (ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedEvent().owner >= 0) {
-                facts.triggeredCardOwnerId = ctx.spell->getOfferedEvent().owner; // recorded when the card moved
+                facts.mutableCold().triggeredCardOwnerId =
+                    ctx.spell->getOfferedEvent().owner; // recorded when the card moved
             } else if (ctx.triggeredCard && ctx.triggeredCard->getZone() && ctx.triggeredCard->getZone()->getPlayer()) {
-                facts.triggeredCardOwnerId = ctx.triggeredCard->getZone()->getName() == QLatin1String(ZoneNames::TABLE)
-                                                 ? ctx.triggeredCard->getOwnerPlayerId()
-                                                 : ctx.triggeredCard->getZone()->getPlayer()->getPlayerId();
+                facts.setCold(&rules::CardFactsCold::triggeredCardOwnerId,
+                              ctx.triggeredCard->getZone()->getName() == QLatin1String(ZoneNames::TABLE)
+                                  ? ctx.triggeredCard->getOwnerPlayerId()
+                                  : ctx.triggeredCard->getZone()->getPlayer()->getPlayerId());
             }
             fillOwnedByIds(facts, ctx);
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
@@ -5223,7 +5226,9 @@ private:
                 }
             }
             effectsupport::applySpellChosenType(facts, ctx.remembered); // `Card.NamedCard` from a spell's name
-            facts.selectorRefs = selectorRefs.selectorRefs;
+            if (selectorRefs.cold && !selectorRefs.coldData().selectorRefs.isEmpty()) {
+                facts.mutableCold().selectorRefs = selectorRefs.coldData().selectorRefs;
+            }
             for (int i = 0; i < selectors.size(); ++i) {
                 facts.xValue = selectorXs[i];
                 const rules::Match m = selectors[i].matches(facts);
@@ -5955,12 +5960,18 @@ private:
                 fillOwnedByIds(facts, ctx);
                 facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
                 facts.controlledByTarget = ctx.targetPlayer != nullptr && p == ctx.targetPlayer;
-                facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+                facts.setCold(&rules::CardFactsCold::ownedBy, [&] {
+                    auto o = facts.coldData().ownedBy;
+                    o.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+                    return o;
+                }());
                 // The trigger's players, so a ChangeType$ naming them (ControlledBy
                 // TriggeredTarget / TriggeredCardController) can be read from the permanents.
                 effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, p->getPlayerId());
                 facts.xValue = selectorX;
-                facts.selectorRefs = selectorRefs.selectorRefs;
+                if (selectorRefs.cold && !selectorRefs.coldData().selectorRefs.isEmpty()) {
+                    facts.mutableCold().selectorRefs = selectorRefs.coldData().selectorRefs;
+                }
                 effectsupport::applySpellChosenType(facts, ctx.remembered);
                 // `Card.targetedBy` is the card the spell targeted (Whirlpool Whelm's clash branch moves it).
                 effectsupport::applyEffectTargetFacts(facts, ctx, card);

@@ -135,12 +135,12 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
                 // `AttachedTo Targeted` answers Yes for the target's attachments and No for the rest.
                 facts.targetedCardKnown = true;
                 facts.isTargetedCard = permanent == targetCard;
-                facts.targetedNames = targetedNames;
-                if (facts.attachedToFacts) {
-                    auto host = std::make_shared<rules::CardFacts>(*facts.attachedToFacts);
+                facts.setCold(&rules::CardFactsCold::targetedNames, targetedNames);
+                if (facts.coldData().attachedToFacts) {
+                    auto host = std::make_shared<rules::CardFacts>(*facts.coldData().attachedToFacts);
                     host->targetedCardKnown = true;
                     host->isTargetedCard = permanent->getParentCard() == targetCard;
-                    facts.attachedToFacts = std::move(host);
+                    facts.mutableCold().attachedToFacts = std::move(host);
                 }
             }
             effectsupport::applySpellChosenType(facts, &remembered); // A name chosen earlier in this chain
@@ -168,8 +168,8 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
             }
             // An attachment selector (`Aura.AttachedTo Card.IsRemembered`, Gauntlets of Chaos) judges the host:
             // carry the same memory answer onto the host's facts.
-            if (facts.attachedToFacts) {
-                auto host = std::make_shared<rules::CardFacts>(*facts.attachedToFacts);
+            if (facts.coldData().attachedToFacts) {
+                auto host = std::make_shared<rules::CardFacts>(*facts.coldData().attachedToFacts);
                 const Server_Card *hostCard = permanent->getParentCard();
                 if (remembered.produced || !remembered.pendingTokenGroups.isEmpty()) {
                     host->rememberedKnown = true;
@@ -179,7 +179,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
                     host->isRemembered =
                         sourcePermanent->getRememberedCards().contains(const_cast<Server_Card *>(hostCard));
                 }
-                facts.attachedToFacts = std::move(host);
+                facts.mutableCold().attachedToFacts = std::move(host);
             }
             // `Card.IsImprinted` is this resolve's imprinted set while it has one (the cards
             // earlier links imprinted or the tokens their ImprintTokens$ links made), else the cards the source

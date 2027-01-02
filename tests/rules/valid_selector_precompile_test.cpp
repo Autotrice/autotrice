@@ -75,10 +75,10 @@ TEST(ValidSelectorPrecompile, NestedSelectorsAnswerForEveryCard)
     };
     CardFacts cheap = creature(1, 1);
     cheap.attachedCardsKnown = true;
-    cheap.attachedCardFacts = {aura(1)};
+    cheap.mutableCold().attachedCardFacts = {aura(1)};
     CardFacts dear = creature(1, 1);
     dear.attachedCardsKnown = true;
-    dear.attachedCardFacts = {aura(3)};
+    dear.mutableCold().attachedCardFacts = {aura(3)};
     for (int round = 0; round < 3; ++round) {
         EXPECT_EQ(enchanted.matches(cheap), Match::No);
         EXPECT_EQ(enchanted.matches(dear), Match::Yes);
@@ -86,10 +86,10 @@ TEST(ValidSelectorPrecompile, NestedSelectorsAnswerForEveryCard)
 
     CardFacts hurt = creature(1, 1);
     hurt.damagedByKnown = true;
-    hurt.damagedBySources = {std::make_shared<CardFacts>(creature(4, 1))};
+    hurt.mutableCold().damagedBySources = {std::make_shared<CardFacts>(creature(4, 1))};
     CardFacts scratched = creature(1, 1);
     scratched.damagedByKnown = true;
-    scratched.damagedBySources = {std::make_shared<CardFacts>(creature(2, 1))};
+    scratched.mutableCold().damagedBySources = {std::make_shared<CardFacts>(creature(2, 1))};
     for (int round = 0; round < 3; ++round) {
         EXPECT_EQ(damaged.matches(hurt), Match::Yes);
         EXPECT_EQ(damaged.matches(scratched), Match::No);
@@ -115,25 +115,25 @@ QList<CardFacts> cardSpread()
             c.toughness = power;
             if (answered) {
                 c.stackTargetsKnown = true;
-                c.targetCardFacts = {shared(creature(power, 1))};
+                c.mutableCold().targetCardFacts = {shared(creature(power, 1))};
                 c.attachedKnown = true;
                 c.attached = true;
-                c.attachedToFacts = shared(creature(power, 1));
+                c.mutableCold().attachedToFacts = shared(creature(power, 1));
                 c.attachedCardsKnown = true;
-                c.attachedCardFacts = {shared(creature(power, 3))};
+                c.mutableCold().attachedCardFacts = {shared(creature(power, 3))};
                 c.damagedByKnown = true;
-                c.damagedBySources = {shared(creature(power, 1))};
+                c.mutableCold().damagedBySources = {shared(creature(power, 1))};
                 c.controllerDamagersKnown = true;
-                c.controllerDamagers = {creature(power, 1), creature(power + 1, 1)};
+                c.mutableCold().controllerDamagers = {creature(power, 1), creature(power + 1, 1)};
                 c.sourceChosenKnown = true;
-                c.sourceChosenType = QStringLiteral("Elf");
+                c.mutableCold().sourceChosenType = QStringLiteral("Elf");
                 c.nameKnown = true;
                 CardFacts::CardSetRef setRef;
                 setRef.names.known = true;
                 if (power >= 4) {
                     setRef.names.names = {QStringLiteral("Grizzly Bears")};
                 }
-                c.selectorRefs.insert(QStringLiteral("Valid Creature.powerGE3"), setRef);
+                c.mutableCold().selectorRefs.insert(QStringLiteral("Valid Creature.powerGE3"), setRef);
             }
             out.append(c);
         }
@@ -290,7 +290,7 @@ TEST(ValidSelectorPrecompile, CompiledPropEdgeCasesAndMetadata)
     blocker.blockPartnersKnown = true;
     CardFacts goblin = creature(1, 1);
     goblin.types.append(QStringLiteral("Goblin"));
-    blocker.blockingNow = {shared(goblin)};
+    blocker.mutableCold().blockingNow = {shared(goblin)};
     EXPECT_EQ(blockSel.matches(blocker), Match::Yes);
     EXPECT_EQ(blockSel.withoutPrecompiledNested().matches(blocker), Match::Yes);
 }
@@ -313,7 +313,7 @@ TEST(ValidSelectorPrecompile, CopySafetyAndConcurrentMatches)
     aura->types = {"Enchantment", "Aura"};
     aura->cmcKnown = true;
     aura->cmc = 3;
-    card.attachedCardFacts = {aura};
+    card.mutableCold().attachedCardFacts = {aura};
 
     EXPECT_EQ(original.matches(card), Match::Yes);
     EXPECT_EQ(stripped.matches(card), Match::No);
@@ -336,4 +336,54 @@ TEST(ValidSelectorPrecompile, CopySafetyAndConcurrentMatches)
     for (bool result : ok) {
         EXPECT_TRUE(result);
     }
+}
+
+TEST(ValidSelectorPrecompile, ColdSplitSemanticsAndCopySafety)
+{
+    static_assert(sizeof(CardFacts) <= 512, "CardFacts must stay compact");
+    CardFacts empty;
+    EXPECT_FALSE(static_cast<bool>(empty.cold));
+    EXPECT_FALSE(static_cast<bool>(empty.boardContext));
+    EXPECT_EQ(empty.boardRead, nullptr);
+
+    // Reading cold/boardContext/boardData on a default CardFacts must not allocate.
+    EXPECT_TRUE(empty.coldData().sourceChosenType.isEmpty());
+    EXPECT_TRUE(empty.boardContextData().sourceNameRef.names.isEmpty());
+    EXPECT_FALSE(empty.boardData().powerExtremes.allKnown);
+    EXPECT_FALSE(static_cast<bool>(empty.cold));
+    EXPECT_FALSE(static_cast<bool>(empty.boardContext));
+    EXPECT_EQ(empty.boardRead, nullptr);
+
+    // A default-constructed cold tail must still compare equal to a null cold tail.
+    CardFacts materialized;
+    (void)materialized.mutableCold();
+    (void)materialized.mutableBoardContext();
+    EXPECT_TRUE(static_cast<bool>(materialized.cold));
+    EXPECT_TRUE(static_cast<bool>(materialized.boardContext));
+    EXPECT_EQ(empty, materialized);
+
+    // Copy shares cold tail; mutating the copy COW-detaches without disturbing the original.
+    CardFacts original = creature(2, 2);
+    original.sourceChosenKnown = true;
+    original.mutableCold().sourceChosenType = QStringLiteral("Elf");
+    original.mutableBoardContext().sourceNameRef.known = true;
+    original.mutableBoardContext().sourceNameRef.names = {QStringLiteral("Llanowar Elves")};
+    original.mutableBoardRead().powerExtremes.allKnown = true;
+    original.mutableBoardRead().powerExtremes.allMax = 2;
+
+    CardFacts copy = original;
+    EXPECT_EQ(&copy.coldData(), &original.coldData());
+    EXPECT_EQ(&copy.boardContextData(), &original.boardContextData());
+    EXPECT_EQ(copy.boardRead.get(), original.boardRead.get());
+
+    copy.mutableCold().sourceChosenType = QStringLiteral("Goblin");
+    copy.mutableBoardContext().sourceNameRef.names = {QStringLiteral("Goblin Guide")};
+    copy.mutableBoardRead().powerExtremes.allMax = 5;
+    EXPECT_EQ(original.coldData().sourceChosenType, QStringLiteral("Elf"));
+    EXPECT_EQ(copy.coldData().sourceChosenType, QStringLiteral("Goblin"));
+    EXPECT_EQ(original.boardContextData().sourceNameRef.names, (QStringList{QStringLiteral("Llanowar Elves")}));
+    EXPECT_EQ(copy.boardContextData().sourceNameRef.names, (QStringList{QStringLiteral("Goblin Guide")}));
+    EXPECT_EQ(original.boardData().powerExtremes.allMax, 2);
+    EXPECT_EQ(copy.boardData().powerExtremes.allMax, 5);
+    EXPECT_NE(original, copy);
 }

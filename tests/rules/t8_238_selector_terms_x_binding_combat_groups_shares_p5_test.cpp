@@ -100,11 +100,11 @@ TEST(T8_238SharesP5, SharesOwnerWithTriggeredCardJudgesOwners)
     card.typesKnown = true;
     card.types = {QStringLiteral("Creature")};
     card.ownerId = 1;
-    card.triggeredCardOwnerId = 1;
+    card.mutableCold().triggeredCardOwnerId = 1;
     EXPECT_EQ(sel.matches(card), Match::Yes);
-    card.triggeredCardOwnerId = 0;
+    card.mutableCold().triggeredCardOwnerId = 0;
     EXPECT_EQ(sel.matches(card), Match::No);
-    card.triggeredCardOwnerId = -1; // not supplied: unanswerable, never "no"
+    card.mutableCold().triggeredCardOwnerId = -1; // not supplied: unanswerable, never "no"
     EXPECT_EQ(sel.matches(card), Match::Unknown);
 }
 

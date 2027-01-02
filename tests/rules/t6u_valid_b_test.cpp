@@ -90,14 +90,14 @@ TEST(T6uValidB, OwnedByEnchantedControllerAndTriggeredTarget)
     f.ownerKnown = true;
     f.ownerId = 2;
     EXPECT_EQ(match("Card.OwnedBy EnchantedController", f), Match::Unknown);
-    f.sourceHostControllerId = 2;
+    f.mutableCold().sourceHostControllerId = 2;
     EXPECT_EQ(match("Card.OwnedBy EnchantedController", f), Match::Yes);
-    f.sourceHostControllerId = 3;
+    f.mutableCold().sourceHostControllerId = 3;
     EXPECT_EQ(match("Card.OwnedBy EnchantedController", f), Match::No);
 
-    f.ownedBy.triggeredTarget = 2;
+    f.mutableCold().ownedBy.triggeredTarget = 2;
     EXPECT_EQ(match("Card.OwnedBy Player.TriggeredTarget", f), Match::Yes);
-    f.ownedBy.triggeredTarget = 1;
+    f.mutableCold().ownedBy.triggeredTarget = 1;
     EXPECT_EQ(match("Card.OwnedBy Player.TriggeredTarget", f), Match::No);
 }
 

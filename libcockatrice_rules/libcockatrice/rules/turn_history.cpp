@@ -102,7 +102,7 @@ void TurnHistory::setCastKicks(int playerId, quintptr card, int timesKicked)
         if (it->casterId == playerId && it->card == card) {
             it->spell.card.kickedKnown = timesKicked >= 0;
             it->spell.card.kicked = timesKicked > 0;
-            it->spell.card.timesKicked = std::max(0, timesKicked);
+            it->spell.card.setCold(&CardFactsCold::timesKicked, std::max(0, timesKicked));
             return;
         }
     }
@@ -188,7 +188,9 @@ std::optional<int> countMovesIn(const QList<TurnMove> &moves,
         facts.sourceControllerId = viewerId;
         facts.ownerKnown = move.ownerId >= 0;
         facts.youOwn = move.ownerId == viewerId;
-        facts.ownedBy.targeted = targetedPlayerId;
+        if (targetedPlayerId >= 0) {
+            facts.mutableCold().ownedBy.targeted = targetedPlayerId;
+        }
         overlayTriggeredObjects(facts, move.card, triggeredObjects);
         const Match m = selector.matches(facts);
         if (m == Match::Unknown) {

@@ -274,13 +274,13 @@ bool movedCardMatches(const TriggerSpec &spec, const TriggerContext &context)
         !spec.destinationZones.contains(context.destinationZone)) {
         return false;
     }
-    if (spec.movedManaSpentColor >= 0 && (context.facts.manaSpent.size() <= spec.movedManaSpentColor ||
-                                          context.facts.manaSpent.at(spec.movedManaSpentColor) <= 0)) {
+    if (spec.movedManaSpentColor >= 0 && (context.facts.coldData().manaSpent.size() <= spec.movedManaSpentColor ||
+                                          context.facts.coldData().manaSpent.at(spec.movedManaSpentColor) <= 0)) {
         return false; // no record of mana spent (not cast by the server) or none of that colour
     }
     // ManaNotSpent$: the opposite. Neither an uncast permanent nor one cast with other colours fails it.
-    if (spec.movedManaNotSpentColor >= 0 && context.facts.manaSpent.size() > spec.movedManaNotSpentColor &&
-        context.facts.manaSpent.at(spec.movedManaNotSpentColor) > 0) {
+    if (spec.movedManaNotSpentColor >= 0 && context.facts.coldData().manaSpent.size() > spec.movedManaNotSpentColor &&
+        context.facts.coldData().manaSpent.at(spec.movedManaNotSpentColor) > 0) {
         return false; // that colour was spent
     }
     return spec.validCard.matches(context.facts) == Match::Yes && spec.selfState.matches(context.facts);

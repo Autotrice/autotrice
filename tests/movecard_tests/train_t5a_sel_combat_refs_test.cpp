@@ -234,7 +234,7 @@ TEST(CombatRefsMatch, AttackingPlayerForms)
     EXPECT_EQ(test("Creature.attacking Opponent", f), Match::No);
     EXPECT_EQ(test("Creature.attacking You", f), Match::Yes);
 
-    f.ownedBy.chosen = 7;
+    f.mutableCold().ownedBy.chosen = 7;
     EXPECT_EQ(test("Creature.attacking ChosenPlayer", f), Match::Unknown);
     f.combat.attackingDefenderKnown = true;
     f.combat.attackingDefenderId = 7;
@@ -242,10 +242,10 @@ TEST(CombatRefsMatch, AttackingPlayerForms)
     f.combat.attackingDefenderId = 9;
     EXPECT_EQ(test("Creature.attacking ChosenPlayer", f), Match::No);
     EXPECT_EQ(test("Creature.!attacking ChosenPlayer", f), Match::Yes);
-    f.ownedBy.triggeredDefender = 9;
+    f.mutableCold().ownedBy.triggeredDefender = 9;
     EXPECT_EQ(test("Creature.attacking TriggeredDefender", f), Match::Yes);
     EXPECT_EQ(test("Creature.attacking TriggeredAttackedTarget", f), Match::Yes);
-    f.ownedBy.triggeredDefender = -1;
+    f.mutableCold().ownedBy.triggeredDefender = -1;
     EXPECT_EQ(test("Creature.attacking TriggeredDefender", f), Match::Unknown);
     // Not attacking is a firm No for every player form.
     f.attacking = false;

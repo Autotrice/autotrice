@@ -416,7 +416,7 @@ Match matchDamagedBy(const detail::CompiledProp &prop, const CardFacts &card)
     if (!card.damagedByKnown) {
         return Match::Unknown;
     }
-    return matchAnyRelated(*resolveNested(prop), card.damagedBySources);
+    return matchAnyRelated(*resolveNested(prop), card.coldData().damagedBySources);
 }
 
 bool isTargetReference(const QString &nested)
@@ -445,11 +445,12 @@ Match matchBlockPartners(const detail::CompiledProp &prop, const CardFacts &card
         return outOfRole ? Match::No : Match::Unknown;
     }
     const bool blockedValid = kind == BlockPartnerKind::BlockedValidThisTurn;
-    const QList<CardFacts::ObjectRef> &objects = now            ? card.blockingNowObjects
-                                                 : blockedValid ? card.blockedThisTurnObjects
-                                                                : card.blockedByThisTurnObjects;
+    const QList<CardFacts::ObjectRef> &objects = now            ? card.coldData().blockingNowObjects
+                                                 : blockedValid ? card.coldData().blockedThisTurnObjects
+                                                                : card.coldData().blockedByThisTurnObjects;
     if (prop.value != BlockPartnerRefSelector) {
-        const auto &refs = prop.value == BlockPartnerRefParentTarget ? card.parentTargetObjects : card.targetedObjects;
+        const auto &refs = prop.value == BlockPartnerRefParentTarget ? card.coldData().parentTargetObjects
+                                                                     : card.coldData().targetedObjects;
         if (now || prop.value == BlockPartnerRefOtherDefined || !refs) {
             return Match::Unknown;
         }
@@ -457,19 +458,20 @@ Match matchBlockPartners(const detail::CompiledProp &prop, const CardFacts &card
                                      [&refs](const CardFacts::ObjectRef &object) { return refs->contains(object); });
         return any ? Match::Yes : Match::No;
     }
-    const QList<std::shared_ptr<const CardFacts>> &partners = now            ? card.blockingNow
-                                                              : blockedValid ? card.blockedThisTurnPartners
-                                                                             : card.blockedByThisTurnPartners;
+    const QList<std::shared_ptr<const CardFacts>> &partners = now ? card.coldData().blockingNow
+                                                              : blockedValid
+                                                                  ? card.coldData().blockedThisTurnPartners
+                                                                  : card.coldData().blockedByThisTurnPartners;
     if (!partners.isEmpty()) {
         return matchAnyRelated(*resolveNested(prop), partners);
     }
     if (objects.isEmpty()) {
         return Match::No; // nothing to judge, and most permanents block nothing
     }
-    if (!card.blockPartnerSource) {
+    if (!card.coldData().blockPartnerSource) {
         return Match::Unknown;
     }
-    return matchAnyRelated(*resolveNested(prop), card.blockPartnerSource->load(objects));
+    return matchAnyRelated(*resolveNested(prop), card.coldData().blockPartnerSource->load(objects));
 }
 
 /// The creature types (CR 205.3d): the words a changeling is and a creature filter may name as a subtype
@@ -758,7 +760,7 @@ Match matchAttachedTo(const detail::CompiledProp &prop, const CardFacts &card)
 {
     const auto hostKind = static_cast<PlayerHostKind>(prop.subKind);
     if (hostKind != PlayerHostKind::None) {
-        const bool hostPlayerKnown = card.attachedToPlayerKnown && card.attachedToPlayerId >= 0;
+        const bool hostPlayerKnown = card.attachedToPlayerKnown && card.coldData().attachedToPlayerId >= 0;
         switch (hostKind) {
             case PlayerHostKind::Player:
                 return !card.attachedToPlayerKnown ? Match::Unknown : hostPlayerKnown ? Match::Yes : Match::No;
@@ -786,10 +788,10 @@ Match matchAttachedTo(const detail::CompiledProp &prop, const CardFacts &card)
     if (!card.attached) {
         return Match::No; // attached to nothing, or to a player (read above)
     }
-    if (!card.attachedToFacts) {
+    if (!card.coldData().attachedToFacts) {
         return Match::Unknown;
     }
-    return resolveNested(prop)->matches(*card.attachedToFacts);
+    return resolveNested(prop)->matches(*card.coldData().attachedToFacts);
 }
 
 /// `EnchantedBy <sel>` / `EquippedBy[Valid] <sel>` / `FortifiedBy <sel>` / `AttachedBy <sel>`: Yes when one card
@@ -801,7 +803,7 @@ Match matchAttachedCards(const detail::CompiledProp &prop, const CardFacts &card
                            : kind == AttachKind::Equipment     ? QStringLiteral("Equipment")
                            : kind == AttachKind::Fortification ? QStringLiteral("Fortification")
                                                                : QString();
-    if (!card.attachedCardsKnown && card.attachedCardFacts.isEmpty()) {
+    if (!card.attachedCardsKnown && card.coldData().attachedCardFacts.isEmpty()) {
         // Only a tracked absence is certain without the attachment list.
         if (kind == AttachKind::Aura && card.enchantedKnown && !card.enchanted) {
             return Match::No;
@@ -813,7 +815,7 @@ Match matchAttachedCards(const detail::CompiledProp &prop, const CardFacts &card
     }
     const std::shared_ptr<const ValidSelector> selector = resolveNested(prop);
     Match result = Match::No;
-    for (const std::shared_ptr<const CardFacts> &attached : card.attachedCardFacts) {
+    for (const std::shared_ptr<const CardFacts> &attached : card.coldData().attachedCardFacts) {
         if (!attached) {
             result = Match::Unknown;
             continue;
@@ -848,11 +850,11 @@ Match matchFortifiedBy(const CardFacts &card)
     if (card.sourceAttachedTo) {
         return Match::Yes;
     }
-    if (!card.attachedCardsKnown && card.attachedCardFacts.isEmpty()) {
+    if (!card.attachedCardsKnown && card.coldData().attachedCardFacts.isEmpty()) {
         return Match::Unknown;
     }
     Match result = Match::No;
-    for (const std::shared_ptr<const CardFacts> &attached : card.attachedCardFacts) {
+    for (const std::shared_ptr<const CardFacts> &attached : card.coldData().attachedCardFacts) {
         if (!attached) {
             result = Match::Unknown;
             continue;
@@ -868,11 +870,11 @@ Match matchFortifiedBy(const CardFacts &card)
 /// host). Yes only for the Equipment the source enchants.
 Match matchEquippedByEnchanted(const CardFacts &card)
 {
-    if (!card.attachedCardsKnown && card.attachedCardFacts.isEmpty()) {
+    if (!card.attachedCardsKnown && card.coldData().attachedCardFacts.isEmpty()) {
         return card.equippedKnown && !card.equipped ? Match::No : Match::Unknown;
     }
     Match result = Match::No;
-    for (const std::shared_ptr<const CardFacts> &attached : card.attachedCardFacts) {
+    for (const std::shared_ptr<const CardFacts> &attached : card.coldData().attachedCardFacts) {
         if (!attached) {
             result = Match::Unknown;
             continue;
@@ -909,13 +911,13 @@ Match matchIsTargeting(const detail::CompiledProp &prop, const CardFacts &card)
     };
     if (prop.isPlayerForm) {
         const auto specKind = static_cast<PlayerSpec::Kind>(prop.subKind);
-        for (const int id : card.targetPlayerIds) {
-            if (specKind == PlayerSpec::Kind::Each || card.stackCasterId < 0) {
+        for (const int id : card.coldData().targetPlayerIds) {
+            if (specKind == PlayerSpec::Kind::Each || card.coldData().stackCasterId < 0) {
                 take(specKind == PlayerSpec::Kind::Each ? Match::Yes : Match::Unknown);
             } else if (specKind == PlayerSpec::Kind::You) {
-                take(id == card.stackCasterId ? Match::Yes : Match::No);
+                take(id == card.coldData().stackCasterId ? Match::Yes : Match::No);
             } else {
-                take(id != card.stackCasterId ? Match::Yes : Match::No);
+                take(id != card.coldData().stackCasterId ? Match::Yes : Match::No);
             }
         }
         return found;
@@ -924,7 +926,7 @@ Match matchIsTargeting(const detail::CompiledProp &prop, const CardFacts &card)
     if (!nestedSel->isSupported()) {
         return Match::Unknown;
     }
-    for (const std::shared_ptr<const CardFacts> &target : card.targetCardFacts) {
+    for (const std::shared_ptr<const CardFacts> &target : card.coldData().targetCardFacts) {
         take(target ? nestedSel->matches(*target) : Match::Unknown);
     }
     return found;
@@ -1880,43 +1882,51 @@ const CardFacts::NameRef *nameRefFor(const CardFacts &card, SharesRefKind refKin
 {
     switch (refKind) {
         case SharesRefKind::Self:
-            return &card.sourceNameRef;
+            return &card.boardContextData().sourceNameRef;
         case SharesRefKind::EnchantedEquipped:
-            return &card.attachedHostNameRef;
+            return &card.coldData().attachedHostNameRef;
         case SharesRefKind::YourGraveyard:
-            return &card.yourGraveyardNames;
+            return &card.boardContextData().yourGraveyardNames;
         case SharesRefKind::Graveyard:
-            return &card.graveyardNames;
+            return &card.boardContextData().graveyardNames;
         case SharesRefKind::Battlefield:
-            return &card.battlefieldNames;
+            return &card.boardContextData().battlefieldNames;
         case SharesRefKind::NonToken:
-            return &card.nonTokenNames;
+            return &card.boardContextData().nonTokenNames;
         case SharesRefKind::OtherYourBattlefield:
-            return &card.otherYourBattlefieldNames;
+            return &card.boardContextData().otherYourBattlefieldNames;
         case SharesRefKind::RoomYouCtrl:
-            return &card.roomYouCtrlNames;
-        case SharesRefKind::ChosenCard:
-            return &card.chosenCardNames;
-        case SharesRefKind::Imprinted:
-            return &card.imprintedNames;
+            return &card.boardContextData().roomYouCtrlNames;
+        case SharesRefKind::ChosenCard: {
+            static const CardFacts::NameRef kEmptyKnown{true, {}, {true, {}}};
+            return (!card.coldData().chosenCardNames.known && card.chosenCardsEmptyKnown)
+                       ? &kEmptyKnown
+                       : &card.coldData().chosenCardNames;
+        }
+        case SharesRefKind::Imprinted: {
+            static const CardFacts::NameRef kEmptyKnown{true, {}, {true, {}}};
+            return (!card.coldData().imprintedNames.known && card.imprintedCardsEmptyKnown)
+                       ? &kEmptyKnown
+                       : &card.coldData().imprintedNames;
+        }
         case SharesRefKind::ThisTurnCast:
-            return &card.thisTurnCastNames;
+            return &card.coldData().thisTurnCastNames;
         case SharesRefKind::Targeted:
-            return &card.targetedNames;
+            return &card.coldData().targetedNames;
         case SharesRefKind::TriggeredCard:
-            return &card.triggeredCardNames;
+            return &card.coldData().triggeredCardNames;
         case SharesRefKind::TriggeredAttacker:
-            return &card.triggeredAttackerRef.names;
+            return &card.coldData().triggeredAttackerRef.names;
         case SharesRefKind::TriggeredCards:
-            return &card.triggeredCardsRef.names;
+            return &card.coldData().triggeredCardsRef.names;
         case SharesRefKind::Remembered:
-            return &card.rememberedRef.names;
+            return &card.coldData().rememberedRef.names;
         case SharesRefKind::Sacrificed:
-            return &card.sacrificedRef.names;
+            return &card.coldData().sacrificedRef.names;
         case SharesRefKind::Exiled:
-            return &card.exiledRef.names;
+            return &card.coldData().exiledRef.names;
         case SharesRefKind::Discarded:
-            return &card.discardedRef.names;
+            return &card.coldData().discardedRef.names;
         default:
             return nullptr;
     }
@@ -1929,8 +1939,8 @@ const CardFacts::CardSetRef *selectorRefFor(const CardFacts &card, SharesRefKind
     if (refKind != SharesRefKind::ValidSelector) {
         return nullptr;
     }
-    const auto found = card.selectorRefs.constFind(ref);
-    return found == card.selectorRefs.constEnd() ? nullptr : &*found;
+    const auto found = card.coldData().selectorRefs.constFind(ref);
+    return found == card.coldData().selectorRefs.constEnd() ? nullptr : &*found;
 }
 
 /// CR 201.2 / 708.2: a nameless (face-down) card has no name and shares a name with nothing.
@@ -1943,7 +1953,7 @@ Match matchSharesName(const CardFacts &card, SharesRefKind refKind, const QStrin
         return Match::Unknown;
     }
     CardFacts::NameRef effective;
-    if (refKind == SharesRefKind::Self && card.isSource && !card.sourceNameRef.known) {
+    if (refKind == SharesRefKind::Self && card.isSource && !card.boardContextData().sourceNameRef.known) {
         effective.known = true;
         effective.names.append(card.name);
         if (card.nameBothHalves && card.name.contains(QLatin1String(" // "))) {
@@ -2009,26 +2019,26 @@ const CardFacts::CreatureTypeRef *typeRefFor(const CardFacts &card, SharesRefKin
 {
     switch (refKind) {
         case SharesRefKind::Commander:
-            return &card.commanderTypeRef;
+            return &card.coldData().commanderTypeRef;
         case SharesRefKind::Targeted:
-            return &card.targetedTypeRef;
+            return &card.coldData().targetedTypeRef;
         case SharesRefKind::TriggeredCard:
-            return &card.triggeredCardTypeRef;
+            return &card.coldData().triggeredCardTypeRef;
         case SharesRefKind::TriggeredAttacker:
-            return &card.triggeredAttackerRef.types;
+            return &card.coldData().triggeredAttackerRef.types;
         case SharesRefKind::TriggeredCards:
-            return &card.triggeredCardsRef.types;
+            return &card.coldData().triggeredCardsRef.types;
         case SharesRefKind::Remembered:
-            return &card.rememberedRef.types;
+            return &card.coldData().rememberedRef.types;
         case SharesRefKind::Sacrificed:
-            return &card.sacrificedRef.types;
+            return &card.coldData().sacrificedRef.types;
         case SharesRefKind::AttachedBySacrificed:
             // CONNECT: the creature types of the host a sacrificed Aura was on.
-            return &card.attachedBySacrificedTypeRef;
+            return &card.coldData().attachedBySacrificedTypeRef;
         case SharesRefKind::Exiled:
-            return &card.exiledRef.types;
+            return &card.coldData().exiledRef.types;
         case SharesRefKind::Discarded:
-            return &card.discardedRef.types;
+            return &card.coldData().discardedRef.types;
         default:
             return nullptr;
     }
@@ -2052,19 +2062,25 @@ Match matchSharesTypeOf(const CardFacts &card, SharesRefKind refKind, const QStr
 {
     CardFacts::CreatureTypeRef effective;
     if (refKind == SharesRefKind::Self) {
-        if (card.sourceTypeRef.known || card.sourceTypeRef.typesMutable) {
-            effective = card.sourceTypeRef;
+        if (card.boardContextData().sourceTypeRef.known || card.boardContextData().sourceTypeRef.typesMutable) {
+            effective = card.boardContextData().sourceTypeRef;
         } else if (card.isSource) {
             effective.known = card.typesKnown;
             effective.typesMutable = card.typesMutable;
             effective.types = card.types;
         }
     } else if (refKind == SharesRefKind::EnchantedEquipped) {
-        effective = card.attachedHostTypeRef;
+        effective = card.coldData().attachedHostTypeRef;
     } else if (refKind == SharesRefKind::ChosenCard) {
-        effective = card.chosenCardTypeRef;
+        effective = card.coldData().chosenCardTypeRef;
+        if (!effective.known && card.chosenCardsEmptyKnown) {
+            effective.known = true;
+        }
     } else if (refKind == SharesRefKind::Imprinted) {
-        effective = card.imprintedTypeRef;
+        effective = card.coldData().imprintedTypeRef;
+        if (!effective.known && card.imprintedCardsEmptyKnown) {
+            effective.known = true;
+        }
     } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, refKind, ref)) {
         effective = set->types;
     } else if (const CardFacts::CreatureTypeRef *slot = typeRefFor(card, refKind)) {
@@ -2089,18 +2105,18 @@ Match matchSharesTypeOf(const CardFacts &card, SharesRefKind refKind, const QStr
 /// either id was not read, never "no".
 Match matchSharesOwner(const CardFacts &card)
 {
-    if (card.ownerId < 0 || card.triggeredCardOwnerId < 0) {
+    if (card.ownerId < 0 || card.coldData().triggeredCardOwnerId < 0) {
         return Match::Unknown;
     }
-    return card.ownerId == card.triggeredCardOwnerId ? Match::Yes : Match::No;
+    return card.ownerId == card.coldData().triggeredCardOwnerId ? Match::Yes : Match::No;
 }
 
 Match matchSharesCreatureType(const CardFacts &card, SharesRefKind refKind, const QString &ref)
 {
     CardFacts::CreatureTypeRef effective;
     if (refKind == SharesRefKind::Self) {
-        if (card.sourceTypeRef.known || card.sourceTypeRef.typesMutable) {
-            effective = card.sourceTypeRef;
+        if (card.boardContextData().sourceTypeRef.known || card.boardContextData().sourceTypeRef.typesMutable) {
+            effective = card.boardContextData().sourceTypeRef;
         } else if (card.isSource) {
             effective.known = card.typesKnown;
             effective.typesMutable = card.typesMutable;
@@ -2108,11 +2124,17 @@ Match matchSharesCreatureType(const CardFacts &card, SharesRefKind refKind, cons
             effective.types = card.types;
         }
     } else if (refKind == SharesRefKind::EnchantedEquipped) {
-        effective = card.attachedHostTypeRef;
+        effective = card.coldData().attachedHostTypeRef;
     } else if (refKind == SharesRefKind::ChosenCard) {
-        effective = card.chosenCardTypeRef;
+        effective = card.coldData().chosenCardTypeRef;
+        if (!effective.known && card.chosenCardsEmptyKnown) {
+            effective.known = true;
+        }
     } else if (refKind == SharesRefKind::Imprinted) {
-        effective = card.imprintedTypeRef;
+        effective = card.coldData().imprintedTypeRef;
+        if (!effective.known && card.imprintedCardsEmptyKnown) {
+            effective.known = true;
+        }
     } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, refKind, ref)) {
         effective = set->types;
     } else if (const CardFacts::CreatureTypeRef *slot = typeRefFor(card, refKind)) {
@@ -2146,23 +2168,32 @@ const CardFacts::ColorRef *colorRefFor(const CardFacts &card, SharesRefKind refK
 {
     switch (refKind) {
         case SharesRefKind::Self:
-            return &card.sourceColorRef;
+            return &card.boardContextData().sourceColorRef;
         case SharesRefKind::EnchantedEquipped:
-            return &card.attachedHostColorRef;
-        case SharesRefKind::ChosenCard:
-            return &card.chosenCardColorRef;
-        case SharesRefKind::Imprinted:
-            return &card.imprintedColorRef;
+            return &card.coldData().attachedHostColorRef;
+        case SharesRefKind::ChosenCard: {
+            static const CardFacts::ColorRef kEmptyKnown{true, {}};
+            return (!card.coldData().chosenCardColorRef.known && card.chosenCardsEmptyKnown)
+                       ? &kEmptyKnown
+                       : &card.coldData().chosenCardColorRef;
+        }
+        case SharesRefKind::Imprinted: {
+            static const CardFacts::ColorRef kEmptyKnown{true, {}};
+            return (!card.coldData().imprintedColorRef.known && card.imprintedCardsEmptyKnown)
+                       ? &kEmptyKnown
+                       : &card.coldData().imprintedColorRef;
+        }
         case SharesRefKind::Targeted:
-            return &card.targetedColorRef;
+            return &card.coldData().targetedColorRef;
         case SharesRefKind::TriggeredCard:
-            return &card.triggeredCardColorRef;
+            return &card.coldData().triggeredCardColorRef;
         case SharesRefKind::Sacrificed:
-            return &card.sacrificedRef.colors; // the colours of the cards the cost sacrificed (Mind Extraction)
+            return &card.coldData()
+                        .sacrificedRef.colors; // the colours of the cards the cost sacrificed (Mind Extraction)
         case SharesRefKind::LastCastThisTurn:
-            return &card.lastCastColorRef;
+            return nullptr; // handled directly via card.lastCastColors() in matchSharesColor
         case SharesRefKind::TopOfLibrary:
-            return &card.topOfLibraryColorRef;
+            return &card.boardContextData().topOfLibraryColorRef;
         default:
             return nullptr;
     }
@@ -2190,16 +2221,18 @@ Match matchSharesColor(const CardFacts &card, SharesRefKind refKind, const QStri
     CardFacts::ColorRef effective;
     if (refKind == SharesRefKind::MostProminentColor) {
         // The most common colours among all permanents, ties included.
-        if (!card.boardSummary.known) {
+        if (!card.boardData().boardSummary.known) {
             return boardReadMiss();
         }
         effective.known = true;
-        effective.colors = card.boardSummary.mostProminentColors;
+        effective.colors = card.boardData().boardSummary.mostProminentColors;
+    } else if (refKind == SharesRefKind::LastCastThisTurn) {
+        effective = card.lastCastColors();
     } else if (refKind == SharesRefKind::TriggeredProduced) {
         // The mana the triggering tap produced, as the offer recorded its letters.
         effective.known = card.triggeredProducedManaKnown;
-        effective.colors = colorsOfManaLetters(card.triggeredProducedMana);
-    } else if (refKind == SharesRefKind::Self && card.isSource && !card.sourceColorRef.known) {
+        effective.colors = colorsOfManaLetters(card.coldData().triggeredProducedMana);
+    } else if (refKind == SharesRefKind::Self && card.isSource && !card.boardContextData().sourceColorRef.known) {
         effective.known = card.colorsKnown;
         effective.colors = card.colors;
     } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, refKind, ref)) {
@@ -2226,19 +2259,25 @@ Match matchSharesLandType(const CardFacts &card, SharesRefKind refKind, const QS
 {
     CardFacts::CreatureTypeRef effective;
     if (refKind == SharesRefKind::Self) {
-        if (card.sourceTypeRef.known || card.sourceTypeRef.typesMutable) {
-            effective = card.sourceTypeRef;
+        if (card.boardContextData().sourceTypeRef.known || card.boardContextData().sourceTypeRef.typesMutable) {
+            effective = card.boardContextData().sourceTypeRef;
         } else if (card.isSource) {
             effective.known = card.typesKnown;
             effective.typesMutable = card.typesMutable;
             effective.types = card.types;
         }
     } else if (refKind == SharesRefKind::EnchantedEquipped) {
-        effective = card.attachedHostTypeRef;
+        effective = card.coldData().attachedHostTypeRef;
     } else if (refKind == SharesRefKind::ChosenCard) {
-        effective = card.chosenCardTypeRef;
+        effective = card.coldData().chosenCardTypeRef;
+        if (!effective.known && card.chosenCardsEmptyKnown) {
+            effective.known = true;
+        }
     } else if (refKind == SharesRefKind::Imprinted) {
-        effective = card.imprintedTypeRef;
+        effective = card.coldData().imprintedTypeRef;
+        if (!effective.known && card.imprintedCardsEmptyKnown) {
+            effective.known = true;
+        }
     } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, refKind, ref)) {
         effective = set->types;
     } else if (const CardFacts::CreatureTypeRef *slot = typeRefFor(card, refKind)) {
@@ -2263,7 +2302,7 @@ Match matchSharesCMC(const CardFacts &card, SharesRefKind refKind, const QString
         return Match::Unknown;
     }
     CardFacts::ManaValueRef effective;
-    if (refKind == SharesRefKind::Self && card.isSource && !card.sourceNameRef.manaValues.known) {
+    if (refKind == SharesRefKind::Self && card.isSource && !card.boardContextData().sourceNameRef.manaValues.known) {
         effective.known = true;
         effective.values = {card.cmc};
     } else if (const CardFacts::CardSetRef *set = selectorRefFor(card, refKind, ref)) {
@@ -2387,7 +2426,7 @@ Match altCostKindMatch(const QString &word, const CardFacts &card)
     if (!card.altCostKindKnown) {
         return Match::Unknown;
     }
-    return card.altCostKind == word ? Match::Yes : Match::No;
+    return card.coldData().altCostKind == word ? Match::Yes : Match::No;
 }
 
 /// `ManaFromTreasure` / `ManaFromArtifact` / `ManaFromCreature[_N]`: at least N (default 1) mana spent to cast the card
@@ -2410,10 +2449,10 @@ Match manaFromMatch(int fact, int atLeast, const CardFacts &card)
     if (!card.spentFromKnown) {
         return Match::Unknown;
     }
-    if (card.spentFromLow[fact] >= atLeast) {
+    if (card.coldData().spentFromLow[fact] >= atLeast) {
         return Match::Yes;
     }
-    return card.spentFromHigh[fact] < atLeast ? Match::No : Match::Unknown;
+    return card.coldData().spentFromHigh[fact] < atLeast ? Match::No : Match::Unknown;
 }
 
 } // namespace
@@ -2821,30 +2860,30 @@ int singlePlayerId(const PlayerSpec &spec, const CardFacts &facts)
 {
     switch (spec.kind) {
         case PlayerSpec::Kind::ChosenPlayer:
-            return facts.ownedBy.chosen;
+            return facts.coldData().ownedBy.chosen;
         case PlayerSpec::Kind::TargetedPlayer:
-            return facts.ownedBy.targeted;
+            return facts.coldData().ownedBy.targeted;
         case PlayerSpec::Kind::TriggeredPlayer:
-            return facts.ownedBy.triggered;
+            return facts.coldData().ownedBy.triggered;
         case PlayerSpec::Kind::TriggeredTarget:
-            return facts.ownedBy.triggeredTarget;
+            return facts.coldData().ownedBy.triggeredTarget;
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
-            return facts.ownedBy.triggeredDefender;
+            return facts.coldData().ownedBy.triggeredDefender;
         case PlayerSpec::Kind::RememberedPlayer:
         case PlayerSpec::Kind::RememberedPlayers:
-            return facts.rememberedPlayerIds.size() == 1 ? facts.rememberedPlayerIds.first() : -1;
+            return facts.coldData().rememberedPlayerIds.size() == 1 ? facts.coldData().rememberedPlayerIds.first() : -1;
         case PlayerSpec::Kind::EnchantedPlayer:
-            return facts.sourceEnchantedPlayerId;
+            return facts.coldData().sourceEnchantedPlayerId;
         case PlayerSpec::Kind::EnchantedController:
-            return facts.sourceHostControllerId;
+            return facts.coldData().sourceHostControllerId;
         case PlayerSpec::Kind::TriggeredCardController:
-            return facts.triggeredCardControllerId;
+            return facts.coldData().triggeredCardControllerId;
         case PlayerSpec::Kind::TriggeredTargetController:
-            return facts.triggeredTargetControllerId;
+            return facts.coldData().triggeredTargetControllerId;
         case PlayerSpec::Kind::TriggeredSourceController:
-            return facts.triggeredSourceControllerId;
+            return facts.coldData().triggeredSourceControllerId;
         default:
-            return spec.form == QLatin1String("ParentTarget") ? facts.ownedBy.parentTarget : -1;
+            return spec.form == QLatin1String("ParentTarget") ? facts.coldData().ownedBy.parentTarget : -1;
     }
 }
 
@@ -2896,15 +2935,15 @@ Match controllerMatch(const PlayerSpec &spec, const CardFacts &facts)
         case PlayerSpec::Kind::RememberedController:
             return known(facts.rememberedControllerKnown, facts.controlledByRememberedController);
         case PlayerSpec::Kind::NextOpponentToYourLeft:
-            return byId(facts.nextOpponentLeftId);
+            return byId(facts.coldData().nextOpponentLeftId);
         case PlayerSpec::Kind::ChoosingPlayer:
-            return byId(facts.choosingPlayerId);
+            return byId(facts.coldData().choosingPlayerId);
         case PlayerSpec::Kind::TriggeredCardController:
-            return byId(facts.triggeredCardControllerId);
+            return byId(facts.coldData().triggeredCardControllerId);
         case PlayerSpec::Kind::TriggeredTargetController:
-            return byId(facts.triggeredTargetControllerId);
+            return byId(facts.coldData().triggeredTargetControllerId);
         case PlayerSpec::Kind::TriggeredSourceController:
-            return byId(facts.triggeredSourceControllerId);
+            return byId(facts.coldData().triggeredSourceControllerId);
         case PlayerSpec::Kind::RememberedPlayers:
         case PlayerSpec::Kind::RememberedPlayer:
             return known(facts.rememberedPlayerKnown, facts.controlledByRememberedPlayer);
@@ -2914,12 +2953,14 @@ Match controllerMatch(const PlayerSpec &spec, const CardFacts &facts)
             if (!facts.sourceKnown) {
                 return Match::Unknown;
             }
-            return facts.sourceEnchantedPlayerId < 0 ? Match::No : byId(facts.sourceEnchantedPlayerId);
+            return facts.coldData().sourceEnchantedPlayerId < 0 ? Match::No
+                                                                : byId(facts.coldData().sourceEnchantedPlayerId);
         case PlayerSpec::Kind::EnchantedController:
             if (!facts.sourceKnown) {
                 return Match::Unknown;
             }
-            return facts.sourceHostControllerId < 0 ? Match::No : byId(facts.sourceHostControllerId);
+            return facts.coldData().sourceHostControllerId < 0 ? Match::No
+                                                               : byId(facts.coldData().sourceHostControllerId);
         case PlayerSpec::Kind::IsCorrupted:
             // The base is kept: `Opponent.IsCorrupted` excludes the resolving player's own permanents.
             if (spec.base == PlayerSpec::Kind::Opponents && facts.youControl) {
@@ -2952,30 +2993,30 @@ Match ownedByMatch(const PlayerSpec &spec, const CardFacts &facts)
     if (spec.form.startsWith(QLatin1String("Spawner>"))) {
         switch (spec.kind) {
             case PlayerSpec::Kind::TriggeredTarget:
-                return single(facts.ownedBy.spawnerTarget);
+                return single(facts.coldData().ownedBy.spawnerTarget);
             case PlayerSpec::Kind::TriggeredDefendingPlayer:
-                return single(facts.ownedBy.spawnerDefender);
+                return single(facts.coldData().ownedBy.spawnerDefender);
             case PlayerSpec::Kind::TriggeredPlayer:
-                return single(facts.ownedBy.spawnerPlayer);
+                return single(facts.coldData().ownedBy.spawnerPlayer);
             default:
                 return Match::Unknown;
         }
     }
     switch (spec.kind) {
         case PlayerSpec::Kind::EnchantedPlayer:
-            return single(facts.sourceEnchantedPlayerId);
+            return single(facts.coldData().sourceEnchantedPlayerId);
         case PlayerSpec::Kind::EnchantedController:
             // The owner of the card is the controller of the permanent the source is attached to.
-            return single(facts.sourceHostControllerId);
+            return single(facts.coldData().sourceHostControllerId);
         case PlayerSpec::Kind::RememberedPlayer:
         case PlayerSpec::Kind::RememberedPlayers:
-            if (!facts.ownerKnown || facts.ownerId < 0 || facts.rememberedPlayerIds.isEmpty()) {
+            if (!facts.ownerKnown || facts.ownerId < 0 || facts.coldData().rememberedPlayerIds.isEmpty()) {
                 return Match::Unknown;
             }
-            return facts.rememberedPlayerIds.contains(facts.ownerId) ? Match::Yes : Match::No;
+            return facts.coldData().rememberedPlayerIds.contains(facts.ownerId) ? Match::Yes : Match::No;
         case PlayerSpec::Kind::TargetedPlayer:
             // The older callers set only the boolean pair; the generic id is preferred where it was resolved.
-            if (facts.ownedBy.targeted >= 0) {
+            if (facts.coldData().ownedBy.targeted >= 0) {
                 return spec.matchesOwner(facts);
             }
             return !facts.ownedByTargetKnown ? Match::Unknown : facts.ownedByTarget ? Match::Yes : Match::No;
@@ -3246,7 +3287,7 @@ Match matchCountersReceived(const CardFacts &card, const QString &op, int number
         return Match::Unknown;
     }
     int total = 0;
-    for (const CardFacts::CountersReceived &entry : card.countersReceivedThisTurn) {
+    for (const CardFacts::CountersReceived &entry : card.coldData().countersReceivedThisTurn) {
         if (entry.putterId != youId ||
             (kind != QLatin1String("Any") && entry.kind.compare(kind, Qt::CaseInsensitive) != 0)) {
             continue;
@@ -4590,11 +4631,11 @@ Match powerExtremeProp(ExtremeQualifier qualifier, const CardFacts &card, bool g
         return Match::Unknown;
     }
     if (qualifier == ExtremeQualifier::None) {
-        const int extreme = greatest ? card.powerExtremes.allMax : card.powerExtremes.allMin;
+        const int extreme = greatest ? card.boardData().powerExtremes.allMax : card.boardData().powerExtremes.allMin;
         if (greatest ? card.power < extreme : card.power > extreme) {
             return Match::No; // a greater (smaller) creature was read, whatever else is unknown
         }
-        if (!card.powerExtremes.allKnown) {
+        if (!card.boardData().powerExtremes.allKnown) {
             return boardReadMiss();
         }
         // The sentinel means no creature was read at all (an empty board): nothing is the least of it.
@@ -4674,13 +4715,13 @@ Match powerExtremeProp(ExtremeQualifier qualifier, const CardFacts &card, bool g
         return Match::Unknown;
     }
     const QHash<int, int> &byController =
-        greatest ? card.powerExtremes.maxByController : card.powerExtremes.minByController;
+        greatest ? card.boardData().powerExtremes.maxByController : card.boardData().powerExtremes.minByController;
     const auto it = byController.constFind(controller);
     if (it != byController.cend() && (greatest ? card.power < it.value() : card.power > it.value())) {
         return Match::No; // a greater (smaller) creature of that controller was read
     }
-    if (it == byController.cend() || card.powerExtremes.unknownControllers.contains(controller)) {
-        return card.powerExtremes.allKnown ? Match::Unknown : boardReadMiss();
+    if (it == byController.cend() || card.boardData().powerExtremes.unknownControllers.contains(controller)) {
+        return card.boardData().powerExtremes.allKnown ? Match::Unknown : boardReadMiss();
     }
     return Match::Yes;
 }
@@ -4705,10 +4746,10 @@ bool parseMostProminentColorProp(const QString &prop, QString &color)
 
 Match mostProminentColorMatch(const QString &color, const CardFacts &card)
 {
-    if (!card.boardSummary.known) {
+    if (!card.boardData().boardSummary.known) {
         return boardReadMiss();
     }
-    for (const QString &prominent : card.boardSummary.mostProminentColors) {
+    for (const QString &prominent : card.boardData().boardSummary.mostProminentColors) {
         if (prominent.compare(color, Qt::CaseInsensitive) == 0) {
             return Match::Yes;
         }
@@ -4734,10 +4775,10 @@ bool parseMostProminentCreatureTypeProp(const QString &prop, QString &type)
 
 Match mostProminentCreatureTypeMatch(const QString &type, const CardFacts &card)
 {
-    if (!card.boardSummary.creatureTypesKnown) {
-        return card.boardSummary.known ? Match::Unknown : boardReadMiss();
+    if (!card.boardData().boardSummary.creatureTypesKnown) {
+        return card.boardData().boardSummary.known ? Match::Unknown : boardReadMiss();
     }
-    for (const QString &prominent : card.boardSummary.mostProminentCreatureTypes) {
+    for (const QString &prominent : card.boardData().boardSummary.mostProminentCreatureTypes) {
         if (prominent.compare(type, Qt::CaseInsensitive) == 0) {
             return Match::Yes;
         }
@@ -4753,11 +4794,12 @@ Match toughnessExtremeProp(ExtremeQualifier qualifier, const CardFacts &card, bo
         return Match::Unknown;
     }
     if (qualifier == ExtremeQualifier::None) {
-        const int extreme = greatest ? card.powerExtremes.allMaxToughness : card.powerExtremes.allMinToughness;
+        const int extreme =
+            greatest ? card.boardData().powerExtremes.allMaxToughness : card.boardData().powerExtremes.allMinToughness;
         if (greatest ? card.toughness < extreme : card.toughness > extreme) {
             return Match::No; // a greater (smaller) creature was read, whatever else is unknown
         }
-        if (!card.powerExtremes.allKnown) {
+        if (!card.boardData().powerExtremes.allKnown) {
             return boardReadMiss();
         }
         if (extreme == std::numeric_limits<int>::max()) {
@@ -4835,14 +4877,14 @@ Match toughnessExtremeProp(ExtremeQualifier qualifier, const CardFacts &card, bo
     if (controller < 0) {
         return Match::Unknown;
     }
-    const QHash<int, int> &byController =
-        greatest ? card.powerExtremes.maxToughnessByController : card.powerExtremes.minToughnessByController;
+    const QHash<int, int> &byController = greatest ? card.boardData().powerExtremes.maxToughnessByController
+                                                   : card.boardData().powerExtremes.minToughnessByController;
     const auto it = byController.constFind(controller);
     if (it != byController.cend() && (greatest ? card.toughness < it.value() : card.toughness > it.value())) {
         return Match::No;
     }
-    if (it == byController.cend() || card.powerExtremes.unknownControllers.contains(controller)) {
-        return card.powerExtremes.allKnown ? Match::Unknown : boardReadMiss();
+    if (it == byController.cend() || card.boardData().powerExtremes.unknownControllers.contains(controller)) {
+        return card.boardData().powerExtremes.allKnown ? Match::Unknown : boardReadMiss();
     }
     return Match::Yes;
 }
@@ -4857,12 +4899,12 @@ Match lowestCMCMatch(const CardFacts &card)
     if (card.offBattlefield || card.onStackZone) {
         return Match::No;
     }
-    const int extreme = card.powerExtremes.allMinCMC;
+    const int extreme = card.boardData().powerExtremes.allMinCMC;
     if (card.cmc > extreme) {
         return Match::No;
     }
-    if (!card.powerExtremes.cmcAllKnown) {
-        return card.powerExtremes.allKnown ? Match::Unknown : boardReadMiss();
+    if (!card.boardData().powerExtremes.cmcAllKnown) {
+        return card.boardData().powerExtremes.allKnown ? Match::Unknown : boardReadMiss();
     }
     if (extreme == std::numeric_limits<int>::max()) {
         return Match::Unknown;
@@ -4881,12 +4923,12 @@ Match greatestCreatureCMCMatch(const CardFacts &card)
     if (!card.cmcKnown) {
         return Match::Unknown;
     }
-    const int extreme = card.powerExtremes.greatestCreatureCMC;
+    const int extreme = card.boardData().powerExtremes.greatestCreatureCMC;
     if (card.cmc < extreme) {
         return Match::No;
     }
-    if (!card.powerExtremes.cmcAllKnown) {
-        return card.powerExtremes.allKnown ? Match::Unknown : boardReadMiss();
+    if (!card.boardData().powerExtremes.cmcAllKnown) {
+        return card.boardData().powerExtremes.allKnown ? Match::Unknown : boardReadMiss();
     }
     return Match::Yes;
 }
@@ -4901,13 +4943,15 @@ Match yardGreatestPowerMatch(const CardFacts &card)
     if (!card.powerKnown) {
         return Match::Unknown;
     }
-    const bool known = card.youOwn ? card.powerExtremes.yourYardKnown : card.powerExtremes.oppYardKnown;
-    const int extreme = card.youOwn ? card.powerExtremes.yourYardMaxPower : card.powerExtremes.oppYardMaxPower;
+    const bool known =
+        card.youOwn ? card.boardData().powerExtremes.yourYardKnown : card.boardData().powerExtremes.oppYardKnown;
+    const int extreme =
+        card.youOwn ? card.boardData().powerExtremes.yourYardMaxPower : card.boardData().powerExtremes.oppYardMaxPower;
     if (card.power < extreme) {
         return Match::No;
     }
     if (!known) {
-        return card.powerExtremes.allKnown ? Match::Unknown : boardReadMiss();
+        return card.boardData().powerExtremes.allKnown ? Match::Unknown : boardReadMiss();
     }
     return Match::Yes;
 }
@@ -4926,7 +4970,7 @@ Match greatestRememberedCMCMatch(const CardFacts &card)
     if (!card.cmcKnown) {
         return Match::Unknown;
     }
-    const CardFacts::ManaValueRef &ref = card.rememberedRef.names.manaValues;
+    const CardFacts::ManaValueRef &ref = card.coldData().rememberedRef.names.manaValues;
     std::optional<int> max;
     for (const int value : ref.values) {
         max = max ? qMax(*max, value) : value;
@@ -4974,20 +5018,21 @@ Match attackingPlayerMatch(const PlayerSpec &spec, const CardFacts &card)
             }
             return Match::Yes;
         case PlayerSpec::Kind::ChosenPlayer:
-            return single(card.ownedBy.chosen);
+            return single(card.coldData().ownedBy.chosen);
         case PlayerSpec::Kind::TargetedPlayer:
-            return single(card.ownedBy.targeted);
+            return single(card.coldData().ownedBy.targeted);
         case PlayerSpec::Kind::TriggeredPlayer:
-            return single(card.ownedBy.triggered);
+            return single(card.coldData().ownedBy.triggered);
         case PlayerSpec::Kind::TriggeredTarget:
-            return single(card.ownedBy.triggeredTarget);
+            return single(card.coldData().ownedBy.triggeredTarget);
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
-            return single(card.ownedBy.triggeredDefender);
+            return single(card.coldData().ownedBy.triggeredDefender);
         case PlayerSpec::Kind::EnchantedPlayer:
-            return single(card.sourceEnchantedPlayerId);
+            return single(card.coldData().sourceEnchantedPlayerId);
         default:
             // ParentTarget is read as the chain's targeted player.
-            return spec.form == QLatin1String("ParentTarget") ? single(card.ownedBy.parentTarget) : Match::Unknown;
+            return spec.form == QLatin1String("ParentTarget") ? single(card.coldData().ownedBy.parentTarget)
+                                                              : Match::Unknown;
     }
 }
 
@@ -5084,7 +5129,7 @@ Match matchCanProduceSameManaTypeWith(const CardFacts &card)
         return Match::No;
     }
     for (const QString &type : card.producedMana) {
-        if (card.sourceProducedMana.contains(type)) {
+        if (card.coldData().sourceProducedMana.contains(type)) {
             return Match::Yes;
         }
     }
@@ -5170,7 +5215,7 @@ matchCompiledProp(const detail::CompiledProp &prop, const CardFacts &card, const
                 const std::shared_ptr<const ValidSelector> attackerSel = resolveNested(prop);
                 int hits = 0;
                 bool unknown = false;
-                for (const CardFacts &attacker : card.controllerDamagers) {
+                for (const CardFacts &attacker : card.coldData().controllerDamagers) {
                     const Match am = attackerSel->matches(attacker);
                     unknown = unknown || am == Match::Unknown;
                     hits += am == Match::Yes ? 1 : 0;
@@ -5267,11 +5312,11 @@ matchCompiledProp(const detail::CompiledProp &prop, const CardFacts &card, const
             if (!card.libraryCreatureTypesKnown || !card.typesKnown) {
                 m = Match::Unknown;
             } else if (card.changeling) {
-                m = card.libraryProminentCreatureTypes.isEmpty() ? Match::No : Match::Yes;
+                m = card.coldData().libraryProminentCreatureTypes.isEmpty() ? Match::No : Match::Yes;
             } else {
                 m = Match::No;
                 for (const QString &word : card.types) {
-                    if (card.libraryProminentCreatureTypes.contains(word, Qt::CaseInsensitive)) {
+                    if (card.coldData().libraryProminentCreatureTypes.contains(word, Qt::CaseInsensitive)) {
                         m = Match::Yes;
                         break;
                     }
@@ -5346,14 +5391,14 @@ matchCompiledProp(const detail::CompiledProp &prop, const CardFacts &card, const
             m = matchFortifiedBy(card);
             break;
         case K::CanEnchantSource:
-            m = card.sourceFacts ? canAttach(card, *card.sourceFacts) : Match::Unknown;
+            m = card.coldData().sourceFacts ? canAttach(card, *card.coldData().sourceFacts) : Match::Unknown;
             break;
         case K::CanBeEnchantedBy:
-            m = card.sourceFacts ? canAttach(*card.sourceFacts, card) : Match::Unknown;
+            m = card.coldData().sourceFacts ? canAttach(*card.coldData().sourceFacts, card) : Match::Unknown;
             break;
         case K::CanEnchantEquippedBy:
-            m = card.sourceFacts && card.sourceFacts->attachedToFacts
-                    ? canAttach(card, *card.sourceFacts->attachedToFacts)
+            m = card.coldData().sourceFacts && card.coldData().sourceFacts->coldData().attachedToFacts
+                    ? canAttach(card, *card.coldData().sourceFacts->coldData().attachedToFacts)
                     : Match::Unknown;
             break;
         case K::EquippedByEnchanted:
@@ -5467,33 +5512,33 @@ matchCompiledProp(const detail::CompiledProp &prop, const CardFacts &card, const
             m = flagMatch(card.commanderKnown, card.isCommander);
             break;
         case K::ChosenType:
-            m = !card.sourceChosenKnown           ? Match::Unknown
-                : card.sourceChosenType.isEmpty() ? Match::No
-                                                  : hasType(card, card.sourceChosenType);
+            m = !card.sourceChosenKnown                      ? Match::Unknown
+                : card.coldData().sourceChosenType.isEmpty() ? Match::No
+                                                             : hasType(card, card.coldData().sourceChosenType);
             break;
         case K::IsNotChosenType:
-            if (!card.sourceChosenKnown || card.sourceChosenType.isEmpty()) {
+            if (!card.sourceChosenKnown || card.coldData().sourceChosenType.isEmpty()) {
                 m = Match::Unknown;
             } else {
-                const Match has = hasType(card, card.sourceChosenType);
+                const Match has = hasType(card, card.coldData().sourceChosenType);
                 m = detail::negateMatch(has);
             }
             break;
         case K::ChosenColor:
-            m = !card.sourceChosenKnown                                             ? Match::Unknown
-                : card.sourceChosenColor.isEmpty()                                  ? Match::No
-                : !card.colorsKnown                                                 ? Match::Unknown
-                : card.colors.contains(card.sourceChosenColor, Qt::CaseInsensitive) ? Match::Yes
-                                                                                    : Match::No;
+            m = !card.sourceChosenKnown                                                        ? Match::Unknown
+                : card.coldData().sourceChosenColor.isEmpty()                                  ? Match::No
+                : !card.colorsKnown                                                            ? Match::Unknown
+                : card.colors.contains(card.coldData().sourceChosenColor, Qt::CaseInsensitive) ? Match::Yes
+                                                                                               : Match::No;
             break;
         case K::NamedCard:
             if (!card.sourceChosenKnown) {
                 m = Match::Unknown;
-            } else if (card.sourceChosenName.isEmpty()) {
+            } else if (card.coldData().sourceChosenName.isEmpty()) {
                 m = Match::No;
             } else {
-                m = namedMatch(card, card.sourceChosenName);
-                for (const QString &other : card.sourceChosenNames) {
+                m = namedMatch(card, card.coldData().sourceChosenName);
+                for (const QString &other : card.coldData().sourceChosenNames) {
                     if (m == Match::Yes) {
                         break;
                     }
@@ -5623,7 +5668,9 @@ matchCompiledProp(const detail::CompiledProp &prop, const CardFacts &card, const
             m = flagMatch(card.exertedKnown, card.exerted);
             break;
         case K::SecondSpellCastThisTurn:
-            m = !card.castNumberThisTurnKnown ? Match::Unknown : card.castNumberThisTurn == 2 ? Match::Yes : Match::No;
+            m = !card.castNumberThisTurnKnown             ? Match::Unknown
+                : card.coldData().castNumberThisTurn == 2 ? Match::Yes
+                                                          : Match::No;
             break;
         case K::CrewedThisTurn:
             m = flagMatch(card.crewedThisTurnKnown, card.crewedThisTurn);
@@ -5757,7 +5804,7 @@ matchCompiledProp(const detail::CompiledProp &prop, const CardFacts &card, const
             m = flagMatch(card.kickedKnown, card.kicked);
             break;
         case K::KickedCount:
-            m = !card.kickedKnown ? Match::Unknown : card.timesKicked >= prop.value ? Match::Yes : Match::No;
+            m = !card.kickedKnown ? Match::Unknown : card.coldData().timesKicked >= prop.value ? Match::Yes : Match::No;
             break;
         case K::Madness:
             m = flagMatch(card.madnessKnown, card.madness);
@@ -5797,7 +5844,8 @@ matchCompiledProp(const detail::CompiledProp &prop, const CardFacts &card, const
             break;
         case K::WasCastFromZone: {
             const char *want = zoneNameForKind(static_cast<ZoneKind>(prop.subKind));
-            const bool holds = card.castFromZone == QLatin1String(want) && (prop.value == 0 || card.youControl);
+            const bool holds =
+                card.coldData().castFromZone == QLatin1String(want) && (prop.value == 0 || card.youControl);
             m = flagMatch(card.castFromKnown, holds);
             break;
         }
@@ -5923,12 +5971,13 @@ matchCompiledProp(const detail::CompiledProp &prop, const CardFacts &card, const
             if (card.controllerId < 0 || !card.controllerPermanentCountsKnown) {
                 m = Match::Unknown;
             } else {
-                const int n = card.controllerPermanentCounts.value(prop.text, 0);
+                const int n = card.boardContextData().controllerPermanentCounts.value(prop.text, 0);
                 m = compareCompiledNumbers(prop.cmpOp, n, prop.value) ? Match::Yes : Match::No;
             }
             break;
         case K::EnteredThisTurn: {
-            const bool held = card.enteredThisTurn && (prop.text.isEmpty() || card.enteredFromZone == prop.text);
+            const bool held =
+                card.enteredThisTurn && (prop.text.isEmpty() || card.coldData().enteredFromZone == prop.text);
             m = flagMatch(card.enteredKnown, held);
             break;
         }
@@ -5948,10 +5997,10 @@ matchCompiledProp(const detail::CompiledProp &prop, const CardFacts &card, const
                                                                                  : Match::No;
             break;
         case K::ChosenMode:
-            m = !card.sourceChosenModeKnown          ? Match::Unknown
-                : card.sourceChosenMode.isEmpty()    ? Match::No
-                : card.sourceChosenMode == prop.text ? Match::Yes
-                                                     : Match::No;
+            m = !card.sourceChosenModeKnown                     ? Match::Unknown
+                : card.coldData().sourceChosenMode.isEmpty()    ? Match::No
+                : card.coldData().sourceChosenMode == prop.text ? Match::Yes
+                                                                : Match::No;
             break;
         case K::AttachedToType:
             if (!card.attachedKnown) {
@@ -5965,7 +6014,7 @@ matchCompiledProp(const detail::CompiledProp &prop, const CardFacts &card, const
             } else {
                 CardFacts host;
                 host.typesKnown = true;
-                host.types = card.attachedToTypes;
+                host.types = card.coldData().attachedToTypes;
                 host.changeling = card.attachedToChangeling;
                 host.typesMutable = card.typesMutable;
                 m = hasType(host, prop.text);
@@ -6003,11 +6052,11 @@ matchCompiledProp(const detail::CompiledProp &prop, const CardFacts &card, const
             break;
         }
         case K::ManaSpent:
-            if (card.manaSpent.isEmpty()) {
+            if (card.coldData().manaSpent.isEmpty()) {
                 m = Match::Unknown;
             } else {
                 int spent = 0;
-                for (const int amount : card.manaSpent) {
+                for (const int amount : card.coldData().manaSpent) {
                     spent += amount;
                 }
                 m = compareCompiledNumbers(prop.cmpOp, spent, prop.value) ? Match::Yes : Match::No;

@@ -815,7 +815,7 @@ bool leftWhileHeld(const TriggerEvent &event)
 
 bool attachedToWatcher(const Watcher &watcher, const rules::CardFacts &judged)
 {
-    return watcher.card && judged.attachedBy.contains(objectSerial(watcher.card.data()));
+    return watcher.card && judged.coldData().attachedBy.contains(objectSerial(watcher.card.data()));
 }
 
 /// Filters out ability-cost-paid events, reads created-token facts, derives Championed events, and expands created
@@ -1680,8 +1680,8 @@ bool watcherMatchesStatic(const OfferContext &ctx,
     watched.youControl = watcher.controller == st.controller;
     watched.isSource = watcher.card && watcher.card.data() == st.card;
     watched.sourceChosenKnown = true; // `ChosenType` is the static's own choice
-    watched.sourceChosenType = st.card->getChosenType();
-    watched.sourceChosenColor = st.card->getChosenColor();
+    watched.setCold(&rules::CardFactsCold::sourceChosenType, st.card->getChosenType());
+    watched.setCold(&rules::CardFactsCold::sourceChosenColor, st.card->getChosenColor());
     if (st.spec.watcherRemembered && !watcherIsRemembered(ctx, st, watcher)) {
         return false; // `IsRemembered` is only the cards the hosting Effect remembers
     }
@@ -1703,8 +1703,8 @@ bool selectorMatchesStatic(const Doubler &st,
     facts.youControl = controller == st.controller->getPlayerId();
     facts.isSource = st.card && card == st.card;
     facts.sourceChosenKnown = true;
-    facts.sourceChosenType = st.card->getChosenType();
-    facts.sourceChosenColor = st.card->getChosenColor();
+    facts.setCold(&rules::CardFactsCold::sourceChosenType, st.card->getChosenType());
+    facts.setCold(&rules::CardFactsCold::sourceChosenColor, st.card->getChosenColor());
     if (attacking) {
         facts.attacking = true;
     }
@@ -1767,11 +1767,15 @@ void bindSpellX(OfferContext &ctx,
     spell.card.xValue.reset();
     // A `SharesColorWith Valid <selector>` test reads the cards that selector matches on the
     // board now, as the watcher's controller sees them (Invoke Prejudice). Refilled per watcher.
-    spell.card.selectorRefs.clear();
+    if (spell.card.cold) {
+        spell.card.mutableCold().selectorRefs.clear();
+    }
     // `sharesNameWith Remembered.ExiledWithSource` reads as the `Exiled` slot: the cards the watcher exiled and
     // still holds in exile (Circle of Confinement). That is its recorded exile set plus the cards it remembers
     // that are in exile now. Without a watcher card, or with neither memory kept, the slot stays Unknown.
-    spell.card.exiledRef = rules::CardFacts::CardSetRef();
+    if (spell.card.cold) {
+        spell.card.mutableCold().exiledRef = rules::CardFacts::CardSetRef();
+    }
     if (source && ctx.game) {
         const auto exiledWith = serverrules::exiledWithHost(ctx.game, *ctx.library, source, &face);
         QSet<const Server_Card *> held = exiledWith.value_or(QSet<const Server_Card *>());
@@ -1784,7 +1788,7 @@ void bindSpellX(OfferContext &ctx,
                 }
             }
         }
-        rules::CardFacts::NameRef &names = spell.card.exiledRef.names;
+        rules::CardFacts::NameRef &names = spell.card.mutableCold().exiledRef.names;
         names.known = exiledWith && (remembersKnown || !held.isEmpty());
         names.manaValues.known = true;
         for (const Server_Card *exiled : held) {
@@ -1985,11 +1989,14 @@ void populateSpellEventContext(OfferContext &ctx, EventMatchState &state, const 
     // An Effect answers with the name or colour it keeps.
     state.context.spell.card.sourceChosenKnown =
         watcher.card || !watcher.effectChosenName.isEmpty() || !watcher.effectChosenColor.isEmpty();
-    state.context.spell.card.sourceChosenType = watcher.card ? watcher.card->getChosenType() : QString();
-    state.context.spell.card.sourceChosenColor =
-        watcher.card ? watcher.card->getChosenColor() : watcher.effectChosenColor;
-    state.context.spell.card.sourceChosenName = watcher.card ? watcher.card->getChosenName() : watcher.effectChosenName;
-    state.context.spell.card.sourceChosenNames = watcher.card ? watcher.card->getChosenNames() : QStringList();
+    state.context.spell.card.setCold(&rules::CardFactsCold::sourceChosenType,
+                                     watcher.card ? watcher.card->getChosenType() : QString());
+    state.context.spell.card.setCold(&rules::CardFactsCold::sourceChosenColor,
+                                     watcher.card ? watcher.card->getChosenColor() : watcher.effectChosenColor);
+    state.context.spell.card.setCold(&rules::CardFactsCold::sourceChosenName,
+                                     watcher.card ? watcher.card->getChosenName() : watcher.effectChosenName);
+    state.context.spell.card.setCold(&rules::CardFactsCold::sourceChosenNames,
+                                     watcher.card ? watcher.card->getChosenNames() : QStringList());
     // `cmcChosenEvenOdd` reads the parity the watcher stored as it entered; none leaves it unknown.
     // The context is reused across watchers, so reset it for each one.
     state.context.spell.card.chosenEvenOdd.reset();
@@ -2042,18 +2049,19 @@ void populateSpellEventContext(OfferContext &ctx, EventMatchState &state, const 
         }
         // `Spell.IsTargeting <sel>` on a ValidSA/ValidCard filter reads the spell's arrows.
         state.context.spell.card.stackTargetsKnown = true;
-        state.context.spell.card.stackCasterId = event.controllerId;
-        state.context.spell.card.targetCardFacts.clear();
-        state.context.spell.card.targetPlayerIds.clear();
+        auto &sc = state.context.spell.card.mutableCold();
+        sc.stackCasterId = event.controllerId;
+        sc.targetCardFacts.clear();
+        sc.targetPlayerIds.clear();
         const auto addStackTarget = [&](const SpellTargetRecord &record) {
             if (record.isPlayer) {
-                state.context.spell.card.targetPlayerIds.append(record.playerId);
+                sc.targetPlayerIds.append(record.playerId);
                 return;
             }
             auto facts = std::make_shared<rules::CardFacts>(record.facts);
             facts->youControl = record.controllerId == watcherId;
             facts->isSource = watcher.card && record.card && watcher.card.data() == record.card.data();
-            state.context.spell.card.targetCardFacts.append(facts);
+            sc.targetCardFacts.append(facts);
         };
         addStackTarget(event.target);
         for (const SpellTargetRecord &prior : event.priorTargets) {
@@ -2065,10 +2073,11 @@ void populateSpellEventContext(OfferContext &ctx, EventMatchState &state, const 
         // `ActivatorThisTurnCast$` counts with the same filter, so the earlier casts are judged by the
         // same choice (Medomai's Prophecy: the first spell with the chosen name).
         past.card.sourceChosenKnown = state.context.spell.card.sourceChosenKnown;
-        past.card.sourceChosenType = state.context.spell.card.sourceChosenType;
-        past.card.sourceChosenColor = state.context.spell.card.sourceChosenColor;
-        past.card.sourceChosenName = state.context.spell.card.sourceChosenName;
-        past.card.sourceChosenNames = state.context.spell.card.sourceChosenNames;
+        const auto &sc = state.context.spell.card.coldData();
+        past.card.setCold(&rules::CardFactsCold::sourceChosenType, sc.sourceChosenType);
+        past.card.setCold(&rules::CardFactsCold::sourceChosenColor, sc.sourceChosenColor);
+        past.card.setCold(&rules::CardFactsCold::sourceChosenName, sc.sourceChosenName);
+        past.card.setCold(&rules::CardFactsCold::sourceChosenNames, sc.sourceChosenNames);
     }
 }
 
@@ -2496,8 +2505,10 @@ void populateSubjectEventContext(OfferContext &ctx,
     // `Creature.NamedCard`: the name the trigger's own source chose (Adriana's Valor, Hidden agenda).
     // An Effect answers with the name it keeps (The Clone Saga).
     state.context.facts.sourceChosenKnown = watcher.card || !watcher.effectChosenName.isEmpty();
-    state.context.facts.sourceChosenName = watcher.card ? watcher.card->getChosenName() : watcher.effectChosenName;
-    state.context.facts.sourceChosenNames = watcher.card ? watcher.card->getChosenNames() : QStringList();
+    state.context.facts.setCold(&rules::CardFactsCold::sourceChosenName,
+                                watcher.card ? watcher.card->getChosenName() : watcher.effectChosenName);
+    state.context.facts.setCold(&rules::CardFactsCold::sourceChosenNames,
+                                watcher.card ? watcher.card->getChosenNames() : QStringList());
     state.context.facts.youControl = state.subjectController == watcher.controller->getPlayerId();
     state.context.upkeepPaid = event.kind == rules::TriggerSpec::Event::PayCumulativeUpkeep && event.upkeepPaid;
     serverrules::rebaseNestedYou(state.context.facts, watcher.controller->getPlayerId());

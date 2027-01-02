@@ -165,7 +165,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
                         facts.isRemembered = rememberedForSelector && rememberedForSelector->contains(object);
                     }
                     if (readsExiledWithSource) {
-                        facts.exiledRef = exiledWithRef;
+                        facts.mutableCold().exiledRef = exiledWithRef;
                     }
                     const rules::Match m = definedSpec.selector.matches(facts);
                     if (m == rules::Match::Unknown) {

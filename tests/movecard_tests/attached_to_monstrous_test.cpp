@@ -41,7 +41,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -205,7 +204,7 @@ TEST_F(AttachedToMonstrousTest, AMutualAttachmentDoesNotLoop)
     b->setParentCard(a);
     const rules::CardFacts fa = facts(a);
     EXPECT_TRUE(fa.attachedToTypesKnown);
-    EXPECT_TRUE(fa.attachedToTypes.contains(QStringLiteral("Artifact")));
+    EXPECT_TRUE(fa.coldData().attachedToTypes.contains(QStringLiteral("Artifact")));
     EXPECT_EQ(matches("Aura.AttachedTo Artifact", a), rules::Match::Yes);
     EXPECT_EQ(matches("Aura.AttachedTo Creature", a), rules::Match::No);
     a->setParentCard(nullptr);

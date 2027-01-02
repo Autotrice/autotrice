@@ -748,7 +748,7 @@ public:
                 facts.controlledByTarget = holder == ctx.targetPlayer;
                 facts.ownedByTargetKnown = true;
                 facts.ownedByTarget = holder == ctx.targetPlayer;
-                facts.ownedBy.targeted = ctx.targetPlayer->getPlayerId();
+                facts.mutableCold().ownedBy.targeted = ctx.targetPlayer->getPlayerId();
             }
             // `ControlledBy TargetedController` with one targeted player counts that player's cards, as in
             // boardFor; only Defined$ TargetedController is limited to a targeted card's controller.
@@ -763,27 +763,27 @@ public:
             if (ctx.chosenPlayer) {
                 facts.chosenPlayerKnown = true;
                 facts.controlledByChosenPlayer = holder == ctx.chosenPlayer;
-                facts.ownedBy.chosen = ctx.chosenPlayer->getPlayerId();
+                facts.mutableCold().ownedBy.chosen = ctx.chosenPlayer->getPlayerId();
             }
             if (ctx.parentTargetController) {
-                facts.ownedBy.parentTarget = ctx.parentTargetController->getPlayerId();
+                facts.mutableCold().ownedBy.parentTarget = ctx.parentTargetController->getPlayerId();
             }
             if (ctx.spell && ctx.spell->isOfferedTrigger()) {
                 const auto &event = ctx.spell->getOfferedEvent();
                 if (event.player >= 0) {
                     facts.triggeredPlayerKnown = true;
                     facts.controlledByTriggeredPlayer = holderId == event.player;
-                    facts.ownedBy.triggered = event.player;
+                    facts.mutableCold().ownedBy.triggered = event.player;
                 }
                 if (event.damagedPlayer >= 0) {
                     facts.triggeredTargetKnown = true;
                     facts.controlledByTriggeredTarget = holderId == event.damagedPlayer;
-                    facts.ownedBy.triggeredTarget = event.damagedPlayer;
+                    facts.mutableCold().ownedBy.triggeredTarget = event.damagedPlayer;
                 }
                 if (event.defendingPlayer >= 0) {
                     facts.triggeredDefenderKnown = true;
                     facts.controlledByTriggeredDefender = holderId == event.defendingPlayer;
-                    facts.ownedBy.triggeredDefender = event.defendingPlayer;
+                    facts.mutableCold().ownedBy.triggeredDefender = event.defendingPlayer;
                 }
                 // `OwnedBy Spawner>TriggeredTarget` and the other spawner / attacker forms of a reflexive trigger.
                 effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, holderId);
@@ -832,7 +832,7 @@ public:
                 facts.xValue = x;
             }
             fillPlayerFacts(facts, owner);
-            facts.thisTurnCastNames = thisTurnCastNames;
+            facts.setCold(&rules::CardFactsCold::thisTurnCastNames, thisTurnCastNames);
             // A ChooseCard link of this resolve keeps its picks on the plan until the resolve runs, so `ChosenCard`
             // is read from there, not from the source.
             if (ctx.remembered && ctx.remembered->chosenProduced) {
@@ -1190,7 +1190,7 @@ public:
         facts.onStackZone = true;
         facts.offBattlefield = true;
         facts.sourceChosenKnown = true;
-        facts.sourceChosenName = name;
+        facts.setCold(&rules::CardFactsCold::sourceChosenName, name);
         bool unknown = false;
         if (!matchesValidSA(allowedSAs, facts, ctx, unknown)) {
             if (unknown) {

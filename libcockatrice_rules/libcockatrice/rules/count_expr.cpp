@@ -448,10 +448,10 @@ listProp(const QList<CardFacts> &allCards, const Node &node, const QList<CardFac
         // `Targeted$CastTotalManaSpent`: the mana the cast record says was spent on the spell.
         int spent = 0;
         for (const CardFacts &card : cards) {
-            if (card.manaSpent.isEmpty()) {
+            if (card.coldData().manaSpent.isEmpty()) {
                 return std::nullopt;
             }
-            for (const int n : card.manaSpent) {
+            for (const int n : card.coldData().manaSpent) {
                 spent += n;
             }
         }
@@ -991,7 +991,7 @@ std::optional<int> countDevotion(const Node &node, const BoardView &board)
         if (symbols < 0) {
             return std::nullopt;
         }
-        total += symbols + (node.devotionBonus ? card.devotionBonus : 0);
+        total += symbols + (node.devotionBonus ? card.coldData().devotionBonus : 0);
     }
     return total;
 }
@@ -2104,7 +2104,9 @@ CardFacts damageSideFacts(CardFacts facts, int controllerId, QPair<quintptr, int
         facts.controlledByChosenPlayer = controllerId == *board.chosenPlayerId;
     }
     if (board.rememberedPlayerIds) {
-        facts.rememberedPlayerIds = *board.rememberedPlayerIds;
+        if (!board.rememberedPlayerIds->isEmpty()) {
+            facts.mutableCold().rememberedPlayerIds = *board.rememberedPlayerIds;
+        }
         facts.rememberedPlayerKnown = true;
         facts.controlledByRememberedPlayer = board.rememberedPlayerIds->contains(controllerId);
     }
@@ -2368,7 +2370,7 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                         // owner.
                         QList<CardFacts> read = *board.imprinted;
                         for (CardFacts &facts : read) {
-                            facts.ownedBy.targeted = *board.targetPlayerId;
+                            facts.mutableCold().ownedBy.targeted = *board.targetPlayerId;
                             facts.ownerKnown = facts.ownerKnown || facts.ownerId >= 0;
                         }
                         value = listProp(read, node, board.remembered ? &*board.remembered : nullptr);

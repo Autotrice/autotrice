@@ -15,8 +15,8 @@ CardFacts facts(const QString &name)
     f.nameKnown = true;
     f.name = name;
     f.sourceChosenKnown = true;
-    f.sourceChosenName = "Made Up One";
-    f.sourceChosenNames = {"Made Up One", "Made Up Two"};
+    f.mutableCold().sourceChosenName = "Made Up One";
+    f.mutableCold().sourceChosenNames = {"Made Up One", "Made Up Two"};
     return f;
 }
 } // namespace
@@ -42,8 +42,8 @@ TEST(DoubleAgenda, NoNamesMatchNothingAndNoSourceStaysUnknown)
 {
     const ValidSelector sel = ValidSelector::parse("Card.NamedCard");
     CardFacts none = facts("Made Up Two");
-    none.sourceChosenName.clear();
-    none.sourceChosenNames.clear();
+    none.mutableCold().sourceChosenName.clear();
+    none.mutableCold().sourceChosenNames.clear();
     EXPECT_EQ(sel.matches(none), Match::No);
     CardFacts noSource = facts("Made Up Two");
     noSource.sourceChosenKnown = false;

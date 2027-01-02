@@ -101,16 +101,17 @@ void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer
         const TriggerEventRecord &event = offer->getOfferedEvent();
         // The controllers `ControlledBy TriggeredCardController` / `TriggeredTargetController` /
         // `TriggeredSourceSAController` name. -1 stays unknown, never a guessed player.
-        facts.triggeredCardControllerId = event.cardController;
-        facts.triggeredSourceControllerId = event.damageSourceController;
+        facts.setCold(&rules::CardFactsCold::triggeredCardControllerId, event.cardController);
+        facts.setCold(&rules::CardFactsCold::triggeredSourceControllerId, event.damageSourceController);
         if (event.damagedPlayer >= 0) {
-            facts.triggeredTargetControllerId = event.damagedPlayer;
+            facts.setCold(&rules::CardFactsCold::triggeredTargetControllerId, event.damagedPlayer);
         } else if (Server_Card *damaged = event.damagedCardPtr();
                    damaged && damaged->getZone() && damaged->getZone()->getPlayer() &&
                    // Only a permanent still on the table has a controller to read: a card that died to the damage
                    // sits in its owner's graveyard, which would name the owner (Kusari-Gama on a stolen blocker).
                    damaged->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-            facts.triggeredTargetControllerId = damaged->getZone()->getPlayer()->getPlayerId();
+            facts.setCold(&rules::CardFactsCold::triggeredTargetControllerId,
+                          damaged->getZone()->getPlayer()->getPlayerId());
         }
     }
     if (offer && offer->isOfferedTrigger() && offer->getOfferedEvent().damagedPlayer >= 0) {
@@ -121,7 +122,7 @@ void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer
         facts.triggeredDefenderKnown = true;
         facts.controlledByTriggeredDefender = offer->getOfferedEvent().defendingPlayer == controllerId;
         // `TriggeredAttackedTarget` names the attacked player, which `attacking <spec>` reads.
-        facts.ownedBy.triggeredDefender = offer->getOfferedEvent().defendingPlayer;
+        facts.mutableCold().ownedBy.triggeredDefender = offer->getOfferedEvent().defendingPlayer;
     }
     if (offer && offer->isOfferedTrigger() && offer->getOfferedEvent().player >= 0) {
         facts.triggeredPlayerKnown = true;
@@ -135,9 +136,10 @@ void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer
     // A reflexive trigger (`ImmediateTrigger`) carries the players of the trigger that spawned it: `Spawner>...`.
     if (offer && offer->isOfferedTrigger() && offer->getOfferedTrigger() == rules::kImmediateTriggerOffer) {
         const TriggerEventRecord &event = offer->getOfferedEvent();
-        facts.ownedBy.spawnerTarget = event.damagedPlayer;
-        facts.ownedBy.spawnerDefender = event.defendingPlayer;
-        facts.ownedBy.spawnerPlayer = event.player;
+        auto &owned = facts.mutableCold().ownedBy;
+        owned.spawnerTarget = event.damagedPlayer;
+        owned.spawnerDefender = event.defendingPlayer;
+        owned.spawnerPlayer = event.player;
         if (event.damagedPlayer >= 0) {
             facts.spawnerTargetKnown = true;
             facts.controlledBySpawnerTarget = event.damagedPlayer == controllerId;

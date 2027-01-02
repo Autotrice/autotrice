@@ -924,7 +924,9 @@ QString planSearchBy(const rules::ScriptAbility &link,
             }
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
             facts.xValue = selectorX;
-            facts.selectorRefs = selectorRefs.selectorRefs;
+            if (selectorRefs.cold && !selectorRefs.coldData().selectorRefs.isEmpty()) {
+                facts.mutableCold().selectorRefs = selectorRefs.coldData().selectorRefs;
+            }
             facts.ownerKnown = true; // a library is its owner's
             facts.youOwn = true;
             facts.rememberedKnown = ctx.remembered != nullptr;
@@ -934,9 +936,9 @@ QString planSearchBy(const rules::ScriptAbility &link,
             if (ctx.sourcePermanent && !ctx.sourcePermanent->getChosenNames().isEmpty()) {
                 // Double agenda (Summoner's Bond): `NamedCard` reads every name the source permanent chose.
                 facts.sourceChosenKnown = true;
-                facts.sourceChosenNames = ctx.sourcePermanent->getChosenNames();
-                if (facts.sourceChosenName.isEmpty()) {
-                    facts.sourceChosenName = ctx.sourcePermanent->getChosenName();
+                facts.setCold(&rules::CardFactsCold::sourceChosenNames, ctx.sourcePermanent->getChosenNames());
+                if (facts.coldData().sourceChosenName.isEmpty()) {
+                    facts.setCold(&rules::CardFactsCold::sourceChosenName, ctx.sourcePermanent->getChosenName());
                 }
             }
             effectsupport::applyRememberedRef(facts, *ctx.library, ctx.remembered); // `Remembered.sameName`

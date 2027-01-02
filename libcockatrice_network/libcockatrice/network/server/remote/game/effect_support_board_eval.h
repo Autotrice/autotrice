@@ -42,15 +42,15 @@ inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards 
 {
     if (remembered && remembered->spellChosenType) {
         facts.sourceChosenKnown = true;
-        facts.sourceChosenType = *remembered->spellChosenType;
+        facts.setCold(&rules::CardFactsCold::sourceChosenType, *remembered->spellChosenType);
     }
     if (remembered && remembered->spellChosenColor) {
         facts.sourceChosenKnown = true;
-        facts.sourceChosenColor = *remembered->spellChosenColor;
+        facts.setCold(&rules::CardFactsCold::sourceChosenColor, *remembered->spellChosenColor);
     }
     if (remembered && remembered->plannedChosenName) {
         facts.sourceChosenKnown = true;
-        facts.sourceChosenName = *remembered->plannedChosenName;
+        facts.setCold(&rules::CardFactsCold::sourceChosenName, *remembered->plannedChosenName);
     }
     // `cmcChosenEvenOdd` reads the parity choice a ChooseEvenOdd link made for this resolve.
     if (remembered && remembered->chosenEvenOdd) {
