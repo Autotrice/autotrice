@@ -9,6 +9,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -1017,14 +1018,283 @@ bool namesTerm(const QString &valid, const QString &term);
 
 class ValidSelector;
 
-/// A nested selector a property holds (`DamagedBy <sel>`, `EnchantedBy <sel>`, `IsTargeting <sel>`), parsed once when
-/// the outer selector is parsed. @p text is the exact text matching would otherwise parse; a lookup with other text
-/// parses afresh.
-struct PrecompiledNested
+namespace detail
 {
+
+struct CompiledPropExtra;
+
+/// A single selector property compiled once by ValidSelector::parse() so matching dispatches on a compact enum
+/// instead of re-parsing raw strings and regexes down a long else-if ladder.
+struct CompiledProp
+{
+    enum class Kind : uint16_t
+    {
+        Unknown = 0,
+
+        // Mana abilities
+        HasManaAbility,
+        CanProduceManaColor,
+        HasAbility,
+        CanProduceSameManaType,
+
+        // Nested / player-spec / reference matchers
+        IsTargeting,
+        DamagedBy,
+        AttachedToSelector,
+        AttachedCards,
+        ControlledByDamagers,
+        ControlledByDamagedBySource,
+        ControlledByPlayerSpec,
+        OwnedByPlayerSpec,
+        EnteredUnderPlayerSpec,
+        AttackingPlayer,
+        BlockPartners,
+        Shares,
+
+        // Board extremes / summaries
+        PowerExtreme,
+        ToughnessExtreme,
+        LowestCMC,
+        GreatestCreatureCMC,
+        YardGreatestPower,
+        GreatestRememberedCMC,
+        MostProminentCreatureType,
+        MostProminentColor,
+        MostProminentCreatureTypeInLibrary,
+        AllColors,
+
+        // Exact boolean / state / combat / cast properties
+        YouCtrl,
+        OppCtrl,
+        ActivePlayerCtrl,
+        TriggeredDefenderCtrlOnly,
+        Modified,
+        YouOwn,
+        OppOwn,
+        OwnerDoesntControl,
+        TargetedCard,
+        IsSource,
+        Other,
+        Above,
+        DirectlyAbove,
+        InZoneStack,
+        SourceAttachedTo,
+        AttachedHere,
+        Attached,
+        FortifiedBy,
+        CanEnchantSource,
+        CanBeEnchantedBy,
+        CanEnchantEquippedBy,
+        EquippedByEnchanted,
+        Tapped,
+        DefenderCtrl,
+        Attacking,
+        BlockedThisCombat,
+        Unblocked,
+        Blocked,
+        BlockingSource,
+        BlockedBySource,
+        BlockedThisTurn,
+        TurnedFaceUpThisTurn,
+        BlockedSinceUpkeep,
+        BlockingRemembered,
+        BlockedRemembered,
+        BlockedByRemembered,
+        DefenderCtrlForRemembered,
+        BlockingTriggeredAttacker,
+        AttackingYou,
+        AttackingYouOrYourPW,
+        AttackingYouOrYourPWLKI,
+        BlockingYouCtrl,
+        BlockingAttachedSource,
+        IsGoaded,
+        Enlisted,
+        AttackersBandedWith,
+        HadToAttackThisCombat,
+        TriggeredAttackers,
+        AttackedYouThisTurn,
+        AttackingSame,
+        AttackedBattleThisTurn,
+        AttackingBattle,
+        Blocking,
+        AttackingAlone,
+        BlockingAlone,
+        IsCommander,
+        ChosenType,
+        IsNotChosenType,
+        ChosenColor,
+        NamedCard,
+        ChosenCard,
+        ChosenCtrl,
+        DrawnThisTurn,
+        Suspended,
+        AdventureCard,
+        ThisTurnEnteredYourHand,
+        FirstTurnControlled,
+        CameUnderControlSinceLastUpkeep,
+        CastSaSource,
+        CastSaSourceManaCost,
+        AttackedThisTurn,
+        AttackedLastTurn,
+        FaceDown,
+        IsRingbearer,
+        DealtDamageMarked,
+        DealtDamageToAny,
+        WasDealtNonCombatDamage,
+        DealtDamageByThisTurn,
+        DealtDamageToYouThisTurn,
+        DealtDamageToOppThisTurn,
+        DealtCombatDamageByThisTurn,
+        DealtCombatDamageToCreature,
+        DealtCombatDamageToPlayer,
+        DealtCombatDamageToYou,
+        DealtCombatDamageToAny,
+        Equipped,
+        Enchanted,
+        HasCounters,
+        Paired,
+        PairedWith,
+        IsMonstrous,
+        Teamwork,
+        Bargained,
+        Escaped,
+        Surged,
+        IsSolved,
+        ExertedThisTurn,
+        SecondSpellCastThisTurn,
+        CrewedThisTurn,
+        SaddledThisTurn,
+        Harnessed,
+        TributeDeclined,
+        HasDevoured,
+        FullyUnlocked,
+        IsSuspected,
+        Foretold,
+        Prepared,
+        TopLibrary,
+        TopGraveyard,
+        TopGraveyardCreature,
+        BottomLibrary,
+        BottomGraveyard,
+        EquippedByTargeted,
+        InZone,
+        InZoneBattlefield,
+        InRealZoneBattlefield,
+        IsRemembered,
+        TriggeredCards,
+        TriggerObject,
+        IsImprinted,
+        ExiledWithSource,
+        HauntedBy,
+        ExiledByYou,
+        SurveilledThisTurn,
+        DoubleFaced,
+        Transformed,
+        NoAbilities,
+        IsRenowned,
+        MilledThisTurn,
+        DiscardedThisTurn,
+        Token,
+        CopiedSpell,
+        Kicked,
+        KickedCount,
+        Madness,
+        PromisedGift,
+        IsUnearthed,
+        ThisTurnCast,
+        Activated,
+        Blitzed,
+        Impended,
+        Dashed,
+        Warped,
+        WebSlinged,
+        ExtraCostRepeated,
+        Evoked,
+        WasCastFromZone,
+        WasCast,
+        WasCastByYou,
+        HasXCost,
+        ManaCostExactGeneric,
+        Historic,
+        Outlaw,
+        Permanent,
+        Party,
+        HasABasicLandType,
+        HasANonBasicLandType,
+        CostsHybridMana,
+        CostsPhyrexianMana,
+        ManaCostPartialBlue,
+        Adventure,
+
+        // Parameterized matchers
+        ControllerControls,
+        EnteredThisTurn,
+        CountersReceived,
+        PowerVsToughness,
+        ChosenMode,
+        AttachedToType,
+        AttackedThisCombatCount,
+        ManaFrom,
+        AltCostKind,
+        TopGraveyardDepth,
+        ZoneEdgeType,
+        ManaSpent,
+        Color,
+        Numeric,
+        Keyword,
+        Counter,
+        TypeWord,
+        Named,
+    };
+
+    enum class CmpOp : uint8_t
+    {
+        EQ = 0,
+        NE,
+        GE,
+        LE,
+        LT,
+        GT,
+        Even,
+        Odd,
+        Modulo,
+        ChosenEvenOdd,
+    };
+
+    enum class StatKind : uint8_t
+    {
+        None = 0,
+        Cmc,
+        Power,
+        Toughness,
+        BasePower,
+        BaseToughness,
+        BaseLoyalty,
+        TotalPT,
+        NumColors,
+        NumTypes,
+    };
+
+    Kind kind = Kind::Unknown;
+    CmpOp cmpOp = CmpOp::EQ;
+    StatKind stat = StatKind::None;
+    StatKind rhsStat = StatKind::None;
+    uint8_t subKind = 0;
+    uint8_t negated : 1 = 0;
+    uint8_t hadLeadingBang : 1 = 0;
+    uint8_t isX : 1 = 0;
+    uint8_t isValidShareRef : 1 = 0;
+    uint8_t isLibrary : 1 = 0;
+    uint8_t isTop : 1 = 0;
+    uint8_t isPlayerForm : 1 = 0;
+    uint8_t greatest : 1 = 0;
+    int value = 0;
+    int value2 = 0;
     QString text;
-    std::shared_ptr<const ValidSelector> selector;
+    std::shared_ptr<const CompiledPropExtra> extra;
 };
+
+} // namespace detail
 
 /// The words ValidSelector::parse() reads beyond the plain ones; each is off unless the caller can answer it.
 struct ValidSelectorParseOptions
@@ -1210,15 +1480,13 @@ private:
     struct Term
     {
         QString base;
-        QStringList props;
-        /// Nested selectors of each prop (parallel to `props`), compiled by parse() so matching looks them up instead
-        /// of parsing them.
-        QList<QList<PrecompiledNested>> nested;
+        QList<detail::CompiledProp> compiledProps;
         /// The base names a stack ability (`Ability`, `Activated`, `Triggered`), accepted only for a
         /// ValidStack-style caller.
         bool stackAbility = false;
     };
     QList<Term> alternatives;
+    QStringList required; ///< precomputed by parse() for requiredWords()
     bool hasX = false;
     std::optional<int> boundX;
 
