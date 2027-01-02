@@ -60,25 +60,18 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        int paid = 0;
         const int id = ticketCounterId(payer);
         if (sticker.tickets > 0 && id >= 0) {
-            const int before = payer->getCounters().value(id)->getCount();
             payer->changeCounter(id, -sticker.tickets, ges);
-            paid = before - payer->getCounters().value(id)->getCount();
         }
         target->addSticker(sticker.label());
         sheet->addSticker(sticker.svar);
         ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
-        step.data.insert(QStringLiteral("payer"), payer->getPlayerId());
         // The permanent sits in its controller's battlefield, which is not its owner's zone list when it was stolen.
         const Server_AbstractPlayer *holder = target->getZone() ? target->getZone()->getPlayer() : nullptr;
         step.data.insert(QStringLiteral("owner"), holder ? holder->getPlayerId() : target->getOwnerPlayerId());
         step.data.insert(QStringLiteral("target"), target->getId());
-        step.data.insert(QStringLiteral("sheet"), sheet->getId());
         step.data.insert(QStringLiteral("label"), sticker.label());
-        step.data.insert(QStringLiteral("svar"), sticker.svar);
-        step.data.insert(QStringLiteral("paid"), paid);
         undoSteps.append(step);
     }
 
@@ -195,26 +188,6 @@ public:
             return QStringLiteral("the sticker is no longer the last one on its permanent");
         }
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        if (Server_Card *target = serverrules::findCardInAnyZone(game, step.data.value(QStringLiteral("owner")).toInt(),
-                                                                 step.data.value(QStringLiteral("target")).toInt())) {
-            target->removeLastSticker();
-        }
-        if (Server_Card *sheet = serverrules::findCardInAnyZone(game, step.data.value(QStringLiteral("payer")).toInt(),
-                                                                step.data.value(QStringLiteral("sheet")).toInt())) {
-            sheet->removeSticker(step.data.value(QStringLiteral("svar")).toString());
-        }
-        const int paid = step.data.value(QStringLiteral("paid")).toInt();
-        if (auto *payer = qobject_cast<Server_Player *>(
-                game->getPlayers().value(step.data.value(QStringLiteral("payer")).toInt()))) {
-            const int id = ticketCounterId(payer);
-            if (paid > 0 && id >= 0) {
-                payer->changeCounter(id, paid, ges);
-            }
-        }
     }
 };
 

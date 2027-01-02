@@ -198,19 +198,6 @@ public:
         }
         return {}; // a creature that left took its pair with it
     }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
-    {
-        Server_Card *a = physicalTableCard(game, step.playerId, step.cardId);
-        Server_Card *b = physicalTableCard(game, step.drawnCardIds.value(0, -1), step.drawnCardIds.value(1, -1));
-        if (a && a->getPairedWith() == b) {
-            a->setPairedWith(nullptr);
-        }
-        if (b && b->getPairedWith() == a) {
-            b->setPairedWith(nullptr);
-        }
-        serverrules::invalidateActiveEvalCache(game);
-    }
 };
 
 } // namespace

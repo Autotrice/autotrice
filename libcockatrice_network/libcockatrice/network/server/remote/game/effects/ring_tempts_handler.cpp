@@ -96,9 +96,7 @@ public:
             const int counterId = ring->counterIdForType(kLevelCounter);
             level = counterId >= 0 ? ring->getCounter(counterId) : 0;
             step.data.insert(QStringLiteral("ring"), ring->getId());
-            step.data.insert(QStringLiteral("oldAnnotation"), ring->getAnnotation());
         }
-        step.data.insert(QStringLiteral("oldLevel"), level);
         const int newLevel = qMin(level + 1, kMaxLevel);
         const QString annotation = ringAnnotation(newLevel, bearerName);
         if (ring) {
@@ -106,22 +104,16 @@ public:
         } else {
             ring = caster->createTokenCard(command, {kRingName, QString()}, int(command->getCards().size()), 0,
                                            annotation, true, ges, false);
-            step.data.insert(QStringLiteral("created"), ring->getId());
         }
         mutators::setCardCounterByType(ges, playerId, command, ring, kLevelCounter, newLevel);
 
         // One Ring-bearer at a time: the previous one (if it is still a permanent) is no longer it.
-        int oldBearer = -1;
         for (Server_Card *card : table->getCards()) {
             if (card && card->isRingBearer() && card != bearer) {
-                oldBearer = card->getId();
                 card->setRingBearer(false);
             }
         }
-        step.data.insert(QStringLiteral("oldBearer"), oldBearer);
         if (bearer) {
-            step.data.insert(QStringLiteral("bearerWasSet"), bearer->isRingBearer());
-            step.data.insert(QStringLiteral("bearer"), bearer->getId());
             bearer->setRingBearer(true);
             caster->getGame()->noteCardEvent(rules::TriggerSpec::Event::RingTempts, bearer);
         }
@@ -223,40 +215,6 @@ public:
             return QStringLiteral("the Ring has left the command zone");
         }
         return {};
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        if (!p) {
-            return;
-        }
-        Server_CardZone *command = p->getZones().value(ZoneNames::COMMAND);
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
-        if (!command || !table || !grave) {
-            return;
-        }
-        if (Server_Card *bearer =
-                effectsupport::cardInZone(table, step.data.value(QStringLiteral("bearer"), -1).toInt())) {
-            bearer->setRingBearer(step.data.value(QStringLiteral("bearerWasSet")).toBool());
-        }
-        if (Server_Card *old =
-                effectsupport::cardInZone(table, step.data.value(QStringLiteral("oldBearer"), -1).toInt())) {
-            old->setRingBearer(true);
-        }
-        if (step.data.contains(QStringLiteral("created"))) {
-            if (Server_Card *made =
-                    effectsupport::cardInZone(command, step.data.value(QStringLiteral("created")).toInt())) {
-                effectsupport::moveCards(ges, p, command, {made}, grave, 0);
-            }
-        } else if (Server_Card *ring =
-                       effectsupport::cardInZone(command, step.data.value(QStringLiteral("ring"), -1).toInt())) {
-            mutators::setCardCounterByType(ges, step.playerId, command, ring, kLevelCounter,
-                                           step.data.value(QStringLiteral("oldLevel")).toInt());
-            sendAnnotation(ges, step.playerId, command, ring,
-                           step.data.value(QStringLiteral("oldAnnotation")).toString());
-        }
     }
 };
 
