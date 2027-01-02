@@ -310,8 +310,12 @@ QString planPumpArm(PlanArmContext &arm,
             Server_Card *subject = nullptr;
             for (Server_Player *p : players) {
                 if (p && p->getPlayerId() == proto.targetPlayerId) {
-                    if (Server_CardZone *table = p->getZones().value(ZoneNames::TABLE)) {
-                        subject = table->getCard(proto.targetCardId);
+                    // CR 702.26b: do not read power/toughness from a phased-out permanent.
+                    for (Server_Card *candidate : serverrules::permanentsOf(p)) {
+                        if (candidate->getId() == proto.targetCardId) {
+                            subject = candidate;
+                            break;
+                        }
                     }
                 }
             }
@@ -769,8 +773,9 @@ void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep>
             QSet<std::pair<int, int>> seen;
             for (const EndOfTurnBuff &buff : step.buffs) {
                 Server_Player *owner = findLivePlayer(game, buff.targetPlayerId);
-                Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-                Server_Card *subject = table && buff.targetCardId >= 0 ? table->getCard(buff.targetCardId) : nullptr;
+                Server_Card *subject = owner && buff.targetCardId >= 0
+                                           ? serverrules::tableCard(game, owner->getPlayerId(), buff.targetCardId)
+                                           : nullptr;
                 if (!subject || seen.contains({buff.targetPlayerId, buff.targetCardId})) {
                     continue;
                 }
@@ -789,8 +794,8 @@ void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep>
     // Mark the permanents that skip their controller's next untap step; undo puts back what each had.
     for (const auto &[playerId, cardId] : step.noUntap) {
         Server_Player *owner = findLivePlayer(game, playerId);
-        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-        Server_Card *card = table ? table->getCard(cardId) : nullptr;
+        // CR 702.26b: do not mark doesn't-untap on a phased-out permanent.
+        Server_Card *card = owner ? serverrules::tableCard(game, owner->getPlayerId(), cardId) : nullptr;
         if (!card) {
             continue;
         }
@@ -816,8 +821,14 @@ void undoPumpStep(Server_Game *game, const ResolveUndoStep &step, GameEventStora
     }
     if (step.data.contains(QStringLiteral("hadDoesntUntap"))) {
         Server_Player *owner = findLivePlayer(game, step.playerId);
-        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-        Server_Card *card = table ? table->getCard(step.cardId) : nullptr;
+        // Undo restores the physical card even if it phased out.
+        Server_Card *card = nullptr;
+        for (Server_Card *candidate : serverrules::tableCardsOf(owner)) {
+            if (candidate->getId() == step.cardId) {
+                card = candidate;
+                break;
+            }
+        }
         if (card) {
             const bool had = step.data.value(QStringLiteral("hadDoesntUntap")).toBool();
             if (card->getDoesntUntap() != had) {

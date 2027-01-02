@@ -44,6 +44,17 @@ namespace
 
 const QString kFamily = QStringLiteral("Animate");
 
+Server_Card *findPhysicalCard(Server_Player *player, int cardId)
+{
+    // Undo restores state on the physical card even if it phased out.
+    for (Server_Card *card : serverrules::tableCardsOf(player)) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
 /// Points @p one at @p card, held by @p holder (the zone's player: the controller on a battlefield, the owner in
 /// exile). A card kept outside the battlefield holds the buff until it next changes zones, recorded as the
 /// zone-change count it has now; a face-down card there has no abilities, so it gets nothing.
@@ -181,8 +192,8 @@ public:
             QVariantList added;
             for (const EndOfTurnBuff &buff : buffs) {
                 Server_Player *owner = effecthandlers::findLivePlayer(game, buff.targetPlayerId);
-                Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-                Server_Card *subject = table ? table->getCard(buff.targetCardId) : nullptr;
+                Server_Card *subject =
+                    owner ? serverrules::tableCard(game, owner->getPlayerId(), buff.targetCardId) : nullptr;
                 if (!subject || effecthandlers::hasEndStepDuty(game, buff.targetPlayerId, buff.targetCardId)) {
                     continue;
                 }
@@ -211,8 +222,8 @@ private:
         for (int i = 0; i < buffs.size() && i < subjects.size(); ++i) {
             const auto &[card, zoneChanges] = subjects.at(i);
             for (Server_Player *player : players) {
-                const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                if (card && table && table->getCards().contains(card) && card->getZoneChanges() == zoneChanges) {
+                // Physical presence: track an already-planned buff across a GainControl even if phased out.
+                if (card && serverrules::tableCardsOf(player).contains(card) && card->getZoneChanges() == zoneChanges) {
                     buffs[i].targetPlayerId = player->getPlayerId();
                     buffs[i].targetCardId = card->getId();
                 }
@@ -292,8 +303,8 @@ public:
         for (Server_Card *card : cards) {
             Server_Player *holder = nullptr;
             for (Server_Player *p : players) {
-                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-                if (table && table->getCards().contains(card)) {
+                // CR 702.26b: skip a remembered permanent that phased out before this link runs.
+                if (serverrules::permanentsOf(p).contains(card)) {
                     holder = p;
                     break;
                 }
@@ -897,16 +908,14 @@ public:
         for (const QVariant &entry : step.data.value(QStringLiteral("imprints")).toList()) {
             const QVariantMap one = entry.toMap();
             Server_Player *p = effecthandlers::findLivePlayer(game, one.value(QStringLiteral("player")).toInt());
-            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (Server_Card *card = table ? table->getCard(one.value(QStringLiteral("card")).toInt()) : nullptr) {
+            if (Server_Card *card = findPhysicalCard(p, one.value(QStringLiteral("card")).toInt())) {
                 card->setImprintedCards(cardsFromRefs(game, one.value(QStringLiteral("before")).toStringList()));
             }
         }
         for (const QVariant &entry : step.data.value(QStringLiteral("notes")).toList()) {
             const QVariantMap note = entry.toMap();
             Server_Player *p = effecthandlers::findLivePlayer(game, note.value(QStringLiteral("player")).toInt());
-            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (Server_Card *card = table ? table->getCard(note.value(QStringLiteral("card")).toInt()) : nullptr) {
+            if (Server_Card *card = findPhysicalCard(p, note.value(QStringLiteral("card")).toInt())) {
                 card->setNotedCards(note.value(QStringLiteral("before")).toStringList());
             }
         }

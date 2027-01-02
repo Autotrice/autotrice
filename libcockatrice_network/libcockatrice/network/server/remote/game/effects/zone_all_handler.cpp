@@ -190,8 +190,8 @@ private:
         QList<Move> live;
         QSet<QPair<int, int>> leavingSet;
         for (const Move &m : moves) {
-            Server_CardZone *table = m.holder->getZones().value(ZoneNames::TABLE);
-            if (!table || table->getCard(m.card->getId()) != m.card) {
+            // CR 702.26b: skip a permanent that left or phased out since planning.
+            if (!serverrules::permanentsOf(m.holder).contains(m.card)) {
                 continue; // it left already (an earlier effect of the chain): skip, never refuse
             }
             live.append(m);
@@ -465,7 +465,7 @@ public:
         rules::ScriptAbility link = linkArg;
         // A plain several-zone list shuffled into a library moves from every zone like UseAllOriginZones$ True (the
         // support check accepts the same shape: distinct Hand/Graveyard/Battlefield, no target, no library position).
-        const auto linkSpec = rules::ZoneAllSpec::cached(link);
+        auto linkSpec = rules::ZoneAllSpec::cached(link);
         if (link.api == QLatin1String("ChangeZoneAll") && !linkSpec->hasUseAllOriginZones &&
             linkSpec->destination == QLatin1String("Library") && linkSpec->shuffleTrue && !linkSpec->hasValidTgts &&
             !linkSpec->hasLibraryPosition && !linkSpec->hasRandomOrder) {
@@ -485,6 +485,7 @@ public:
             }
             if (shape) {
                 link.params.append({QStringLiteral("UseAllOriginZones"), QStringLiteral("True")});
+                linkSpec = rules::ZoneAllSpec::cached(link);
             }
         }
         auto recordRefusal = [&](const QString &why) -> QString {
@@ -853,8 +854,7 @@ public:
         // links would have to act on: that stays manual. A remembered card is followed by the IsRemembered pool.
         if (!fromBattlefield && ctx.leavingDestination && !valid.contains(QLatin1String("IsRemembered"))) {
             for (Server_Player *each : ctx.players) {
-                Server_CardZone *table = each ? each->getZones().value(ZoneNames::TABLE) : nullptr;
-                for (Server_Card *onBoard : table ? table->getCards() : QList<Server_Card *>()) {
+                for (Server_Card *onBoard : serverrules::permanentsOf(each)) {
                     if (ctx.leaving(onBoard) && ctx.leavingDestination(onBoard) == originZone) {
                         return QStringLiteral("%1 is moved earlier in this resolve and could move again; resolve it "
                                               "by hand")

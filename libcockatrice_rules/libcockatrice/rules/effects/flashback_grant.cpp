@@ -5,8 +5,8 @@
 // game/effects/effect_static_handler.cpp: the cards become castable from their graveyard, like the play permissions of
 // an Effect, and the spell is exiled.
 //
-// The family covers only that form (see EffectCheck::coversLink); the entry's linkParams judge every other pump. A
-// `Flashback:<cost>` stays there too, with its old reasons: its price is not the card's mana cost.
+// Non-flashback pumps are routed to checkGenericLink() inside checkPump(). A `Flashback:<cost>` stays there too, with
+// its old reasons: its price is not the card's mana cost.
 
 #include "../check_context.h"
 #include "../defined_spec.h"
@@ -59,26 +59,37 @@ QStringList checkFlashbackPump(const ScriptAbility &ability, bool playerChosen, 
     return out;
 }
 
-} // namespace
-
-void registerFlashbackGrantChecks(EffectRegistry &registry)
+void checkPump(const CheckContext &context, CheckResult &out)
 {
-    EffectCheck check;
-    check.coversLink = isFlashbackPump;
-    check.check = listCheck(checkFlashbackPump);
-    // checkFlashbackPump judges Defined$ against the card forms the handler reads; a player stays manual.
-    check.readsDefined = [](const ScriptAbility &, const QString &) { return false; };
-    // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
-    check.linkParams = QSet<QString>{
+    if (isFlashbackPump(context.ability)) {
+        // Graveyard Flashback grant branch.
+        out.refuse(checkFlashbackPump(context.ability, context.playerChosen, context.svars));
+        return;
+    }
+    // Generic Pump / PumpAll branch: until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps
+    // them in EndOfTurnBuff.
+    static const QSet<QString> pumpParams = {
         "ValidTgts", "ValidCard", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice",
         "AtEOT", "PumpZone", "ReplaceDyingDefined", "LeaveBattlefield", "RememberPumped", "ThisDefinedAndTgts",
         // CounterNum$ is a vestigial Forge AI hint here (Pump puts no counters; a PutCounter sub-link does): ignored.
         "CounterNum",
         // "can block any number of creatures this turn" (blockCapacity reads the buff).
         "CanBlockAny", "CanBlockAmount"};
+    static const QSet<QString> pumpAllParams = {"ValidCards", "ValidTgts", "NumAtt",   "NumDef",   "KW",
+                                                "Duration",   "AtEOT",     "PumpZone", "KWChoice", "RememberPumped"};
+    const bool all = context.ability.api == QLatin1String("PumpAll");
+    checkGenericLink(context, all ? pumpAllParams : pumpParams, out);
+}
+
+} // namespace
+
+void registerFlashbackGrantChecks(EffectRegistry &registry)
+{
+    EffectCheck check;
+    check.check = checkPump;
+    // checkFlashbackPump judges Defined$ against the card forms the handler reads; a player stays manual.
+    check.readsDefined = [](const ScriptAbility &, const QString &) { return false; };
     registry.add(QStringLiteral("Pump"), check);
-    check.linkParams = QSet<QString>{"ValidCards", "ValidTgts", "NumAtt",   "NumDef",   "KW",
-                                     "Duration",   "AtEOT",     "PumpZone", "KWChoice", "RememberPumped"};
     registry.add(QStringLiteral("PumpAll"), check);
 }
 

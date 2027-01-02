@@ -36,6 +36,16 @@
 namespace
 {
 
+Server_Card *findCardById(const QList<Server_Card *> &cards, int cardId)
+{
+    for (Server_Card *card : cards) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
 class RollEffect : public PlannedEffect
 {
 public:
@@ -79,9 +89,9 @@ public:
         Server_Game *game = roller->getGame();
         // StoreResults$ / RerollResults$: the dice stay on the host permanent (Count$MaxSameStoredRolls reads them).
         if (game && hostCardId >= 0 && (storeAll || !rerolls.isEmpty())) {
-            Server_AbstractPlayer *owner = game->getPlayer(hostPlayerId);
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *host = table ? table->getCard(hostCardId, nullptr) : nullptr;
+            auto *owner = qobject_cast<Server_Player *>(game->getPlayer(hostPlayerId));
+            // CR 702.26b: a phased-out permanent does not store or reroll dice.
+            Server_Card *host = findCardById(serverrules::permanentsOf(owner), hostCardId);
             if (host) {
                 const QList<int> before = host->getStoredDice();
                 QList<int> after = storeAll ? (kept.isEmpty() ? dice : kept) : before;
@@ -154,9 +164,10 @@ private:
             if (parts.size() != 4) {
                 continue;
             }
-            Server_AbstractPlayer *owner = game ? game->getPlayer(parts.at(0).toInt()) : nullptr;
+            auto *owner = game ? qobject_cast<Server_Player *>(game->getPlayer(parts.at(0).toInt())) : nullptr;
             Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *holder = table ? table->getCard(parts.at(1).toInt(), nullptr) : nullptr;
+            // CR 702.26b: a phased-out permanent can't pay RollDiceIncrement costs.
+            Server_Card *holder = findCardById(serverrules::permanentsOf(owner), parts.at(1).toInt());
             if (!holder && parts.at(2) == QLatin1String("C")) {
                 continue;
             }
@@ -358,17 +369,17 @@ public:
     {
         game->buffs().removeEotBuffs(step.addedBuffs);
         if (step.data.contains(QStringLiteral("adjustEpoch"))) {
-            Server_AbstractPlayer *owner = game->getPlayer(step.playerId);
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (Server_Card *holder = table ? table->getCard(step.cardId, nullptr) : nullptr) {
+            auto *owner = qobject_cast<Server_Player *>(game->getPlayer(step.playerId));
+            // Undo restores the activation count on the physical card even if it phased out.
+            if (Server_Card *holder = findCardById(serverrules::tableCardsOf(owner), step.cardId)) {
                 holder->addActivation(rules::rollAdjustActivationKey(),
                                       step.data.value(QStringLiteral("adjustEpoch")).toInt(), -1);
             }
         }
         if (step.data.contains(QStringLiteral("storedBefore"))) {
-            Server_AbstractPlayer *owner = game->getPlayer(step.playerId);
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (Server_Card *host = table ? table->getCard(step.cardId, nullptr) : nullptr) {
+            auto *owner = qobject_cast<Server_Player *>(game->getPlayer(step.playerId));
+            // Undo restores stored dice on the physical card even if it phased out.
+            if (Server_Card *host = findCardById(serverrules::tableCardsOf(owner), step.cardId)) {
                 QList<int> before;
                 for (const QVariant &one : step.data.value(QStringLiteral("storedBefore")).toList()) {
                     before.append(one.toInt());

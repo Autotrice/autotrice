@@ -378,12 +378,11 @@ public:
     /// of a permanent.
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
-        const QString &zone = rules::PlaySpec::cached(link)->tgtZone;
-        if (zone == QLatin1String("Graveyard")) {
-            return {QString::fromLatin1(ZoneNames::GRAVE)};
-        }
-        if (zone == QLatin1String("Exile")) {
-            return {QString::fromLatin1(ZoneNames::EXILE)};
+        // Only graveyard and exile are supported as targeted cast zones here.
+        const QString zone =
+            rules::forgeZoneToServerZoneIn(rules::PlaySpec::cached(link)->tgtZone, {"Graveyard", "Exile"});
+        if (!zone.isEmpty()) {
+            return {zone};
         }
         return targetZones();
     }

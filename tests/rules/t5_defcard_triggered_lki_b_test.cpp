@@ -162,6 +162,8 @@ TEST(T5DefcardTriggeredLkiB, DiscardedAllSuppliesTriggeredCards)
                 "ChangeZone of the discarded cards");
 }
 
+namespace
+{
 /// A creature with one trigger line (with @p triggerParams, if any) whose Execute$ runs @p execute.
 QStringList scripted(const char *trigger, const char *triggerParams, const char *execute)
 {
@@ -184,6 +186,7 @@ bool hasReason(const QStringList &reasons, const QString &reason)
     }
     return false;
 }
+} // namespace
 
 // Every listed reason, one made-up script each, in the trigger context that fills the record
 // field the form reads: the form must no longer be refused. The pairs list the reasons.
