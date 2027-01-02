@@ -51,8 +51,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }} @ ${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/main' }}
+  group: ${{ github.workflow }} @ ${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/main') }}
 
 env:
   # Per job. ccache must not evict during a build; the merged cache is cut down to CACHE_LIMIT afterwards.
