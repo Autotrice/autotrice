@@ -235,11 +235,13 @@ bool effecthandlers::charmModeBarred(const Server_Card *source,
 
 rules::ScriptAbility effecthandlers::charmMemoryLink(const rules::ScriptAbility &charm, const QStringList &picked)
 {
-    return rules::LinkBuilder::db("CharmMemory")
-        .param("Ability", rules::CharmMemoryLinkSpec(charm).choices())
-        .param("Restriction", rules::CharmMemoryLinkSpec(charm).choiceRestriction().trimmed())
-        .param("Modes", picked.join(QLatin1Char(',')))
-        .build();
+    const rules::CharmMemoryLinkSpec spec(charm);
+    return rules::CharmMemoryLink{
+        .ability = spec.choices(),
+        .restriction = spec.choiceRestriction().trimmed(),
+        .modes = picked,
+    }
+        .toAbility();
 }
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeCharmMemoryHandler()

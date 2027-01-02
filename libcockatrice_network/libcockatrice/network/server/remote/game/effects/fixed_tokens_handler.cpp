@@ -157,10 +157,9 @@ public:
                 }
                 ctx.remembered->playersProduced = true;
             }
-            const rules::ScriptAbility token = rules::LinkBuilder::db("Token")
-                                                   .param("TokenScript", QString::fromLatin1(maker->tokenScript))
-                                                   .param("TokenAmount", amount)
-                                                   .build();
+            const rules::ScriptAbility token =
+                rules::TokenLink{.tokenScript = QString::fromLatin1(maker->tokenScript), .tokenAmount = amount}
+                    .toAbility();
             effectsupport::TokenPlan tokenPlan;
             tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
             if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {

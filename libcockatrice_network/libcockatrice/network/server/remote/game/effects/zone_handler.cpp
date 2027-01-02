@@ -2358,7 +2358,8 @@ public:
             return QStringLiteral("turning the card over is not available; craft by hand");
         }
         return setState->plan(
-            rules::LinkBuilder::db("SetState").param("Mode", "Transform").param("Defined", "Self").build(), ctx, out);
+            rules::SetStateLink{.mode = QStringLiteral("Transform"), .defined = QStringLiteral("Self")}.toAbility(),
+            ctx, out);
     }
 
     /// The move reads one origin only, the caster's sideboard ("outside the game").
