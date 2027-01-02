@@ -91,13 +91,13 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/dice_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/effects/card_effects_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/effects/seek_make_card.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_facts.h>
-#include <libcockatrice/rules/link_specs/card_effects_link_spec.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/memory_spec.h>
 #include <libcockatrice/rules/optional_attack_cost.h>
@@ -444,10 +444,8 @@ Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
                         unknown = true;
                         return;
                     }
-                    const QStringList modeNames =
-                        rules::CardEffectsLinkSpec(link).choices().split(',', Qt::SkipEmptyParts);
-                    const bool repeatModes = rules::CardEffectsLinkSpec(link).canRepeatModes().trimmed().compare(
-                                                 QLatin1String("True"), Qt::CaseInsensitive) == 0;
+                    const QStringList modeNames = rules::CardEffectsSpec::cached(link)->choices;
+                    const bool repeatModes = rules::CardEffectsSpec::cached(link)->canRepeatModes;
                     QStringList chosen;
                     if (repeatModes) {
                         for (const QString &mode : startCard->getCastModes()) {
@@ -483,7 +481,7 @@ Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
                     unknown = true;
                     return;
                 }
-                if (rules::CardEffectsLinkSpec(link).hasValidTgts()) {
+                if (rules::CardEffectsSpec::cached(link)->hasValidTgts) {
                     const QStringList otherZones = targetZonesOf(link);
                     Server_Arrow probe(-1, startCard, target, color(), 0, 0);
                     Target read;
@@ -498,7 +496,7 @@ Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
                     sawTargeted = true;
                     ++ordinal;
                 }
-                const QString sub = rules::CardEffectsLinkSpec(link).subAbility().trimmed();
+                const QString sub = rules::CardEffectsSpec::cached(link)->subAbility;
                 if (sub.isEmpty() || !face.svars.contains(sub)) {
                     break;
                 }
@@ -1128,7 +1126,7 @@ std::optional<QString> prepareGrantedTriggerEntry(ResolvePlan &plan)
     if (const QStringList why = rules::checkTriggerLine(face, triggerLine); !why.isEmpty()) {
         return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
     }
-    const QString execute = rules::CardEffectsLinkSpec(triggerLine).execute().trimmed();
+    const QString execute = rules::CardEffectsSpec::cached(triggerLine)->execute;
     if (execute.isEmpty() || !face.svars.contains(execute)) {
         return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
     }
@@ -1202,7 +1200,7 @@ std::optional<QString> prepareEffectTriggerEntry(ResolvePlan &plan, int index)
         !why.isEmpty()) {
         return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
     }
-    const QString execute = rules::CardEffectsLinkSpec(triggerLine).execute().trimmed();
+    const QString execute = rules::CardEffectsSpec::cached(triggerLine)->execute;
     if (execute.isEmpty() || !face.svars.contains(execute)) {
         return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
     }
@@ -1317,7 +1315,7 @@ std::optional<QString> preparePrintedTriggerEntry(ResolvePlan &plan, int index)
             resolvedLimitKey = key;
         }
     }
-    const QString execute = rules::CardEffectsLinkSpec(face.triggers[index]).execute().trimmed();
+    const QString execute = rules::CardEffectsSpec::cached(face.triggers[index])->execute;
     if (execute.isEmpty() || !face.svars.contains(execute)) {
         return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
     }
@@ -1383,7 +1381,7 @@ std::optional<QString> prepareOfferedTriggerEntry(ResolvePlan &plan)
         const int offered = card->getOfferedTrigger();
         if (offered >= 0 && offered < face.triggers.size() &&
             rules::cachedTriggerSpec(face, face.triggers[offered])->event == rules::TriggerSpec::Event::SpellCast &&
-            rules::CardEffectsLinkSpec(face.triggers[offered]).validCard().trimmed() == QLatin1String("Card.Self")) {
+            rules::CardEffectsSpec::cached(face.triggers[offered])->validCard == QLatin1String("Card.Self")) {
             sourcePermanent = card->getOfferedEventSpell();
         }
     }
@@ -1469,7 +1467,7 @@ std::optional<QString> prepareSpellEntry(ResolvePlan &plan, int spell, bool &isP
     const bool auraAttach =
         spell == -1 && effecthandlers::auraSpellLink(face, auraLink) &&
         (auraLostTarget || !arrowsFrom(caster, card).isEmpty() ||
-         rules::TargetSpec::parse(rules::CardEffectsLinkSpec(auraLink).validTgts(), false).isSupported());
+         rules::TargetSpec::parse(rules::CardEffectsSpec::cached(auraLink)->validTgtsRaw, false).isSupported());
     auraSpell = auraAttach;
     if (auraAttach) {
         firstLink = auraLink;
@@ -1795,13 +1793,12 @@ std::optional<QString> partitionSupportedLinks(ResolvePlan &plan)
     for (qsizetype at = 0; at < chain.size(); ++at) {
         const rules::ScriptAbility &link = chain.at(at);
         rules::ScriptAbility judged = link;
-        if (rules::CardEffectsLinkSpec(link).has__RepeatPass()) {
+        if (rules::CardEffectsSpec::cached(link)->hasRepeatPass) {
             // The marker's own targets were moved to the TargetOnly link ahead of the first pass. It is judged
             // with them, or a pass that reads Targeted looks as if it had no target and the loop ends after one pass.
-            const rules::ScriptAbility lead =
-                chain.value(at - rules::CardEffectsLinkSpec(link).__RepeatLinks().toInt());
-            if (lead.api == QLatin1String("TargetOnly") && rules::CardEffectsLinkSpec(lead).hasValidTgts()) {
-                judged.params.append({QStringLiteral("ValidTgts"), rules::CardEffectsLinkSpec(lead).validTgts()});
+            const rules::ScriptAbility lead = chain.value(at - rules::CardEffectsSpec::cached(link)->repeatLinks);
+            if (lead.api == QLatin1String("TargetOnly") && rules::CardEffectsSpec::cached(lead)->hasValidTgts) {
+                judged.params.append({QStringLiteral("ValidTgts"), rules::CardEffectsSpec::cached(lead)->validTgtsRaw});
             }
         }
         const resolvesegment::LateLink *late = resolvesegment::lateLinkAt(expansion.lateLinks, int(at));
@@ -1816,11 +1813,11 @@ std::optional<QString> partitionSupportedLinks(ResolvePlan &plan)
         const QStringList linkReasons = rules::checkAbilityLink(judged, playerWasChosen, &chainSvars, triggerScope,
                                                                 !targetedIdx.isEmpty(), judgedLate);
         if (stoppedAtUnsupported) {
-            if (link.api == QLatin1String("Bookkeeping") && rules::CardEffectsLinkSpec(link).hasClearNotedCardsFor() &&
-                linkReasons.isEmpty()) {
-                skippedClears.append(rules::CardEffectsLinkSpec(link).clearNotedCardsFor());
+            if (link.api == QLatin1String("Bookkeeping") &&
+                rules::CardEffectsSpec::cached(link)->hasClearNotedCardsFor && linkReasons.isEmpty()) {
+                skippedClears.append(rules::CardEffectsSpec::cached(link)->clearNotedCardsForRaw);
             }
-            skippedHasTarget = skippedHasTarget || rules::CardEffectsLinkSpec(link).hasValidTgts();
+            skippedHasTarget = skippedHasTarget || rules::CardEffectsSpec::cached(link)->hasValidTgts;
             if (link.api != QLatin1String("Cleanup") && link.api != QLatin1String("DamageResolve") &&
                 link.api != QLatin1String("Nothing")) {
                 skippedWarnings.append(describeSkippedLink(chain, at, linkReasons, spellDisplayName));
@@ -1833,13 +1830,13 @@ std::optional<QString> partitionSupportedLinks(ResolvePlan &plan)
         }
         if (!linkReasons.isEmpty()) {
             stoppedAtUnsupported = true;
-            skippedHasTarget = skippedHasTarget || rules::CardEffectsLinkSpec(link).hasValidTgts();
+            skippedHasTarget = skippedHasTarget || rules::CardEffectsSpec::cached(link)->hasValidTgts;
             skippedWarnings.append(describeSkippedLink(chain, at, linkReasons, spellDisplayName));
             gaplog::noteResolveGaps(game, linkReasons, card->getName(), QStringLiteral("SP"), link.api,
                                     QStringLiteral("resolve"));
             continue;
         }
-        if (rules::CardEffectsLinkSpec(link).hasValidTgts()) {
+        if (rules::CardEffectsSpec::cached(link)->hasValidTgts) {
             targetedIdx.append(supportedLinks.size());
         }
         skippedTargetedBefore.append(false);
@@ -1852,8 +1849,8 @@ std::optional<QString> partitionSupportedLinks(ResolvePlan &plan)
             resolvesegment::setLateLink(supportedLate, int(supportedLinks.size()), late->why);
         }
         supportedLinks.append(rules::LinkGate::without(link));
-        if (rules::CardEffectsLinkSpec(link).hasExcessSVar()) {
-            chainSvars.insert(rules::CardEffectsLinkSpec(link).excessSVar().trimmed(), QStringLiteral("Number$0"));
+        if (rules::CardEffectsSpec::cached(link)->hasExcessSVar) {
+            chainSvars.insert(rules::CardEffectsSpec::cached(link)->excessSVar, QStringLiteral("Number$0"));
         }
     }
     if (!skippedClears.isEmpty() && !supportedLinks.isEmpty() && !repeatPass.contains(int(supportedLinks.size()))) {
@@ -1896,7 +1893,7 @@ std::optional<QString> computeTargetRanges(ResolvePlan &plan, TargetResolutionSt
         int maxOverride = -1;
         int minOverride = -1;
         for (const QString &key : {QStringLiteral("TargetMax"), QStringLiteral("TargetMin")}) {
-            const QString text = rules::CardEffectsLinkSpec(link).named(key).trimmed();
+            const QString text = rules::CardEffectsSpec::named(link, key).trimmed();
             if (text.isEmpty()) {
                 continue;
             }
@@ -1934,7 +1931,7 @@ std::optional<QString> computeTargetRanges(ResolvePlan &plan, TargetResolutionSt
     QString targetVar;
     for (const int index : targetedIdx) {
         const rules::TargetSpec linkSpec = rules::TargetSpec::parseWithSVars(
-            rules::CardEffectsLinkSpec(supportedLinks.at(index)).validTgts(), &expandedSvars, true);
+            rules::CardEffectsSpec::cached(supportedLinks.at(index))->validTgtsRaw, &expandedSvars, true);
         if (linkSpec.cards.usesX() && !linkSpec.cards.xVar.isEmpty()) {
             targetVar = linkSpec.cards.xVar;
             break;
@@ -1994,7 +1991,7 @@ std::optional<QString> pickTargetsFromPrompt(ResolvePlan &plan, TargetResolution
     int legalTotal = 0;
     for (const LinkRange &range : ranges) {
         const rules::ScriptAbility &link = supportedLinks.at(range.index);
-        const QString valid = rules::CardEffectsLinkSpec(link).validTgts().trimmed();
+        const QString valid = rules::CardEffectsSpec::cached(link)->validTgts;
         const bool allowXHere = allowX;
         QList<Target> candidates;
         bool unknownSeen = false;
@@ -2027,7 +2024,7 @@ std::optional<QString> pickTargetsFromPrompt(ResolvePlan &plan, TargetResolution
             }
         }
         Server_Player *picker = nullptr; // Who answers the pick; null is the caster
-        if (rules::CardEffectsLinkSpec(link).hasTargetingPlayer()) {
+        if (rules::CardEffectsSpec::cached(link)->hasTargetingPlayer) {
             // The latest earlier targeted link's targets, for `ParentTargetedController`.
             expansion.parentTargets.clear();
             for (const LinkRange &before : ranges) {
@@ -2046,7 +2043,7 @@ std::optional<QString> pickTargetsFromPrompt(ResolvePlan &plan, TargetResolution
                                                             : expansion.parentTargets.first().player)
                     : nullptr;
             const QList<Server_Player *> choosers =
-                definedPlayers(rules::CardEffectsLinkSpec(link).targetingPlayer().trimmed());
+                definedPlayers(rules::CardEffectsSpec::cached(link)->targetingPlayer);
             if (choosers.isEmpty()) {
                 const QString why =
                     definedRefusal.isEmpty()
@@ -2077,7 +2074,7 @@ std::optional<QString> pickTargetsFromPrompt(ResolvePlan &plan, TargetResolution
                     }
                 }
             }
-            if (rules::CardEffectsLinkSpec(link).targetingPlayerControls().trimmed() == QLatin1String("True")) {
+            if (rules::CardEffectsSpec::cached(link)->targetingPlayerControls) {
                 // The picker may choose only what they control.
                 for (int c = int(candidates.size()) - 1; c >= 0; --c) {
                     if (candidates.at(c).controller != picker) {
@@ -2098,7 +2095,7 @@ std::optional<QString> pickTargetsFromPrompt(ResolvePlan &plan, TargetResolution
                                   "Aura by hand");
         }
         if (hi > 0) {
-            if (rules::CardEffectsLinkSpec(link).targetsAtRandom().trimmed() == QLatin1String("True")) {
+            if (rules::CardEffectsSpec::cached(link)->targetsAtRandom) {
                 // The card picks its targets at random; the server
                 // makes the pick with its own RNG instead of asking anyone.
                 if (!rng) {
@@ -2118,7 +2115,7 @@ std::optional<QString> pickTargetsFromPrompt(ResolvePlan &plan, TargetResolution
                 if (picker) {
                     spec.responderId = picker->getPlayerId();
                 }
-                const QString tgtPrompt = rules::CardEffectsLinkSpec(link).tgtPrompt().trimmed();
+                const QString tgtPrompt = rules::CardEffectsSpec::cached(link)->tgtPrompt;
                 spec.text =
                     tgtPrompt.isEmpty() ? QStringLiteral("Choose a target for %1").arg(nameOf(card)) : tgtPrompt;
                 for (const Target &each : candidates) {
@@ -2556,8 +2553,7 @@ std::optional<QString> readAndValidateAssignedArrows(ResolvePlan &plan, TargetRe
             }
             break;
         }
-        if (rules::CardEffectsLinkSpec(rangeLink).targetsAtRandom().trimmed() == QLatin1String("True") &&
-            rangeLink.api != QLatin1String("Counter")) {
+        if (rules::CardEffectsSpec::cached(rangeLink)->targetsAtRandom && rangeLink.api != QLatin1String("Counter")) {
             // The card picks its targets at random; the arrows only fix
             // how many. Replace them with a random pick from the legal ones.
             if (!rng) {
@@ -2749,7 +2745,7 @@ std::optional<QString> resolveTargets(ResolvePlan &plan)
             bool anyChosen = false;
             bool allChosen = true;
             for (const int index : targetedIdx) {
-                const bool chosen = rules::CardEffectsLinkSpec(supportedLinks.at(index)).hasTargetingPlayer();
+                const bool chosen = rules::CardEffectsSpec::cached(supportedLinks.at(index))->hasTargetingPlayer;
                 anyChosen = anyChosen || chosen;
                 allChosen = allChosen && chosen;
             }
@@ -2758,8 +2754,8 @@ std::optional<QString> resolveTargets(ResolvePlan &plan)
             bool allRandom = !targetedIdx.isEmpty();
             for (const int index : targetedIdx) {
                 const rules::ScriptAbility &each = supportedLinks.at(index);
-                allRandom = allRandom && rules::CardEffectsLinkSpec(each).hasValidTgts() &&
-                            rules::CardEffectsLinkSpec(each).targetsAtRandom().trimmed() == QLatin1String("True");
+                allRandom = allRandom && rules::CardEffectsSpec::cached(each)->hasValidTgts &&
+                            rules::CardEffectsSpec::cached(each)->targetsAtRandom;
             }
             const bool pickContext = card->isOfferedTrigger() || charmModeChosen || auraSpell;
             if (anyChosen && !hasStackTargetLink && !allChosen && (!pickContext || !arrows.isEmpty())) {
@@ -2772,9 +2768,8 @@ std::optional<QString> resolveTargets(ResolvePlan &plan)
             // CantFizzle$ True (ExchangeControl): the ability still resolves when its target has left.
             bool cantFizzle = false;
             for (const rules::ScriptAbility &each : supportedLinks) {
-                cantFizzle =
-                    cantFizzle || (each.api == QLatin1String("ExchangeControl") &&
-                                   rules::CardEffectsLinkSpec(each).cantFizzle().trimmed() == QLatin1String("True"));
+                cantFizzle = cantFizzle || (each.api == QLatin1String("ExchangeControl") &&
+                                            rules::CardEffectsSpec::cached(each)->cantFizzle);
             }
             // Its drawn target is gone: the exchange finds nothing to swap (no new target is asked) and the rest runs.
             const bool targetsVanishedCantFizzle = cantFizzle && allTargetsVanished(card, arrows.size());
@@ -3005,8 +3000,9 @@ expandRepeatOverCards(ResolvePlan &ctx,
     const auto ask = [&ctx](const PromptSpec &spec, QStringList &keys) { return ctx.expansion.ask(spec, keys); };
     // `ValidTgts$ Any` (cards and players) is looped one pass per chosen target; each pass binds
     // its own target as the Remembered subject, a card or a player.
-    const bool mixedTargets = rules::TargetSpec::parse(rules::CardEffectsLinkSpec(producerLink).validTgts()).players !=
-                              rules::TargetSpec::None;
+    const bool mixedTargets =
+        rules::TargetSpec::parse(rules::CardEffectsSpec::cached(producerLink)->validTgtsRaw).players !=
+        rules::TargetSpec::None;
     for (const Target &each : found) {
         if (mixedTargets && !each.card && each.player && !plan.chooseOrder) {
             continue;
@@ -3156,11 +3152,9 @@ std::optional<QString> expandDeferredRepeatEach(ResolvePlan &ctx)
             }
         }
         const auto remembersCards = [](const rules::ScriptAbility &link) {
-            const rules::CardEffectsLinkSpec linkSpec{link};
+            const auto linkSpec = rules::CardEffectsSpec::cached(link);
             return link.api == QLatin1String("ChangeZone") &&
-                   (linkSpec.rememberLKI().trimmed() == QLatin1String("True") ||
-                    linkSpec.rememberChanged().trimmed() == QLatin1String("True") ||
-                    linkSpec.rememberTargets().trimmed() == QLatin1String("True"));
+                   (linkSpec->rememberLKI || linkSpec->rememberChanged || linkSpec->rememberTargets);
         };
         // `Remembered`, or a `DirectRemembered` that isn't the targeted producer's own list, reads
         // the cards the planner remembers (Destroy/DestroyAll/Discard/Sacrifice). The marker stays in the chain and
@@ -3410,7 +3404,7 @@ std::optional<QString> resolveTargetedUnlessCosts(ResolvePlan &plan)
         }
         supportedLinks[index] = rules::UnlessSpec::stripped(withUnless);
         QList<Target> found = linkTargets.value(index);
-        if (found.isEmpty() && !rules::CardEffectsLinkSpec(withUnless).hasValidTgts()) {
+        if (found.isEmpty() && !rules::CardEffectsSpec::cached(withUnless)->hasValidTgts) {
             found = latestTargets; // no target of its own: the parent link's latest target
         }
         if (found.isEmpty()) {
@@ -3464,7 +3458,7 @@ std::optional<QString> resolveTargetedUnlessCosts(ResolvePlan &plan)
                 }
                 if (!known) {
                     return QStringLiteral("can't work out what the payer owes (UnlessCost$ %1); resolve it by hand")
-                        .arg(rules::CardEffectsLinkSpec(withUnless).unlessCost().trimmed());
+                        .arg(rules::CardEffectsSpec::cached(withUnless)->unlessCost);
                 }
             }
             rules::Cost owedCost;
@@ -3472,10 +3466,10 @@ std::optional<QString> resolveTargetedUnlessCosts(ResolvePlan &plan)
             bool owedFree = false;
             bool owedUnpayable = false;
             bool hiddenPrice = false;
-            if (!unlessOwed(unless, rules::CardEffectsLinkSpec(withUnless).unlessCost().trimmed(), unlessContext,
-                            owedCost, costText, owedFree, 0, &owedUnpayable, &hiddenPrice)) {
+            if (!unlessOwed(unless, rules::CardEffectsSpec::cached(withUnless)->unlessCost, unlessContext, owedCost,
+                            costText, owedFree, 0, &owedUnpayable, &hiddenPrice)) {
                 return QStringLiteral("can't work out what the payer owes (UnlessCost$ %1); resolve it by hand")
-                    .arg(rules::CardEffectsLinkSpec(withUnless).unlessCost().trimmed());
+                    .arg(rules::CardEffectsSpec::cached(withUnless)->unlessCost);
             }
             const QString what = paidFor.card ? nameOf(paidFor.card) : payer->getPlayerName();
             QString promptText;
@@ -3525,17 +3519,17 @@ std::optional<QString> resolveTargetedUnlessCosts(ResolvePlan &plan)
         }
         if (unless.switched ? !paid : paid) {
             unlessRememberDamaged =
-                unlessRememberDamaged ||
-                rules::CardEffectsLinkSpec(withUnless).rememberDamaged().trimmed() == QLatin1String("True");
-            if (rules::CardEffectsLinkSpec(withUnless).hasValidTgts() && withUnless.api != QLatin1String("StoreSVar")) {
+                unlessRememberDamaged || rules::CardEffectsSpec::cached(withUnless)->rememberDamaged;
+            if (rules::CardEffectsSpec::cached(withUnless)->hasValidTgts &&
+                withUnless.api != QLatin1String("StoreSVar")) {
                 linkTargets[index].clear(); // the link is skipped like one whose targets all became illegal
             } else {
                 // A link with no target of its own is skipped by making it an explicit no-op. A StoreSVar keeps its
                 // target on the no-op: it only writes an SVar, and its sub-link (`Defined$ Targeted`) still reads the
                 // arrow (Rhystic Lightning pays {2} and takes 2, not 0).
                 rules::NothingLink nothing;
-                if (rules::CardEffectsLinkSpec(withUnless).hasValidTgts()) {
-                    nothing.validTgts = rules::CardEffectsLinkSpec(withUnless).validTgts();
+                if (rules::CardEffectsSpec::cached(withUnless)->hasValidTgts) {
+                    nothing.validTgts = rules::CardEffectsSpec::cached(withUnless)->validTgtsRaw;
                 }
                 const rules::ScriptAbility none = nothing.toAbility();
                 supportedLinks[index] = none;
@@ -3582,8 +3576,8 @@ std::optional<QString> spreadRadianceTargets(ResolvePlan &plan)
             continue;
         }
         const rules::ScriptAbility &radiant = supportedLinks.at(it.key());
-        if (!rules::CardEffectsLinkSpec(radiant).hasValidTgts() ||
-            rules::CardEffectsLinkSpec(radiant).radiance().trimmed() != QLatin1String("True") || it.value().isEmpty()) {
+        if (!rules::CardEffectsSpec::cached(radiant)->hasValidTgts ||
+            !rules::CardEffectsSpec::cached(radiant)->radiance || it.value().isEmpty()) {
             continue;
         }
         const QString why =

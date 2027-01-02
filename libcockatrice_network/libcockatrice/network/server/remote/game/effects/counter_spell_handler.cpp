@@ -20,7 +20,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/counter_spell_spec.h>
-#include <libcockatrice/rules/link_specs/resolve_segment_link_spec.h>
+#include <libcockatrice/rules/effects/resolve_segment_spec.h>
 #include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -559,7 +559,7 @@ public:
     }
     [[nodiscard]] bool claims(const rules::ScriptAbility &link, const ArmLink &at) const override
     {
-        return at.targeted || rules::ResolveSegmentLinkSpec(link).hasDefined();
+        return at.targeted || rules::ResolveSegmentSpec::cached(link)->hasDefined;
     }
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &) const override
     {

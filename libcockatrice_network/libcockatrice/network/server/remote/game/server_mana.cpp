@@ -61,12 +61,12 @@
 #include <libcockatrice/rules/cast_number.h>
 #include <libcockatrice/rules/cost_words.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effects/abilities_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/effects/mana_spec.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/line_filters.h>
-#include <libcockatrice/rules/link_specs/abilities_link_spec.h>
-#include <libcockatrice/rules/link_specs/mana_link_spec.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/mana_convert_spec.h>
@@ -359,7 +359,7 @@ std::optional<rules::AlternativeCostStatic> grantedAltCost(const rules::CardScri
     }
     rules::AlternativeCostStatic alt = rules::AlternativeCostStatic::parse(line, face.svars);
     if (!alt.valid || !alt.forOtherSpells ||
-        !rules::ManaLinkSpec(line).validSA().trimmed().startsWith(QLatin1String("Spell")) ||
+        !rules::ManaSpec::cached(line)->validSA.startsWith(QLatin1String("Spell")) ||
         !rules::effectZoneNames(line, QStringLiteral("Battlefield"))) {
         return std::nullopt;
     }
@@ -402,7 +402,7 @@ QList<rules::AlternativeCostStatic> grantedAltCostsFor(Server_Game *game,
         }
         for (const rules::ScriptAbility &line : face->statics) {
             // `ValidPlayer$ You` is the source's controller; no ValidPlayer names every player.
-            if (rules::ManaLinkSpec(line).hasValidPlayer() && owner != caster) {
+            if (rules::ManaSpec::cached(line)->hasValidPlayer && owner != caster) {
                 continue;
             }
             const auto alt = grantedAltCost(library, line, *face, spell);
@@ -558,14 +558,14 @@ QString manaChangingStatic(Server_Game *game, const rules::CardScriptLibrary &li
         // abilityLossOf (per permanent); only an unreadable type/ability grant affecting this card still vetoes.
         // An added ability never takes a printed mana ability away, so an unreadable AddAbility$ keeps the old limit
         // to a line that names Land (a creature under an unreadable equipment grant still taps for its own mana).
-        if (rules::ManaLinkSpec(s).hasAddAbility() &&
-            rules::ManaLinkSpec(s).affected().contains(QLatin1String("Land"))) {
+        const auto sSpec = rules::ManaSpec::cached(s);
+        if (sSpec->hasAddAbility && sSpec->affectedRaw.contains(QLatin1String("Land"))) {
             const std::shared_ptr<const rules::AbilityGrant> grant = rules::cachedAbilityGrant(*line.face, s);
             if (grant->present) {
                 judge(line, grant->affected, grant->condition, grant->supported() && grant->runs);
             }
         }
-        if (rules::TypeGrant::isOn(s) || rules::ManaLinkSpec(s).hasSetType()) {
+        if (rules::TypeGrant::isOn(s) || sSpec->hasSetType) {
             bool removesLandTypes = false;
             const rules::TypeGrant grant = serverrules::typeGrantOf(*line.face, s, &removesLandTypes);
             if (!grant.present) {
@@ -576,7 +576,7 @@ QString manaChangingStatic(Server_Game *game, const rules::CardScriptLibrary &li
                                                           QStringLiteral("CHARGE"))) < grant.station)) {
                 return;
             }
-            const bool readable = !rules::ManaLinkSpec(s).hasSetType() && (grant.supported() || removesLandTypes);
+            const bool readable = !sSpec->hasSetType && (grant.supported() || removesLandTypes);
             judge(line, grant.affected, grant.condition, readable);
         }
     });
@@ -796,10 +796,11 @@ int selfTapTriggerDamage(const rules::CardFace &face)
         if (trigger.kind != QLatin1String("Mode") || trigger.api != QLatin1String("Taps")) {
             continue;
         }
-        if (rules::ManaLinkSpec(trigger).validCard().trimmed() != QLatin1String("Card.Self")) {
+        const auto triggerSpec = rules::ManaSpec::cached(trigger);
+        if (triggerSpec->validCard != QLatin1String("Card.Self")) {
             continue;
         }
-        const QString exec = rules::ManaLinkSpec(trigger).execute().trimmed();
+        const QString exec = triggerSpec->execute;
         if (exec.isEmpty() || !face.svars.contains(exec)) {
             continue;
         }
@@ -807,11 +808,12 @@ int selfTapTriggerDamage(const rules::CardFace &face)
         if (!sub.isValid() || sub.kind != QLatin1String("DB") || sub.api != QLatin1String("DealDamage")) {
             continue;
         }
-        if (rules::ManaLinkSpec(sub).defined().trimmed() != QLatin1String("You")) {
+        const auto subSpec = rules::ManaSpec::cached(sub);
+        if (subSpec->defined != QLatin1String("You")) {
             continue;
         }
-        bool ok = false;
-        const int dmg = rules::ManaLinkSpec(sub).numDmg().trimmed().toInt(&ok);
+        const bool ok = subSpec->numDmgOk;
+        const int dmg = subSpec->numDmg;
         if (ok && dmg > 0) {
             total += dmg;
         }
@@ -1158,8 +1160,7 @@ TapModifierLines collectTapModifierLines(Server_Game *game, const rules::CardScr
         }
         for (const QString &name : effect.triggers) {
             const rules::ScriptAbility line = rules::effectTriggerLine(effect.face->svars.value(name), true);
-            if (line.api != QLatin1String("TapsForMana") ||
-                rules::ManaLinkSpec(line).staticText().trimmed() != QLatin1String("True")) {
+            if (line.api != QLatin1String("TapsForMana") || !rules::ManaSpec::cached(line)->staticTrue) {
                 continue;
             }
             if (const std::optional<rules::ManaBonus> bonus = rules::effectManaBonusOf(*effect.face, line)) {
@@ -2023,7 +2024,7 @@ void payMillCost(Server_Game *game,
     const rules::CardFace &face = *facePtr;
     bool faceHasMillCost = false;
     for (const rules::ScriptAbility &ab : face.abilities) {
-        if (rules::ManaLinkSpec(ab).cost().contains(QLatin1String("Mill<"))) {
+        if (rules::ManaSpec::cached(ab)->costRaw.contains(QLatin1String("Mill<"))) {
             faceHasMillCost = true;
             break;
         }
@@ -2795,7 +2796,7 @@ std::optional<TapManaOutcome> dryResolve(Server_Game *game,
 bool hasRefusedManaLine(const rules::CardFace &face)
 {
     for (int i = 0; i < face.abilities.size(); ++i) {
-        const QString zone = rules::AbilitiesLinkSpec(face.abilities[i]).activationZone().trimmed();
+        const QString zone = rules::AbilitiesSpec::cached(face.abilities[i])->activationZone;
         if (zone != QLatin1String("Hand") && zone != QLatin1String("Graveyard") &&
             !rules::manaAbilityReasons(face, i).isEmpty()) {
             return true;
@@ -6268,7 +6269,9 @@ bool neverTargets(const rules::CardScriptLibrary &library, const QString &cardNa
     if (!found) {
         return false;
     }
-    const auto names = [](const rules::ScriptAbility &ability) { return rules::ManaLinkSpec(ability).hasValidTgts(); };
+    const auto names = [](const rules::ScriptAbility &ability) {
+        return rules::ManaSpec::cached(ability)->hasValidTgts;
+    };
     for (const rules::CardFace &face : found.script->faces) {
         if (!face.copyFaceFrom.isEmpty() || std::any_of(face.abilities.cbegin(), face.abilities.cend(), names)) {
             return false;
@@ -6319,7 +6322,7 @@ void considerCostStatic(CostChanges &out,
     bool namesFaceDownCast = false;
     auto veto = [&] { out.veto(source->getName(), source == spell, namesFaceDownCast); };
     if (s.api == QLatin1String("SetCost")) {
-        if (forAbility && rules::ManaLinkSpec(s).type().trimmed() == QLatin1String("Spell")) {
+        if (forAbility && rules::ManaSpec::cached(s)->type == QLatin1String("Spell")) {
             return; // a minimum for spells (Trinisphere) never touches an activated ability
         }
         const rules::CostModifier mod = rules::CostModifier::parseSetCost(s, sourceFace.svars);
@@ -6380,15 +6383,14 @@ void considerCostStatic(CostChanges &out,
         // life is paid is the payer's choice, so a spell the static covers is not priced automatically.
         // Its own EffectZone (default the battlefield); a spell's own "additional cost" static (ValidCard$ Card.Self)
         // works from the stack and the hand, so without an EffectZone it counts as `EffectZone$ All`.
-        const QString optionalZone = rules::ManaLinkSpec(s).hasEffectZone()
-                                         ? rules::ManaLinkSpec(s).effectZone().trimmed()
-                                     : rules::ManaLinkSpec(s).validCard().trimmed() == QLatin1String("Card.Self")
-                                         ? QStringLiteral("All")
-                                         : QStringLiteral("Battlefield");
+        const auto sSpec = rules::ManaSpec::cached(s);
+        const QString optionalZone = sSpec->hasEffectZone                             ? sSpec->effectZone
+                                     : sSpec->validCard == QLatin1String("Card.Self") ? QStringLiteral("All")
+                                                                                      : QStringLiteral("Battlefield");
         if (forAbility || controller != caster || !zoneListHas(optionalZone, sourceZone)) {
             return;
         }
-        const rules::ValidSelector covered = rules::ValidSelector::parse(rules::ManaLinkSpec(s).validCard().trimmed());
+        const rules::ValidSelector covered = rules::ValidSelector::parse(sSpec->validCard);
         const rules::CardFacts facts = serverrules::factsOf(library, spell, true, spell == source, false, source);
         if (!covered.isSupported() || covered.matches(facts) != rules::Match::No) {
             veto();
@@ -7894,8 +7896,9 @@ QList<CastOption> castOptionsFor(Server_Game *game,
         opt.cleave = true;
         opt.alt.valid = true;
         opt.alt.cost = rules::Cost::forSpell(face, cleaveLine);
-        const QString cost = rules::ManaLinkSpec(cleaveLine).cost().trimmed();
-        const QString shown = rules::ManaLinkSpec(cleaveLine).costDesc().trimmed();
+        const auto cleaveSpec = rules::ManaSpec::cached(cleaveLine);
+        const QString cost = cleaveSpec->cost;
+        const QString shown = cleaveSpec->costDesc;
         opt.costText = cost;
         opt.text = QStringLiteral("Cleave %1").arg(shown.isEmpty() ? cost : shown);
         opt.automated = true;
@@ -8760,7 +8763,8 @@ void priceOfferedAbility(TotalCostContext &ctx)
     if (haveOffered) {
         spellAbility = offered;
         // The payer enforces `XMin<N>` (X must reach it, below), so that token is read.
-        cost = rules::Cost::parse(rules::ManaLinkSpec(offered).cost()).withXMinRead();
+        const auto offeredSpec = rules::ManaSpec::cached(offered);
+        cost = rules::Cost::parse(offeredSpec->costRaw).withXMinRead();
         // ReduceCost / RaiseCost statics that name abilities price it too.
         // An Equip keyword ability (not Fortify) is told apart for `ValidSpell$ Activated.Equip`.
         rules::ScriptAbility keywordAbility;
@@ -8773,7 +8777,7 @@ void priceOfferedAbility(TotalCostContext &ctx)
         changes = costChanges(game, *library, spell, player, *spellFace, false, PricedFor::Ability, castFacts);
         // The ability's own ReduceCost$ (a count taken from the payer's side of the table
         // now).
-        if (rules::ManaLinkSpec(offered).hasReduceCost()) {
+        if (offeredSpec->hasReduceCost) {
             rules::CostModifier own = rules::CostModifier::fromAbilityParam(offered, spellFace->svars);
             const Server_Card *ownSource = spell->getOfferedTriggerSource() ? spell->getOfferedTriggerSource() : spell;
             bool readable = own.isSupported();
@@ -8795,7 +8799,7 @@ void priceOfferedAbility(TotalCostContext &ctx)
         // PowerUp$ True reduces the ability's cost by the card's own mana cost while it is
         // summoning sick (CR 302.6 clears that only at the start of its controller's turn, so it is a
         // reliable stand-in for "entered the battlefield this turn").
-        if (rules::ManaLinkSpec(offered).powerUp().trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+        if (offeredSpec->powerUp) {
             const Server_Card *ownSource = spell->getOfferedTriggerSource() ? spell->getOfferedTriggerSource() : spell;
             const rules::ManaCost ownManaCost = rules::ManaCost::parse(spellFace->manaCost);
             if (ownSource->getSummoningSick() && !ownManaCost.isEmpty() && !ownManaCost.noCost && ownManaCost.valid) {
@@ -10151,7 +10155,7 @@ std::optional<CostPayResult> resolveAnnouncedX(TotalCostContext &ctx)
         if (cost.mana.xCount() > 0) {
             maxX = qMin(maxX, kMaxX / cost.mana.xCount());
         }
-        if (!rules::ManaLinkSpec(spellAbility).xColor().isEmpty()) {
+        if (!rules::ManaSpec::cached(spellAbility)->xColorRaw.isEmpty()) {
             maxX = qMin(maxX, kMaxRestrictedX);
         }
         if (lifeXParts > 0) {
@@ -10179,7 +10183,7 @@ std::optional<CostPayResult> resolveAnnouncedX(TotalCostContext &ctx)
             return refusedPayment(result, QStringLiteral("X must be at least %1").arg(cost.xMin));
         }
         // X-PAID: the payer chose X, so every X in the cost is that amount. `XColor$` holds that mana to its colours.
-        cost.xColors = rules::xColorLetters(rules::ManaLinkSpec(spellAbility).xColor());
+        cost.xColors = rules::xColorLetters(rules::ManaSpec::cached(spellAbility)->xColorRaw);
         cost = cost.withX(request.x);
         for (rules::CostModifier &mod : changes.modifiers) {
             if (!mod.xPartsAreAnnounced) {
@@ -10530,7 +10534,7 @@ std::optional<CostPayResult> resolveAddTriggersFromExileCost(TotalCostContext &c
     // them (it ceases to exist, leaving no card to read).
 
     if (spell->isOfferedAbility() && !request.hasCost && !altSelected && costProblems.isEmpty() && library &&
-        !altPickSpec && rules::ManaLinkSpec(spellAbility).hasAddTriggersFrom() &&
+        !altPickSpec && rules::ManaSpec::cached(spellAbility)->hasAddTriggersFrom &&
         rules::TokenEffect::parse(spellAbility).addTriggersFromExiled) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         QList<rules::CostPart> rest;
@@ -10586,7 +10590,7 @@ std::optional<CostPayResult> finalizePickedXAndSacSelf(TotalCostContext &ctx)
     // `Announce$ X` with a `Sac<1/..cmcEQX>` / `ExileFromHand<..cmcEQX>` part in the spell's or
     // ability's own cost: X is the mana value of the card the payer picked, and the effect reads it as `Count$xPaid`.
     if (!result.xCharged && abilityPicked && altPickSpec && altPickSpec->cmcEqualsX && !altChosen.isEmpty() &&
-        !altNeeded.needed && library && rules::ManaLinkSpec(spellAbility).announce().trimmed() == QLatin1String("X") &&
+        !altNeeded.needed && library && rules::ManaSpec::cached(spellAbility)->announce == QLatin1String("X") &&
         (altPickSpec->kind == rules::AltCostPick::Sacrifice || altPickSpec->kind == rules::AltCostPick::Discard ||
          altPickSpec->kind == rules::AltCostPick::ExileFromGrave ||
          altPickSpec->kind == rules::AltCostPick::ExileFromHand ||
@@ -11073,7 +11077,7 @@ std::optional<CostPayResult> CostPayer::applyReductions(PayWork &work) const
                     abilitySource->getZone() && abilitySource->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
                 // `ManaRestriction$ ChosenColor` limits the payment to the source's chosen
                 // colour.
-                if (rules::ManaLinkSpec(spellAbility).manaRestriction().trimmed() == QLatin1String("ChosenColor")) {
+                if (rules::ManaSpec::cached(spellAbility)->manaRestriction == QLatin1String("ChosenColor")) {
                     purpose.limitMana = true;
                     purpose.onlyMana = chosenColorLetters(abilitySource->getChosenColor());
                 }
@@ -11116,10 +11120,9 @@ std::optional<CostPayResult> CostPayer::applyReductions(PayWork &work) const
                     // ManaRestriction: the spell's own rule on what produced the mana that pays for it.
                     for (const rules::ScriptAbility &line : spellFace->statics) {
                         if (line.kind == QLatin1String("Mode") && line.api == QLatin1String("ManaRestriction")) {
+                            const auto lineSpec = rules::ManaSpec::cached(line);
                             rules::SpendSourceRule rule = rules::SpendSourceRule::parse(
-                                rules::ManaLinkSpec(line).validSource(),
-                                rules::ManaLinkSpec(line).invertValidSource().trimmed() == QLatin1String("True"),
-                                rules::ManaLinkSpec(line).effectZone());
+                                lineSpec->validSourceRaw, lineSpec->invertValidSource, lineSpec->effectZoneRaw);
                             if (rule.reasons.isEmpty()) {
                                 purpose.sourceRules.append(rule);
                             }

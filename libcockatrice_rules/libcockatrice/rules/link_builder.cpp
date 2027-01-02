@@ -281,24 +281,4 @@ ScriptAbility UnearthAbilityLink::toAbility() const
     return finish(kAb, QStringLiteral("Unearth"), {});
 }
 
-LinkBuilder::LinkBuilder(const QString &kind, const QString &api) : kind(kind), api(api)
-{
-}
-
-LinkBuilder &LinkBuilder::param(const QString &key, const QString &value)
-{
-    params.append({key, value});
-    return *this;
-}
-
-LinkBuilder &LinkBuilder::sub(const QString &name)
-{
-    return param(QStringLiteral("SubAbility"), name);
-}
-
-ScriptAbility LinkBuilder::build() const
-{
-    return finish(kind, api, params);
-}
-
 } // namespace rules

@@ -225,34 +225,6 @@ struct UnearthAbilityLink
     [[nodiscard]] ScriptAbility toAbility() const;
 };
 
-/// Minimal structured compatibility builder (no script text concatenation or re-parsing).
-/// Kept for callers not yet migrated to the typed structs above. Parameters keep insertion order.
-class LinkBuilder
-{
-public:
-    LinkBuilder(const QString &kind, const QString &api);
-    static LinkBuilder db(const QString &api)
-    {
-        return {QStringLiteral("DB"), api};
-    }
-
-    LinkBuilder &param(const QString &key, const QString &value);
-    LinkBuilder &param(const QString &key, int value)
-    {
-        return param(key, QString::number(value));
-    }
-    /// `SubAbility$`: the SVar of the link that follows this one.
-    LinkBuilder &sub(const QString &name);
-
-    /// The link with ScriptAbility::parse's normalization (aliases, implicit Self and Forecast timing) applied.
-    [[nodiscard]] ScriptAbility build() const;
-
-private:
-    QString kind;
-    QString api;
-    QList<QPair<QString, QString>> params;
-};
-
 } // namespace rules
 
 #endif // COCKATRICE_RULES_LINK_BUILDER_H
