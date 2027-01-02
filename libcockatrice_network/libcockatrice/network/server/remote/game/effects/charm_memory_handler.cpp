@@ -13,8 +13,8 @@
 #include "../server_rules_support.h"
 
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effects/charm_memory_spec.h>
 #include <libcockatrice/rules/link_builder.h>
-#include <libcockatrice/rules/link_specs/charm_memory_link_spec.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -166,22 +166,23 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         Server_Card *source = ctx.sourcePermanent;
+        const auto spec = rules::CharmMemorySpec::cached(link);
         if (link.api == kModeFamily) {
             out.counts = false;
-            const QString mode = rules::CharmMemoryLinkSpec(link).mode().trimmed();
+            const QString mode = spec->mode;
             if (rememberer(source) && !mode.isEmpty()) {
                 out.effects.append(std::make_shared<ChosenModeEffect>(source, mode));
             }
             return {}; // a source that left the battlefield has nothing to record on
         }
-        const QStringList modes = rules::CharmMemoryLinkSpec(link).modes().split(',', Qt::SkipEmptyParts);
+        const QStringList modes = spec->modes;
         if (!ctx.game || !ctx.caster || !rememberer(source) || modes.isEmpty() ||
-            !knownRestriction(rules::CharmMemoryLinkSpec(link).restriction().trimmed())) {
+            !knownRestriction(spec->restriction)) {
             out.counts = false;
             return {}; // nothing to remember: the source is gone, or the Charm carries no restriction
         }
         CardRulesState::CharmPick pick;
-        pick.ability = rules::CharmMemoryLinkSpec(link).ability();
+        pick.ability = spec->ability;
         pick.epoch = ctx.game->getTurnEpoch();
         pick.combat = currentCombat(ctx.game, ctx.caster->getPlayerId()).second;
         pick.playerId = ctx.caster->getPlayerId();
@@ -214,11 +215,12 @@ bool effecthandlers::charmModeBarred(const Server_Card *source,
                                      const rules::ScriptAbility &charm,
                                      const QString &mode)
 {
-    const QString restriction = rules::CharmMemoryLinkSpec(charm).choiceRestriction().trimmed();
+    const auto spec = rules::CharmMemorySpec::cached(charm);
+    const QString restriction = spec->choiceRestriction;
     if (!knownRestriction(restriction) || !rememberer(source) || !game) {
         return false;
     }
-    const QString ability = rules::CharmMemoryLinkSpec(charm).choices();
+    const QString ability = spec->choices;
     const QList<CardRulesState::CharmPick> &picks = source->getCharmPicks();
     // YourLastCombat: "choose one that wasn't chosen during your last combat". The last combat is the one before the
     // current combat in this player's record of combats (picks made in the current combat don't count, and a pick made
@@ -241,10 +243,10 @@ bool effecthandlers::charmModeBarred(const Server_Card *source,
 
 rules::ScriptAbility effecthandlers::charmMemoryLink(const rules::ScriptAbility &charm, const QStringList &picked)
 {
-    const rules::CharmMemoryLinkSpec spec(charm);
+    const auto spec = rules::CharmMemorySpec::cached(charm);
     return rules::CharmMemoryLink{
-        .ability = spec.choices(),
-        .restriction = spec.choiceRestriction().trimmed(),
+        .ability = spec->choices,
+        .restriction = spec->choiceRestriction,
         .modes = picked,
     }
         .toAbility();

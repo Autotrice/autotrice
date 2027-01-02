@@ -23,8 +23,8 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effects/delayed_trigger_line_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
-#include <libcockatrice/rules/link_specs/delayed_trigger_link_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -439,7 +439,7 @@ public:
         }
         // The Phase filter waits for a remembered player (`ValidPlayer$ Player.IsTriggerRemembered`): a link whose
         // target was a card carries none, and the trigger would never fire.
-        const QString validPlayer = rules::DelayedTriggerLinkSpec(link).validPlayer().trimmed();
+        const QString validPlayer = rules::DelayedTriggerLineSpec::cached(link)->validPlayer;
         if ((validPlayer == QLatin1String("Player.IsRemembered") ||
              validPlayer == QLatin1String("Player.IsTriggerRemembered")) &&
             rememberedPlayerIds.isEmpty()) {

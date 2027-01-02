@@ -6,15 +6,26 @@
 #include <libcockatrice/rules/effects/add_phase_spec.h>
 #include <libcockatrice/rules/effects/airbend_spec.h>
 #include <libcockatrice/rules/effects/alter_attribute_spec.h>
+#include <libcockatrice/rules/effects/amass_spec.h>
 #include <libcockatrice/rules/effects/animate_effect_spec.h>
 #include <libcockatrice/rules/effects/attach_effect_spec.h>
 #include <libcockatrice/rules/effects/balance_spec.h>
 #include <libcockatrice/rules/effects/bid_life_spec.h>
+#include <libcockatrice/rules/effects/cant_actions_spec.h>
 #include <libcockatrice/rules/effects/cant_target_line_spec.h>
+#include <libcockatrice/rules/effects/cast_restrictions_spec.h>
 #include <libcockatrice/rules/effects/change_speed_spec.h>
 #include <libcockatrice/rules/effects/change_text_spec.h>
+#include <libcockatrice/rules/effects/change_x_spec.h>
+#include <libcockatrice/rules/effects/charm_memory_spec.h>
+#include <libcockatrice/rules/effects/combat_block_spec.h>
+#include <libcockatrice/rules/effects/combat_line_spec.h>
+#include <libcockatrice/rules/effects/combat_restrictions_spec.h>
+#include <libcockatrice/rules/effects/connive_spec.h>
 #include <libcockatrice/rules/effects/control_player_spec.h>
 #include <libcockatrice/rules/effects/control_statics_spec.h>
+#include <libcockatrice/rules/effects/copy_permanent_spec.h>
+#include <libcockatrice/rules/effects/copy_spell_spec.h>
 #include <libcockatrice/rules/effects/counter_pick_spec.h>
 #include <libcockatrice/rules/effects/counter_spell_spec.h>
 #include <libcockatrice/rules/effects/creature_damage_spec.h>
@@ -23,7 +34,9 @@
 #include <libcockatrice/rules/effects/debuff_spec.h>
 #include <libcockatrice/rules/effects/defined_choosers_spec.h>
 #include <libcockatrice/rules/effects/defined_resolver_spec.h>
+#include <libcockatrice/rules/effects/delayed_trigger_line_spec.h>
 #include <libcockatrice/rules/effects/designation_spec.h>
+#include <libcockatrice/rules/effects/destroy_spec.h>
 #include <libcockatrice/rules/effects/detain_spec.h>
 #include <libcockatrice/rules/effects/dice_params_spec.h>
 #include <libcockatrice/rules/effects/dig_until_spec.h>
@@ -32,7 +45,12 @@
 #include <libcockatrice/rules/effects/draw_spec.h>
 #include <libcockatrice/rules/effects/each_damage_spec.h>
 #include <libcockatrice/rules/effects/effect_statics_spec.h>
+#include <libcockatrice/rules/effects/empower_spec.h>
+#include <libcockatrice/rules/effects/endure_spec.h>
+#include <libcockatrice/rules/effects/enter_copy_spec.h>
+#include <libcockatrice/rules/effects/enter_event_spec.h>
 #include <libcockatrice/rules/effects/entering_amount_spec.h>
+#include <libcockatrice/rules/effects/etb_counters_spec.h>
 #include <libcockatrice/rules/effects/eval_cache_spec.h>
 #include <libcockatrice/rules/effects/exchange_text_box_spec.h>
 #include <libcockatrice/rules/effects/explore_spec.h>
@@ -927,4 +945,164 @@ TEST(TypedLinkSpecs, Batch4CachePermissionPlayerTriggerRepeatGateSetStateAndVote
     EXPECT_EQ(vote->controlVote, "True");
     EXPECT_EQ(vote->affected, "You");
     EXPECT_EQ(vote->spellDescriptionOr(QStringLiteral("Time")), "Time");
+}
+
+TEST(TypedLinkSpecsBatch5a1, ParsesAndCachesConvertedSpecs)
+{
+    const auto amass = AmassSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ Amass | Defined$ You | RememberAmass$ True | Type$ Zombie ")));
+    EXPECT_EQ(amass->defined, "You");
+    EXPECT_TRUE(amass->rememberAmass);
+    EXPECT_EQ(amass->type, "Zombie");
+    EXPECT_EQ(AmassSpec::cached(ScriptAbility::parse(
+                                    QStringLiteral("DB$ Amass | Defined$ You | RememberAmass$ True | Type$ Zombie ")))
+                  .get(),
+              amass.get());
+
+    const auto cantAct =
+        CantActionsSpec::cached(ScriptAbility::parse(QStringLiteral("Mode$ CantCopy | CantCopy$ True | ValidCard$ A")));
+    EXPECT_TRUE(cantAct->cantCopy);
+    EXPECT_EQ(cantAct->validCard, "A");
+
+    const auto castRest = CastRestrictionsSpec::cached(ScriptAbility::parse(
+        QStringLiteral("AB$ Mana | Cost$ T | PlayerTurn$ true | OpponentTurn$ FALSE | PowerUp$ True")));
+    EXPECT_EQ(castRest->costRaw, "T");
+    EXPECT_TRUE(castRest->playerTurn);
+    EXPECT_FALSE(castRest->opponentTurn);
+    EXPECT_TRUE(castRest->powerUp);
+
+    EXPECT_EQ(ChangeXSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ ChangeX | Value$ 4 ")))->value, "4");
+
+    const auto charm = CharmMemorySpec::cached(ScriptAbility::parse(QStringLiteral(
+        "DB$ Charm | Ability$ Src | Mode$ M1 | Modes$ M1,M2 | Restriction$ ThisTurn | ChoiceRestriction$ ThisGame | "
+        "Choices$ Pick")));
+    EXPECT_EQ(charm->ability, "Src");
+    EXPECT_EQ(charm->mode, "M1");
+    EXPECT_EQ(charm->modes, (QStringList{QStringLiteral("M1"), QStringLiteral("M2")}));
+    EXPECT_EQ(charm->restriction, "ThisTurn");
+    EXPECT_EQ(charm->choiceRestriction, "ThisGame");
+    EXPECT_EQ(charm->choices, "Pick");
+
+    const auto combatBlock = CombatBlockSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ Block | Defined$ Self | DefinedAttacker$ A | DefinedBlocker$ B | "
+                                            "RememberTargets$ True | TargetMin$ 0 | ValidTgts$ Creature")));
+    EXPECT_TRUE(combatBlock->hasDefined);
+    EXPECT_EQ(combatBlock->defined, "Self");
+    EXPECT_TRUE(combatBlock->hasDefinedAttacker);
+    EXPECT_EQ(combatBlock->definedAttacker, "A");
+    EXPECT_TRUE(combatBlock->hasDefinedBlocker);
+    EXPECT_EQ(combatBlock->definedBlocker, "B");
+    EXPECT_TRUE(combatBlock->rememberTargets);
+    EXPECT_EQ(combatBlock->targetMin, "0");
+    EXPECT_TRUE(combatBlock->hasValidTgts);
+
+    const auto combatLine = CombatLineSpec::cached(
+        ScriptAbility::parse(QStringLiteral("Mode$ Continuous | RemoveKeyword$ Flying | ValidCard$ Creature ")));
+    EXPECT_TRUE(combatLine->hasRemoveKeyword);
+    EXPECT_EQ(combatLine->validCardRaw, "Creature");
+
+    const auto combatRest = CombatRestrictionsSpec::cached(
+        ScriptAbility::parse(QStringLiteral("Mode$ CantBlockBy | AddStaticAbility$ S | Goad$ True | MustAttack$ True | "
+                                            "Secondary$ True | ValidBlocker$ Creature | ValidKeyword$ Landwalk")));
+    EXPECT_TRUE(combatRest->hasAddStaticAbility);
+    EXPECT_TRUE(combatRest->hasGoad);
+    EXPECT_TRUE(combatRest->hasMustAttack);
+    EXPECT_TRUE(combatRest->hasSecondary);
+    EXPECT_EQ(combatRest->validBlocker, "Creature");
+    EXPECT_EQ(combatRest->validKeyword, "Landwalk");
+
+    const auto connive = ConniveSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Connive | ConniveStage$ Draw | ConniveCtrl$ 2 | ConniveSubject$ 9 | "
+                       "ConniveRest$ 3,4 | ConniveNum$ 0 | ConniveLeft$ 5 | Defined$  | ValidTgts$ Creature")));
+    EXPECT_TRUE(connive->hasStage);
+    EXPECT_EQ(connive->stage, "Draw");
+    EXPECT_EQ(connive->stageCtrl, 2);
+    EXPECT_EQ(connive->stageSubject, 9);
+    EXPECT_TRUE(connive->hasStageRest);
+    EXPECT_EQ(connive->stageRest, (QList<int>{3, 4}));
+    EXPECT_TRUE(connive->hasConniveNum);
+    EXPECT_EQ(connive->conniveNum, 1);
+    EXPECT_EQ(connive->conniveLeft, 5);
+    EXPECT_TRUE(connive->hasDefined);
+    EXPECT_EQ(connive->definedOr(QStringLiteral("Self")), "");
+    EXPECT_TRUE(connive->hasValidTgts);
+    EXPECT_EQ(
+        ConniveSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Connive")))->definedOr(QStringLiteral("Self")),
+        "Self");
+
+    const auto copyPerm = CopyPermanentSpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ CopyPermanent | ImprintTokens$ True | RememberTokens$ True | Execute$ E | SubAbility$ S")));
+    EXPECT_TRUE(copyPerm->imprintTokens);
+    EXPECT_TRUE(copyPerm->rememberTokens);
+    EXPECT_EQ(copyPerm->execute, "E");
+    EXPECT_EQ(copyPerm->subAbility, "S");
+
+    const auto copySpell = CopySpellSpec::cached(
+        ScriptAbility::parse(QStringLiteral("DB$ CopySpellAbility | SubAbility$ S | ValidTgts$ Instant")));
+    EXPECT_EQ(copySpell->subAbility, "S");
+    EXPECT_TRUE(copySpell->hasValidTgts);
+    EXPECT_EQ(copySpell->validTgts, "Instant");
+
+    EXPECT_EQ(DelayedTriggerLineSpec::cached(
+                  ScriptAbility::parse(QStringLiteral("DB$ DelayedTrigger | ValidPlayer$ Player.IsRemembered ")))
+                  ->validPlayer,
+              "Player.IsRemembered");
+
+    const auto destroy = DestroySpec::cached(ScriptAbility::parse(
+        QStringLiteral("DB$ Destroy | ForgetOtherTargets$ True | MaxTotalTargetCMC$ 3 | NoRegenValid$ Land | "
+                       "RememberAllObjects$ True | RememberDestroyed$ True | RememberLKI$ True | "
+                       "RememberTargets$ True | ValidCards$ Artifact")));
+    EXPECT_TRUE(destroy->forgetOtherTargets);
+    EXPECT_TRUE(destroy->hasMaxTotalTargetCMC);
+    EXPECT_EQ(destroy->maxTotalTargetCMCRaw, "3");
+    EXPECT_EQ(destroy->noRegenValid, "Land");
+    EXPECT_TRUE(destroy->rememberAllObjects);
+    EXPECT_TRUE(destroy->rememberDestroyed);
+    EXPECT_TRUE(destroy->rememberLKI);
+    EXPECT_TRUE(destroy->rememberTargets);
+    EXPECT_EQ(destroy->validCardsRaw, "Artifact");
+
+    EXPECT_EQ(EmpowerSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Empower | Type$ Angel ")))->type, "Angel");
+
+    EXPECT_EQ(EndureSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Endure")))->definedOr(QStringLiteral("Self")),
+              "Self");
+    EXPECT_EQ(EndureSpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Endure | Defined$ ")))
+                  ->definedOr(QStringLiteral("Self")),
+              "");
+
+    const auto enterCopy = EnterCopySpec::cached(ScriptAbility::parse(
+        QStringLiteral("Event$ Moved | ChangeType$ Creature | CounterNum$ 2 | CounterType$ P1P1")));
+    EXPECT_EQ(enterCopy->changeType, "Creature");
+    EXPECT_EQ(enterCopy->counterNum, 2);
+    EXPECT_EQ(enterCopy->counterType, "P1P1");
+    EXPECT_EQ(enterCopy->choiceTitleOr(QStringLiteral("Pick")), "Pick");
+    EXPECT_EQ(enterCopy->spellDescriptionOr(QStringLiteral("Branch")), "Branch");
+    EXPECT_EQ(EnterCopySpec::cached(ScriptAbility::parse(QStringLiteral("DB$ Copy | ChoiceTitle$ ")))
+                  ->choiceTitleOr(QStringLiteral("Pick")),
+              "");
+
+    const auto enterEvent = EnterEventSpec::cached(ScriptAbility::parse(QStringLiteral(
+        "Mode$ Continuous | AddColor$ Red | AddKeyword$ Flying | AddReplacementEffect$ R | "
+        "AddReplacementEffects$ Rs | AddStaticAbility$ S | Affected$ Card.Self | AffectedDefined$ Self | "
+        "CounterNum$ 3 | CounterType$ P1P1 | RemoveAllAbilities$ True | RemoveLandTypes$ True | "
+        "SetColor$ Blue")));
+    EXPECT_TRUE(enterEvent->hasAddColor);
+    EXPECT_EQ(enterEvent->addColor, "Red");
+    EXPECT_TRUE(enterEvent->hasAddKeyword);
+    EXPECT_TRUE(enterEvent->hasAddReplacementEffect);
+    EXPECT_TRUE(enterEvent->hasAddReplacementEffects);
+    EXPECT_TRUE(enterEvent->hasAddStaticAbility);
+    EXPECT_EQ(enterEvent->affected, "Card.Self");
+    EXPECT_EQ(enterEvent->affectedDefined, "Self");
+    EXPECT_EQ(enterEvent->counterNum, 3);
+    EXPECT_EQ(enterEvent->counterType, "P1P1");
+    EXPECT_TRUE(enterEvent->hasRemoveAllAbilities);
+    EXPECT_EQ(enterEvent->removeAllAbilitiesRaw, "True");
+    EXPECT_TRUE(enterEvent->hasRemoveLandTypes);
+    EXPECT_TRUE(enterEvent->hasSetColor);
+    EXPECT_EQ(enterEvent->spellDescriptionOr(QStringLiteral("Fallback")), "Fallback");
+
+    EXPECT_EQ(
+        EtbCountersSpec::cached(ScriptAbility::parse(QStringLiteral("Event$ Moved | ValidPlayer$ You ")))->validPlayer,
+        "You");
 }
