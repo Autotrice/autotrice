@@ -64,16 +64,7 @@ public:
         return zone->plan(rules::assimilateAsChangeZone(link), inner, out);
     }
 
-    // The steps are the ChangeZone handler's (it recorded them), so its undo reverses them; these are not reached.
-    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
-    {
-        return zone->checkUndo(game, step);
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
-    {
-        zone->undo(game, step, ges);
-    }
+    // The steps are the ChangeZone handler's (it recorded them), so its undo reverses them.
 
 private:
     std::shared_ptr<const EffectHandler> zone;
