@@ -644,7 +644,7 @@ public:
     /// refuses, since its real toughness might be the least.
     static QString effectiveToughness(const EffectPlanContext &ctx, const Server_Card *permanent, int &toughness)
     {
-        if (ctx.game && ctx.game->getSbaState().ptUncertain.contains(permanent)) {
+        if (ctx.game && ctx.game->getSbaState().ptUncertain.contains(permanent->getSerial())) {
             return QStringLiteral("an effect on the toughness of %1 is not worked out by the server; bolster by hand")
                 .arg(nameOf(permanent));
         }

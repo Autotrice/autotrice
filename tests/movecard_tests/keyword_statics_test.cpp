@@ -684,9 +684,9 @@ TEST_F(KeywordStaticsTest, PtStaticGateCountsTheBoardAndCounters)
     put(players[0], "Test Saga", ZoneNames::TABLE);
     const auto recompute = [&]() {
         GameEventStorage ges;
-        QSet<const Server_Card *> uncertain;
+        QSet<quintptr> uncertain;
         recomputePtStatics(game, server.library, ges, &uncertain);
-        EXPECT_FALSE(uncertain.contains(bear));
+        EXPECT_FALSE(uncertain.contains(bear->getSerial()));
     };
     recompute();
     EXPECT_EQ(bear->getPT(), QString("2/2")); // one Saga: the banner is off
@@ -721,9 +721,9 @@ TEST_F(KeywordStaticsTest, PtStaticWithAnUnmeasurableGateLeavesTheCardManual)
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     put(players[0], "Test Dimbanner", ZoneNames::TABLE);
     GameEventStorage ges;
-    QSet<const Server_Card *> uncertain;
+    QSet<quintptr> uncertain;
     recomputePtStatics(game, server.library, ges, &uncertain);
-    EXPECT_TRUE(uncertain.contains(bear));
+    EXPECT_TRUE(uncertain.contains(bear->getSerial()));
 }
 
 TEST_F(KeywordStaticsTest, PlayerTurnGateFollowsTheActivePlayer)
@@ -756,9 +756,9 @@ TEST_F(KeywordStaticsTest, HellbentPtStaticFollowsYourHandSize)
     Server_Card *card = put(players[0], "Test Hellbender", ZoneNames::TABLE);
     const auto recompute = [&]() {
         GameEventStorage ges;
-        QSet<const Server_Card *> uncertain;
+        QSet<quintptr> uncertain;
         recomputePtStatics(game, server.library, ges, &uncertain);
-        EXPECT_FALSE(uncertain.contains(card));
+        EXPECT_FALSE(uncertain.contains(card->getSerial()));
     };
     const QList<Server_Card *> handCards = zone(players[0], ZoneNames::HAND)->getCards();
     for (Server_Card *inHand : handCards) {
@@ -780,7 +780,7 @@ TEST_F(KeywordStaticsTest, AddTypeShareLineWithPtAndKeywordGrant)
     attach(players[0], halo, bear);
     EXPECT_EQ(kw(bear).keywords, (QStringList{"Flying"}));
     GameEventStorage ges;
-    QSet<const Server_Card *> uncertain;
+    QSet<quintptr> uncertain;
     recomputePtStatics(game, server.library, ges, &uncertain);
     EXPECT_EQ(bear->getPT(), QString("4/4"));
     EXPECT_TRUE(serverrules::grantedTypesOf(server.library, bear).contains("Angel"));
@@ -841,11 +841,11 @@ TEST_F(KeywordStaticsTest, TopCardGateGatesPtStatics)
     Server_Card *creature = toHand(players[0], "Test Bear");
     Server_Card *land = toHand(players[0], "Forest");
     GameEventStorage ges;
-    QSet<const Server_Card *> uncertain;
+    QSet<quintptr> uncertain;
     toTopOfLibrary(players[0], creature);
     recomputePtStatics(game, server.library, ges, &uncertain);
     EXPECT_EQ(grower->getPT(), QString("4/4"));
-    EXPECT_FALSE(uncertain.contains(grower));
+    EXPECT_FALSE(uncertain.contains(grower->getSerial()));
     toTopOfLibrary(players[0], land);
     recomputePtStatics(game, server.library, ges, &uncertain);
     EXPECT_EQ(grower->getPT(), QString("1/1"));

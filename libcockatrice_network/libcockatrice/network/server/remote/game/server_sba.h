@@ -95,8 +95,9 @@ struct SbaState
     QSet<QString> declined;
     /// +1/+1 / -1/-1 cancellations a player undid, as "player:card:plus:minus"; not redone until the counts change.
     QSet<QString> declinedCancels;
-    /// Cards whose P/T recomputePtStatics could not fully work out (filled by Server_Game::recomputeStatics).
-    QSet<const Server_Card *> ptUncertain;
+    /// Serials of cards whose P/T recomputePtStatics could not fully work out (filled by
+    /// Server_Game::recomputeStatics). Keyed by Server_Card::getSerial(), never by address (#4660).
+    QSet<quintptr> ptUncertain;
     /// Creatures with marked damage as the last pass saw them: card -> (damage, toughness). Every trusted creature is
     /// listed, with 0 damage too. A creature dies for lethal damage here only when it was not lethal under its old
     /// toughness (so the damage step that dealt the damage already handled it) and either its damage is unchanged or

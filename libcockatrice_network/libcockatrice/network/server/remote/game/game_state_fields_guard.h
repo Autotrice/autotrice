@@ -229,6 +229,72 @@ static_assert(HasAllRulesStateFields<RulesAccess::RulesState>,
               "RulesState gained or lost a field: update RuleFields in game_state_rules.h (add it to a group or the "
               "excluded list) and the field list in game_state_fields_guard.h");
 
+template <class T>
+concept HasAllRememberedObjectFields = requires(const T &s) {
+    [](const T &x) { const auto &[card, cardId, zone, zoneChanges, object, recorded, serial] = x; }(s);
+};
+
+static_assert(HasAllRememberedObjectFields<RememberedObject>,
+              "RememberedObject gained or lost a field: update same(RememberedObject) in game_state_same.h and the "
+              "field list in game_state_fields_guard.h");
+
+template <class T>
+concept HasAllCardRefFields = requires(const T &s) { [](const T &x) { const auto &[name, providerId] = x; }(s); };
+
+static_assert(HasAllCardRefFields<CardRef>,
+              "CardRef gained or lost a field: update same(CardRef) in game_state_same.h and the field list in "
+              "game_state_fields_guard.h");
+
+template <class T>
+concept HasAllOfferedMemberFields = requires(const T &s) {
+    [](const T &x) {
+        const auto &[event, source, xPaid, originId, chosenPlayerId, chosenNumber, sourceZoneChanges,
+                     sourceOnBattlefield, sourceSerial] = x;
+    }(s);
+};
+
+static_assert(HasAllOfferedMemberFields<OfferedMember>,
+              "OfferedMember gained or lost a field: update same(OfferedMember) in game_state_same.h and the field "
+              "list in game_state_fields_guard.h");
+
+// CopyMods inherits from CopyTypeChange, so C++20 structured bindings cannot bind both base and derived fields in one
+// pattern. CopyTypeChange is guarded directly below and same(CopyMods) delegates to CopyMods::operator== (defaulted).
+template <class T>
+concept HasAllCopyTypeChangeFields = requires(const T &s) {
+    [](const T &x) {
+        const auto &[addTypes, removeCardTypes, removeSubTypes, setsCreatureTypes, creatureTypes, nonLegendary] = x;
+    }(s);
+};
+
+static_assert(HasAllCopyTypeChangeFields<CardRulesState::CopyTypeChange>,
+              "CopyTypeChange gained or lost a field: update CopyTypeChange::operator== / CopyMods and the field list "
+              "in game_state_fields_guard.h");
+
+template <class T>
+concept HasDefaultedCopyModsEquality = requires(const T &a, const T &b) {
+    { a == b } -> std::convertible_to<bool>;
+} && std::is_same_v<decltype(&T::operator==), bool (T::*)(const T &) const>;
+
+static_assert(HasDefaultedCopyModsEquality<CardRulesState::CopyMods>,
+              "CopyMods must keep a member operator== (defaulted) so same(CopyMods) in game_state_same.h stays exact");
+
+template <class T>
+concept HasAllDepartedMemoryFields =
+    requires(const T &s) { [](const T &x) { const auto &[zoneChanges, cards, imprinted, players, known] = x; }(s); };
+
+static_assert(HasAllDepartedMemoryFields<CardRulesState::DepartedMemory>,
+              "DepartedMemory gained or lost a field: update same(DepartedMemory) in game_state_same.h and the field "
+              "list in game_state_fields_guard.h");
+
+template <class T>
+concept HasAllDepartedStatsFields = requires(const T &s) {
+    [](const T &x) { const auto &[zoneChanges, powerKnown, power, toughness, countersKnown, counters] = x; }(s);
+};
+
+static_assert(HasAllDepartedStatsFields<CardRulesState::DepartedStats>,
+              "DepartedStats gained or lost a field: update same(DepartedStats) in game_state_same.h and the field "
+              "list in game_state_fields_guard.h");
+
 } // namespace gamestate
 
 #endif
