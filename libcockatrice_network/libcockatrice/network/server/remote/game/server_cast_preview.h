@@ -3,50 +3,78 @@
 #ifndef SERVER_CAST_PREVIEW_H
 #define SERVER_CAST_PREVIEW_H
 
+#include "server_cast_choice.h"
+
 #include <QString>
+#include <optional>
 
 class Server_Card;
-class Server_Game;
 
 /**
- * The marks a spell carries while its cast is still being priced or checked: cast zone and commander tax,
- * active face, bestowed and prototyped (CR 601.2b). Leaving the scope puts back what was not kept and drops the open
- * evaluation cache, which would otherwise still hold the previewed facts.
+ * Read-only overlay for the cast metadata a spell exposes while its cast is being priced or checked (CR 601.2b):
+ * cast zone and commander tax, active face, and bestowed / prototyped cast mode. Entering a scope pushes a
+ * read-only view over a `const Server_Card` without mutating the live card or invalidating `BoardEvalCache`.
  */
 class CastPreviewOverlay
 {
 public:
-    CastPreviewOverlay(Server_Game *game, Server_Card *card);
+    /** Copyable value holding the previewed overrides for a single card. */
+    struct State
+    {
+        std::optional<QString> castFromZone;
+        std::optional<int> castTaxOwed;
+        std::optional<QString> activeFace;
+        std::optional<CastMode> castMode;
+
+        bool hasOverride() const
+        {
+            return castFromZone.has_value() || castTaxOwed.has_value() || activeFace.has_value() ||
+                   castMode.has_value();
+        }
+    };
+
+    explicit CastPreviewOverlay(const Server_Card *card, State initial = {});
     ~CastPreviewOverlay();
     CastPreviewOverlay(const CastPreviewOverlay &) = delete;
     CastPreviewOverlay &operator=(const CastPreviewOverlay &) = delete;
+    CastPreviewOverlay(CastPreviewOverlay &&) = delete;
+    CastPreviewOverlay &operator=(CastPreviewOverlay &&) = delete;
 
-    /** Restores the bestowed and prototyped marks on exit, however they were set, unless kept. */
-    void watchMarks();
     void previewCastInfo(const QString &fromZone, int taxOwed);
     void previewFace(const QString &face);
+    void previewBestowed();
+    void previewPrototyped();
 
-    void keepBestowed();
-    void keepPrototyped();
-    void keepFace();
+    /** True when at least one non-empty preview overlay is currently active on @p card. */
+    static bool isOverlaid(const Server_Card *card);
+    /** True when at least one non-empty preview overlay is active on a card currently on a battlefield zone. */
+    static bool anyTableCardOverlaid();
 
-    /** The face the spell had before previewFace(), or the current one if no face is being previewed. */
+    /** Read-only accessors that consult active overlays (innermost first) before falling back to @p card. */
+    static QString castFromZoneOf(const Server_Card *card);
+    static int castTaxOwedOf(const Server_Card *card);
+    static QString activeFaceOf(const Server_Card *card);
+    static CastMode castModeOf(const Server_Card *card);
+
+    /** The face @p card exposed before this overlay (from an outer overlay or the live card). */
     QString faceBeforePreview() const;
+    const State &state() const
+    {
+        return overrides;
+    }
+    const Server_Card *target() const
+    {
+        return card;
+    }
+    bool hasActiveOverride() const
+    {
+        return overrides.hasOverride();
+    }
 
 private:
-    void invalidate() const;
-
-    Server_Game *game;
-    Server_Card *card;
-    bool wasBestowed = false;
-    bool wasPrototyped = false;
-    bool bestowedHeld = false;
-    bool prototypedHeld = false;
-    bool castInfoHeld = false;
-    bool faceHeld = false;
-    QString savedZone;
-    int savedTax = 0;
-    QString savedFace;
+    const Server_Card *card = nullptr;
+    CastPreviewOverlay *prev = nullptr;
+    State overrides;
 };
 
 #endif // SERVER_CAST_PREVIEW_H

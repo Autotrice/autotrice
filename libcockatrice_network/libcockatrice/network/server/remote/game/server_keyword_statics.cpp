@@ -5,6 +5,7 @@
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_cast_preview.h"
 #include "server_combat.h"
 #include "server_combat_restrictions.h"
 #include "server_effect_statics.h"
@@ -657,7 +658,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     const bool onTable = cardZone && cardZone->getName() == ZoneNames::TABLE;
     // A card in another zone is judged on every call: the cached grant entries are battlefield lines only.
     const bool canCache = onTable && !serverrules::readingHalfway() && !keywordWalkActive() &&
-                          !abilityLossWalkActive() && !serverrules::isGrantingTypes();
+                          !abilityLossWalkActive() && !serverrules::isGrantingTypes() &&
+                          !CastPreviewOverlay::isOverlaid(card);
     serverrules::BoardEvalCache *cache = canCache ? serverrules::activeEvalCache(game, library) : nullptr;
     const serverrules::FactsKey key = serverrules::factsKey(card);
     const serverrules::WalkReads reads;
@@ -1340,7 +1342,7 @@ grantedGraveyardKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &li
     // A spell being cast out of the graveyard is still the graveyard card for the grant that prices it.
     const bool inGrave = zone->getName() == ZoneNames::GRAVE;
     const bool castFromGrave = zone->getName() == ZoneNames::STACK &&
-                               card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) &&
+                               CastPreviewOverlay::castFromZoneOf(card) == QLatin1String(ZoneNames::GRAVE) &&
                                !card->isOfferedAbility() && !card->isOfferedTrigger();
     if (!inGrave && !castFromGrave) {
         return result;
@@ -1434,7 +1436,7 @@ rules::AltCastSpec grantedGraveyardAltOf(Server_Game *game,
                                          const Server_Card *card,
                                          rules::AltCastSpec::Kind wanted)
 {
-    if (card && card->castAs().mode == CastMode::Escape &&
+    if (card && CastPreviewOverlay::castModeOf(card) == CastMode::Escape &&
         (wanted == rules::AltCastSpec::Harmonize || wanted == rules::AltCastSpec::JumpStart)) {
         return {}; // cast with Escape: the ability it wasn't cast with has no say in where it goes
     }

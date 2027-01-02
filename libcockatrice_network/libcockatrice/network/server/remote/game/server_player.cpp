@@ -5834,7 +5834,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         }
     }
     const QString previewActiveFace = cmd.has_active_face() ? QString::fromStdString(cmd.active_face()) : QString();
-    CastPreviewOverlay previewScope(game, spell);
+    CastPreviewOverlay previewScope(spell);
     if (spell && !previewZone.isEmpty()) {
         previewScope.previewCastInfo(previewZone, previewTax);
         if (!previewActiveFace.isEmpty()) {
@@ -5879,10 +5879,11 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     }
 
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
-    if (library && !cmd.preview() && !spell->getCastFromZone().isEmpty()) {
+    const QString previewedCastFrom = CastPreviewOverlay::castFromZoneOf(spell);
+    if (library && !cmd.preview() && !previewedCastFrom.isEmpty()) {
         // The automated cast step refuses a spell a CantBeCast static forbids; the move to the stack
         // itself is never refused (it only posts CAST_RESTRICTED), so manual play still works.
-        const QString &castFrom = spell->getCastFromZone();
+        const QString &castFrom = previewedCastFrom;
         const bool alreadyCounted =
             !spell->getFaceDown() && (castFrom == ZoneNames::HAND || castFrom == ZoneNames::COMMAND);
         // CR 712.11a: a Disturb / More Than Meets the Eye cast is the back face, so the restrictions and timing grants
@@ -5901,7 +5902,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             }
         }
         {
-            CastPreviewOverlay backFaceCheck(game, spell); // the face goes back when the checks are done
+            CastPreviewOverlay backFaceCheck(spell); // the face overlay ends when the checks are done
             if (altTiming && !spell->getFaceDown()) {
                 const serverrules::FaceChoice chosenFace = serverrules::chooseFace(*library, spell);
                 if (chosenFace && chosenFace.face == 0 && chosenFace.script->faces.size() > 1 &&

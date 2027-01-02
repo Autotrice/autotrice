@@ -5992,7 +5992,7 @@ rules::BoardView costBoard(Server_Game *game,
             board.opponentIds.append(other->getPlayerId());
         }
     }
-    if (pricing && board.turnHistory && !pricing->getCastFromZone().isEmpty()) {
+    if (pricing && board.turnHistory && !CastPreviewOverlay::castFromZoneOf(pricing).isEmpty()) {
         // The spell being priced is already a cast in the history; a relative count reads the casts before it.
         auto history = std::make_shared<rules::TurnHistory>(*board.turnHistory);
         for (int i = history->casts.size() - 1; i >= 0; --i) {
@@ -6042,8 +6042,8 @@ std::optional<int>
 earlierCommanderCasts(const Server_Player *owner, const Server_Card *commander, const Server_Card *spell)
 {
     // Moving to the stack already raised the counter; the cast info keeps what was owed before.
-    if (commander == spell && spell->getCastFromZone() == QLatin1String(ZoneNames::COMMAND)) {
-        return spell->getCastTaxOwed() / Server_Player::COMMANDER_TAX_PER_CAST;
+    if (commander == spell && CastPreviewOverlay::castFromZoneOf(spell) == QLatin1String(ZoneNames::COMMAND)) {
+        return CastPreviewOverlay::castTaxOwedOf(spell) / Server_Player::COMMANDER_TAX_PER_CAST;
     }
     const Server_Counter *tax = owner->getCounters().value(owner->getCommanderTaxCounterId(commander), nullptr);
     if (!tax) {
@@ -6480,9 +6480,9 @@ void considerCostStatic(CostChanges &out,
             pricedZone ? pricedZone->getName()
                        : QString::fromLatin1(forAbility || forSpecialAction ? ZoneNames::TABLE : ZoneNames::STACK);
         // `Spell.MayPlaySource`: `AffectedZone$` names where the spell was cast from, not the stack it is paid on.
+        const QString castFrom = spell ? CastPreviewOverlay::castFromZoneOf(spell) : QString();
         const bool fromPermittedZone = !forAbility && spell && mod.validSpell == QLatin1String("Spell.MayPlaySource") &&
-                                       !spell->getCastFromZone().isEmpty() &&
-                                       zoneListHas(mod.affectedZone, spell->getCastFromZone());
+                                       !castFrom.isEmpty() && zoneListHas(mod.affectedZone, castFrom);
         if (!zoneListHas(mod.affectedZone, pricedZoneName) && !fromPermittedZone) {
             return;
         }
@@ -6627,7 +6627,8 @@ void considerCostStatic(CostChanges &out,
     // vetoes automatic pricing.
     if (mod.onlyFirstSpell) {
         const auto history = game->getTurnHistory();
-        if (!history || history->castsTruncated || spell->getFaceDown() || spell->getCastFromZone().isEmpty()) {
+        if (!history || history->castsTruncated || spell->getFaceDown() ||
+            CastPreviewOverlay::castFromZoneOf(spell).isEmpty()) {
             veto();
             return;
         }
@@ -6776,7 +6777,7 @@ CostChanges costChanges(Server_Game *game,
     if (forSpell) {
         for (const serverrules::CastKeyword &cast : game->getPlayBook().allCastKeywords()) {
             if (cast.card == spell && cast.playerId == caster->getPlayerId() &&
-                cast.epoch == game->getTurnHistoryEpoch() && cast.zone == spell->getCastFromZone() &&
+                cast.epoch == game->getTurnHistoryEpoch() && cast.zone == CastPreviewOverlay::castFromZoneOf(spell) &&
                 spell->getZoneChanges() == cast.zoneChanges + 1) {
                 keywords.append(cast.keyword);
             }
@@ -7807,8 +7808,11 @@ QList<CastOption> castOptionsFor(Server_Game *game,
     if (from.isEmpty() && card->getZone()) {
         from = card->getZone()->getName();
     }
-    if (from == QLatin1String(ZoneNames::STACK) && !card->getCastFromZone().isEmpty()) {
-        from = card->getCastFromZone();
+    if (from == QLatin1String(ZoneNames::STACK)) {
+        const QString castFrom = CastPreviewOverlay::castFromZoneOf(card);
+        if (!castFrom.isEmpty()) {
+            from = castFrom;
+        }
     }
     if (from == QLatin1String(ZoneNames::STACK)) {
         from = QLatin1String(ZoneNames::HAND);
@@ -8232,7 +8236,7 @@ struct CostPayer::PayWork
             const CostPayRequest &request,
             const QList<ManaRecord> &history,
             GameEventStorage *ges)
-        : spell(card), request(request), history(history), ges(ges), overlay(game, card)
+        : spell(card), request(request), history(history), ges(ges), overlay(card)
     {
     }
 
@@ -8329,10 +8333,8 @@ std::optional<CostPayResult> CostPayer::resolveMode(PayWork &work) const
     auto &escapeApplied = work.escapeApplied;
     escapeApplied = false; // priced with its Escape cost
     // CR 601.2b, 702.103b, 718.3a: the prototyped and bestowed marks, and the back face,
-    // are set as soon as that cost is chosen, so the cost changes and spend restrictions that follow read them. Any way
-    // out of the payment before it is committed puts them back.
-    auto &overlay = work.overlay;
-    overlay.watchMarks();
+    // are previewed in the read-only overlay so cost changes and spend restrictions read them
+    // without mutating the card or invalidating the eval cache.
     auto &castBefore = work.castBefore;
     castBefore = spell ? spell->castAs() : CastChoice{};
     // What a life cost paid here is for: an offered ability (or a keyword ability such as cycling) is an activated
@@ -8477,7 +8479,7 @@ std::optional<CostPayResult> CostPayer::resolveMode(PayWork &work) const
                     }
                     return best;
                 };
-                QString from = spell->getCastFromZone();
+                QString from = CastPreviewOverlay::castFromZoneOf(spell);
                 if (from.isEmpty() && spell->getZone()) {
                     from = spell->getZone()->getName();
                 }
@@ -8915,9 +8917,9 @@ std::optional<CostPayResult> applySpecialZoneCastModes(TotalCostContext &ctx, bo
     auto &result = ctx.result;
     auto &cost = ctx.cost;
     auto &spellFace = ctx.spellFace;
+    const QString castFrom = CastPreviewOverlay::castFromZoneOf(spell);
     // A card cast from exile after being discarded is cast for its madness cost (CR 702.35).
-    if (spell->getMadness() == Server_Card::MadnessCast &&
-        spell->getCastFromZone() == QLatin1String(ZoneNames::EXILE)) {
+    if (spell->getMadness() == Server_Card::MadnessCast && castFrom == QLatin1String(ZoneNames::EXILE)) {
         const rules::AltCastSpec madness = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Madness);
         if (madness.kind != rules::AltCastSpec::None) {
             keywordAltApplied = true;
@@ -8928,7 +8930,7 @@ std::optional<CostPayResult> applySpecialZoneCastModes(TotalCostContext &ctx, bo
     }
     // CR 702.94: a card cast from hand through its miracle question is cast for its miracle
     // cost; the keyword was read in hand, where a granted miracle exists.
-    if (spell->getCastFromZone() == QLatin1String(ZoneNames::HAND)) {
+    if (castFrom == QLatin1String(ZoneNames::HAND)) {
         const rules::AltCastSpec miracle = rules::AltCastSpec::parse(player->miracleKeywordOf(spell));
         if (miracle.kind == rules::AltCastSpec::Miracle && miracle.isSupported()) {
             keywordAltApplied = true;
@@ -8940,7 +8942,7 @@ std::optional<CostPayResult> applySpecialZoneCastModes(TotalCostContext &ctx, bo
     // A foretold card cast from exile is priced with its foretell cost, but not in the turn it
     // was foretold (CR 702.143a). A payment sent explicitly is only checked against it. A card foretold
     // through a hand grant (Dream Devourer) keeps the cost the grant gave it on the card.
-    if (spell->getCastFromZone() == QLatin1String(ZoneNames::EXILE) && spell->getForetoldEpoch() >= 0) {
+    if (castFrom == QLatin1String(ZoneNames::EXILE) && spell->getForetoldEpoch() >= 0) {
         const rules::AltCastSpec foretell =
             rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Foretell);
         rules::Cost foretellCost;
@@ -8971,7 +8973,7 @@ std::optional<CostPayResult> applySpecialZoneCastModes(TotalCostContext &ctx, bo
     // CR 702.170d: a plotted card cast from exile is cast without paying its mana cost, but
     // not in the turn it was plotted, and only as a sorcery (own main phase, empty stack). Plotted by the
     // keyword's special action or by an `AlterAttribute Plotted` effect: both record the epoch.
-    if (spell->getCastFromZone() == QLatin1String(ZoneNames::EXILE) && spell->getPlottedEpoch() >= 0) {
+    if (castFrom == QLatin1String(ZoneNames::EXILE) && spell->getPlottedEpoch() >= 0) {
         if (spell->getPlottedEpoch() >= game->getTurnEpoch()) {
             return refusedPayment(result, QStringLiteral("plotted this turn: it can be cast on a later turn"));
         }
@@ -9067,7 +9069,8 @@ std::optional<CostPayResult> priceSpellFromFace(TotalCostContext &ctx, const rul
     auto &backFace = ctx.backFace;
     auto &cleaveAlt = ctx.cleaveAlt;
     auto &castFacts = ctx.castFacts;
-    if (!selectedOption && request.wantsAlternative() && spell->getCastFromZone() != ZoneNames::GRAVE &&
+    if (!selectedOption && request.wantsAlternative() &&
+        CastPreviewOverlay::castFromZoneOf(spell) != ZoneNames::GRAVE &&
         rules::spellAbilityIndexForCast(*spellFace, true) >= 0) {
         // Automation off: the legacy alt_cost flag still names the Cleave line.
         cleaveAlt = true;
@@ -9096,7 +9099,7 @@ std::optional<CostPayResult> priceSpellFromFace(TotalCostContext &ctx, const rul
     const bool aftermathThisHalf = hasAftermath(*spellFace);
     const bool aftermathOtherHalf =
         !aftermathThisHalf && std::any_of(script.faces.cbegin(), script.faces.cend(), hasAftermath);
-    const bool castFromGrave = spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE);
+    const bool castFromGrave = CastPreviewOverlay::castFromZoneOf(spell) == QLatin1String(ZoneNames::GRAVE);
     if (aftermathThisHalf && !castFromGrave) {
         gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
                                QStringLiteral("aftermath half cast from the wrong zone"), QStringLiteral("mana"));
@@ -9521,8 +9524,7 @@ std::optional<CostPayResult> applyAltCostModeAndReprice(TotalCostContext &ctx,
                           : chosen->castBack                                  ? CastMode::BackFace
                                                                               : CastMode::Alternative;
     if (chosen->bestow) {
-        spell->setCastMode(CastMode::Bestow);
-        serverrules::invalidateActiveEvalCache(game); // the printed face is cached per card
+        ctx.overlay.previewBestowed();
         if (spellFace && library) {
             // The price was first read off the creature face: read it again off the Aura spell.
             if (const rules::CardFace *aura = serverrules::faceOf(*library, spell)) {
@@ -9545,9 +9547,7 @@ std::optional<CostPayResult> applyAltCostModeAndReprice(TotalCostContext &ctx,
         }
     }
     if (chosen->prototype) {
-        spell->setCastMode(CastMode::Prototype);
-        // Faces and facts read so far were cached for the full-size card; read them again.
-        serverrules::invalidateActiveEvalCache(game);
+        ctx.overlay.previewPrototyped();
         if (spellFace && library) {
             // The price was first read off the full-size face: read it again off the prototype.
             changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.wantsBuyback(),
@@ -9860,7 +9860,7 @@ std::optional<CostPayResult> applyHarmonizeTap(TotalCostContext &ctx, const rule
 /// Validates, selects and applies the spell's chosen alternative cost and its associated picks/reductions.
 std::optional<CostPayResult> resolveAndApplyAlternativeCost(TotalCostContext &ctx)
 {
-    const QString castFrom = ctx.spell->getCastFromZone();
+    const QString castFrom = CastPreviewOverlay::castFromZoneOf(ctx.spell);
     const bool fromGraveyard = castFrom == QLatin1String(ZoneNames::GRAVE);
     QList<rules::AlternativeCostStatic> alts;
     if (std::optional<CostPayResult> stop = gatherAlternativeCosts(ctx, fromGraveyard, alts)) {
@@ -10971,8 +10971,8 @@ std::optional<CostPayResult> CostPayer::totalCost(PayWork &work) const
             result.kicksValue = ctx.awakenChosen ? 1 : 0;
         }
     }
-    if (spell->getCastFromZone() == QLatin1String(ZoneNames::COMMAND)) {
-        result.commanderTax = spell->getCastTaxOwed();
+    if (CastPreviewOverlay::castFromZoneOf(spell) == QLatin1String(ZoneNames::COMMAND)) {
+        result.commanderTax = CastPreviewOverlay::castTaxOwedOf(spell);
     }
     return std::nullopt;
 }
@@ -11086,8 +11086,9 @@ std::optional<CostPayResult> CostPayer::applyReductions(PayWork &work) const
                 purpose.facts.keywordsKnown = true;
                 purpose.facts.kickedKnown = true;
                 purpose.facts.kicked = false;
-                purpose.facts.castFromKnown = !spell->getCastFromZone().isEmpty();
-                purpose.facts.castFromZone = spell->getCastFromZone();
+                const QString castFrom = CastPreviewOverlay::castFromZoneOf(spell);
+                purpose.facts.castFromKnown = !castFrom.isEmpty();
+                purpose.facts.castFromZone = castFrom;
                 purpose.costKnown = true;
                 purpose.costHasX = false;
             } else {
@@ -12477,14 +12478,13 @@ CostPayResult CostPayer::commit(PayWork &work) const
         record.recorded.options.setFlag(CastOption::Gift);
     }
     switch (result.charged.mode) {
-        case CastMode::Bestow: // marked while pricing: keep it
-            overlay.keepBestowed();
+        case CastMode::Bestow:
+            spell->setCastMode(CastMode::Bestow);
             rejudgeArrows(game, player, spell);
             recordCastMode(record, castBefore, result.charged.mode);
             break;
         case CastMode::Prototype:
             spell->setCastMode(CastMode::Prototype);
-            overlay.keepPrototyped();
             recordCastMode(record, castBefore, result.charged.mode);
             break;
         case CastMode::Evoke:
@@ -12507,7 +12507,6 @@ CostPayResult CostPayer::commit(PayWork &work) const
         // it was cast as back.
         record.faceRecorded = true;
         record.faceBefore = overlay.faceBeforePreview();
-        overlay.keepFace(); // committed: the face stays
         spell->setActiveFace(result.charged.backFace);
         player->setCardAttrHelper(*ges, player->getPlayerId(), ZoneNames::STACK, spell->getId(), AttrActiveFace,
                                   result.charged.backFace);

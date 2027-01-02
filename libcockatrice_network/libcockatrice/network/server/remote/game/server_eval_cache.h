@@ -220,6 +220,7 @@ struct BoardEvalCache
 
     Server_Game *game = nullptr;
     const rules::CardScriptLibrary *library = nullptr;
+    quint64 generation = 0;
 
     std::optional<QList<Server_Player *>> players;
     QHash<const Server_Card *, const rules::CardFace *> printedFaces;

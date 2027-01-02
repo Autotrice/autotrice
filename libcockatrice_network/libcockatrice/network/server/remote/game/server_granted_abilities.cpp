@@ -2,6 +2,7 @@
 
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_cast_preview.h"
 #include "server_combat.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
@@ -706,8 +707,9 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
     }
     serverrules::BoardEvalScope evalScope(game, library);
     // A read inside a walk or a resolving ability's objects can judge the grants differently, so it is never kept.
-    serverrules::BoardEvalCache *cache =
-        serverrules::factsWalkFlags() == 0 ? serverrules::activeEvalCache(game, library) : nullptr;
+    serverrules::BoardEvalCache *cache = (serverrules::factsWalkFlags() == 0 && !CastPreviewOverlay::isOverlaid(card))
+                                             ? serverrules::activeEvalCache(game, library)
+                                             : nullptr;
     if (!cache) {
         return readGrantedMana(game, library, card);
     }

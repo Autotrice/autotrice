@@ -5,6 +5,7 @@
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_cast_preview.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
@@ -229,7 +230,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
     serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library);
     // While a type grant is being matched the facts carry printed types only, so an answer given then (a God that is no
     // creature now still reads as one) must not be kept for later readers, nor a kept one be used.
-    const bool shareAnswers = cache && !serverrules::isGrantingTypes();
+    const bool shareAnswers = cache && !serverrules::isGrantingTypes() && !CastPreviewOverlay::isOverlaid(card);
     // Taken before the walk guard below is set, so the answer is kept under the key it is looked up by.
     const serverrules::FactsKey key = serverrules::factsKey(card);
     const serverrules::WalkReads reads;
@@ -459,7 +460,7 @@ abilityLossInGraveyardOf(Server_Game *game, const rules::CardScriptLibrary &libr
     const Server_CardZone *zone = card ? card->getZone() : nullptr;
     const bool inGrave = zone && zone->getName() == ZoneNames::GRAVE;
     const bool castFromGrave = zone && zone->getName() == ZoneNames::STACK &&
-                               card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) &&
+                               CastPreviewOverlay::castFromZoneOf(card) == QLatin1String(ZoneNames::GRAVE) &&
                                !card->isOfferedAbility() && !card->isOfferedTrigger();
     if (!inGrave && !castFromGrave) {
         return {};
