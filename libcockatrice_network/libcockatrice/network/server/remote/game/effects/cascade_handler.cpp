@@ -156,14 +156,14 @@ public:
                 CardToMove move;
                 move.set_card_id(landId);
                 // Moved untapped, then tapped, so "enters untapped" replacements still see an ordinary entry.
-                placed = mutators::moveCard(player, ges, exile, {&move}, table, 0, kAutoTableRow) == Response::RespOk &&
-                         table->getCard(landId) != nullptr;
-                if (placed) {
-                    Server_Card *entered = table->getCard(landId);
-                    if (entered && !entered->getTapped()) {
-                        mutators::setCardTapped(player, ges, landId, true, false);
-                    }
+                Server_Card *entered =
+                    mutators::moveCard(player, ges, exile, {&move}, table, 0, kAutoTableRow) == Response::RespOk
+                        ? table->getCard(landId)
+                        : nullptr;
+                if (serverrules::exists(entered) && !entered->getTapped()) {
+                    mutators::setCardTapped(player, ges, landId, true, false);
                 }
+                placed = entered != nullptr;
             }
             if (placed) {
                 landsPlaced.append(landId);

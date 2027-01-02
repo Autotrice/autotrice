@@ -17,7 +17,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
-#include <libcockatrice/rules/link_specs/airbend_link_spec.h>
+#include <libcockatrice/rules/effects/airbend_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -33,23 +33,10 @@ const QString kFamily = QStringLiteral("Airbend");
 /// The ChangeZone link an Airbend link stands for: the same subject, exiled and remembered for the later links.
 rules::ScriptAbility exileLink(const rules::ScriptAbility &link)
 {
-    const rules::AirbendLinkSpec linkSpec{link};
+    const std::shared_ptr<const rules::AirbendSpec> airbendSpec = rules::AirbendSpec::cached(link);
     rules::ScriptAbility move = link;
     move.api = QStringLiteral("ChangeZone");
-    QString origin = QStringLiteral("Battlefield");
-    if (linkSpec.hasTgtZone()) {
-        QStringList zones;
-        for (const QString &zone : rules::splitTrimmed(linkSpec.tgtZone(), QLatin1Char(','), Qt::KeepEmptyParts)) {
-            if (zone == QLatin1String("Stack")) {
-                zones.append(QStringLiteral("Stack"));
-            } else if (zone == QLatin1String("Battlefield")) {
-                zones.append(QStringLiteral("Battlefield"));
-            }
-        }
-        if (!zones.isEmpty()) {
-            origin = zones.join(QLatin1Char(','));
-        }
-    }
+    const QString origin = airbendSpec->exileOrigin();
     move.params.removeIf([](const QPair<QString, QString> &pair) {
         return pair.first == QLatin1String("Origin") || pair.first == QLatin1String("Destination") ||
                pair.first == QLatin1String("RememberChanged");
@@ -160,7 +147,8 @@ public:
                 subjects.append(card);
             }
         };
-        if (rules::AirbendLinkSpec(link).hasValidTgts()) {
+        const std::shared_ptr<const rules::AirbendSpec> airbendSpec = rules::AirbendSpec::cached(link);
+        if (airbendSpec->hasValidTgts) {
             for (const EffectTarget &target : ctx.targets) {
                 keep(target.card);
             }
@@ -168,11 +156,8 @@ public:
                 keep(ctx.targetCard);
             }
         } else {
-            const QString defined = rules::AirbendLinkSpec(link).defined().trimmed();
             QList<EffectTarget> named;
-            const QString reason = definedresolver::resolveCards(
-                rules::DefinedSpec::parse(defined.isEmpty() ? QStringLiteral("Self") : defined), ctx, ZoneNames::TABLE,
-                named);
+            const QString reason = definedresolver::resolveCards(airbendSpec->defined, ctx, ZoneNames::TABLE, named);
             if (!reason.isEmpty()) {
                 return reason;
             }

@@ -9,6 +9,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_cast_restrictions.h"
 #include "game/server_combat.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -188,7 +189,6 @@ TEST(CombatRefsParse, GatedByTheCallSite)
                            "Creature.blockedByThisTurn",
                            "Creature.gotBlockedThisTurn",
                            "Creature.attackedYouThisTurn",
-                           "Creature.attackedBattleThisTurn",
                            "Creature.attacking Opponent",
                            "Creature.attacking Player",
                            "Creature.attacking You",
@@ -292,7 +292,7 @@ TEST(CombatRefsMatch, DesignationsAndAlone)
     f.combat.attackedYouThisTurnKnown = true;
     f.combat.attackedYouThisTurn = true;
     EXPECT_EQ(test("Creature.attackedYouThisTurn", f), Match::Yes);
-    // Accepted where combat is read, but no fact answers these yet.
+    // Unknown until the caller reads the combat (attackingSame) or the turn's attacks (attackedBattleThisTurn).
     EXPECT_EQ(test("Creature.attackingSame", f), Match::Unknown);
     EXPECT_EQ(test("Creature.attackedBattleThisTurn", f), Match::Unknown);
 }
@@ -410,4 +410,59 @@ TEST_F(TrainT5aSelCombatRefsTest, AttackedYouThisTurnComesFromTheAttackRecord)
     EXPECT_EQ(test("Creature.attacking Opponent", relations(attacker, players[2])), Match::Yes);
     EXPECT_EQ(test("Creature.attacking You", relations(attacker, players[1])), Match::Yes);
     EXPECT_EQ(test("Creature.attacking You", relations(attacker, players[2])), Match::No);
+}
+
+// #4358: attackingSame compares the two attacks' defenders.
+TEST_F(TrainT5aSelCombatRefsTest, AttackingSameComparesDefenders)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    Server_Card *same = put(players[0], "Test Bear");
+    Server_Card *elsewhere = put(players[0], "Test Bear");
+    ASSERT_TRUE(source && same && elsewhere);
+    attack(source, players[1]->getPlayerId());
+    attack(same, players[1]->getPlayerId());
+    attack(elsewhere, players[2]->getPlayerId());
+    auto answer = [&](Server_Card *card) {
+        CardFacts facts = serverrules::factsOf(server.library, card, true);
+        serverrules::fillCombatRelations(facts, card, source, nullptr, game->getCombat(), players[0], nullptr);
+        return test("Creature.attackingSame", facts);
+    };
+    EXPECT_EQ(answer(same), Match::Yes);
+    EXPECT_EQ(answer(elsewhere), Match::No);
+}
+
+// #4358: the block partner selectors judge the creatures on the other side of the block.
+TEST_F(TrainT5aSelCombatRefsTest, BlockPartnerSelectorsJudgeThePartners)
+{
+    startGame();
+    Server_Card *goblin = put(players[0], "Test Goblin");
+    Server_Card *blocker = put(players[1], "Test Bear");
+    Server_Card *bystander = put(players[1], "Test Bear");
+    ASSERT_TRUE(goblin && blocker && bystander);
+    attack(goblin, players[1]->getPlayerId(), {blocker});
+    EXPECT_EQ(test("Creature.blockingValid Goblin", relations(blocker, players[1])), Match::Yes);
+    EXPECT_EQ(test("Creature.blockingValid Creature.Elf", relations(blocker, players[1])), Match::No);
+    EXPECT_EQ(test("Creature.blockingValid Goblin", relations(bystander, players[1])), Match::No);
+    EXPECT_EQ(test("Creature.blockedByValidThisTurn Bear", relations(goblin, players[0])), Match::Yes);
+    EXPECT_EQ(test("Creature.blockedByValidThisTurn Goblin", relations(goblin, players[0])), Match::No);
+}
+
+// #4358: PlayerTurn$ / OpponentTurn$ on a spell line gate the cast.
+TEST_F(TrainT5aSelCombatRefsTest, SpellTurnKeysGateTheCast)
+{
+    server.library.addScript("mine", "Name:Test Mine\nManaCost:no cost\nTypes:Instant\n"
+                                     "A:SP$ GainLife | LifeAmount$ 1 | PlayerTurn$ True\n");
+    server.library.addScript("theirs", "Name:Test Theirs\nManaCost:no cost\nTypes:Instant\n"
+                                       "A:SP$ GainLife | LifeAmount$ 1 | OpponentTurn$ True\n");
+    startGame();
+    Server_Card mine({QStringLiteral("Test Mine"), QString()}, 900, 0, 0, zone(players[0], ZoneNames::HAND));
+    Server_Card theirs({QStringLiteral("Test Theirs"), QString()}, 901, 0, 0, zone(players[0], ZoneNames::HAND));
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    const int me = players[0]->getPlayerId();
+    EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, me, &mine).isEmpty());
+    EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, me, &theirs).isEmpty());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, me, &mine).isEmpty());
+    EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, me, &theirs).isEmpty());
 }

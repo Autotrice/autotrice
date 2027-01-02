@@ -8,10 +8,29 @@
 
 #include "../check_context.h"
 #include "../effect_registry.h"
-#include "../target_spec.h"
+#include "detain_spec.h"
+#include "effect_spec_cache.h"
 
 namespace rules
 {
+
+DetainSpec DetainSpec::parse(const ScriptAbility &ability)
+{
+    DetainSpec spec;
+    spec.hasValidTgts = ability.has(QStringLiteral("ValidTgts"));
+    if (spec.hasValidTgts) {
+        spec.validTgts = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    }
+    spec.hasDefined = ability.has(QStringLiteral("Defined"));
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    spec.defined = DefinedSpec::parse(defined.isEmpty() ? QStringLiteral("Self") : defined);
+    return spec;
+}
+
+std::shared_ptr<const DetainSpec> DetainSpec::cached(const ScriptAbility &link)
+{
+    return detail::cachedLinkSpec<DetainSpec>(link, &DetainSpec::parse);
+}
 
 namespace
 {
@@ -20,8 +39,8 @@ QStringList checkDetain(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    if (ability.has(QStringLiteral("ValidTgts")) &&
-        TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+    const std::shared_ptr<const DetainSpec> spec = DetainSpec::cached(ability);
+    if (spec->hasValidTgts && spec->validTgts.players != TargetSpec::None) {
         reasons.append(QStringLiteral("valid:Player"));
     }
     return reasons;

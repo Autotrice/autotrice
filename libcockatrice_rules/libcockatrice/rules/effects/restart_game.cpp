@@ -9,42 +9,58 @@
 
 #include "../check_context.h"
 #include "../effect_registry.h"
-
-#include <libcockatrice/rules/link_specs/restart_game_link_spec.h>
+#include "effect_spec_cache.h"
+#include "restart_game_spec.h"
 
 namespace rules
 {
 
+bool RestartGameSpec::isKeptReturn(const ScriptAbility &ability)
+{
+    const auto is = [&ability](const char *key, const char *value) {
+        return ability.param(QLatin1String(key)).trimmed() == QLatin1String(value);
+    };
+    return ability.api == QLatin1String("ChangeZoneAll") && is("ChangeType", "Permanent.nonAura+ExiledWithSource") &&
+           is("Origin", "Exile") && is("Destination", "Battlefield") && is("GainControl", "True") &&
+           !ability.has(QStringLiteral("SubAbility"));
+}
+
+RestartGameSpec RestartGameSpec::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+{
+    RestartGameSpec spec;
+    spec.restrictFromZone = ability.param(QStringLiteral("RestrictFromZone")).trimmed();
+    spec.restrictFromValid = ability.param(QStringLiteral("RestrictFromValid")).trimmed();
+    spec.subAbility = ability.param(QStringLiteral("SubAbility")).trimmed();
+    spec.subAbilityIsKeptReturn = svars && !spec.subAbility.isEmpty() && svars->contains(spec.subAbility) &&
+                                  isKeptReturn(ScriptAbility::parse(svars->value(spec.subAbility)));
+    return spec;
+}
+
+std::shared_ptr<const RestartGameSpec> RestartGameSpec::cached(const ScriptAbility &ability,
+                                                               const QMap<QString, QString> *svars)
+{
+    return detail::cachedLinkSpecWithSVars<RestartGameSpec>(
+        ability, svars, false, [](const ScriptAbility &item, const QMap<QString, QString> *map, bool) {
+            return RestartGameSpec::parse(item, map);
+        });
+}
+
 namespace
 {
-
-/// The return that follows the restart: every non-Aura permanent exiled with the source, onto the battlefield under
-/// the activator's control.
-bool isKeptReturn(const ScriptAbility &link)
-{
-    const rules::RestartGameLinkSpec linkSpec{link};
-    const auto is = [&link](const char *key, const char *value) {
-        return rules::RestartGameLinkSpec(link).named(QLatin1String(key)).trimmed() == QLatin1String(value);
-    };
-    return link.api == QLatin1String("ChangeZoneAll") && is("ChangeType", "Permanent.nonAura+ExiledWithSource") &&
-           is("Origin", "Exile") && is("Destination", "Battlefield") && is("GainControl", "True") &&
-           !linkSpec.hasSubAbility();
-}
 
 QStringList checkRestartGame(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"Planeswalker",      "Ultimate",   "RestrictFromZone",
                                           "RestrictFromValid", "SubAbility", "SpellDescription"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
-    if (ability.param(QStringLiteral("RestrictFromZone")).trimmed() != QLatin1String("Exile")) {
+    const std::shared_ptr<const RestartGameSpec> spec = RestartGameSpec::cached(ability, svars);
+    if (spec->restrictFromZone != QLatin1String("Exile")) {
         reasons.append(QStringLiteral("param:RestartGame.RestrictFromZone"));
     }
-    if (ability.param(QStringLiteral("RestrictFromValid")).trimmed() !=
-        QLatin1String("Card.!ExiledWithSource,Spell,Card.Aura")) {
+    if (spec->restrictFromValid != QLatin1String("Card.!ExiledWithSource,Spell,Card.Aura")) {
         reasons.append(QStringLiteral("param:RestartGame.RestrictFromValid"));
     }
-    const QString sub = ability.param(QStringLiteral("SubAbility")).trimmed();
-    if (!svars || sub.isEmpty() || !svars->contains(sub) || !isKeptReturn(ScriptAbility::parse(svars->value(sub)))) {
+    if (!spec->subAbilityIsKeptReturn) {
         reasons.append(QStringLiteral("param:RestartGame.SubAbility"));
     }
     return reasons;

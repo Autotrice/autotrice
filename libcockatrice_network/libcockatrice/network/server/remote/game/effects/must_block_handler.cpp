@@ -18,7 +18,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
-#include <libcockatrice/rules/link_specs/must_block_link_spec.h>
+#include <libcockatrice/rules/effects/must_block_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -62,9 +62,10 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const std::shared_ptr<const rules::MustBlockSpec> mustSpec = rules::MustBlockSpec::cached(link);
         // The creatures to be blocked: the ability's own permanent unless DefinedAttacker$ names others.
         QList<EffectTarget> attackers;
-        const QString definedAttacker = rules::MustBlockLinkSpec(link).definedAttacker().trimmed();
+        const QString &definedAttacker = mustSpec->definedAttackerRaw;
         if (definedAttacker.isEmpty() || definedAttacker == QLatin1String("Self")) {
             if (!serverrules::onBattlefield(ctx.sourcePermanent)) {
                 return QStringLiteral("the creature to be blocked is not on the battlefield; do it by hand");
@@ -78,28 +79,27 @@ public:
             }
             attackers.append({nullptr, ctx.parentTargetCard,
                               qobject_cast<Server_Player *>(ctx.parentTargetCard->getZone()->getPlayer())});
-        } else if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(definedAttacker), ctx,
-                                                                        ZoneNames::TABLE, attackers);
+        } else if (const QString reason =
+                       definedresolver::resolveCards(mustSpec->definedAttacker, ctx, ZoneNames::TABLE, attackers);
                    !reason.isEmpty()) {
             return reason;
         }
-        if (attackers.size() > 1 && rules::MustBlockLinkSpec(link).blockAllDefined().trimmed().compare(
-                                        QLatin1String("True"), Qt::CaseInsensitive) != 0) {
+        if (attackers.size() > 1 && !mustSpec->blockAllDefined) {
             return QStringLiteral("the creature must block one of several attackers; choose it by hand");
         }
 
         // The creatures that must block: the target, or the cards Defined$ names.
         QList<EffectTarget> blockers;
-        if (rules::MustBlockLinkSpec(link).hasChoices()) {
-            if (const QString reason = planChoice(link, ctx, attackers, blockers); !reason.isEmpty()) {
+        if (mustSpec->hasChoices) {
+            if (const QString reason = planChoice(link, *mustSpec, ctx, attackers, blockers); !reason.isEmpty()) {
                 return reason;
             }
             if (blockers.isEmpty()) {
                 return {}; // nothing to choose from, or the answer is still to come
             }
-        } else if (rules::MustBlockLinkSpec(link).hasValidTgts()) {
+        } else if (mustSpec->hasValidTgts) {
             if (!ctx.targeted || !ctx.targetCard) {
-                if (rules::MustBlockLinkSpec(link).targetMin().trimmed() == QLatin1String("0")) {
+                if (mustSpec->targetMin == QLatin1String("0")) {
                     return {}; // "up to one target creature" with none chosen
                 }
                 return QStringLiteral("this effect needs a creature as its target");
@@ -108,9 +108,8 @@ public:
                 return QStringLiteral("this effect needs a creature on the battlefield as its target");
             }
             blockers.append({nullptr, ctx.targetCard, ctx.targetController});
-        } else if (const QString reason = definedresolver::resolveCards(
-                       rules::DefinedSpec::parse(rules::MustBlockLinkSpec(link).defined().trimmed()), ctx,
-                       ZoneNames::TABLE, blockers);
+        } else if (const QString reason =
+                       definedresolver::resolveCards(mustSpec->defined, ctx, ZoneNames::TABLE, blockers);
                    !reason.isEmpty()) {
             return reason;
         }
@@ -133,7 +132,7 @@ public:
                 buff.sourceName = source;
                 buff.mustBlockAttackerPlayerId = attacker.controller->getPlayerId();
                 buff.mustBlockAttackerCardId = attacker.card->getId();
-                if (rules::MustBlockLinkSpec(link).duration().trimmed() == QLatin1String("UntilEndOfCombat")) {
+                if (mustSpec->untilEndOfCombat) {
                     buff.duration = serverrules::Duration::endOfCombat(); // lapses with this combat (CR 511.2)
                 }
                 out.effects.append(std::make_shared<GrantEffect>(ctx.game, buff));
@@ -146,18 +145,15 @@ public:
     /// one of the permanents the selector lists (`DefenderCtrl` means that player's own), who must block. One
     /// candidate is taken without asking, none does nothing. With a question open @p blockers stays empty.
     QString planChoice(const rules::ScriptAbility &link,
+                       const rules::MustBlockSpec &mustSpec,
                        const EffectPlanContext &ctx,
                        const QList<EffectTarget> &attackers,
                        QList<EffectTarget> &blockers) const
     {
-        const rules::MustBlockLinkSpec linkSpec{link};
-        const QString valid = linkSpec.choices().trimmed();
-        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        const QString &valid = mustSpec.choicesRaw;
+        const rules::ValidSelector &selector = mustSpec.choicesSelector;
         Server_Player *chooser = nullptr;
-        const QString chooserText = linkSpec.chooser().trimmed();
-        if (!ctx.library || !selector.isSupported() ||
-            (chooserText != QLatin1String("TriggeredDefendingPlayer") &&
-             chooserText != QLatin1String("DefendingPlayer"))) {
+        if (!ctx.library || !selector.isSupported() || !mustSpec.chooserIsDefending) {
             return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
         }
         if (const QString reason = effecthandlers::chooserFor(link, ctx, ctx.caster, chooser); !reason.isEmpty()) {

@@ -19,9 +19,13 @@ namespace
 
 constexpr int kJpegQuality = 92;
 
+const QLatin1String kIdPrefix("proxy-");
+const QLatin1String kShortIdPrefix("proxy:");
+constexpr QByteArray::Base64Options kShortIdEncoding = QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals;
+
 QString idFromHash(const QByteArray &sha256)
 {
-    return QStringLiteral("proxy-") + QString::fromLatin1(sha256.toHex().left(32));
+    return kIdPrefix + QString::fromLatin1(sha256.toHex().left(32));
 }
 
 QString cardKey(const QString &name)
@@ -112,6 +116,25 @@ bool isValidId(const QString &id)
 {
     static const QRegularExpression pattern(QStringLiteral("^proxy-[0-9a-f]{32}$"));
     return pattern.match(id).hasMatch();
+}
+
+QString toShortId(const QString &id)
+{
+    if (!isValidId(id)) {
+        return {};
+    }
+    const QByteArray hash = QByteArray::fromHex(id.mid(kIdPrefix.size()).toLatin1());
+    return kShortIdPrefix + QString::fromLatin1(hash.toBase64(kShortIdEncoding));
+}
+
+QString fromShortId(const QString &shortId)
+{
+    if (!shortId.startsWith(kShortIdPrefix)) {
+        return {};
+    }
+    const QByteArray hash = QByteArray::fromBase64(shortId.mid(kShortIdPrefix.size()).toLatin1(), kShortIdEncoding);
+    const QString id = kIdPrefix + QString::fromLatin1(hash.toHex());
+    return toShortId(id) == shortId ? id : QString();
 }
 
 bool isValidCardName(const QString &name)

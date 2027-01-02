@@ -145,6 +145,8 @@ class CopyShapesTest : public movecard_test::MoveCardTestBase<2, LowestRng, Quie
 protected:
     ResponseContainer rc{0};
 
+    void expectCopyPickerRefusesAnUnlistableChoice(const QString &spellName);
+
     void SetUp() override
     {
         for (const auto &script : kScripts) {
@@ -578,6 +580,47 @@ TEST_F(CopyShapesTest, RealCytoshapeCopiesTheChosenCreatureUntilEndOfTurn)
     EXPECT_TRUE(bear->isTempCopy());
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
+}
+
+void CopyShapesTest::expectCopyPickerRefusesAnUnlistableChoice(const QString &spellName)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[0], "Test Giant", ZoneNames::TABLE);
+    for (const bool prototyped : {false, true}) {
+        other->setFaceDown(!prototyped);
+        if (prototyped) {
+            other->setCastMode(CastMode::Prototype);
+        } else {
+            other->clearCastMode(CastMode::Prototype);
+        }
+        Server_Card *spell = put(players[0], spellName, ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+        GameEventStorage ges;
+        EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+        EXPECT_TRUE(refusalOf(ges).contains(prototyped ? "prototyped" : "face-down")) << refusalOf(ges).toStdString();
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_TRUE(bear->getCopyOf().isEmpty());
+        GameEventStorage moveEvents;
+        CardToMove move;
+        move.set_card_id(spell->getId());
+        ASSERT_EQ(players[0]->moveCard(moveEvents, zone(players[0], ZoneNames::STACK), {&move},
+                                       zone(players[0], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+}
+
+TEST_F(CopyShapesTest, CopyPickerRefusesRatherThanLeaveOutAFaceDownOrPrototypedChoice)
+{
+    expectCopyPickerRefusesAnUnlistableChoice("Test Treat");
+}
+
+TEST_F(CopyShapesTest, RealCytoshapeRefusesRatherThanLeaveOutAFaceDownOrPrototypedChoice)
+{
+    if (realScript("c/cytoshape.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    expectCopyPickerRefusesAnUnlistableChoice("Cytoshape");
 }
 
 TEST_F(CopyShapesTest, RealCytoshapeOverARunningCytoshapeCopyEndsTogetherWithTheFirst)

@@ -36,8 +36,6 @@ TEST(EffectRegistryOwner, EveryEntryOwnsItsLinks)
     for (const QString &api : apis) {
         const EffectCheck *entry = registry.entry(api);
         EXPECT_TRUE(entry->check || entry->linkParams) << api.toStdString();
-        // A family that covers only some links says what judges the others.
-        EXPECT_TRUE(!entry->coversLink || entry->linkParams) << api.toStdString();
     }
 }
 
@@ -74,4 +72,70 @@ TEST(EffectRegistryOwner, SplitApisStillRefuse)
         EXPECT_TRUE(refusesParam(linkReasons(link + QStringLiteral(" | Bogus$ 1")), api))
             << link.toStdString() << ": " << linkReasons(link).join(' ').toStdString();
     }
+}
+
+TEST(EffectRegistryOwner, FoldedApisOwnAllLinks)
+{
+    const EffectRegistry &registry = EffectRegistry::instance();
+    for (const char *name : {"PutCounter", "RemoveCounter", "Discard", "Pump", "PumpAll"}) {
+        const QString api = QString::fromLatin1(name);
+        const EffectCheck *entry = registry.entry(api);
+        ASSERT_NE(entry, nullptr) << name;
+        EXPECT_TRUE(entry->check) << name;
+        EXPECT_FALSE(entry->linkParams.has_value()) << name;
+    }
+
+    // PutCounter: generic and extended branches.
+    EXPECT_TRUE(linkReasons(QStringLiteral("DB$ PutCounter | CounterType$ P1P1 | CounterNum$ 1")).isEmpty());
+    EXPECT_TRUE(linkReasons(QStringLiteral("DB$ PutCounter | CounterType$ Any | CounterNum$ 1"))
+                    .contains(QStringLiteral("counter:PutCounter.type")));
+    EXPECT_TRUE(linkReasons(QStringLiteral("DB$ PutCounter | Adapt$ 2")).isEmpty());
+    EXPECT_TRUE(linkReasons(QStringLiteral("DB$ PutCounter | Adapt$ 2 | Monstrosity$ 2"))
+                    .contains(QStringLiteral("param:PutCounter.Adapt-with-Monstrosity")));
+
+    // RemoveCounter: generic (including RememberRemoved$ False) and extended branches.
+    EXPECT_TRUE(linkReasons(QStringLiteral("DB$ RemoveCounter | CounterType$ P1P1 | CounterNum$ 1")).isEmpty());
+    EXPECT_TRUE(
+        linkReasons(QStringLiteral("DB$ RemoveCounter | CounterType$ P1P1 | CounterNum$ 1 | RememberRemoved$ False"))
+            .contains(QStringLiteral("param:RemoveCounter.RememberRemoved")));
+    EXPECT_TRUE(
+        linkReasons(QStringLiteral("DB$ RemoveCounter | CounterType$ P1P1 | CounterNum$ 1 | RememberRemoved$ True"))
+            .isEmpty());
+    EXPECT_TRUE(linkReasons(QStringLiteral("DB$ RemoveCounter | CounterType$ Any | CounterNum$ 1")).isEmpty());
+    EXPECT_TRUE(linkReasons(QStringLiteral("DB$ RemoveCounter | CounterType$ P1P1 | CounterNum$ Any | UpTo$ True"))
+                    .contains(QStringLiteral("param:RemoveCounter.UpTo")));
+
+    // Discard: generic, UnlessType$, AnyNumber$, and trigger-scoped Defined$ (without recursion).
+    EXPECT_TRUE(linkReasons(QStringLiteral("DB$ Discard | Mode$ TgtChoose | NumCards$ 1")).isEmpty());
+    EXPECT_TRUE(linkReasons(QStringLiteral("DB$ Discard | Mode$ Bogus | NumCards$ 1"))
+                    .contains(QStringLiteral("param:Discard.Mode")));
+    EXPECT_TRUE(
+        linkReasons(QStringLiteral("DB$ Discard | Mode$ TgtChoose | NumCards$ 1 | UnlessType$ Card.Land")).isEmpty());
+    EXPECT_TRUE(linkReasons(QStringLiteral("DB$ Discard | Mode$ TgtChoose | AnyNumber$ True")).isEmpty());
+    EXPECT_TRUE(linkReasons(QStringLiteral("DB$ Discard | Mode$ Defined | NumCards$ 1 | UnlessType$ Card.Land"))
+                    .contains(QStringLiteral("param:Discard.UnlessType")));
+    EXPECT_TRUE(linkReasons(QStringLiteral("DB$ Discard | Mode$ TgtChoose | NumCards$ 1 | AnyNumber$ True"))
+                    .contains(QStringLiteral("param:Discard.AnyNumber")));
+    const ScriptAbility scopedDiscard =
+        ScriptAbility::parse(QStringLiteral("DB$ Discard | Defined$ TriggeredPlayer | Mode$ TgtChoose | NumCards$ 1 | "
+                                            "UnlessType$ Card.Land"));
+    TriggerScope withPlayer;
+    withPlayer.hasTriggeredPlayer = true;
+    EXPECT_TRUE(checkAbilityLink(scopedDiscard, false, nullptr, withPlayer).isEmpty());
+    EXPECT_TRUE(checkAbilityLink(scopedDiscard, false, nullptr, TriggerScope{})
+                    .contains(QStringLiteral("defined:Discard.TriggeredPlayer")));
+
+    // Pump / PumpAll: generic and Flashback-grant branches.
+    EXPECT_TRUE(linkReasons(QStringLiteral("DB$ Pump | NumAtt$ 1")).isEmpty());
+    EXPECT_TRUE(linkReasons(QStringLiteral("DB$ Pump | ValidTgts$ Card | TgtZone$ Graveyard | PumpZone$ Graveyard | "
+                                           "KW$ Flashback"))
+                    .isEmpty());
+    EXPECT_TRUE(linkReasons(QStringLiteral("DB$ Pump | ValidTgts$ Card | TgtZone$ Hand | PumpZone$ Graveyard | "
+                                           "KW$ Flashback"))
+                    .contains(QStringLiteral("param:Pump.TgtZone")));
+    EXPECT_TRUE(linkReasons(QStringLiteral("DB$ PumpAll | ValidCards$ Creature | NumAtt$ 1")).isEmpty());
+    EXPECT_TRUE(
+        linkReasons(QStringLiteral("DB$ PumpAll | ValidCards$ Card | PumpZone$ Graveyard | KW$ Flashback")).isEmpty());
+    EXPECT_TRUE(linkReasons(QStringLiteral("DB$ PumpAll | PumpZone$ Graveyard | KW$ Flashback"))
+                    .contains(QStringLiteral("param:PumpAll.ValidCards")));
 }

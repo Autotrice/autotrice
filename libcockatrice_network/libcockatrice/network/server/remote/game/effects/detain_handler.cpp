@@ -17,7 +17,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
-#include <libcockatrice/rules/link_specs/detain_link_spec.h>
+#include <libcockatrice/rules/effects/detain_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -87,11 +87,10 @@ public:
             return QStringLiteral("Detain needs the player who detains; do it by hand");
         }
         QList<EffectTarget> subjects;
-        if (!rules::DetainLinkSpec(link).hasValidTgts()) {
-            const QString defined = rules::DetainLinkSpec(link).defined().trimmed();
-            if (const QString reason = definedresolver::resolveCards(
-                    rules::DefinedSpec::parse(defined.isEmpty() ? QStringLiteral("Self") : defined), ctx,
-                    ZoneNames::TABLE, subjects);
+        const std::shared_ptr<const rules::DetainSpec> detainSpec = rules::DetainSpec::cached(link);
+        if (!detainSpec->hasValidTgts) {
+            if (const QString reason =
+                    definedresolver::resolveCards(detainSpec->defined, ctx, ZoneNames::TABLE, subjects);
                 !reason.isEmpty()) {
                 return reason;
             }

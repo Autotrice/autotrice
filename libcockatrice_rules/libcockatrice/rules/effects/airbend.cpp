@@ -12,9 +12,55 @@
 #include "../check_context.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
+#include "airbend_spec.h"
+#include "effect_spec_cache.h"
 
 namespace rules
 {
+
+QString AirbendSpec::exileOrigin() const
+{
+    if (tgtZones.isEmpty()) {
+        return QStringLiteral("Battlefield");
+    }
+    QStringList names;
+    names.reserve(tgtZones.size());
+    for (const TgtZone zone : tgtZones) {
+        names.append(zone == TgtZone::Stack ? QStringLiteral("Stack") : QStringLiteral("Battlefield"));
+    }
+    return names.join(QLatin1Char(','));
+}
+
+AirbendSpec AirbendSpec::parse(const ScriptAbility &ability)
+{
+    AirbendSpec spec;
+    spec.hasValidTgts = ability.has(QStringLiteral("ValidTgts"));
+    if (spec.hasValidTgts) {
+        spec.validTgts = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    }
+    spec.hasDefined = ability.has(QStringLiteral("Defined"));
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    spec.defined = DefinedSpec::parse(defined.isEmpty() ? QStringLiteral("Self") : defined);
+    spec.hasTgtZone = ability.has(QStringLiteral("TgtZone"));
+    if (spec.hasTgtZone) {
+        for (const QString &zone :
+             splitTrimmed(ability.param(QStringLiteral("TgtZone")), QLatin1Char(','), Qt::KeepEmptyParts)) {
+            if (zone == QLatin1String("Battlefield")) {
+                spec.tgtZones.append(TgtZone::Battlefield);
+            } else if (zone == QLatin1String("Stack")) {
+                spec.tgtZones.append(TgtZone::Stack);
+            } else {
+                spec.invalidTgtZones.append(zone);
+            }
+        }
+    }
+    return spec;
+}
+
+std::shared_ptr<const AirbendSpec> AirbendSpec::cached(const ScriptAbility &link)
+{
+    return detail::cachedLinkSpec<AirbendSpec>(link, &AirbendSpec::parse);
+}
 
 namespace
 {
@@ -27,22 +73,19 @@ QStringList checkAirbend(const ScriptAbility &ability, bool playerChosen, const 
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("TgtZone"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen, svars);
-    if (ability.has(QStringLiteral("ValidTgts")) &&
-        TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+    const std::shared_ptr<const AirbendSpec> spec = AirbendSpec::cached(ability);
+    if (spec->hasValidTgts && spec->validTgts.players != TargetSpec::None) {
         reasons.append(QStringLiteral("valid:Player"));
     }
-    if (ability.has(QStringLiteral("TgtZone"))) {
-        if (!ability.has(QStringLiteral("ValidTgts"))) {
+    if (spec->hasTgtZone) {
+        if (!spec->hasValidTgts) {
             reasons.append(QStringLiteral("param:Airbend.TgtZone"));
         }
-        for (const QString &raw : ability.param(QStringLiteral("TgtZone")).split(QLatin1Char(','))) {
-            const QString zone = raw.trimmed();
-            if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Stack")) {
-                reasons.append(QStringLiteral("param:Airbend.TgtZone.") + zone);
-            }
+        for (const QString &zone : spec->invalidTgtZones) {
+            reasons.append(QStringLiteral("param:Airbend.TgtZone.") + zone);
         }
     }
-    if (!ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined"))) {
+    if (!spec->hasValidTgts && !spec->hasDefined) {
         reasons.append(QStringLiteral("targets:none"));
     }
     return reasons;

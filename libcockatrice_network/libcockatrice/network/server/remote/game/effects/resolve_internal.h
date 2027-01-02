@@ -666,8 +666,8 @@ private:
     void sacrifice(GameEventStorage &ges)
     {
         Server_Player *controller = findLivePlayer(game, playerIds.first());
-        Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
-        Server_Card *source = table ? table->getCard(sourceId) : nullptr;
+        // CR 702.26b: a phased-out source does not exist to be sacrificed.
+        Server_Card *source = controller ? serverrules::tableCard(game, controller->getPlayerId(), sourceId) : nullptr;
         // Gone, or gone and back as a new object (it is a different card then, with a new zone-change count).
         if (!source || source->getZoneChanges() != sourceZoneChanges) {
             skipped(ges, QStringLiteral("the source is no longer on the battlefield"));
@@ -811,9 +811,9 @@ public:
         for (int idx : stepIndices) {
             const ResolveUndoStep &st = undoSteps.at(idx);
             Server_Player *owner = qobject_cast<Server_Player *>(game->getPlayers().value(st.playerId, nullptr));
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
             for (int tokenId : st.createdTokenIds) {
-                if (Server_Card *token = table ? table->getCard(tokenId) : nullptr) {
+                if (Server_Card *token =
+                        owner ? serverrules::tableCard(game, owner->getPlayerId(), tokenId) : nullptr) {
                     createdCards.append(token);
                     controllers.append(owner);
                 }
