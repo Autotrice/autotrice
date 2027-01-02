@@ -9,7 +9,6 @@
 // Mode$ RolledDieOnce: a player rolled one or more dice together (one event per RollDice link, however many dice).
 // Only ValidPlayer$ narrows it.
 
-#include "../refusal_reason.h"
 #include "../trigger_mode.h"
 #include "event_params.h"
 
@@ -49,11 +48,6 @@ void parseRolledDie(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::checkParams(trigger, spec, QStringLiteral("RolledDie"),
                              {"ValidPlayer", "ValidResult", "ValidSides", "Natural", "Number", "Execute",
                               "TriggerZones", "OptionalDecider"});
-    if (eventparams::watchZonesSupported(trigger.param(QStringLiteral("TriggerZones")))) {
-        settle(spec.unsupported, RefusalReason::fromLegacy(QStringLiteral("trigger-param:RolledDie.TriggerZones")));
-    } else {
-        spec.unsupported.append(QStringLiteral("trigger-param:RolledDie.TriggerZones"));
-    }
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
         spec.unsupported.append(QStringLiteral("trigger-param:RolledDie.ValidPlayer"));
     }
@@ -104,11 +98,6 @@ void parseRolledDieOnce(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::RolledDieOnce;
     eventparams::checkParams(trigger, spec, QStringLiteral("RolledDieOnce"),
                              {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
-    if (eventparams::watchZonesSupported(trigger.param(QStringLiteral("TriggerZones")))) {
-        settle(spec.unsupported, RefusalReason::fromLegacy(QStringLiteral("trigger-param:RolledDieOnce.TriggerZones")));
-    } else {
-        spec.unsupported.append(QStringLiteral("trigger-param:RolledDieOnce.TriggerZones"));
-    }
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
         spec.unsupported.append(QStringLiteral("trigger-param:RolledDieOnce.ValidPlayer"));
     }

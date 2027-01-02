@@ -66,14 +66,17 @@ void repeatPasses(const rules::ScriptAbility &link,
     }
     if (linkSpec.hasValidTgts()) {
         // the Repeat's own targets are picked once, ahead of every pass
-        rules::LinkBuilder carrier = rules::LinkBuilder::db("TargetOnly");
-        for (const char *key : {"ValidTgts", "TargetMin", "TargetMax", "TgtPrompt"}) {
-            if (linkSpec.hasNamed(QString::fromLatin1(key))) {
-                carrier.param(QString::fromLatin1(key), linkSpec.named(QString::fromLatin1(key)));
-            }
-        }
+        rules::TargetOnlyLink carrier;
+        const auto opt = [&](const char *key) -> std::optional<QString> {
+            const QString name = QString::fromLatin1(key);
+            return linkSpec.hasNamed(name) ? std::optional<QString>(linkSpec.named(name)) : std::nullopt;
+        };
+        carrier.validTgts = opt("ValidTgts");
+        carrier.targetMin = opt("TargetMin");
+        carrier.targetMax = opt("TargetMax");
+        carrier.tgtPrompt = opt("TgtPrompt");
         if (times > 0) {
-            pass(carrier.build());
+            pass(carrier.toAbility());
         }
     }
     if (stops && times > 1) {

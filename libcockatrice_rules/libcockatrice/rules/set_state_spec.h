@@ -58,7 +58,7 @@ struct SetStateSpec
             return present.isEmpty() && defined.isEmpty() && checkSVar.isEmpty() && zone.isEmpty();
         }
         /// Reasons this condition cannot be checked (empty = checkable).
-        [[nodiscard]] QStringList unsupportedReasons() const;
+        [[nodiscard]] QStringList unsupportedReasons(bool includeCheckSVar = true) const;
     };
 
     QString kind; ///< `AB`, `SP` or `DB`
@@ -102,7 +102,8 @@ struct SetStateSpec
 
     /// Parses one ability line whose API is `SetState` or `Meld`. False for other APIs. `face` supplies the SVars an
     /// `AB$` line's `CheckSVar$` names; when it is null they are not judged.
-    static bool parseAbility(const CardFace *face, const ScriptAbility &line, SetStateSpec &out);
+    static bool
+    parseAbility(const CardFace *face, const ScriptAbility &line, SetStateSpec &out, bool includeCheckSVar = true);
 
     static QString modeName(Mode mode);
 };

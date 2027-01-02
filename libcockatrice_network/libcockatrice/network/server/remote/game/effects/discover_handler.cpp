@@ -33,8 +33,8 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/discover_spec.h>
 #include <libcockatrice/rules/gap_report.h>
-#include <libcockatrice/rules/link_specs/discover_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -158,13 +158,13 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const QString manual = QStringLiteral("this discover is not resolved by the server yet");
+        const std::shared_ptr<const rules::DiscoverSpec> discoverSpec = rules::DiscoverSpec::cached(link, ctx.svars);
         // Defined$ names who discovers (You by default). The player who exiles, may cast and is asked is that
         // player, not the caster: one the resolver reads (definedresolver) must come back alone.
         Server_Player *player = ctx.caster;
-        const QString defined = rules::DiscoverLinkSpec(link).defined(QStringLiteral("You")).trimmed();
-        if (defined != QLatin1String("You")) {
+        if (!discoverSpec->definedIsYou) {
             const QList<Server_Player *> named =
-                ctx.definedPlayers ? ctx.definedPlayers(defined) : QList<Server_Player *>();
+                ctx.definedPlayers ? ctx.definedPlayers(discoverSpec->defined) : QList<Server_Player *>();
             if (named.size() != 1 || named.first()->getConceded()) {
                 return QStringLiteral("the player who discovers is not known here; resolve it by hand");
             }
@@ -175,7 +175,12 @@ public:
             return QStringLiteral("the library is unavailable");
         }
         int limit = 0;
-        if (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &limit) || limit < 0) {
+        if (discoverSpec->hasNum && discoverSpec->fixedNum) {
+            limit = *discoverSpec->fixedNum;
+        } else if (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &limit)) {
+            return manual;
+        }
+        if (limit < 0) {
             return manual;
         }
 
@@ -212,7 +217,7 @@ public:
             result.revealed.append(card->getId());
             result.revealedNames.append(card->getName());
         }
-        if (ctx.remembered && rules::DiscoverLinkSpec(link).rememberDiscovered().trimmed() == QLatin1String("True")) {
+        if (ctx.remembered && discoverSpec->remembersDiscovered()) {
             // The found card keeps its object across the move, so the later links read it wherever it ends up.
             ctx.remembered->produced = true;
             if (found) {

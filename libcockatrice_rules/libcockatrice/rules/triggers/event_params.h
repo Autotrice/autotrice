@@ -465,7 +465,9 @@ checkParams(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode
             spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QLatin1Char('.') + key);
         }
     }
-    readDesignation(trigger, spec);
+    if (!known.contains(QStringLiteral("CheckDefinedPlayer"))) {
+        readDesignation(trigger, spec);
+    }
 }
 
 /// The combat-reference properties a trigger selector may name but no server path fills a fact for yet (goad,

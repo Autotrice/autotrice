@@ -102,6 +102,8 @@ bool AttachSpec::parseEquip(const QString &keyword, Equip &out)
             out.activationLimit = value.toInt();
         } else if (key == QLatin1String("ReduceCost") || key == QLatin1String("RaiseCost")) {
             out.hasReduceCost = true;
+        } else if (key == QLatin1String("Alternate")) {
+            out.alternate = true;
         }
     }
     return true;
@@ -143,6 +145,53 @@ void AttachSpec::synthesizeReconfigure(CardFace &face)
         face.statics.append(ScriptAbility::parse(
             QStringLiteral("Mode$ Continuous | Affected$ Card.Self | RemoveType$ Creature | "
                            "IsPresent$ Card.Self+Attached | Description$ Reconfigure: not a creature while attached")));
+    }
+}
+
+void AttachSpec::synthesizeAlternateCosts(CardFace &face)
+{
+    const QString key = QStringLiteral("AlternateCost");
+    const qsizetype lines = face.abilities.size();
+    for (qsizetype i = 0; i < lines; ++i) {
+        if (face.abilities[i].kind != QLatin1String("AB") || !face.abilities[i].has(key)) {
+            continue;
+        }
+        const QString cost = face.abilities[i].param(key).trimmed();
+        face.abilities[i].params.removeIf([&key](const auto &param) { return param.first == key; });
+        ScriptAbility other = face.abilities[i];
+        for (auto &param : other.params) {
+            if (param.first == QLatin1String("Cost")) {
+                param.second = cost;
+            } else if (param.first == QLatin1String("SpellDescription")) {
+                param.second += QStringLiteral(" (alternate cost)");
+            }
+        }
+        face.abilities.append(other);
+    }
+    const qsizetype keywords = face.keywords.size();
+    for (qsizetype i = 0; i < keywords; ++i) {
+        Equip equip;
+        if (!parseEquip(face.keywords[i], equip)) {
+            continue;
+        }
+        QString cost;
+        QStringList kept;
+        const QStringList pairs = equip.extras.split(QStringLiteral(" | "), Qt::SkipEmptyParts);
+        for (const QString &pair : pairs) {
+            if (pair.section(QLatin1Char('$'), 0, 0).trimmed() == key) {
+                cost = pair.section(QLatin1Char('$'), 1).trimmed();
+            } else {
+                kept.append(pair);
+            }
+        }
+        if (cost.isEmpty()) {
+            continue;
+        }
+        QStringList fields = face.keywords[i].split(QLatin1Char(':'));
+        fields[1] = cost;
+        kept.append(QStringLiteral("Alternate$ True"));
+        fields[4] = kept.join(QStringLiteral(" | "));
+        face.keywords.append(fields.join(QLatin1Char(':')));
     }
 }
 

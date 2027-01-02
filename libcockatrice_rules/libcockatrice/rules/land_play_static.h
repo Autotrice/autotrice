@@ -104,7 +104,8 @@ struct LandPlayStatic
                                                   const QMap<QString, QString> *svars = nullptr);
 
 private:
-    static LandPlayStatic parseForbid(const ScriptAbility &ability);
+    static LandPlayStatic parseForbid(const ScriptAbility &ability, bool forEffect = false);
+    static LandPlayStatic parseImpl(const ScriptAbility &ability, const QMap<QString, QString> *svars, bool forEffect);
 };
 
 } // namespace rules

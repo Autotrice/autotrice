@@ -55,6 +55,7 @@ struct ManaAbility
     /// is true without `AddsKeywordsUntil$ UntilEOT` ("gains haste", not "until end of turn"): the keyword stays.
     QStringList addsKeywords;
     QString addsKeywordsValidText;
+    ValidSelector addsKeywordsSelector;
     bool addsKeywordsPermanent = false;
     /// `TriggersWhenSpent$` as written (an SVar of the card holding a `Mode$ SpellCast` line armed
     /// on this ability's mana); empty for ordinary mana. Set only when the line is runnable (spentTriggerRunnable).
@@ -299,8 +300,10 @@ struct TypeGrant
     StaticCondition condition; ///< the shared gate (Condition$, IsPresent$, CheckSVar$); not conditional when none
     /// @p anyZone: read the line even when its `AffectedZone$` names no battlefield (the server's cross-zone reader,
     /// which matches the card's own zone). The default keeps a line that changes nothing on the battlefield absent.
-    static TypeGrant
-    parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {}, bool anyZone = false);
+    static TypeGrant parse(const ScriptAbility &ability,
+                           const QMap<QString, QString> &svars = {},
+                           bool anyZone = false,
+                           bool allowRemoveLandTypes = false);
 
     /// True when the server can work out what this grant does from the grants before it alone: supported, no gate,
     /// no chosen type, and its `Affected$` reads no type another grant could change. Then a type test on the board

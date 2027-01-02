@@ -9,6 +9,7 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
@@ -63,6 +64,11 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
+    {"phantom", "Name:Test Phantom\nManaCost:1 W\nTypes:Creature Spirit\nPT:0/0\nK:etbCounter:P1P1:3\n"
+                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self+counters_GE1_P1P1 "
+                "| ReplaceWith$ DBRemoveCounters | PreventionEffect$ True | AlwaysReplace$ True | Description$ If "
+                "damage would be dealt to CARDNAME, prevent that damage. Remove a +1/+1 counter from it.\n"
+                "SVar:DBRemoveCounters:DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
 };
 
 std::string makeDeck()
@@ -76,6 +82,7 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Golem", "main");
         deck.addCard("Test Snake", "main");
+        deck.addCard("Test Phantom", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -356,6 +363,38 @@ TEST_F(FightTest, PumpBeforeTheFightCountsForTheFight)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(mine->getDamage(), 0);
+}
+
+TEST_F(FightTest, StalePreventionOrderAnswerReturnsRefusalNotAsking)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *phantom = put(players[1], "Test Phantom", ZoneNames::TABLE);
+    ASSERT_TRUE(phantom->setCounterByType(QStringLiteral("+1/+1"), 3));
+    EndOfTurnBuff shield;
+    shield.targetPlayerId = players[1]->getPlayerId();
+    shield.targetCardId = phantom->getId();
+    shield.preventAmount = 3;
+    shield.sourceName = QStringLiteral("Test Ward");
+    effecthandlers::addBuffsRecordedByCaller(game, {shield});
+
+    Server_Card *spell = put(players[0], "Test Duel", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, phantom), Response::RespOk);
+
+    // First verify the fight asks which prevention applies (shield vs counter removal).
+    GameEventStorage ges;
+    PromptCursor open;
+    CardEffectResolver resolver(game, players[0], server.library);
+    EXPECT_EQ(resolver.resolve(spell, players[0]->getZones().value(ZoneNames::STACK), ges, nullptr, nullptr, &open),
+              QString());
+    ASSERT_TRUE(open.needed.valid);
+
+    // A stale stored prevention-order answer must return the refusal text, not bare "asking".
+    PromptCursor stale({{QStringLiteral("shield:999:999")}});
+    EXPECT_EQ(resolver.resolve(spell, players[0]->getZones().value(ZoneNames::STACK), ges, nullptr, nullptr, &stale),
+              QStringLiteral("an earlier answer no longer fits the board; resolve it by hand"));
+    EXPECT_FALSE(stale.needed.valid);
 }
 
 TEST_F(FightTest, PlannedCounterAndPumpAreCountedOnceInTheDamage)

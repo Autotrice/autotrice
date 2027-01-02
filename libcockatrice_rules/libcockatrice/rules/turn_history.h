@@ -40,6 +40,7 @@ struct TurnAttacker
     QPair<quintptr, int> card = {0, 0}; ///< identity and zone-change count
     CardFacts facts;                    ///< the attacker as declared
     int combat = 0;                     ///< the combat it was declared in (TurnHistory::combatsBegun)
+    bool attackedBattle = false;        ///< it was declared as attacking a battle
     bool operator==(const TurnAttacker &) const = default;
 };
 
@@ -339,7 +340,10 @@ struct TurnHistory
     /// identity and zone-change count. A set only grows while its combat is locked (a blocker that leaves combat
     /// still blocked this turn); it is dropped when the blocks are unconfirmed.
     QHash<int, QSet<QPair<quintptr, int>>> blockersByCombat;
-    /// The permanents turned face up this turn, by identity and zone-change count
+    /// BLOCK-PARTNERS: who blocked whom, per combat, as (attacker, blocker) by identity and zone-change count. Kept
+    /// like blockersByCombat (`blockedValidThisTurn`, `blockedByValidThisTurn`).
+    QHash<int, QSet<QPair<QPair<quintptr, int>, QPair<quintptr, int>>>> blockPairsByCombat;
+    /// TURNED-FACE-UP-THIS-TURN: the permanents turned face up this turn, by identity and zone-change count
     /// (`turnedFaceUpThisTurn`, Kaust, Eyes of the Glade).
     QSet<QPair<quintptr, int>> turnedFaceUp;
     /// Whether @p key blocked in any combat this turn.
@@ -363,9 +367,14 @@ struct TurnHistory
 
     void addMove(const TurnMove &move);
     void addAttacker(const TurnAttacker &attacker);
-    /// Takes the declared attackers from @p now: undoing a resolve or a payment brings an earlier history back, but
-    /// doesn't declare or take back attackers.
-    void keepAttackersOf(const TurnHistory &now);
+    /// Takes the declared attackers and blockers from @p now: undoing a resolve or a payment brings an earlier history
+    /// back, but doesn't declare or take back either.
+    void keepDeclarationsOf(const TurnHistory &now);
+    /// The block records (blockersByCombat, blockPairsByCombat, blockedSinceUpkeep) this history has that @p before
+    /// lacks, in an otherwise empty history.
+    [[nodiscard]] TurnHistory blocksAddedSince(const TurnHistory &before) const;
+    /// Takes @p added back out of the block records: undoing an effect that made a block.
+    void forgetBlocks(const TurnHistory &added);
     void addCast(const TurnCast &cast);
     void addActivation(const TurnActivation &activation);
     void addLandPlay(const TurnLandPlay &play);

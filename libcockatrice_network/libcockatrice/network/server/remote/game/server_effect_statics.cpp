@@ -16,7 +16,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
-#include <libcockatrice/rules/link_specs/effect_statics_link_spec.h>
+#include <libcockatrice/rules/effects/effect_statics_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -310,7 +310,7 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
                 ability.api != QLatin1String("CantBeActivated")) {
                 continue;
             }
-            QString what = rules::EffectStaticsLinkSpec(ability).description().trimmed();
+            QString what = rules::EffectStaticsSpec::cached(ability)->description;
             if (what.isEmpty()) {
                 what = ability.api;
             }
@@ -462,8 +462,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
             for (const Server_Card *card : serverrules::permanentsOf(player)) {
                 const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
                 for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
-                    if (rules::EffectStaticsLinkSpec(line).hasAddReplacementEffect() ||
-                        rules::EffectStaticsLinkSpec(line).hasAddReplacementEffects()) {
+                    if (rules::EffectStaticsSpec::cached(line)->grantsReplacement()) {
                         return true;
                     }
                 }
@@ -828,7 +827,7 @@ QList<EffectStaticLine> effectStaticLines(Server_Game *game, const rules::CardSc
                                            hidden ? QStringLiteral("%1: effect in force").arg(publicName(source.card))
                                                   : source.description);
         setEffectSource(line.info, source.card, source.sourceName);
-        QString what = hidden ? QString() : rules::EffectStaticsLinkSpec(source.ability).description().trimmed();
+        QString what = hidden ? QString() : rules::EffectStaticsSpec::cached(source.ability)->description;
         what.replace(QLatin1String("CARDNAME"), source.sourceName);
         line.info.set_card_text(what.toStdString());
         lines.append(line);
@@ -848,9 +847,8 @@ QList<EffectStaticLine> effectStaticLines(Server_Game *game, const rules::CardSc
     for (const EffectReplacementSource &source : effectReplacementSources(game, library)) {
         for (const rules::ScriptAbility &ability : source.lines) {
             const QString name = publicName(source.card);
-            QString what = isFaceDownSource(source.card)
-                               ? QString()
-                               : rules::EffectStaticsLinkSpec(ability).description().trimmed();
+            QString what =
+                isFaceDownSource(source.card) ? QString() : rules::EffectStaticsSpec::cached(ability)->description;
             what.replace(QLatin1String("CARDNAME"), name);
             EffectStaticLine line = effectLine(
                 EffectStaticInfo::REPLACEMENT,
@@ -866,9 +864,8 @@ QList<EffectStaticLine> effectStaticLines(Server_Game *game, const rules::CardSc
                                                 ? rules::extraTurnDelayedTriggerLine(firstSvar, source.delayedExecute)
                                                 : rules::ScriptAbility::parse(firstSvar);
         const QString displayName = source.card ? publicName(source.card) : source.sourceName;
-        QString what = isFaceDownSource(source.card)
-                           ? QString()
-                           : rules::EffectStaticsLinkSpec(parsed).triggerDescription().trimmed();
+        QString what =
+            isFaceDownSource(source.card) ? QString() : rules::EffectStaticsSpec::cached(parsed)->triggerDescription;
         what.replace(QLatin1String("CARDNAME"), displayName);
         const QString cardText = what;
         if (what.isEmpty()) {
@@ -897,8 +894,8 @@ QList<EffectStaticLine> effectStaticLines(Server_Game *game, const rules::CardSc
         if (buff.goadedBy >= 0) {
             Server_Player *owner =
                 qobject_cast<Server_Player *>(game->getPlayers().value(buff.targetPlayerId, nullptr));
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            const Server_Card *goaded = table ? table->getCard(buff.targetCardId) : nullptr;
+            const Server_Card *goaded =
+                owner ? serverrules::tableCard(game, owner->getPlayerId(), buff.targetCardId) : nullptr;
             if (goaded) {
                 EffectStaticLine line =
                     effectLine(EffectStaticInfo::GOAD,

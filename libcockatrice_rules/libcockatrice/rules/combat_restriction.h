@@ -297,6 +297,9 @@ struct CombatRestriction
     static bool isCompanionOrFilteredKeyword(const QString &keywordText);
 
     static CombatRestriction fromHiddenKeyword(const QString &keywordText, const ValidSelector &affected);
+
+private:
+    static CombatRestriction parseImpl(const ScriptAbility &ability, const QMap<QString, QString> *svars);
 };
 
 /// The land selector of a `Landwalk:<ValidLand>[:reminder text]` keyword (`Landwalk:Forest`,

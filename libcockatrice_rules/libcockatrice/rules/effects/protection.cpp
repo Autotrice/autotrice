@@ -10,6 +10,8 @@
 #include "../protection_choices.h"
 #include "../rules_primitives.h"
 #include "../target_spec.h"
+#include "effect_spec_cache.h"
+#include "protection_effect_spec.h"
 
 namespace rules
 {
@@ -21,6 +23,60 @@ const QStringList &kColors = wubrgLowerNames();
 // Forge's CardType choice: every card type a card can have.
 const QStringList kCardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
                                 "Kindred",  "Land",   "Planeswalker", "Sorcery"};
+
+} // namespace
+
+ProtectionEffectSpec ProtectionEffectSpec::parse(const ScriptAbility &ability)
+{
+    ProtectionEffectSpec spec;
+    spec.hasDuration = ability.has(QStringLiteral("Duration"));
+    spec.duration = ability.param(QStringLiteral("Duration")).trimmed();
+    spec.isPermanent = spec.duration == QLatin1String("Permanent");
+
+    spec.hasChoser = ability.has(QStringLiteral("Choser"));
+    spec.choser = ability.param(QStringLiteral("Choser")).trimmed();
+    spec.choserIsController = spec.choser == QLatin1String("Controller");
+
+    spec.hasValidTgts = ability.has(QStringLiteral("ValidTgts"));
+    if (spec.hasValidTgts) {
+        spec.validTgts = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    }
+
+    spec.hasDefined = ability.has(QStringLiteral("Defined"));
+    spec.definedRaw = ability.param(QStringLiteral("Defined")).trimmed();
+    if (spec.hasDefined) {
+        spec.defined = DefinedSpec::parse(spec.definedRaw);
+    }
+
+    spec.gainsRaw = ability.param(QStringLiteral("Gains")).trimmed();
+    spec.choicesRaw = ability.param(QStringLiteral("Choices"));
+    if (spec.gainsRaw == QLatin1String("Choice")) {
+        spec.gainsKind = GainsKind::Choice;
+        spec.choicesValid = parseProtectionChoices(spec.choicesRaw, spec.parsedChoices);
+    } else if (spec.gainsRaw == QLatin1String("ChosenColor")) {
+        spec.gainsKind = GainsKind::ChosenColor;
+    } else if (spec.gainsRaw.startsWith(QLatin1String("Defined "))) {
+        spec.gainsKind = GainsKind::Defined;
+        spec.gainsDefined = DefinedSpec::parse(spec.gainsRaw.mid(int(spec.gainsRaw.indexOf(QLatin1Char(' '))) + 1));
+    } else {
+        bool ok = !spec.gainsRaw.isEmpty();
+        spec.fixedQualities = splitTrimmed(spec.gainsRaw, QLatin1Char(','), Qt::KeepEmptyParts);
+        for (const QString &quality : spec.fixedQualities) {
+            ok = ok &&
+                 (kColors.contains(quality) || kCardTypes.contains(quality) || quality == QLatin1String("colorless"));
+        }
+        spec.gainsKind = ok ? GainsKind::Fixed : GainsKind::Invalid;
+    }
+    return spec;
+}
+
+std::shared_ptr<const ProtectionEffectSpec> ProtectionEffectSpec::cached(const ScriptAbility &ability)
+{
+    return detail::cachedLinkSpec<ProtectionEffectSpec>(ability, ProtectionEffectSpec::parse);
+}
+
+namespace
+{
 
 /// `Gains$ Choice` with `Choices$ AnyColor`, or fixed colours (`Gains$ red`, `Gains$ black,red`), on the ability's own
 /// permanent or each targeted permanent. Choices$ may also name colorless or card types (see
@@ -34,35 +90,31 @@ QStringList checkProtection(const ScriptAbility &ability, bool playerChosen, con
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen, svars);
+    const std::shared_ptr<const ProtectionEffectSpec> spec = ProtectionEffectSpec::cached(ability);
     // The buff is until end of turn unless the duration is Permanent (the same value the other handlers read).
-    if (ability.has(QStringLiteral("Duration")) &&
-        ability.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent")) {
+    if (spec->hasDuration && !spec->isPermanent) {
         reasons.append(QStringLiteral("param:Protection.Duration"));
     }
     // `Choser$ Controller` asks the protected permanent's controller for the colour.
-    if (ability.has(QStringLiteral("Choser")) &&
-        ability.param(QStringLiteral("Choser")).trimmed() != QLatin1String("Controller")) {
+    if (spec->hasChoser && !spec->choserIsController) {
         reasons.append(QStringLiteral("param:Protection.Choser"));
     }
-    if (ability.has(QStringLiteral("ValidTgts"))) {
-        if (ability.has(QStringLiteral("Defined"))) {
+    if (spec->hasValidTgts) {
+        if (spec->hasDefined) {
             reasons.append(QStringLiteral("targets:Protection.defined"));
-        } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+        } else if (spec->validTgts.players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
         }
-    } else if (ability.has(QStringLiteral("Defined")) &&
-               ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+    } else if (spec->hasDefined && spec->definedRaw != QLatin1String("Self")) {
         // No arrow of its own: the source is the only subject the family can vouch for. `Defined$ Targeted`
         // names the target an earlier link took; the chain settles that reason once it has one.
         reasons.append(QStringLiteral("defined:Protection"));
     }
-    const QString gains = ability.param(QStringLiteral("Gains")).trimmed();
-    if (gains == QLatin1String("Choice")) {
-        QList<ProtectionChoice> options;
-        if (!parseProtectionChoices(ability.param(QStringLiteral("Choices")), options)) {
+    if (spec->gainsKind == ProtectionEffectSpec::GainsKind::Choice) {
+        if (!spec->choicesValid) {
             reasons.append(QStringLiteral("param:Protection.Choices"));
         }
-    } else if (gains == QLatin1String("ChosenColor")) {
+    } else if (spec->gainsKind == ProtectionEffectSpec::GainsKind::ChosenColor) {
         // The colour chosen for the ability's source (Floating Shield, an activated ability of a permanent): the
         // handler reads it from the stack token, which keeps the source's choice even when the cost sacrifices it.
         // A spell ability has no such colour unless an earlier ChooseColor link of the same chain chose one, which
@@ -70,24 +122,13 @@ QStringList checkProtection(const ScriptAbility &ability, bool playerChosen, con
         if (ability.kind != QLatin1String("AB")) {
             reasons.append(QStringLiteral("param:Protection.Gains"));
         }
-    } else if (gains.startsWith(QLatin1String("Defined "))) {
+    } else if (spec->gainsKind == ProtectionEffectSpec::GainsKind::Defined) {
         // The triggered card of the event: the handler reads its colours (Opal Titan).
-        const DefinedSpec spec = DefinedSpec::parse(gains.mid(int(gains.indexOf(QLatin1Char(' '))) + 1));
-        if (spec.kind != DefinedSpec::Triggered) {
+        if (spec->gainsDefined.kind != DefinedSpec::Triggered) {
             reasons.append(QStringLiteral("param:Protection.Gains"));
         }
-    } else {
-        // Fixed qualities: a colour, a card type (`Gains$ Artifact`) or colorless. The handler turns each into
-        // `Protection:Card.<Quality>`, which the keyword reader matches like any other protection selector.
-        bool ok = !gains.isEmpty();
-        for (const QString &part : gains.split(QLatin1Char(','))) {
-            const QString quality = part.trimmed();
-            ok = ok &&
-                 (kColors.contains(quality) || kCardTypes.contains(quality) || quality == QLatin1String("colorless"));
-        }
-        if (!ok) {
-            reasons.append(QStringLiteral("param:Protection.Gains"));
-        }
+    } else if (spec->gainsKind == ProtectionEffectSpec::GainsKind::Invalid) {
+        reasons.append(QStringLiteral("param:Protection.Gains"));
     }
     return reasons;
 }

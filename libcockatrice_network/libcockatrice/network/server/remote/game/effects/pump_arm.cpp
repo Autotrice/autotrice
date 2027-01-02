@@ -18,8 +18,8 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effects/pump_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
-#include <libcockatrice/rules/link_specs/pump_link_spec.h>
 #include <libcockatrice/rules/link_specs/resolve_segment_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
@@ -42,7 +42,7 @@ QString planPumpArm(PlanArmContext &arm,
                     bool targeted,
                     ArmOutcome &outcome)
 {
-    const rules::PumpLinkSpec linkSpec{link};
+    const auto linkSpec = rules::PumpSpec::cached(link);
     const rules::CardScriptLibrary &library = arm.library;
     Server_Card *card = arm.card;
     Server_Player *caster = arm.caster;
@@ -71,8 +71,8 @@ QString planPumpArm(PlanArmContext &arm,
     };
     if (tokensPlanned > plannedTokenFacts.size()) {
         bool literal = true;
-        for (const char *key : {"NumAtt", "NumDef"}) {
-            linkSpec.named(QString::fromLatin1(key), QStringLiteral("0")).trimmed().toInt(&literal);
+        for (const QString &raw : {linkSpec->numAtt, linkSpec->numDef}) {
+            raw.toInt(&literal);
             if (!literal) {
                 break;
             }
@@ -85,12 +85,8 @@ QString planPumpArm(PlanArmContext &arm,
     // `NumAtt$ Double` / `NumDef$ Double` ("double its power"): each subject gets +X where X is its own
     // power (toughness) as the pump resolves, worked out per card below (Pump and PumpAll).
     // `Triple` is the same with two more copies of the stat added (Tifa's Limit Break).
-    const auto statMultiple = [&link](const char *key) {
-        const QString word = rules::PumpLinkSpec(link).named(QString::fromLatin1(key)).trimmed();
-        return word == QLatin1String("Double") ? 1 : (word == QLatin1String("Triple") ? 2 : 0);
-    };
-    const int attMultiple = statMultiple("NumAtt");
-    const int defMultiple = statMultiple("NumDef");
+    const int attMultiple = linkSpec->attMultiple;
+    const int defMultiple = linkSpec->defMultiple;
     const bool doubleAtt = attMultiple > 0;
     const bool doubleDef = defMultiple > 0;
     if ((!doubleAtt && !effectsupport::amountOf(link, QStringLiteral("NumAtt"), handlerContext, &proto.addPower,
@@ -103,16 +99,15 @@ QString planPumpArm(PlanArmContext &arm,
     // CR 608.2c: a pump whose amount works out to 0 is a legal no-op, still a resolved effect. Only an amount
     // the server cannot read refuses above.
     const bool knownZeroAmount = !doubleAtt && !doubleDef && proto.addPower == 0 && proto.addToughness == 0;
-    proto.addKeywords = rules::pumpKeywords(linkSpec.kw());
+    proto.addKeywords = rules::pumpKeywords(linkSpec->kwRaw);
     // `Protection:Player.PlayerUID_ChosenPlayerUID` names its player in `DefinedKW$`
     // (ChosenPlayer, TargetedPlayer); store the resolved player's id so protection reads that player's permanents.
     for (QString &keyword : proto.addKeywords) {
-        if (!rules::isChosenPlayerProtection(keyword) || !linkSpec.hasDefinedKW()) {
+        if (!rules::isChosenPlayerProtection(keyword) || !linkSpec->hasDefinedKW) {
             continue;
         }
         QList<Server_Player *> named;
-        if (const QString reason =
-                definedresolver::resolvePlayers(rules::PlayerSpec::parse(linkSpec.definedKW()), handlerContext, named);
+        if (const QString reason = definedresolver::resolvePlayers(linkSpec->definedKWPlayer, handlerContext, named);
             !reason.isEmpty()) {
             return reason;
         }
@@ -125,13 +120,13 @@ QString planPumpArm(PlanArmContext &arm,
     // you control has flying"): only the KW$ names some card in those zones matching the restriction has are given. The
     // same helper reads it as the Continuous grants do.
     bool sharedFiltered = false;
-    if (linkSpec.hasSharedKeywordsZone()) {
+    if (linkSpec->hasSharedKeywordsZone) {
         const rules::SharedKeywordSpec shared = rules::SharedKeywordSpec::parse(link);
         if (!shared.unsupported.isEmpty() || !handlerContext.game) {
             return QStringLiteral("this pump shares keywords the server can't read; resolve it by hand");
         }
         QStringList kept;
-        for (const QString &name : rules::splitTrimmed(linkSpec.kw(), QLatin1Char('&'))) {
+        for (const QString &name : linkSpec->kwParts) {
             const rules::Match has = sharedKeywordAmong(
                 handlerContext.game, library, shared.zones, shared.restrictions, caster, sourcePermanent, name,
                 handlerContext.remembered ? &handlerContext.remembered->cards : nullptr);
@@ -154,9 +149,9 @@ QString planPumpArm(PlanArmContext &arm,
         sharedFiltered = true;
     }
     // `CanBlockAny$ True` lifts the one-blocker limit for the turn; blockCapacity reads the buff.
-    proto.canBlockAny = linkSpec.canBlockAny().trimmed() == QLatin1String("True");
-    proto.canBlockExtra = qMax(0, linkSpec.canBlockAmount().trimmed().toInt());
-    if (const QString choice = linkSpec.kwChoice().trimmed(); !choice.isEmpty()) {
+    proto.canBlockAny = linkSpec->canBlockAny;
+    proto.canBlockExtra = linkSpec->canBlockExtra;
+    if (const QString &choice = linkSpec->kwChoice; !choice.isEmpty()) {
         // `KWChoice$ Flying,Deathtouch`: the ability's controller picks one keyword as it resolves, and
         // every subject gains that one. The answer is part of the plan, so undo and a replayed resolve see the same
         // pick.
@@ -191,7 +186,7 @@ QString planPumpArm(PlanArmContext &arm,
     const bool noUntap = proto.addKeywords.removeAll(QString::fromLatin1(rules::kPumpNoUntap)) > 0;
     // "if it would leave the battlefield, exile it instead" (a temporary reanimation's rider)
     // rides the buff's exileIfLeaves flag, read by effectsupport::exiledIfLeaves.
-    if (linkSpec.leaveBattlefield().trimmed() == QLatin1String("Exile")) {
+    if (linkSpec->exileOnLeave) {
         proto.exileIfLeaves = true;
     }
     bool hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() ||
@@ -201,7 +196,7 @@ QString planPumpArm(PlanArmContext &arm,
     {
         // `Duration$ Permanent` is never undone; `UntilYourNextTurn` lapses when the
         // controller's next turn begins (Server_Game::sweepDurations).
-        const QString duration = linkSpec.duration().trimmed();
+        const QString &duration = linkSpec->duration;
         if (duration == QLatin1String("Permanent") || duration == QLatin1String("Perpetual")) {
             proto.duration = duration == QLatin1String("Perpetual")
                                  ? serverrules::Duration{.kind = serverrules::Duration::Kind::Perpetual}
@@ -247,7 +242,7 @@ QString planPumpArm(PlanArmContext &arm,
     // `AtEOT$` exiles, sacrifices or destroys the pumped permanents at the beginning of the next end step.
     // Carried in Step::amount (unused by a Pump step) as a rules::TokenEffect::EndStep value, 0 for nothing.
     int endStepAction = 0;
-    if (const QString atEot = linkSpec.atEOT().trimmed(); !atEot.isEmpty()) {
+    if (const QString &atEot = linkSpec->atEOT; !atEot.isEmpty()) {
         endStepAction = int(rules::TokenEffect::endStepFromName(atEot));
         if (endStepAction == 0) {
             return QStringLiteral("this pump ends with an effect the server does not run; resolve it by hand");
@@ -258,9 +253,9 @@ QString planPumpArm(PlanArmContext &arm,
         }
     }
     // The buff is tied to the card object, so PumpZone$ may name cards off the battlefield.
-    const bool perpetual = linkSpec.duration().trimmed() == QLatin1String("Perpetual");
+    const bool perpetual = linkSpec->perpetual;
     QStringList pumpZones;
-    for (const QString &zone : rules::splitTrimmed(linkSpec.pumpZone(), QLatin1Char(','))) {
+    for (const QString &zone : linkSpec->pumpZones) {
         const QString named =
             rules::forgeZoneToServerZoneIn(zone, {"Battlefield", "Hand", "Graveyard", "Exile", "Library", "Stack"});
         if (!named.isEmpty()) {
@@ -315,8 +310,12 @@ QString planPumpArm(PlanArmContext &arm,
             Server_Card *subject = nullptr;
             for (Server_Player *p : players) {
                 if (p && p->getPlayerId() == proto.targetPlayerId) {
-                    if (Server_CardZone *table = p->getZones().value(ZoneNames::TABLE)) {
-                        subject = table->getCard(proto.targetCardId);
+                    // CR 702.26b: do not read power/toughness from a phased-out permanent.
+                    for (Server_Card *candidate : serverrules::permanentsOf(p)) {
+                        if (candidate->getId() == proto.targetCardId) {
+                            subject = candidate;
+                            break;
+                        }
                     }
                 }
             }
@@ -342,8 +341,7 @@ QString planPumpArm(PlanArmContext &arm,
         }
         // RememberPumped$: the cards this link pumped join the chain's Remembered cards (Forge's PumpEffect adds
         // every card it pumps), even when the amount was 0: a later pass counts them (Starlight Spectacular).
-        if (!durationOver && rules::PumpLinkSpec(link).rememberPumped().trimmed() == QLatin1String("True") &&
-            aimedSubject) {
+        if (!durationOver && linkSpec->rememberPumped && aimedSubject) {
             arm.remembered.produced = true;
             if (!arm.remembered.cards.contains(aimedSubject)) {
                 arm.remembered.cards.append(aimedSubject);
@@ -396,13 +394,13 @@ QString planPumpArm(PlanArmContext &arm,
         step.buffs.append(buff);
     };
     const bool readsTokens = api == QLatin1String("PumpAll")
-                                 ? linkSpec.validCards().endsWith(QLatin1String(".IsRemembered"))
-                                 : !targeted && linkSpec.defined().trimmed() == QLatin1String("Remembered");
+                                 ? linkSpec->validCardsRaw.endsWith(QLatin1String(".IsRemembered"))
+                                 : !targeted && linkSpec->defined == QLatin1String("Remembered");
     if (readsTokens && !arm.remembered.pendingTokenGroups.isEmpty()) {
         // The tokens don't exist yet, so each group gets a step with a template buff that the
         // execution copies onto every token the group made.
         if (!arm.remembered.cards.isEmpty() || noUntap || endStepAction != 0 || doubleAtt || doubleDef ||
-            (api == QLatin1String("PumpAll") && linkSpec.hasDefined())) {
+            (api == QLatin1String("PumpAll") && linkSpec->hasDefined)) {
             return QStringLiteral("this pumps tokens made earlier in this resolve; resolve it by hand");
         }
         if (hasBuff && !durationOver) {
@@ -431,8 +429,7 @@ QString planPumpArm(PlanArmContext &arm,
     } else if (api == QLatin1String("Pump") && !targeted && rules::isPlayerKeywordPump(link)) {
         // `Defined$ You` / `Defined$ Player` with Hexproof or Shroud: the buff sits on each player.
         QList<Server_Player *> holders;
-        if (const QString reason =
-                definedresolver::resolvePlayers(rules::PlayerSpec::parse(linkSpec.defined()), handlerContext, holders);
+        if (const QString reason = definedresolver::resolvePlayers(linkSpec->definedPlayer, handlerContext, holders);
             !reason.isEmpty()) {
             return reason;
         }
@@ -446,9 +443,9 @@ QString planPumpArm(PlanArmContext &arm,
         // The card(s) come from Defined$ (Self, Targeted, Enchanted, Equipped, Remembered, Valid ...).
         // `ValidCard$ <sel>` on an untargeted Pump is the same pool as `Defined$ Valid <sel>`.
         QList<EffectTarget> subjects;
-        QString defined = linkSpec.defined().trimmed();
-        if (defined.isEmpty() && linkSpec.hasValidCard()) {
-            defined = QStringLiteral("Valid ") + linkSpec.validCard().trimmed();
+        QString defined = linkSpec->defined;
+        if (defined.isEmpty() && linkSpec->hasValidCard) {
+            defined = QStringLiteral("Valid ") + linkSpec->validCard;
         }
         if (defined.isEmpty()) {
             defined = QStringLiteral("Self"); // Forge's default subject of an untargeted Pump
@@ -528,7 +525,7 @@ QString planPumpArm(PlanArmContext &arm,
         // `ThisDefinedAndTgts$ Self` makes the source permanent one more subject of the pump beside
         // the arrows (Ballroom Brawlers: "CARDNAME and up to one other target creature both gain ..."). With no
         // arrow (TargetMin$ 0) only the source is pumped, so an empty target list is not a refusal then.
-        const bool thisDefined = linkSpec.thisDefinedAndTgts().trimmed() == QLatin1String("Self");
+        const bool thisDefined = linkSpec->thisDefinedIsSelf;
         for (const Target &each : allTargets) {
             if (!each.card || !each.controller) {
                 return QStringLiteral("this spell targets a player, not a card");
@@ -557,7 +554,7 @@ QString planPumpArm(PlanArmContext &arm,
             }
         }
     } else {
-        const QString valid = linkSpec.validCards();
+        const QString &valid = linkSpec->validCardsRaw;
         // SELX: the selector's X, Y or named-value stat test is bound from this resolve's SVars before matching.
         rules::ValidSelector selector = rules::ValidSelector::parseWithSVars(valid, handlerContext.svars, true);
         if (!selector.isSupported()) {
@@ -572,12 +569,11 @@ QString planPumpArm(PlanArmContext &arm,
         // `Defined$` names the players whose permanents are pumped (Sleep: the player the earlier TapAll
         // targeted). Without it a targeted link pumps its target's permanents, and any other link everyone's.
         QList<Server_Player *> acting;
-        if (linkSpec.hasDefined()) {
+        if (linkSpec->hasDefined) {
             if (handlerContext.targets.size() > 1) {
                 return QStringLiteral("this pump names one of several targets; resolve it by hand");
             }
-            if (const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(linkSpec.defined()),
-                                                                       handlerContext, acting);
+            if (const QString reason = definedresolver::resolvePlayers(linkSpec->definedPlayer, handlerContext, acting);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -720,7 +716,7 @@ QString planPumpArm(PlanArmContext &arm,
     // `ReplaceDyingDefined$` marks the pump's targets to be exiled instead of dying this turn, the
     // same buff and undo the damage arm uses (planDyingExile appends its own Pump step).
     bool marksDying = false;
-    if (linkSpec.hasReplaceDyingDefined()) {
+    if (linkSpec->hasReplaceDyingDefined) {
         const qsizetype before = steps.size();
         if (const QString reason = planDyingExile(arm, link); !reason.isEmpty()) {
             return reason;
@@ -777,8 +773,9 @@ void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep>
             QSet<std::pair<int, int>> seen;
             for (const EndOfTurnBuff &buff : step.buffs) {
                 Server_Player *owner = findLivePlayer(game, buff.targetPlayerId);
-                Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-                Server_Card *subject = table && buff.targetCardId >= 0 ? table->getCard(buff.targetCardId) : nullptr;
+                Server_Card *subject = owner && buff.targetCardId >= 0
+                                           ? serverrules::tableCard(game, owner->getPlayerId(), buff.targetCardId)
+                                           : nullptr;
                 if (!subject || seen.contains({buff.targetPlayerId, buff.targetCardId})) {
                     continue;
                 }
@@ -797,8 +794,8 @@ void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep>
     // Mark the permanents that skip their controller's next untap step; undo puts back what each had.
     for (const auto &[playerId, cardId] : step.noUntap) {
         Server_Player *owner = findLivePlayer(game, playerId);
-        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-        Server_Card *card = table ? table->getCard(cardId) : nullptr;
+        // CR 702.26b: do not mark doesn't-untap on a phased-out permanent.
+        Server_Card *card = owner ? serverrules::tableCard(game, owner->getPlayerId(), cardId) : nullptr;
         if (!card) {
             continue;
         }
@@ -824,8 +821,14 @@ void undoPumpStep(Server_Game *game, const ResolveUndoStep &step, GameEventStora
     }
     if (step.data.contains(QStringLiteral("hadDoesntUntap"))) {
         Server_Player *owner = findLivePlayer(game, step.playerId);
-        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-        Server_Card *card = table ? table->getCard(step.cardId) : nullptr;
+        // Undo restores the physical card even if it phased out.
+        Server_Card *card = nullptr;
+        for (Server_Card *candidate : serverrules::tableCardsOf(owner)) {
+            if (candidate->getId() == step.cardId) {
+                card = candidate;
+                break;
+            }
+        }
         if (card) {
             const bool had = step.data.value(QStringLiteral("hadDoesntUntap")).toBool();
             if (card->getDoesntUntap() != had) {

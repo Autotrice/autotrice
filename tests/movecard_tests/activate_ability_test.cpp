@@ -24,6 +24,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -108,13 +109,20 @@ const char *kScripts[][2] = {
                  "Graveyard | Description$ x\n"},
     {"spirit", "Name:Test Spirit\nManaCost:1\nTypes:Creature Spirit\nPT:1/1\n"
                "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 2 | SpellDescription$ Gain 2 life.\n"},
+    {"copier", "Name:Test Copier\nManaCost:1 U\nTypes:Instant\n"
+               "A:SP$ CopySpellAbility | ValidTgts$ Card | TargetType$ Activated | "
+               "SpellDescription$ Copy target activated ability.\n"},
+    {"paid_giver", "Name:Test Paid Giver\nManaCost:2\nTypes:Enchantment\n"
+                   "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ PaidGain\n"
+                   "SVar:PaidGain:AB$ GainLife | Cost$ 1 | LifeAmount$ 2 | SpellDescription$ Gain 2 life.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Seer", "Test Charm", "Test Moon", "Test Elder", "Test Walker", "Test Limiter",
-                             "Test Giver", "Test Cycler", "Test Snatcher", "Test Spirit", "Test Tapper"}) {
+    for (const char *name :
+         {"Test Seer", "Test Charm", "Test Moon", "Test Elder", "Test Walker", "Test Limiter", "Test Giver",
+          "Test Cycler", "Test Snatcher", "Test Spirit", "Test Tapper", "Test Copier", "Test Paid Giver"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -148,6 +156,19 @@ protected:
                                       "Name:Heartwood\nManaCost:no cost\nColors:red,green\nTypes:Artifact Heartwood\n"
                                       "A:AB$ Mana | Cost$ T | Produced$ Combo R G | Amount$ 1 | SpellDescription$ Add "
                                       "{R} or {G}.\nOracle:{T}: Add {R} or {G}.\n");
+        server.library.addTokenScript("c_a_clue_draw",
+                                      "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n"
+                                      "A:AB$ Draw | Cost$ 2 Sac<1/CARDNAME/this token> | NumCards$ 1 | "
+                                      "SpellDescription$ Draw a card.\n"
+                                      "SVar:SacMe:1\n"
+                                      "Oracle:{2}, Sacrifice this token: Draw a card.\n");
+        server.library.addTokenScript("c_a_food_sac",
+                                      "Name:Food Token\nManaCost:no cost\nTypes:Artifact Food\n"
+                                      "A:AB$ GainLife | Cost$ 2 T Sac<1/CARDNAME/this token> | LifeAmount$ 3 | "
+                                      "SpellDescription$ You gain 3 life.\n"
+                                      "Oracle:{2}, {T}, Sacrifice this token: You gain 3 life.\n");
+        server.library.addTokenScript("g_1_1_elf",
+                                      "Name:Elf Token\nManaCost:no cost\nColors:green\nTypes:Creature Elf\nPT:1/1\n");
         MoveCardTestBase::SetUp();
     }
 
@@ -1046,6 +1067,228 @@ TEST_F(LimitTest, AutomationOffCountsAndRestrictsNothing)
     }
     EXPECT_EQ(card->getActivationCount(0, game->getTurnEpoch()), 0);
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+}
+
+TEST_F(ActivateTest, ClueTokenActivatesPaysCostResolvesAndUndoes)
+{
+    startGame();
+    Server_Player *p0 = players[0];
+    Server_CardZone *table = zone(p0, ZoneNames::TABLE);
+    Server_CardZone *stack = zone(p0, ZoneNames::STACK);
+    Server_CardZone *hand = zone(p0, ZoneNames::HAND);
+
+    Server_Card *forest1 = put(p0, QStringLiteral("Forest"));
+    Server_Card *forest2 = put(p0, QStringLiteral("Forest"));
+    ASSERT_NE(forest1, nullptr);
+    ASSERT_NE(forest2, nullptr);
+    {
+        GameEventStorage tapGes;
+        ASSERT_EQ(tap(p0, forest1, tapGes).code, Response::RespOk);
+        ASSERT_EQ(tap(p0, forest2, tapGes).code, Response::RespOk);
+    }
+    ASSERT_EQ(pool(p0, QStringLiteral("g")), 2);
+
+    GameEventStorage createGes;
+    Server_Card *clue = p0->createTokenCard(table, {"Clue Token", QString(), "c_a_clue_draw", "Artifact Clue"}, 0, 0,
+                                            QStringLiteral("{2}, Sacrifice this token: Draw a card."), true, createGes);
+    ASSERT_NE(clue, nullptr);
+
+    const Response_CardSupport support = query(clue);
+    ASSERT_EQ(support.abilities_size(), 1);
+    EXPECT_TRUE(support.abilities(0).automated());
+    EXPECT_FALSE(support.abilities(0).is_mana_ability());
+
+    // Activating with pay_cost=true spends {2} from the pool and sacrifices the Clue token.
+    GameEventStorage actGes;
+    ASSERT_EQ(activate(clue, 0, actGes, /*payCost=*/true), Response::RespOk);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    Server_Card *abilityToken = stack->getCards().first();
+    EXPECT_EQ(abilityToken->getTokenScript(), QStringLiteral("c_a_clue_draw"));
+    EXPECT_EQ(pool(p0, QStringLiteral("g")), 0);
+    EXPECT_EQ(table->getCards().size(), 2) << "the Clue token was sacrificed to pay the cost";
+
+    // Undoing the payment restores the mana and the Clue token, and re-links the ability's source so
+    // Command_PayCost can pay the cost again.
+    GameEventStorage undoManaGes;
+    ASSERT_EQ(undoMana(p0, undoManaGes), Response::RespOk);
+    EXPECT_EQ(pool(p0, QStringLiteral("g")), 2);
+    EXPECT_EQ(table->getCards().size(), 3) << "undo restored the sacrificed Clue token";
+    ASSERT_NE(abilityToken->getOfferedTriggerSource(), nullptr)
+        << "undo re-attached the recreated Clue token as the ability's source";
+    EXPECT_EQ(abilityToken->getOfferedTriggerSource()->getTokenScript(), QStringLiteral("c_a_clue_draw"));
+
+    Command_PayCost payCmd;
+    payCmd.set_card_id(abilityToken->getId());
+    ResponseContainer payRc(0);
+    GameEventStorage payGes;
+    const Response::ResponseCode payCode = p0->cmdPayCost(payCmd, payRc, payGes);
+    auto *payRe = dynamic_cast<Response_PayCost *>(payRc.getResponseExtension());
+    ASSERT_EQ(payCode, Response::RespOk) << (payRe ? payRe->DebugString() : std::string("no response"));
+    EXPECT_EQ(pool(p0, QStringLiteral("g")), 0);
+    EXPECT_EQ(table->getCards().size(), 2) << "re-paying sacrificed the restored Clue token";
+
+    // Resolving the ability draws a card even though the Clue token is gone.
+    const int handBefore = hand->getCards().size();
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(abilityToken, resolveGes), Response::RespOk);
+    EXPECT_EQ(hand->getCards().size(), handBefore + 1);
+    EXPECT_TRUE(stack->getCards().isEmpty());
+
+    // Undoing the resolve puts the Clue ability back on the stack with its token script intact, so it resolves again.
+    Command_UndoResolve undoResolveCmd;
+    ResponseContainer undoRc(0);
+    GameEventStorage undoResolveGes;
+    ASSERT_EQ(p0->cmdUndoResolve(undoResolveCmd, undoRc, undoResolveGes), Response::RespOk);
+    EXPECT_EQ(hand->getCards().size(), handBefore);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    EXPECT_EQ(stack->getCards().first()->getTokenScript(), QStringLiteral("c_a_clue_draw"));
+
+    GameEventStorage resolveAgainGes;
+    ASSERT_EQ(resolve(stack->getCards().first(), resolveAgainGes), Response::RespOk);
+    EXPECT_EQ(hand->getCards().size(), handBefore + 1);
+}
+
+TEST_F(ActivateTest, FoodTokenActivatesPaysCostAndResolves)
+{
+    startGame();
+    Server_Player *p0 = players[0];
+    Server_CardZone *table = zone(p0, ZoneNames::TABLE);
+    Server_CardZone *stack = zone(p0, ZoneNames::STACK);
+
+    Server_Card *forest1 = put(p0, QStringLiteral("Forest"));
+    Server_Card *forest2 = put(p0, QStringLiteral("Forest"));
+    ASSERT_TRUE(forest1 && forest2);
+    {
+        GameEventStorage tapGes;
+        ASSERT_EQ(tap(p0, forest1, tapGes).code, Response::RespOk);
+        ASSERT_EQ(tap(p0, forest2, tapGes).code, Response::RespOk);
+    }
+    ASSERT_EQ(pool(p0, QStringLiteral("g")), 2);
+
+    GameEventStorage createGes;
+    Server_Card *food =
+        p0->createTokenCard(table, {"Food Token", QString(), "c_a_food_sac", "Artifact Food"}, 0, 0,
+                            QStringLiteral("{2}, {T}, Sacrifice this token: You gain 3 life."), true, createGes);
+    ASSERT_NE(food, nullptr);
+
+    const int lifeBefore = pool(p0, QStringLiteral("life"));
+    GameEventStorage actGes;
+    ASSERT_EQ(activate(food, 0, actGes, /*payCost=*/true), Response::RespOk);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    EXPECT_EQ(pool(p0, QStringLiteral("g")), 0);
+    EXPECT_EQ(table->getCards().size(), 2) << "the Food token was sacrificed to pay the cost";
+
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(stack->getCards().first(), resolveGes), Response::RespOk);
+    EXPECT_EQ(pool(p0, QStringLiteral("life")), lifeBefore + 3);
+}
+
+TEST_F(ActivateTest, CopiedClueAbilityOnStackResolves)
+{
+    startGame();
+    Server_Player *p0 = players[0];
+    Server_CardZone *table = zone(p0, ZoneNames::TABLE);
+    Server_CardZone *stack = zone(p0, ZoneNames::STACK);
+    Server_CardZone *hand = zone(p0, ZoneNames::HAND);
+
+    GameEventStorage createGes;
+    Server_Card *clue = p0->createTokenCard(table, {"Clue Token", QString(), "c_a_clue_draw", "Artifact Clue"}, 0, 0,
+                                            QStringLiteral("{2}, Sacrifice this token: Draw a card."), true, createGes);
+    ASSERT_NE(clue, nullptr);
+
+    GameEventStorage actGes;
+    ASSERT_EQ(activate(clue, 0, actGes, /*payCost=*/false), Response::RespOk);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    Server_Card *abilityToken = stack->getCards().first();
+
+    // Put Test Copier on the stack targeting the Clue's activated ability.
+    Server_Card *copier = nullptr;
+    for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+        const QList<Server_Card *> cards = zone(p0, from)->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == QLatin1String("Test Copier")) {
+                CardToMove move;
+                move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                GameEventStorage moveGes;
+                ASSERT_EQ(p0->moveCard(moveGes, zone(p0, from), {&move}, stack, int(stack->getCards().size()), 0),
+                          Response::RespOk);
+                copier = stack->getCards().last();
+                break;
+            }
+        }
+        if (copier) {
+            break;
+        }
+    }
+    ASSERT_NE(copier, nullptr);
+
+    Command_CreateArrow arrowCmd;
+    arrowCmd.set_start_player_id(p0->getPlayerId());
+    arrowCmd.set_start_zone(ZoneNames::STACK);
+    arrowCmd.set_start_card_id(copier->getId());
+    arrowCmd.set_target_player_id(p0->getPlayerId());
+    arrowCmd.set_target_zone(ZoneNames::STACK);
+    arrowCmd.set_target_card_id(abilityToken->getId());
+    ResponseContainer arrowRc(0);
+    GameEventStorage arrowGes;
+    ASSERT_EQ(p0->cmdCreateArrow(arrowCmd, arrowRc, arrowGes), Response::RespOk);
+
+    GameEventStorage copyGes;
+    ASSERT_EQ(resolve(copier, copyGes), Response::RespOk)
+        << reasonOf(copyGes, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    ASSERT_EQ(stack->getCards().size(), 2);
+    Server_Card *copiedAbility = stack->getCards().last();
+    EXPECT_EQ(copiedAbility->getTokenScript(), QStringLiteral("c_a_clue_draw"));
+
+    const int handBefore = hand->getCards().size();
+    GameEventStorage resolveCopyGes;
+    ASSERT_EQ(resolve(copiedAbility, resolveCopyGes), Response::RespOk);
+    EXPECT_EQ(hand->getCards().size(), handBefore + 1);
+}
+
+TEST_F(ActivateTest, GrantedManaCostAbilityOnTokenActivatesPaysAndResolves)
+{
+    startGame();
+    Server_Player *p0 = players[0];
+    Server_CardZone *table = zone(p0, ZoneNames::TABLE);
+    Server_CardZone *stack = zone(p0, ZoneNames::STACK);
+
+    ASSERT_NE(put(p0, QStringLiteral("Test Paid Giver")), nullptr);
+    Server_Card *forest = put(p0, QStringLiteral("Forest"));
+    ASSERT_NE(forest, nullptr);
+    {
+        GameEventStorage tapGes;
+        ASSERT_EQ(tap(p0, forest, tapGes).code, Response::RespOk);
+    }
+    ASSERT_EQ(pool(p0, QStringLiteral("g")), 1);
+
+    GameEventStorage createGes;
+    Server_Card *elf =
+        p0->createTokenCard(table, {"Elf Token", QString(), "g_1_1_elf", "Creature Elf"}, 0, 0, QString(), true,
+                            createGes, false, QStringLiteral("G"), QStringLiteral("1/1"));
+    ASSERT_NE(elf, nullptr);
+
+    const Response_CardSupport support = query(elf);
+    ASSERT_EQ(support.abilities_size(), 1);
+    EXPECT_TRUE(support.abilities(0).automated());
+    ASSERT_FALSE(support.abilities(0).ability_key().empty());
+
+    const int lifeBefore = pool(p0, QStringLiteral("life"));
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(elf->getId());
+    cmd.set_ability_index(support.abilities(0).ability_index());
+    cmd.set_ability_key(support.abilities(0).ability_key());
+    cmd.set_pay_cost(true);
+    ResponseContainer rc(0);
+    GameEventStorage actGes;
+    ASSERT_EQ(p0->cmdActivateAbility(cmd, rc, actGes), Response::RespOk);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    EXPECT_EQ(stack->getCards().first()->getTokenScript(), QStringLiteral("g_1_1_elf"));
+    EXPECT_EQ(pool(p0, QStringLiteral("g")), 0) << "granted ability cost {1} was paid from the pool";
+
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(stack->getCards().first(), resolveGes), Response::RespOk);
+    EXPECT_EQ(pool(p0, QStringLiteral("life")), lifeBefore + 2);
 }
 
 } // namespace

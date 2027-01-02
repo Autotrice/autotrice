@@ -10,7 +10,6 @@
 // it and stays the players' business. TriggerZones$ Graveyard / Command watch like a battlefield watcher.
 // Turning a permanent up is not it entering the battlefield (CR 708.8): no enter trigger sees it.
 
-#include "../refusal_reason.h"
 #include "../trigger_mode.h"
 #include "event_params.h"
 
@@ -26,9 +25,6 @@ void parseTurnFaceUp(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::checkParams(trigger, spec, QStringLiteral("TurnFaceUp"),
                              {"ValidCard", "ValidCause", "Execute", "TriggerZones", "OptionalDecider"});
     using Filter = TriggerSpec::PlayerFilter;
-    if (eventparams::watchZonesSupported(trigger.param(QStringLiteral("TriggerZones")))) {
-        settle(spec.unsupported, RefusalReason::fromLegacy(QStringLiteral("trigger-param:TurnFaceUp.TriggerZones")));
-    }
     const QString cause = trigger.param(QStringLiteral("ValidCause")).trimmed();
     if (cause.isEmpty()) {
         spec.activator = Filter::Any;
