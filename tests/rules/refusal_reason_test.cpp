@@ -11,6 +11,7 @@ TEST(RefusalReason, legacyRoundTrip)
     const char *samples[] = {"param:ChangeZone.Defined",
                              "param:ConditionCheckSVar",
                              "param:RepeatEach.RepeatCards:memory",
+                             "trigger-param:Phase.IsPresent",
                              "expr:Discover.Num",
                              "targets:none",
                              "defined:ChangeX.",
@@ -33,6 +34,13 @@ TEST(RefusalReason, legacyRoundTrip)
     EXPECT_EQ(parsed.category, RefusalReason::Category::Param);
     EXPECT_EQ(parsed.api, QStringLiteral("ChangeZone"));
     EXPECT_EQ(parsed.key, QStringLiteral("Defined"));
+    const RefusalReason triggerParam = RefusalReason::fromLegacy(QStringLiteral("trigger-param:Phase.IsPresent"));
+    EXPECT_EQ(triggerParam.category, RefusalReason::Category::TriggerParam);
+    EXPECT_EQ(triggerParam.api, QStringLiteral("Phase"));
+    EXPECT_EQ(triggerParam.key, QStringLiteral("IsPresent"));
+    EXPECT_EQ(triggerParam, RefusalReason::triggerParam(QStringLiteral("Phase"), QStringLiteral("IsPresent")));
+    EXPECT_EQ(RefusalReason::triggerParam(QStringLiteral("Phase"), QStringLiteral("IsPresent")).toString(),
+              QStringLiteral("trigger-param:Phase.IsPresent"));
     EXPECT_EQ(RefusalReason::unsupportedApi(QStringLiteral("Heist")).toString(), QStringLiteral("api:Heist"));
 }
 
