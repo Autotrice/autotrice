@@ -357,11 +357,10 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
             }
             if (granted.unknown) {
                 isUnknown = true;
-                if (granted.uncertainKeywords.isEmpty()) {
+                if (granted.unscopedUnknown) {
                     isUnscopedUnknown = true;
-                } else {
-                    inDoubt.append(granted.uncertainKeywords);
                 }
+                inDoubt.append(granted.uncertainKeywords);
             }
             bool removalUnknown = false;
             QStringList mayRemove;

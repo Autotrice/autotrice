@@ -895,10 +895,10 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         }
         if (cantUnknown) {
             result.unknown = true;
-            for (const QString &keyword : std::as_const(mayNotHave)) {
-                if (result.keywords.contains(keyword)) {
-                    addUncertain({keyword});
-                }
+            if (mayNotHave.isEmpty()) {
+                result.unscopedUnknown = true;
+            } else {
+                addUncertain(mayNotHave);
             }
         }
         return storeAndReturn(std::move(result));
@@ -944,6 +944,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                     kept.append(landwalks); // each walker's own `Landwalk:<ValidLand>`
                     if (shared == rules::Match::Unknown) {
                         result.unknown = true;
+                        result.unscopedUnknown = true;
                     }
                 } else if (shared == rules::Match::Yes) {
                     kept.append(keyword);
@@ -966,9 +967,18 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                                    walk.affects(line, grant.affected, nullptr, false) != rules::Match::No;
             if (mayAffect) {
                 result.unknown = true;
-                if (!secondPass && !grant.keywords.isEmpty() && survival != GrantedSurvival::Lost) {
-                    bool unused = false;
-                    addUncertain(resolveGiven(line, grant.keywords, unused));
+                if (!secondPass && survival != GrantedSurvival::Lost) {
+                    if (grant.keywords.isEmpty()) {
+                        result.unscopedUnknown = true;
+                    } else {
+                        bool unused = false;
+                        const QStringList given = resolveGiven(line, grant.keywords, unused);
+                        if (given.isEmpty()) {
+                            result.unscopedUnknown = true;
+                        } else {
+                            addUncertain(given);
+                        }
+                    }
                 }
             }
             return;
@@ -982,7 +992,12 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             if (top == rules::Match::Unknown) {
                 result.unknown = true;
                 bool unused = false;
-                addUncertain(resolveGiven(line, grant.keywords, unused));
+                const QStringList given = resolveGiven(line, grant.keywords, unused);
+                if (given.isEmpty()) {
+                    result.unscopedUnknown = true;
+                } else {
+                    addUncertain(given);
+                }
                 return;
             }
         }
@@ -1019,7 +1034,11 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             if (walk.affects(line, grant.affected, secondPass ? &judged : nullptr, secondPass) != rules::Match::No) {
                 bool unused = false;
                 const QStringList given = resolveGiven(line, grant.keywords, unused);
-                addUncertain(given);
+                if (given.isEmpty()) {
+                    result.unscopedUnknown = true;
+                } else {
+                    addUncertain(given);
+                }
                 if (anyProtection(given)) {
                     markUncertainProtection();
                 }
@@ -1052,7 +1071,11 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             bool unused = false;
             const QStringList given = resolveGiven(line, grant.keywords, unused);
             result.unknown = true;
-            addUncertain(given);
+            if (given.isEmpty()) {
+                result.unscopedUnknown = true;
+            } else {
+                addUncertain(given);
+            }
             if (anyProtection(given)) {
                 if (!result.keywords.contains(unknownProtection)) {
                     result.keywords.append(unknownProtection);
@@ -1071,7 +1094,11 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 given = resolveGiven(line, grant.keywords, givenUnknown);
                 if (match == rules::Match::Yes && givenUnknown) {
                     result.unknown = true;
-                    addUncertain(given);
+                    if (given.isEmpty()) {
+                        result.unscopedUnknown = true;
+                    } else {
+                        addUncertain(given);
+                    }
                 }
             }
             const bool mayProtect = anyProtection(given) && mayAffect;
@@ -1082,7 +1109,11 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             const QStringList given = resolveGiven(line, grant.keywords, givenUnknown);
             if (givenUnknown) {
                 result.unknown = true;
-                addUncertain(given);
+                if (given.isEmpty()) {
+                    result.unscopedUnknown = true;
+                } else {
+                    addUncertain(given);
+                }
             }
             for (const QString &keyword : given) {
                 if (!result.keywords.contains(keyword)) {
@@ -1169,7 +1200,11 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                     if (i != j && deferred[j].reads.contains(added.section(QLatin1Char(':'), 0, 0).trimmed())) {
                         result.unknown = true;
                         if (deferred[j].mayAffect) {
-                            addUncertain(deferred[j].given);
+                            if (deferred[j].given.isEmpty()) {
+                                result.unscopedUnknown = true;
+                            } else {
+                                addUncertain(deferred[j].given);
+                            }
                         }
                         // The protection depends on that order too: neither a confident No nor a confident Yes.
                         if (deferred[j].mayProtect) {

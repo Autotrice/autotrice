@@ -93,6 +93,18 @@ QList<int> DamagePlanner::linkRetired() const
     return damageLinkRetired ? *damageLinkRetired : retiredEffects;
 }
 
+bool keywordStateInDoubt(bool unknown, bool unscopedUnknown, const QStringList &uncertain)
+{
+    if (!unknown) {
+        return false;
+    }
+    if (unscopedUnknown) {
+        return true;
+    }
+    const effectsupport::KeywordDamage doubtful = effectsupport::keywordDamageOf(uncertain);
+    return doubtful.lifelink || doubtful.deathtouch || doubtful.minusCounters;
+}
+
 bool damageKeywordsInDoubt(const rules::CardScriptLibrary &library,
                            const Server_Card *liveSource,
                            bool keywordsKnown,
@@ -112,15 +124,7 @@ bool damageKeywordsInDoubt(const rules::CardScriptLibrary &library,
     bool unscopedUnknown = false;
     QStringList uncertain;
     (void)combatKeywordsOf(library, liveSource, &unknown, &uncertain, &unscopedUnknown);
-    if (!unknown) {
-        return false;
-    }
-    if (unscopedUnknown) {
-        return true;
-    }
-    const effectsupport::KeywordDamage doubtful = effectsupport::keywordDamageOf(uncertain);
-    // Keep uncertain.isEmpty() conservative in case a keyword-scoped removal or cant-have check left it empty.
-    return uncertain.isEmpty() || doubtful.lifelink || doubtful.deathtouch || doubtful.minusCounters;
+    return keywordStateInDoubt(unknown, unscopedUnknown, uncertain);
 }
 
 namespace
@@ -184,8 +188,10 @@ QString prepareDamageHits(Server_Game *game,
                     // A token without a script (or a card the facts cannot read) has no printed keywords; combat
                     // keywords still read its state and only refuse when a damage-changing keyword is in doubt.
                     bool unknown = false;
-                    keywords = combatKeywordsOf(library, hit.source, &unknown);
-                    if (damageKeywordsInDoubt(library, hit.source, true, unknown)) {
+                    bool unscopedUnknown = false;
+                    QStringList uncertain;
+                    keywords = combatKeywordsOf(library, hit.source, &unknown, &uncertain, &unscopedUnknown);
+                    if (keywordStateInDoubt(unknown, unscopedUnknown, uncertain)) {
                         return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
                             .arg(nameOf(hit.source));
                     }

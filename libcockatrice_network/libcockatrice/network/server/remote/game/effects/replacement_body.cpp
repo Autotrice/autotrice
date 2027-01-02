@@ -648,8 +648,10 @@ QString sourceKeywordDamage(Server_Game *game,
         // A token without a script (or a card the facts cannot read) has no printed keywords; combat keywords still
         // read its state and only refuse when a damage-changing keyword is in doubt, as prepareDamageHits does.
         bool unknown = false;
-        keywords = combatKeywordsOf(*library, source, &unknown);
-        if (damageplanner::damageKeywordsInDoubt(*library, source, true, unknown)) {
+        bool unscopedUnknown = false;
+        QStringList uncertain;
+        keywords = combatKeywordsOf(*library, source, &unknown, &uncertain, &unscopedUnknown);
+        if (damageplanner::keywordStateInDoubt(unknown, unscopedUnknown, uncertain)) {
             return QStringLiteral("can't tell what %1 does when it deals damage; deal it by hand").arg(nameOf(source));
         }
     }
