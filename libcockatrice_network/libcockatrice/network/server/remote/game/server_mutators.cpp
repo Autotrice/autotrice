@@ -259,7 +259,7 @@ void changeLife(Server_Player *player,
     }
     const int stepsBefore = undoSteps ? int(undoSteps->size()) : 0;
     int landed = 0;
-    player->changeLife(delta, ges, !offersGain, false, &landed);
+    player->changeLife(delta, ges, !offersGain, &landed);
     if (undoSteps && landed != 0) {
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Life;

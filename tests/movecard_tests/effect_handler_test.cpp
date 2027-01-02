@@ -189,9 +189,9 @@ public:
         int ignored = 0;
         probeLog.badAmountOk = effectsupport::amountOf(link, QStringLiteral("Ask"), ctx, &ignored);
         if (ctx.targetCard) {
-            probeLog.leavingBefore = ctx.isLeaving(ctx.targetCard);
+            probeLog.leavingBefore = ctx.leaving(ctx.targetCard);
             ctx.markLeaving(ctx.targetCard, ZoneNames::EXILE);
-            probeLog.leavingAfter = ctx.isLeaving(ctx.targetCard);
+            probeLog.leavingAfter = ctx.leaving(ctx.targetCard);
             probeLog.damagedBefore = ctx.isDamaged(ctx.targetCard);
             ctx.markDamaged(ctx.targetCard, 2);
             probeLog.damagedAfter = ctx.isDamaged(ctx.targetCard);

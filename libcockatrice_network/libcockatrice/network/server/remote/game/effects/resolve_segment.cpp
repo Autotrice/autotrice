@@ -1130,7 +1130,7 @@ struct SegmentPlanner
             }
             return damage.divideAmong(asTargets, total, what, split, nullptr, 1);
         };
-        handlerContext.isLeaving = [this](const Server_Card *c) { return leaving.contains(c); };
+        handlerContext.setLeaving([this](const Server_Card *c) { return leaving.contains(c); });
         handlerContext.leavingDestination = [this](const Server_Card *c) { return leavingTo.value(c); };
         returned = std::make_shared<QSet<const Server_Card *>>();
         handlerContext.comesBack = [this](const Server_Card *c) { return returned->contains(c); };

@@ -292,7 +292,7 @@ TEST_F(CloneTargetTest, TargetedRefusesWhenBecomerIsLeavingButSnapshotsLeavingCo
         ctx.targetCard = bear;
         ctx.targetZone = ZoneNames::TABLE;
         ctx.targetController = players[0];
-        ctx.isLeaving = [leaving](const Server_Card *c) { return c == leaving; };
+        ctx.setLeaving([leaving](const Server_Card *c) { return c == leaving; });
         ctx.ask = [](const PromptSpec &spec, QStringList &keys) {
             keys = {spec.options.last().key};
             return true;
