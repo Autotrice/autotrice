@@ -21,6 +21,7 @@ struct RefusalReason
         Targets,
         Defined,
         Param,
+        TriggerParam,
         Expr,
         Cost,
         Condition,
@@ -41,6 +42,11 @@ struct RefusalReason
     static RefusalReason param(const QString &api, const QString &key)
     {
         return {Category::Param, api, key, {}};
+    }
+    /// `trigger-param:<mode>.<key>`; an empty @p mode writes `trigger-param:<key>`.
+    static RefusalReason triggerParam(const QString &mode, const QString &key)
+    {
+        return {Category::TriggerParam, mode, key, {}};
     }
     /// `defined:<api>.<form>`; an empty @p api writes `defined:<form>`.
     static RefusalReason defined(const QString &api, const QString &form)

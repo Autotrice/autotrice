@@ -12,10 +12,11 @@ namespace rules
 {
 namespace
 {
-constexpr std::array<std::pair<RefusalReason::Category, const char *>, 9> kKinds{{
+constexpr std::array<std::pair<RefusalReason::Category, const char *>, 10> kKinds{{
     {RefusalReason::Category::Targets, "targets"},
     {RefusalReason::Category::Defined, "defined"},
     {RefusalReason::Category::Param, "param"},
+    {RefusalReason::Category::TriggerParam, "trigger-param"},
     {RefusalReason::Category::Expr, "expr"},
     {RefusalReason::Category::Cost, "cost"},
     {RefusalReason::Category::Condition, "condition"},
